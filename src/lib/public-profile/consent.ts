@@ -36,9 +36,11 @@
  * not whether the characters changed.
  *
  * v2 -> v3 (2026-12-22): v3 names the LOGO among what becomes public,
- * because the editor can now upload one. The owner, asked directly whether
- * the consent text should name the logo and photographs, answered "Only the
- * logo, no photos for now", and the wording follows from that answer. v1 and
+ * because the editor can now upload one. OD53 (2026-12-21, `docs/adr/0002`)
+ * ruled that farm images ship with consent v3; the owner, then asked directly
+ * whether the text should name the logo and photographs, answered "Only the
+ * logo, no photos for now" (2026-12-22), and the wording follows from that
+ * answer. v1 and
  * v2 never mentioned an image, so an agreement to either is not an agreement
  * to publish one — see {@link consentCoversLogo}, which the projection writer
  * reads. A farm published under v2 stays published without its logo until it
@@ -51,8 +53,8 @@ export const FIRST_CONSENT_VERSION_NAMING_LOGO = 'v3';
 
 /**
  * The first consent text that names the PHOTOGRAPHS as public — and there is
- * none yet, so this is `null` (owner ruling 2026-12-22: "Only the logo, no
- * photos for now").
+ * none yet, so this is `null` (owner's logo-only ruling of 2026-12-22, on
+ * top of OD53: "Only the logo, no photos for now").
  *
  * This is the one switch for the gallery. While it is `null`:
  *   - the projection writer publishes no photograph under ANY recorded

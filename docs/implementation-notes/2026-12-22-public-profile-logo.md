@@ -3,9 +3,11 @@
 ## Design
 
 Farms upload a LOGO from the web editor, and the consent text says the logo
-becomes public. Photographs are not offered. Owner ruling 2026-12-22, asked
-directly whether the consent text should name the logo and photographs: "Only
-the logo, no photos for now". The v3 wording follows from that answer.
+becomes public. Photographs are not offered. OD53 (2026-12-21,
+`docs/adr/0002`) ruled that farm images ship with consent v3. Asked afterwards
+whether that text should name the logo and photographs, the owner answered on
+2026-12-22: "Only the logo, no photos for now". The v3 wording follows from
+that answer.
 
 ```
 editor ── POST /farm-brand/media ──► scanned, EXIF/GPS stripped, stored (farm-media)

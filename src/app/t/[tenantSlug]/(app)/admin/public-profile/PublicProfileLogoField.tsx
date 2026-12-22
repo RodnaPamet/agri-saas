@@ -45,6 +45,8 @@ async function refusal(res: Response): Promise<string | null> {
 export function PublicProfileLogoField({
     logo,
     setLogo,
+    pending,
+    setPending,
     apiUrl,
     disabled,
     onSaved,
@@ -52,6 +54,13 @@ export function PublicProfileLogoField({
     /** The logo's content hash, or null. Owned by the page, which previews it. */
     logo: string | null;
     setLogo: (next: string | null) => void;
+    /**
+     * The hash whose removal is inside its undo window, or null. Held by the
+     * page so the live preview hides the logo at the same moment this field
+     * does; the field keeps a ref of it for the deferred commit.
+     */
+    pending: string | null;
+    setPending: (next: string | null) => void;
     /** `useTenantApiUrl()` from the page, so the two cannot disagree. */
     apiUrl: (path: string) => string;
     disabled: boolean;
@@ -71,7 +80,6 @@ export function PublicProfileLogoField({
         current.current = logo;
     }, [logo]);
     const pendingRef = useRef<string | null>(null);
-    const [pending, setPending] = useState<string | null>(null);
     const markPending = (hash: string | null) => {
         pendingRef.current = hash;
         setPending(hash);
@@ -179,13 +187,21 @@ export function PublicProfileLogoField({
                 ) : (
                     <p className="text-content-muted">{t('logoNone')}</p>
                 )}
+                {/* Driven by the button beside it, which is the control a
+                    keyboard and a screen reader reach. The input itself is
+                    out of the tab order and the accessibility tree — two
+                    controls for one action would be announced twice — and
+                    disabled while a save is in flight, so it cannot start a
+                    second upload under the first. */}
                 <input
                     ref={input}
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
                     className="sr-only"
                     onChange={pick}
-                    aria-label={shown ? t('logoReplace') : t('logoUpload')}
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    disabled={locked}
                     id="public-profile-logo-input"
                 />
                 <div className="flex flex-wrap gap-tight">

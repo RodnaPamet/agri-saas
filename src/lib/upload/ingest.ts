@@ -172,6 +172,22 @@ export interface IngestOptions {
      * this is opt-in rather than a default.
      */
     maxImageDimension?: number;
+    /**
+     * Refuse an animated or multi-page image (`IMAGE_ANIMATED_NOT_ALLOWED`)
+     * rather than store it with its metadata — #3802. `stripImageMetadata`
+     * passes such a file through UNSTRIPPED and at full size, which a
+     * record-keeping surface tolerates and a public one must not.
+     */
+    refuseMultiPage?: boolean;
+    /**
+     * Refuse, BEFORE anything is written, bytes the download gate would not
+     * serve — `UPLOAD_INFECTED`, or `UPLOAD_SCANNER_UNAVAILABLE` for a verdict
+     * `isDownloadAllowed` refuses (#3802). For a surface whose upload is only
+     * useful if it can be shown at once: without it the caller gets a 201 and
+     * then a broken image. Under `AV_SCAN_MODE=disabled` only INFECTED is
+     * refused, because that is all the gate refuses there.
+     */
+    refuseUnservable?: boolean;
 }
 
 /**
@@ -277,6 +293,25 @@ export async function ingestUploadedFile(
     // same ordering for the same reason. The verdict returned to the caller is
     // unchanged, so this reorders work without changing what anything decides.
     const scanStatus = await scanUploadedBuffer(buffer);
+    if (opts.refuseUnservable) {
+        if (scanStatus === 'INFECTED') {
+            logger.warn('upload refused: scanner reported an infection', {
+                component: opts.component,
+                verdict: scanStatus,
+            });
+            throw codedBadRequest('UPLOAD_INFECTED', 'This image was rejected by the malware scanner.');
+        }
+        if (!isDownloadAllowed(scanStatus)) {
+            logger.warn('upload refused: no servable scan verdict', {
+                component: opts.component,
+                verdict: scanStatus,
+            });
+            throw codedBadRequest(
+                'UPLOAD_SCANNER_UNAVAILABLE',
+                'The malware scanner is unavailable, so the image was not stored. Try again shortly.',
+            );
+        }
+    }
 
     // EXIF/GPS stripped before the bytes land anywhere — #1812.
     //
@@ -289,6 +324,7 @@ export async function ingestUploadedFile(
     const { bytes: imageStripped } = await stripImageMetadata(buffer, mimeType, {
         component: opts.component,
         maxDimension: opts.maxImageDimension,
+        refuseMultiPage: opts.refuseMultiPage,
     });
 
     // …and document metadata stripped from a PDF — #2035.

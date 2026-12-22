@@ -41,17 +41,20 @@
  * those 405 rather than reaching a handler, and it is the whole defence — so
  * the route must never grow a mutating export without a different gate.
  *
- * ## Immutable, because the name IS the content
+ * ## `no-cache`: the BYTES never change, but whether they are PUBLIC does
  *
- * One sha256 names exactly one byte sequence, forever, so a response can be
- * cached indefinitely with no invalidation story. The ETag is the hash itself
- * rather than a size-mtime validator: content-addressed, so it is a STRONG
- * validator by construction — which `/api/account/avatar/[userId]` explicitly
- * says it cannot offer, because nothing persisted a hash there.
+ * One sha256 names exactly one byte sequence, forever, which made this
+ * response `immutable` for a year until #3802. That answered the wrong
+ * question. What a cache must not keep is the decision to SERVE: an owner
+ * who removes their logo, a moderator taking a page down and an erasure all
+ * end publication while the hash still names the same bytes — and an
+ * immutable response kept serving them from every cache that had one.
  *
- * Changing an image therefore changes the URL. That is the point: a farm that
- * replaces its logo gets a new hash, the page references the new one, and no
- * cache anywhere has to be told.
+ * So every use revalidates. The ETag is the hash itself, a STRONG validator
+ * by construction (`/api/account/avatar/[userId]` explicitly cannot offer
+ * one), and the 304 below is answered only AFTER `resolvePublicMedia` has
+ * decided the hash is still published. A revalidation of a still-public image
+ * costs no body; one of a withdrawn image gets the 404.
  *
  * ## Rate limited by its own tier
  *
@@ -72,9 +75,6 @@ import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { jsonResponse } from '@/lib/api-response';
 
 export const runtime = 'nodejs';
-
-/** A year. The response is immutable, so this is a ceiling rather than a TTL. */
-const ONE_YEAR_SECONDS = 31_536_000;
 
 export const GET = withApiErrorHandling(
     async (
@@ -101,7 +101,7 @@ export const GET = withApiErrorHandling(
         const headers = {
             'Content-Type': object.mimeType,
             'Content-Length': String(object.sizeBytes),
-            'Cache-Control': `public, max-age=${ONE_YEAR_SECONDS}, immutable`,
+            'Cache-Control': 'public, no-cache',
             // The hash, quoted. A strong validator with no bookkeeping: the
             // name and the content cannot disagree.
             ETag: `"${object.hash}"`,

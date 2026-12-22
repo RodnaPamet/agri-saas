@@ -330,6 +330,9 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
             + '**Refusal codes.**\n'
             + '- `INVALID_FILE` \u2014 no `file` part in the form data, or it was not a file.\n'
             + '- `IMAGE_UNREADABLE` \u2014 the magic number said image and the decoder disagreed. A different photo, not the same one re-exported.\n'
+            + '- `IMAGE_ANIMATED_NOT_ALLOWED` \u2014 an animated or multi-page image. Its metadata is not stripped frame by frame, so it is refused rather than published with its EXIF/GPS (#3802).\n'
+            + '- `UPLOAD_INFECTED` \u2014 the malware scanner identified something. Nothing is stored.\n'
+            + '- `UPLOAD_SCANNER_UNAVAILABLE` \u2014 the scan verdict is one the download gate would not serve (a strict deployment whose scanner failed). Nothing is stored; retry later. Refused at upload rather than answered 201 and then shown broken (#3802).\n'
             + '- `FILE_TYPE_NOT_ALLOWED` \u2014 not a JPEG, PNG or WebP, checked on the bytes rather than the declared type.\n'
             + '- `FILE_TOO_LARGE`, `FILE_EMPTY` \u2014 the shared upload bounds.',
         tags: ['Farm profile'],
@@ -363,7 +366,7 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
         operationId: 'readOwnFarmBrandMedia',
         summary: 'Preview one of this farm\u2019s public-profile images',
         description:
-            'The bytes of an image THIS farm uploaded for its public page, for its own admins — the editor\u2019s preview (owner ruling 2026-12-22). `/api/public/media/{hash}` answers only once a published page references a hash, so an image just uploaded, on an unpublished page, or withheld under an older consent can only be seen here.\n\n'
+            'The bytes of an image THIS farm uploaded for its public page, for its own admins — the editor\u2019s preview (OD53). `/api/public/media/{hash}` answers only once a published page references a hash, so an image just uploaded, on an unpublished page, or withheld under an older consent can only be seen here.\n\n'
             + 'Authorised by OWNERSHIP: a hash this farm did not upload for its public profile answers `404 FARM_BRAND_MEDIA_NOT_FOUND` exactly like a made-up, malformed or quarantined one. AV-scan gated and raster-only, like the public route.\n\n'
             + '`Cache-Control: private, max-age=31536000, immutable` and `ETag` = the hash: the name is the content, but the response is behind a session, so no shared cache may keep it.',
         tags: ['Farm profile'],

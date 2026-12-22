@@ -1,5 +1,5 @@
 /**
- * The owner's view of one public-profile image — owner ruling 2026-12-22.
+ * The owner's view of one public-profile image — the editor half of OD53.
  *
  *   GET /api/t/{tenantSlug}/farm-brand/media/{hash}
  *
@@ -12,9 +12,10 @@
  * this farm. Authorisation is ownership (`readOwnFarmBrandMedia`), so another
  * farm's hash and a made-up one get the same 404.
  *
- * `private` rather than `public` caching: the response is behind a session,
- * and a shared cache must not hand it to someone else. Still immutable — the
- * name is the content.
+ * `private, no-cache`: behind a session, so a shared cache must not hand it
+ * to someone else, and revalidated on every use, so an upload the farm has
+ * since lost access to stops showing on the next request. The ETag is the
+ * hash, and the 304 is answered only after the ownership read has passed.
  */
 import { NextRequest } from 'next/server';
 import { Readable } from 'node:stream';
@@ -26,8 +27,6 @@ import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { codedNotFound } from '@/lib/errors/types';
 
 export const runtime = 'nodejs';
-
-const ONE_YEAR_SECONDS = 31_536_000;
 
 export const GET = withApiErrorHandling(
     async (
@@ -48,7 +47,7 @@ export const GET = withApiErrorHandling(
         const headers = {
             'Content-Type': object.mimeType,
             'Content-Length': String(object.sizeBytes),
-            'Cache-Control': `private, max-age=${ONE_YEAR_SECONDS}, immutable`,
+            'Cache-Control': 'private, no-cache',
             ETag: `"${object.hash}"`,
             'X-Content-Type-Options': 'nosniff',
             'Content-Disposition': 'inline',

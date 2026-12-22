@@ -260,7 +260,13 @@ async function writeProjectionOnTx(
     // runs privileged. A hash is not unique across tenants, so an unscoped
     // lookup could pair one farm's projection with another farm's thumbnail,
     // and that thumbnail would then be publicly servable under this handle.
-    const thumbFor = await thumbnailsForOriginals(db, brand.photoMediaHashes, brand.tenantId);
+    // The LOGO is looked up as well (#3802): an upload is fitted inside
+    // 1600 px, and the page shows the logo in a 96 px box.
+    const thumbFor = await thumbnailsForOriginals(
+        db,
+        [...(brand.logoMediaHash ? [brand.logoMediaHash] : []), ...brand.photoMediaHashes],
+        brand.tenantId,
+    );
     const payload = projectionPayload(brand, { thumbFor });
     await db.publicFarmProfile.upsert({
         where: { handle: payload.handle },
@@ -348,7 +354,12 @@ export async function withdrawPagesWithoutAccountableOwnerOnTx(
             role: 'OWNER',
             status: 'ACTIVE',
             userId: { not: userId },
-            user: { suspendedAt: null, deletionRequestedAt: null },
+            // Accountable = can still answer for the page. A suspended or
+            // leaving owner cannot, and nor can an ERASED one: erasure keeps
+            // the User row (Art 17(3)(b)) and may leave its membership, so
+            // without `pseudonymisedAt` a farm whose other owner was erased
+            // last year would count as covered and keep its page up.
+            user: { suspendedAt: null, deletionRequestedAt: null, pseudonymisedAt: null },
         },
         select: { tenantId: true },
         take: 1000,
@@ -1240,7 +1251,7 @@ export async function recordFarmBrandConsent(
     });
 
     // The consent text decides WHAT crosses — since v3 it is what lets the
-    // logo and photographs onto the page (owner ruling 2026-12-22) — so a
+    // logo onto the page (OD53, and the logo-only ruling of 2026-12-22) — so a
     // published farm's page must follow a new agreement at once rather than
     // on its next edit. Separate transaction, for the reason
     // `setFarmBrandPublication` gives; `projectFarmBrand` itself withdraws

@@ -4059,8 +4059,10 @@ because a prompt toward a dark surface advertises it. Funnel counters:
 ### The public-profile logo — and no photographs, by one constant
 
 The editor at `/admin/public-profile` uploads a LOGO (`PublicProfileLogoField`)
-and nothing else. Owner ruling 2026-12-22, asked whether the consent text should
-name the logo and photographs: **"Only the logo, no photos for now".** The
+and nothing else. **OD53** (2026-12-21, `docs/adr/0002`) ruled that farm images
+ship with consent v3. Asked afterwards whether that text should name the logo
+and photographs, the owner answered on 2026-12-22: **"Only the logo, no photos
+for now".** The
 upload is the existing `POST /farm-brand/media` (scanned, EXIF/GPS stripped,
 raster only), then `PUT /farm-brand` with `logoMediaHash` alone. Removal goes
 through the undo toast. The commit clears the logo only if it is still the one

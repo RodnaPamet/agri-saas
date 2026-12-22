@@ -200,6 +200,8 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
     // The logo as the editor holds it — owned here rather than by the logo
     // field so the live preview follows an upload at once.
     const [logo, setLogo] = useState<string | null>(null);
+    // A removal inside its undo window: hidden in the field AND the preview.
+    const [logoPending, setLogoPending] = useState<string | null>(null);
 
     const hydrate = useCallback((d: Draft | null) => {
         setDraft(d);
@@ -226,6 +228,27 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         // satisfies the exhaustive-deps rule without re-running this effect
         // on every render, which would refetch the draft each time.
     }, [apiUrl, hydrate, t]);
+
+    /**
+     * Re-read the draft WITHOUT touching the form — for the logo field (#3802).
+     *
+     * `load` re-hydrates every text field from the server, which is right
+     * after the form's own save and wrong after a logo save: an owner who
+     * typed a tagline and then uploaded a logo lost the tagline. What a logo
+     * save changes on the draft is the consent / publication / withheld
+     * state, and that is all this replaces. The logo itself is the field's to
+     * hold, so it is not reset from the server either.
+     */
+    const refreshDraft = useCallback(async () => {
+        try {
+            const res = await fetch(apiUrl('/farm-brand'));
+            if (!res.ok) return;
+            setDraft((await res.json()) as Draft | null);
+        } catch {
+            // A failed refresh leaves the last draft on screen; the save
+            // itself succeeded, and the next full load corrects any drift.
+        }
+    }, [apiUrl]);
 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the setState lands after an await, in a later task, so this is not the synchronous render cascade the rule is about; the loader is an async useCallback whose deps cannot change while mounted, so it runs once (`hydrate` is useCallback with EMPTY deps and `t` is memoised by next-intl, so #1952 does not apply here — checked rather than assumed)
     useEffect(() => { void load(); }, [load]);
@@ -551,9 +574,11 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
             <PublicProfileLogoField
                 logo={logo}
                 setLogo={setLogo}
+                pending={logoPending}
+                setPending={setLogoPending}
                 apiUrl={apiUrl}
                 disabled={busy}
-                onSaved={load}
+                onSaved={refreshDraft}
             />
 
             {/* ── address ── */}
@@ -656,7 +681,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                                     // believed. No photographs: the page
                                     // shows none (owner ruling 2026-12-22).
                                     logoUrl:
-                                        logo && !draft?.logoWithheld
+                                        logo && logo !== logoPending && !draft?.logoWithheld
                                             ? apiUrl(`/farm-brand/media/${logo}`)
                                             : null,
                                     photoUrls: [],

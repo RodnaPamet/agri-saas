@@ -116,12 +116,14 @@ describe('per-field visibility in the public projection', () => {
             expect(out.photoMediaHashes).toEqual(['1'.repeat(64), '2'.repeat(64)]);
         });
 
-        it('leaves the LOGO unmapped — it is already display-sized', () => {
-            // Measured: the seeded 400 px logo is 8 KB against 432 KB for a
-            // 1600 px photograph, so a derivative would add an artefact and a
-            // hash to save nothing. A map entry for it must not be honoured.
+        it('publishes the LOGO\'s thumbnail — an upload is up to 1600 px for a 96 px box (#3802)', () => {
             const thumbFor = new Map([['c'.repeat(64), '9'.repeat(64)]]);
             const out = projectionPayload(FULL, { thumbFor });
+            expect(out.logoMediaHash).toBe('9'.repeat(64));
+        });
+
+        it('FALLS BACK to the original logo when no thumbnail exists', () => {
+            const out = projectionPayload(FULL, NO_THUMBS);
             expect(out.logoMediaHash).toBe('c'.repeat(64));
         });
     });

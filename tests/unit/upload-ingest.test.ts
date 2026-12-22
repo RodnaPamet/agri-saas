@@ -61,6 +61,8 @@ jest.mock('@/lib/images/strip-metadata', () => ({
 }));
 jest.mock('@/lib/storage/av-scan', () => ({
     scanUploadedBuffer: async () => scanVerdict,
+    // A STRICT-mode gate: PENDING and INFECTED are not servable.
+    isDownloadAllowed: (s: string) => s === 'CLEAN' || s === 'SKIPPED',
     // Same verdict through the other seam, so a test that sets `scanVerdict`
     // keeps meaning what it says whichever one the code under test reads.
     scanUploadedBufferDetailed: async () => ({
@@ -273,13 +275,49 @@ describe('ingestUploadedFile', () => {
             order.push('strip');
             return { bytes, stripped: true };
         });
+        // Restored afterwards: a module-mock property overwritten here would
+        // otherwise outlive this test and make every later `scanVerdict`
+        // assignment in the file a no-op.
         const av = jest.requireMock('@/lib/storage/av-scan');
+        const original = av.scanUploadedBuffer;
         av.scanUploadedBuffer = async () => {
             order.push('scan');
             return 'CLEAN';
         };
-        await ingestUploadedFile('t-1', fakeFile(), OPTS);
+        try {
+            await ingestUploadedFile('t-1', fakeFile(), OPTS);
+        } finally {
+            av.scanUploadedBuffer = original;
+        }
         expect(order).toEqual(['scan', 'strip', 'write']);
+    });
+
+    describe('refuseUnservable — a public surface refuses what it could not show (#3802)', () => {
+        it('refuses an INFECTED verdict with UPLOAD_INFECTED and writes nothing', async () => {
+            scanVerdict = 'INFECTED';
+            const err = await rejection(ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true }));
+            expect(err.code).toBe('UPLOAD_INFECTED');
+            expect(mockWrite).not.toHaveBeenCalled();
+        });
+
+        it('refuses a verdict the download gate refuses with UPLOAD_SCANNER_UNAVAILABLE and writes nothing', async () => {
+            scanVerdict = 'PENDING';
+            const err = await rejection(ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true }));
+            expect(err.code).toBe('UPLOAD_SCANNER_UNAVAILABLE');
+            expect(mockWrite).not.toHaveBeenCalled();
+        });
+
+        it('CONTROL: without the option the same verdict is stored and returned', async () => {
+            scanVerdict = 'PENDING';
+            const out = await ingestUploadedFile('t-1', fakeFile(), OPTS);
+            expect(out.scanStatus).toBe('PENDING');
+            expect(mockWrite).toHaveBeenCalled();
+        });
+    });
+
+    it('passes refuseMultiPage through to the stripper', async () => {
+        await ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseMultiPage: true });
+        expect(mockStrip.mock.calls[0][2]).toMatchObject({ refuseMultiPage: true });
     });
 
     it('hands the stripper the RESOLVED type, never the declared one', async () => {

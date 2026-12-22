@@ -28,7 +28,9 @@ import {
     setFarmBrandPublication,
     updateFarmBrand,
 } from '@/app-layer/usecases/public-farm-profile';
-import { readOwnFarmBrandMedia } from '@/app-layer/usecases/farm-brand-media';
+import sharp from 'sharp';
+
+import { readOwnFarmBrandMedia, uploadFarmBrandMedia } from '@/app-layer/usecases/farm-brand-media';
 import { resolvePublicMedia } from '@/app-layer/usecases/public-farm-media';
 import { fileNotice } from '@/app-layer/usecases/trust-safety';
 import { actOnNotice } from '@/app-layer/usecases/moderation';
@@ -227,6 +229,56 @@ describeIfDb('public-profile images and the consent text that names them', () =>
         expect(draft?.logoWithheld).toBe(false);
     });
 
+    describe('the upload refuses an image it could not publish safely (#3802)', () => {
+        const TAG = 'p3802-animated-exif';
+
+        it('refuses a 2-frame WebP carrying EXIF, and stores nothing', async () => {
+            // `stripImageMetadata` passes a multi-page image through UNSTRIPPED
+            // and at full size, so without the refusal this would be stored —
+            // and then published — with its EXIF intact.
+            const frame = (r: number) => sharp({
+                create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 30 } },
+            }).png().toBuffer();
+            const bytes = await sharp([await frame(10), await frame(220)], { join: { animated: true } })
+                .withMetadata({ exif: { IFD0: { Software: TAG } } })
+                .webp()
+                .toBuffer();
+            // The control: the fixture really is animated and really carries the tag.
+            expect((await sharp(bytes).metadata()).pages).toBe(2);
+            expect(bytes.includes(Buffer.from(TAG))).toBe(true);
+
+            const { ctx } = await aFarm(0);
+            const file = new File([new Uint8Array(bytes)], 'logo.webp', { type: 'image/webp' });
+            // Refused BEFORE the original is written, not by the thumbnail's
+            // strip afterwards — which would leave the unstripped bytes in
+            // storage with no record pointing at them.
+            const write = jest.spyOn(getStorageProvider(), 'write');
+            try {
+                await expect(uploadFarmBrandMedia(ctx, file)).rejects.toMatchObject({
+                    code: 'IMAGE_ANIMATED_NOT_ALLOWED',
+                });
+                expect(write).not.toHaveBeenCalled();
+            } finally {
+                write.mockRestore();
+            }
+            expect(await prisma.fileRecord.count({ where: { tenantId: ctx.tenantId } })).toBe(0);
+        });
+
+        it('CONTROL: a still WebP with EXIF is stored, stripped', async () => {
+            const bytes = await sharp({
+                create: { width: 16, height: 16, channels: 3, background: { r: 1, g: 2, b: 3 } },
+            }).withMetadata({ exif: { IFD0: { Software: TAG } } }).webp().toBuffer();
+            const { ctx } = await aFarm(0);
+            const file = new File([new Uint8Array(bytes)], 'logo.webp', { type: 'image/webp' });
+            const stored = await uploadFarmBrandMedia(ctx, file);
+            const object = await readOwnFarmBrandMedia(ctx, stored.hash);
+            expect(object).not.toBeNull();
+            const chunks: Buffer[] = [];
+            for await (const c of object!.stream) chunks.push(Buffer.from(c as Buffer));
+            expect(Buffer.concat(chunks).includes(Buffer.from(TAG))).toBe(false);
+        });
+    });
+
     describe('the owner preview read', () => {
         it('serves the farm its own UNPUBLISHED upload', async () => {
             const { ctx, hashes } = await aFarm(1);
@@ -324,6 +376,21 @@ describeIfDb('public-profile images and the consent text that names them', () =>
             const served = await resolvePublicMedia(hashes[0]);
             expect(served).not.toBeNull();
             served?.stream.destroy();
+        }, 60_000);
+
+        it('an ERASED co-owner does not keep the page up when the last owner asks for deletion', async () => {
+            const { ctx, hashes, handle } = await aLiveFarmWithImages();
+            const erased = `u-${randomUUID()}`;
+            const email = `${erased}@example.test`;
+            await prisma.user.create({
+                data: { id: erased, email, emailHash: hashForLookup(email), pseudonymisedAt: new Date() },
+            });
+            await prisma.tenantMembership.create({
+                data: { tenantId: ctx.tenantId, userId: erased, role: 'OWNER', status: 'ACTIVE' },
+            });
+            await requestAccountDeletion(ctx.userId);
+            expect(await readPublicFarmProfile(handle)).toBeNull();
+            await expectUnservable(hashes);
         }, 60_000);
 
         it("the sole owner's suspension", async () => {

@@ -42,6 +42,21 @@ jest.mock('next-intl', () => {
     return { useLocale: () => 'bg', useTranslations: () => t };
 });
 
+// The undo toast's commit and Undo are driven by hand (#3802), so a case can
+// put another save INSIDE the five-second window without fake timers. The
+// rest of the hooks barrel is the real one.
+interface UndoConfig {
+    action: () => Promise<void> | void;
+    undoAction?: () => void;
+}
+let lastUndo: UndoConfig | null = null;
+jest.mock('@/components/ui/hooks', () => ({
+    ...jest.requireActual('@/components/ui/hooks'),
+    useToastWithUndo: () => (cfg: UndoConfig) => {
+        lastUndo = cfg;
+    },
+}));
+
 import { PublicProfileClient } from '@/app/t/[tenantSlug]/(app)/admin/public-profile/PublicProfileClient';
 import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
 
@@ -104,6 +119,8 @@ afterEach(() => {
  * never confused with either.
  */
 const visibilitySwitch = () => screen.findByRole('switch', { name: /visibilityLabel/ });
+/** The logo's file input — out of the accessibility tree, so found by id. */
+const logoInput = () => document.getElementById('public-profile-logo-input') as HTMLInputElement;
 
 /**
  * The oblast picker (#2068). There is exactly ONE combobox on this form, so
@@ -647,7 +664,7 @@ describe('the public-profile editor', () => {
             await visibilitySwitch();
 
             const file = new File(['x'], 'logo.png', { type: 'image/png' });
-            await userEvent.upload(screen.getByLabelText('logoUpload'), file);
+            await userEvent.upload(logoInput(), file);
 
             await waitFor(() => {
                 expect(calls.filter((c) => c.init?.method === 'PUT')).toHaveLength(1);
@@ -661,11 +678,106 @@ describe('the public-profile editor', () => {
             expect(JSON.parse(String(calls[save].init?.body))).toEqual({ logoMediaHash: NEW });
         });
 
+        it('an upload keeps the text the owner has typed but not saved (#3802)', async () => {
+            const NEW = 'e'.repeat(64);
+            mockFetch([
+                { ok: true, body: DRAFT },
+                { ok: true, body: { hash: NEW, mimeType: 'image/png', sizeBytes: 10, fileRecordId: 'f1' } },
+                { ok: true, body: { created: false, reprojected: false } },
+                // The re-read after the logo save still holds the OLD tagline.
+                { ok: true, body: { ...DRAFT, logoMediaHash: NEW } },
+            ]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            const tagline = await screen.findByDisplayValue('Зърно от Добруджа');
+            await userEvent.clear(tagline);
+            await userEvent.type(tagline, 'Нов лозунг');
+
+            await userEvent.upload(
+                logoInput(),
+                new File(['x'], 'logo.png', { type: 'image/png' }),
+            );
+            await waitFor(() => expect(screen.getByTestId('public-farm-logo')).toBeInTheDocument());
+            expect(screen.getByDisplayValue('Нов лозунг')).toBeInTheDocument();
+        });
+
+        it('a committed removal keeps the text the owner has typed but not saved (#3802)', async () => {
+            const calls = mockFetch([
+                { ok: true, body: { ...DRAFT, logoMediaHash: LOGO } },
+                { ok: true, body: { created: false, reprojected: false } },
+                { ok: true, body: DRAFT },
+            ]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            const tagline = await screen.findByDisplayValue('Зърно от Добруджа');
+            await userEvent.clear(tagline);
+            await userEvent.type(tagline, 'Нов лозунг');
+
+            lastUndo = null;
+            await userEvent.click(screen.getByRole('button', { name: 'logoRemove' }));
+            expect(screen.queryByTestId('public-farm-logo')).toBeNull(); // hidden at once
+            await lastUndo!.action(); // the five seconds elapse
+
+            await waitFor(() => {
+                expect(calls.some((c) => c.init?.method === 'PUT')).toBe(true);
+            });
+            const put = calls.find((c) => c.init?.method === 'PUT');
+            expect(JSON.parse(String(put?.init?.body))).toEqual({ logoMediaHash: null });
+            await waitFor(() => expect(calls).toHaveLength(3));
+            expect(screen.getByDisplayValue('Нов лозунг')).toBeInTheDocument();
+        });
+
+        it('Undo after ANOTHER save inside the window still restores the logo, and nothing removes it (#3802)', async () => {
+            const calls = mockFetch([
+                { ok: true, body: { ...DRAFT, logoMediaHash: LOGO } },
+                // The form's own save, inside the window, then its reload —
+                // the server still has the logo.
+                { ok: true, body: { created: false, reprojected: false } },
+                { ok: true, body: { ...DRAFT, logoMediaHash: LOGO } },
+            ]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            await screen.findByTestId('public-farm-logo');
+
+            lastUndo = null;
+            await userEvent.click(screen.getByRole('button', { name: 'logoRemove' }));
+            expect(screen.queryByTestId('public-farm-logo')).toBeNull();
+
+            await userEvent.click(screen.getByRole('button', { name: 'save' }));
+            await waitFor(() => expect(calls).toHaveLength(3));
+            // The reload brought the logo back from the server; the pending
+            // removal still hides it until the owner decides.
+            expect(screen.queryByTestId('public-farm-logo')).toBeNull();
+
+            lastUndo!.undoAction?.();
+            expect(await screen.findByTestId('public-farm-logo')).toBeInTheDocument();
+            // No request anywhere cleared the logo.
+            for (const c of calls) {
+                expect(String(c.init?.body ?? '')).not.toContain('"logoMediaHash":null');
+            }
+        });
+
+        it('keeps the file input out of the tab order and the accessibility tree, and disables it mid-upload', async () => {
+            let release: (v: Response) => void = () => {};
+            mockFetch([{ ok: true, body: DRAFT }]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            await screen.findByRole('button', { name: 'logoUpload' });
+            const input = logoInput();
+            expect(input).toHaveAttribute('tabindex', '-1');
+            expect(input).toHaveAttribute('aria-hidden', 'true');
+            expect(input).not.toBeDisabled();
+
+            // An upload that has not answered yet: the input must refuse a
+            // second file until it does.
+            global.fetch = jest.fn(() => new Promise<Response>((r) => { release = r; })) as unknown as typeof fetch;
+            await userEvent.upload(input, new File(['x'], 'logo.png', { type: 'image/png' }));
+            await waitFor(() => expect(logoInput()).toBeDisabled());
+            release({ ok: false, status: 500, json: async () => ({}) } as Response);
+            await waitFor(() => expect(logoInput()).not.toBeDisabled());
+        });
+
         it('offers no photograph control at all', async () => {
             mockFetch([{ ok: true, body: { ...DRAFT, logoMediaHash: LOGO, photoMediaHashes: [P1] } }]);
             render(<PublicProfileClient baseUrl={BASE} />);
             // The control: the logo control IS there.
-            expect(await screen.findByLabelText('logoReplace')).toBeInTheDocument();
+            expect(await screen.findByRole('button', { name: 'logoReplace' })).toBeInTheDocument();
             expect(document.getElementById('public-profile-photo-input')).toBeNull();
             expect(screen.queryByText(/photo/i)).toBeNull();
         });

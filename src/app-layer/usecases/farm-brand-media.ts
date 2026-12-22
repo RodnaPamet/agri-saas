@@ -43,7 +43,7 @@ import { FileRepository } from '../repositories/FileRepository';
 import { ingestUploadedFile } from '@/lib/upload/ingest';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { assertTenantKey, buildTenantObjectKey, getStorageProvider } from '@/lib/storage';
-import { isDownloadAllowed } from '@/lib/storage/av-scan';
+import { isDownloadAllowed, servableScanStatuses } from '@/lib/storage/av-scan';
 import { stripImageMetadata } from '@/lib/images/strip-metadata';
 import { codedBadRequest } from '@/lib/errors/types';
 import { logEvent } from '../events/audit';
@@ -125,6 +125,12 @@ export async function uploadFarmBrandMedia(
         // nothing cropped. See FARM_MEDIA_MAX_DIMENSION for why this surface
         // opts in where the record-keeping surfaces do not.
         maxImageDimension: FARM_MEDIA_MAX_DIMENSION,
+        // Public bytes: an animated WebP would be stored with its EXIF/GPS
+        // intact and at full size (the strip passes multi-page images
+        // through), and an upload the download gate would refuse would answer
+        // 201 and then show as broken. Both refused up front — #3802.
+        refuseMultiPage: true,
+        refuseUnservable: true,
         // Narrowing the shared allowlist, which `IngestOptions` permits; it
         // may not be widened. Only the formats the strip pipeline re-encodes
         // can be published, so a PDF cannot enter this domain at all — the
@@ -191,7 +197,7 @@ export async function uploadFarmBrandMedia(
         const { bytes: thumbBytes } = await stripImageMetadata(
             ingested.buffer,
             ingested.mimeType,
-            { component: 'farm-brand-media', maxDimension: FARM_MEDIA_THUMB_DIMENSION },
+            { component: 'farm-brand-media', maxDimension: FARM_MEDIA_THUMB_DIMENSION, refuseMultiPage: true },
         );
         const thumbKey = buildTenantObjectKey(
             ctx.tenantId,
@@ -373,7 +379,7 @@ const MEDIA_HASH = /^[0-9a-f]{64}$/;
 
 /**
  * Serve an image this farm uploaded for its public page, to the farm's own
- * admins — the editor's preview (owner ruling 2026-12-22).
+ * admins — the editor's preview (OD53).
  *
  * `/api/public/media/{hash}` serves a hash only while a PUBLISHED projection
  * references it, which is right for strangers and useless to an owner: a photo
@@ -403,6 +409,10 @@ export async function readOwnFarmBrandMedia(
                 domain: FARM_MEDIA_DOMAIN,
                 deletedAt: null,
                 status: 'STORED',
+                // Among SERVABLE rows only: the same bytes uploaded twice are
+                // two rows, and finding the older unservable one first would
+                // refuse what a later upload made servable (#3802).
+                scanStatus: { in: servableScanStatuses() },
             },
             select: { pathKey: true, mimeType: true, sizeBytes: true, scanStatus: true },
         }),
