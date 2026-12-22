@@ -2404,22 +2404,25 @@ character, so a naive literal matcher read a computed key as a static one.
 This is the SERVER half. The iOS flags store (P0.9) is the client half, and
 neither subsumes the other.
 
-### `nav.hub-trial` — two bottom-bar layouts, and the saved order they must not touch
+### `nav.hub-trial` — RETIRED, and the one field that outlives it
 
-ADR 0003 (owner ruling 2026-12-20). The cohort (the owner's farm plus the test
-farm) sees Layout A ("by usage") or Layout B ("social hubs" — `/hubs/home`,
-`/hubs/field`, `/exchange`, `/hubs/conversations`, `/hubs/profile`), chosen per
-person on `User.navTrialLayout` (null ⇒ A) through `PUT /api/account/nav-trial`.
-The rules live in `src/lib/nav/hub-trial.ts`, which iOS mirrors.
+ADR 0003's two-layout bottom-bar trial was retired by owner ruling 2026-12-21:
+the bottom bar stays, resolved from `User.bottomTabOrder` exactly as before
+(the trial never read or wrote that column, which is why retiring it lost
+nobody's arrangement). The `/hubs/*` pages, `src/lib/nav/hub-trial.ts`, the
+layout switch and `PUT /api/account/nav-trial` are gone; the route is
+`retired` in the inventory ledger, and `nav.hub-trial` is no longer a key any
+code gates on (a production row for it now counts as an `orphanRows` retired
+flag).
 
-**The trial never reads or writes `User.bottomTabOrder`.** While the flag is on
-the layout REPLACES the bar's resolution; the saved arrangement is neither
-applied nor changed, so the flag flips as a pure render switch in both
-directions. `resolveTrialTabs` takes no saved order at all — keep it that way.
-`/api/auth/me` returns `user.navTrialLayout` already resolved against the flag
-(null outside the cohort), so a client needs one field. The four hub pages
-`notFound()` without the flag. Hub launchers filter against `useNavSections()`,
-like the bar itself, so a hub can never offer a screen the caller cannot reach.
+**Two things deliberately remain, for the phone.** `/api/auth/me` still
+returns `user.navTrialLayout`, ALWAYS `null`, so a shipped iOS build that
+mirrored the trial decodes it as "the normal bar"; and `USAGE_SURFACES` still
+accepts the four `/hubs/*` values that build may send. Both leave with the
+`User.navTrialLayout` column, in a later change with an inverse script per
+`deploy/rollback/README.md` — and only once an iOS build without the mirror
+has shipped. Do not drop the column first: a client reading a field that
+vanished is #1087's shape.
 
 ### P5.1 — trust & safety tables, and the one policy arm that constrains a schema
 
