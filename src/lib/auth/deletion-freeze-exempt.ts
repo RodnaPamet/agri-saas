@@ -52,7 +52,6 @@ export const DELETION_FREEZE_EXEMPT_ACCOUNT_ROUTES: ReadonlyArray<
     // Private settings, read by nobody but the person.
     ['/api/account/language', ['PUT']],
     ['/api/account/bottom-tabs', ['PUT']],
-    ['/api/account/nav-trial', ['PUT']],
     ['/api/account/channel-digest', ['PUT']],
     ['/api/account/epord-reminder', ['PUT']],
     // AI-processing consent (owner ruling 2026-12-21): a private setting, and

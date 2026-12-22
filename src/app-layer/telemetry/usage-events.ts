@@ -72,11 +72,14 @@ export const USAGE_SURFACES = [
     '/admin/public-profile',
     'public_farm',
 
-    // ── the hub-navigation trial (P10.1) ──
+    // ── the hub-navigation trial (P10.1) — RETIRED 2026-12-21 ──
     //
-    // Accepted before the routes exist, so the trial is measured from its
-    // first day whichever PR lands first. Static routes: the web's prefix
-    // match reports them with no mapping of their own.
+    // The web no longer has these routes (owner ruling: the bottom bar stays),
+    // so the web never reports them. They stay ACCEPTED because a phone build
+    // that mirrored the trial may still send them, and the rule above is that
+    // a shipped client's value is dropped only when nobody can send it. Remove
+    // them with the `User.navTrialLayout` column, once no iOS build mirrors
+    // the trial.
     '/hubs/home',
     '/hubs/field',
     '/hubs/conversations',
