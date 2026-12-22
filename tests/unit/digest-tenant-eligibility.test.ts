@@ -33,7 +33,14 @@ jest.mock('@/lib/observability/logger', () => ({
 jest.mock('@/lib/prisma', () => ({
     prisma: {
         user: { findMany: (...args: unknown[]) => mockUserFindMany(...args) },
-        tenantMembership: { findMany: (...args: unknown[]) => mockMembershipFindMany(...args) },
+        tenantMembership: {
+            // Two reads: item owners (by person) come from the suite's user
+            // list; the admin fallback (by role) from the membership mock.
+            findMany: async (args: { where: { userId?: unknown } }) =>
+                args.where.userId
+                    ? membershipRowsFor(await mockUserFindMany(args), ['tenant-enabled', 'tenant-disabled', 'tenant-a', 'tenant-b', 'tenant-muted', 'tenant-new', 'tenant-off', 'tenant-on', 'tenant-x'])
+                    : mockMembershipFindMany(args),
+        },
         tenant: { findUnique: (...args: unknown[]) => mockTenantFindUnique(...args) },
         notificationOutbox: { create: (...args: unknown[]) => mockOutboxCreate(...args) },
         tenantNotificationSettings: {
@@ -44,6 +51,7 @@ jest.mock('@/lib/prisma', () => ({
 
 // ─── Imports ────────────────────────────────────────────────────────
 
+import { membershipRowsFor } from '../helpers/membership-rows';
 import type { DueItem } from '../../src/app-layer/jobs/types';
 import { dispatchDigest } from '../../src/app-layer/notifications/digest-dispatcher';
 

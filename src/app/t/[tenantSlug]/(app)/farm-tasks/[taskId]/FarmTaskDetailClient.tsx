@@ -44,6 +44,7 @@ import { EvidenceSubTable } from '@/components/EvidenceSubTable';
 import { EvidenceAddForm } from '@/components/EvidenceAddForm';
 import { Pen2, CircleCheck, Trash } from '@/components/ui/icons/nucleo';
 import { cn } from '@/lib/cn';
+import { isSwitchedOff, type PermissionGridKey } from '@/lib/permissions';
 import { useTranslations } from 'next-intl';
 import {
     FARM_TASK_TYPES,
@@ -101,7 +102,7 @@ export function FarmTaskDetailClient({
     const { formatDate, formatDateTime } = useDateFormat();
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
-    const { permissions, role } = useTenantContext();
+    const { permissions, appPermissions, role } = useTenantContext();
     const triggerUndoToast = useToastWithUndo();
     const t = useTranslations('tasks.detail');
     const tf = useTranslations('farmTasks');
@@ -206,7 +207,13 @@ export function FarmTaskDetailClient({
     // even without general write (mirrors setTaskStatus:320). Managers
     // (OWNER/ADMIN/EDITOR → canWrite) can complete any task.
     const isAssignee = !!currentUserId && task?.assigneeUserId === currentUserId;
-    const canComplete = !!permissions.canWrite || isAssignee;
+    // Each verb is `canWrite` AND the role screen's own switch for it, the pair
+    // the server checks. The assignee keeps their own status change either way.
+    const on = (key: PermissionGridKey) =>
+        !!permissions.canWrite && !isSwitchedOff(role, appPermissions, key);
+    const mayEditTasks = on('tasks.edit');
+    const canComplete = mayEditTasks || isAssignee;
+    const canViewEvidence = !isSwitchedOff(role, appPermissions, 'evidence.view');
 
     // Whether to OFFER «Редактирай» — the same rule the server now enforces in
     // `assertCanEditTask` (#2169): `canWrite` first, then creator-or-admin.
@@ -227,7 +234,7 @@ export function FarmTaskDetailClient({
     // client takes for `mayDelete`.
     const isTaskCreator =
         task?.createdByUserId == null || task.createdByUserId === currentUserId;
-    const canEdit = !!permissions.canWrite && (!!permissions.canAdmin || isTaskCreator);
+    const canEdit = mayEditTasks && (!!permissions.canAdmin || isTaskCreator);
 
     const requestStatusChange = (status: string) => {
         setStatusError('');
@@ -541,7 +548,9 @@ export function FarmTaskDetailClient({
 
     const tabs: { key: Tab; label: string; count?: number }[] = [
         { key: 'overview', label: t('tabOverview') },
-        { key: 'evidence', label: t('tabEvidence'), count: evidenceQuery.data?.evidence?.length ?? task._count?.evidence },
+        ...(canViewEvidence
+            ? [{ key: 'evidence' as const, label: t('tabEvidence'), count: evidenceQuery.data?.evidence?.length ?? task._count?.evidence }]
+            : []),
         { key: 'links', label: t('tabLinks'), count: task._count?.links ?? links.length },
         { key: 'comments', label: t('tabComments'), count: task._count?.comments ?? comments.length },
         { key: 'activity', label: t('tabActivity') },
@@ -646,7 +655,7 @@ export function FarmTaskDetailClient({
                             {tf('detail.saveTemplate')}
                         </Button>
                     )}
-                    {permissions.canWrite && (
+                    {permissions.canWrite && canComplete && (
                         <Combobox
                             hideSearch
                             id="task-status-select"
@@ -665,7 +674,7 @@ export function FarmTaskDetailClient({
             onTabChange={(next) => setTab(next as Tab)}
         >
             {/* Assignment practices */}
-            {permissions.canWrite && (
+            {on('tasks.assign') && (
                 <div className={cardVariants({ density: 'compact' })}>
                     {assignError && (
                         <p role="alert" className="mb-compact text-sm text-content-error">
@@ -813,7 +822,7 @@ export function FarmTaskDetailClient({
                             error: 'task-evidence-error',
                             submit: 'submit-evidence-btn',
                         }}
-                        canWrite={!!permissions.canWrite}
+                        canWrite={mayEditTasks && on('evidence.upload')}
                         show={showEvidenceForm}
                         onToggleShow={() => setShowEvidenceForm(!showEvidenceForm)}
                         file={fileToUpload}
@@ -839,7 +848,7 @@ export function FarmTaskDetailClient({
                         <EvidenceSubTable
                             data={evidenceQuery.data}
                             loading={evidenceQuery.isLoading && !evidenceQuery.data}
-                            canWrite={!!permissions.canWrite}
+                            canWrite={mayEditTasks && on('evidence.edit')}
                             onUnlink={() => {}}
                             onUnlinkEvidence={removeEvidence}
                             tenantHref={tenantHref}
@@ -851,14 +860,14 @@ export function FarmTaskDetailClient({
             {/* Links Tab */}
             {tab === 'links' && (
                 <div className="space-y-default">
-                    {permissions.canWrite && (
+                    {mayEditTasks && (
                         <div className="flex justify-end">
                             <Button variant="primary" onClick={() => setShowLinkForm(!showLinkForm)} id="add-link-btn">
                                 + {te('ui.link')}
                             </Button>
                         </div>
                     )}
-                    {showLinkForm && permissions.canWrite && (
+                    {showLinkForm && mayEditTasks && (
                         <form onSubmit={addLink} className={cn(cardVariants({ density: 'compact' }), 'space-y-compact')}>
                             <div className="grid grid-cols-3 gap-compact">
                                 <Combobox hideSearch id="link-entity-type" selected={ENTITY_TYPE_CB_OPTIONS.find(o => o.value === linkEntityType) ?? null} setSelected={(opt) => setLinkEntityType(opt?.value ?? linkEntityType)} options={ENTITY_TYPE_CB_OPTIONS} matchTriggerWidth />
@@ -878,7 +887,7 @@ export function FarmTaskDetailClient({
                             </Button>
                         </form>
                     )}
-                    <TaskLinksTable links={links} loading={linksLoading} canWrite={!!permissions.canWrite} onRemove={removeLink} />
+                    <TaskLinksTable links={links} loading={linksLoading} canWrite={mayEditTasks} onRemove={removeLink} />
                 </div>
             )}
 

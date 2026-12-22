@@ -26,8 +26,9 @@
  *
  * Each per-tenant query inside the usecase runs through
  * `withTenantDb(tid, ...)` — `SET LOCAL ROLE app_user` + `SELECT
- * set_config('app.tenant_id', $1)`. RLS evaluates the AUDITOR
- * membership and lets the read through. If a future regression
+ * set_config('app.tenant_id', $1)`. RLS checks the tenant, not the
+ * person: who may drill down is `canDrillDown`, checked in the usecase
+ * and asserted below. If a future regression
  * introduced a runInGlobalContext bypass somewhere in the drill-down
  * chain, this test would still pass — the load-bearing structural
  * test is `tests/unit/no-direct-prisma.test.ts`'s
@@ -227,6 +228,19 @@ describeFn('Epic O-3 — portfolio drill-down lifecycle (DB-backed)', () => {
             expect(r.title).toMatch(/overdue evidence$/);
             expect(r.drillDownUrl).toBe(`/t/${r.tenantSlug}/evidence/${r.evidenceId}`);
         }
+    });
+
+    it('refuses both reads to a member who may not drill down', async () => {
+        // The admin's calls above are the control: the same rows are there.
+        const admin = ctxFor();
+        const reader: OrgContext = {
+            ...admin,
+            orgRole: 'ORG_READER',
+            permissions: { ...admin.permissions, canDrillDown: false },
+        };
+        await expect(getOverdueEvidenceAcrossOrg(reader)).rejects.toMatchObject({ status: 403 });
+        await expect(listOverdueEvidenceAcrossOrg(reader)).rejects.toMatchObject({ status: 403 });
+        await expect(getPortfolioSummary(reader)).resolves.toMatchObject({ organizationId: orgId });
     });
 
     // ── Aggregation: portfolio summary + tenant health ────────────

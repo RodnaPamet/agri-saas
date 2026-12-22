@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
+import { lockReplayKey } from '@/lib/db/replay-lock';
 import { logEvent } from '../events/audit';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
@@ -78,9 +79,21 @@ export async function recordLeasePayment(
     ctx: RequestContext,
     leaseId: string,
     input: LeasePaymentInput,
+    idempotencyKey?: string | null,
 ) {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
+        if (idempotencyKey) {
+            // A re-send returns the payment it already recorded, removed since
+            // or not. Scoped to the lease: the same key on another lease is a
+            // different payment, and the unique index refuses it.
+            await lockReplayKey(db, ctx.tenantId, idempotencyKey);
+            const recorded = await db.leasePayment.findFirst({
+                where: { tenantId: ctx.tenantId, leaseId, clientMutationId: idempotencyKey },
+                select: PAYMENT_SELECT,
+            });
+            if (recorded) return recorded;
+        }
         const lease = await db.parcelLease.findFirst({
             where: { id: leaseId, tenantId: ctx.tenantId, deletedAt: null },
             select: { id: true, lessorName: true, parcel: { select: { deletedAt: true } }, ...PAID_PER_PERSON_SELECT },
@@ -118,6 +131,7 @@ export async function recordLeasePayment(
                 unit,
                 paidAt: toDate(input.paidAt),
                 note: input.note ? sanitizePlainText(input.note.trim()) : null,
+                clientMutationId: idempotencyKey ?? null,
             },
             select: PAYMENT_SELECT,
         });
@@ -126,7 +140,7 @@ export async function recordLeasePayment(
             action: 'LEASE_PAYMENT_RECORDED',
             entityType: 'LeasePayment',
             entityId: payment.id,
-            details: `Recorded rent payment to ${lease.lessorName} for season ${input.seasonYear}`,
+            details: `Recorded a rent payment for season ${input.seasonYear}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'LeasePayment',

@@ -234,6 +234,8 @@ export function recordRequestMetrics(attrs: {
     client?: string;
     /** Normalised device class (`normaliseDevice` of `Sec-CH-UA-Mobile`). */
     device?: string;
+    /** The server refused at a bound it set itself (`ServerBusyError`). */
+    refusedAsBusy?: boolean;
 }): void {
     const normalizedRoute = normalizeRoute(attrs.route);
 
@@ -265,8 +267,11 @@ export function recordRequestMetrics(attrs: {
     // Here for the same reason as `recordRouteOutcome`: one call site, so the
     // two counters cannot disagree about which requests they saw. Ignores
     // every non-social route; fire-and-forget; never throws.
+    //
+    // A busy refusal is not a sample. It is a 503 one person can cause by
+    // sending many files together, and this signal closes the launch.
     try {
-        recordSocialApiOutcome(getRedis(), normalizedRoute, attrs.status);
+        if (!attrs.refusedAsBusy) recordSocialApiOutcome(getRedis(), normalizedRoute, attrs.status);
     } catch {
         // a partial `@/lib/redis` double in a unit suite must not fail a request
     }
@@ -727,12 +732,10 @@ function getEntraGraphFetchDuration() {
  *                       claim and we fetched the full list from Graph.
  * `outcome`:
  *   - `resolved`      — at least one group came back.
- *   - `empty`         — zero groups. On `token` that's a user genuinely in no
- *                       groups; on `graph_overage` it almost always means the
- *                       Graph call failed (the helper fails open to `[]`), so
- *                       `source=graph_overage, outcome=empty` is the operator's
- *                       alert signal for a Graph outage degrading group-driven
- *                       role assignment.
+ *   - `empty`         — zero groups: a user genuinely in none.
+ *   - `incomplete`    — the list could not be read in full, so no role or gate
+ *                       verdict was changed. The operator's alert signal for a
+ *                       Graph outage.
  *
  * No tenantId / userId label — group resolution is per-user but the metric is
  * a fleet-health signal; per-user debugging uses the structured log line in
@@ -740,7 +743,7 @@ function getEntraGraphFetchDuration() {
  */
 export function recordEntraGroupResolution(attrs: {
     source: 'token' | 'graph_overage';
-    outcome: 'resolved' | 'empty';
+    outcome: 'resolved' | 'empty' | 'incomplete';
     groupCount: number;
     graphFetchDurationMs?: number;
 }): void {

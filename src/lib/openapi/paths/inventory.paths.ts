@@ -252,7 +252,8 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         operationId: 'createInventoryLot',
         summary: 'Create a stock lot',
         description:
-            'Requires the INVENTORY module. `initialQuantity` opens the lot with a receipt — omit it for a lot that exists before anything arrives.',
+            'Requires the INVENTORY module. `initialQuantity` opens the lot with a receipt — omit it for a lot that exists before anything arrives.' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Inventory'],
         params: TenantParams,
         body: CreateLotSchema,
@@ -314,7 +315,8 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         summary: 'Receive stock into a lot',
         description:
             'Appends a RECEIPT to the ledger. `quantity` must be POSITIVE — receiving a negative amount is an adjustment, and it has its own route so that the reason is required.' +
-            '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
+            '\n\nRefusal code: `LOT_NOT_FOUND` (404).' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Inventory'],
         params: LotParams,
         body: ReceiveSchema,
@@ -329,7 +331,8 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         description:
             'Appends a signed ADJUSTMENT. `delta` may not be ZERO and `reason` is required — the ledger is append-only, so an adjustment of nothing would be a permanent record that someone touched the stock and changed nothing. ' +
             '\n\nCorrections are new entries, never edits: there is no route that rewrites history because the database blocks it.' +
-            '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
+            '\n\nRefusal code: `LOT_NOT_FOUND` (404).' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Inventory'],
         params: LotParams,
         body: AdjustSchema,

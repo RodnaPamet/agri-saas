@@ -6,6 +6,7 @@
 import type { NextRequest } from 'next/server';
 
 import { assertNoSecondFactorOwed, getUserCtx } from '@/app-layer/context';
+import { assertNotSsoSession } from '@/lib/auth/sso-session-origin';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { codedBadRequest } from '@/lib/errors/types';
@@ -23,6 +24,7 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
 export const POST = withApiErrorHandling(async (req: NextRequest) => {
     const ctx = await getUserCtx(req);
     assertNoSecondFactorOwed(ctx);
+    await assertNotSsoSession(ctx.userSessionId);
     const parsed = FinishPasskeyRegistrationSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
         throw codedBadRequest('PASSKEY_RESPONSE_INVALID', 'The passkey response could not be read.');

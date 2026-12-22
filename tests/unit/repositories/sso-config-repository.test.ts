@@ -88,7 +88,8 @@ describe('SsoConfigRepository.findByDomain', () => {
 
         expect(whereOf(idp.findFirst)).toEqual({
             isEnabled: true,
-            emailDomains: { has: 'acme.com' },
+            // Proved domains only: typing a domain into the form proves nothing.
+            verifiedDomains: { has: 'acme.com' },
         });
     });
 

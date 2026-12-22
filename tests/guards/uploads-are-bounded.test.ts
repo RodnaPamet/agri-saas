@@ -6,6 +6,8 @@
  *      default 60/min tier is sized for small JSON writes.
  *   §2 every `FileRecord` is minted under the farm's storage ceiling.
  *   §3 every caller that mints one deletes the object when the write fails.
+ *   §4 media on a message or a post, which has no `FileRecord`, does both
+ *      against the person's ceiling.
  *
  * Source-reading, so it proves the wiring and nothing about behaviour. The
  * ceiling, the lock and the clean-up are EXECUTED against Postgres in
@@ -68,4 +70,21 @@ describe('§2 and §3 every FileRecord is counted, and its object cleaned up', (
             expect(code(path.join(ROOT, file))).toMatch(/\brecordingStoredObjects\s*\(/);
         },
     );
+});
+
+describe('§4 a message or post that stores an object is held to the person\'s ceiling', () => {
+    const STORES = /\battachmentBytes:\s*[\w.]*\bsizeBytes\b/;
+    const files = collectSourceFiles({ roots: ['src'], skipDirs: ['node_modules'], floor: 1000 })
+        .filter((f) => STORES.test(code(f)));
+
+    it('finds them', () => {
+        console.log(`[chat-media-writers] ${files.length} writer(s)`);
+        expect(files.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it.each(files.map(rel))('%s', (file) => {
+        const source = code(path.join(ROOT, file));
+        expect(source).toMatch(/\breserveChatMedia\s*\(/);
+        expect(source).toMatch(/\brecordingChatMedia\s*\(/);
+    });
 });

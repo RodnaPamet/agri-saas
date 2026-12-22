@@ -53,6 +53,9 @@ describeFn('task-due-notification (integration)', () => {
             id: randomUUID(),
             email: `${randomUUID()}@test.local`,
         });
+        await prisma.tenantMembership.create({
+            data: { tenantId: tenant.id, userId: user.id, role: 'EDITOR', status: 'ACTIVE' },
+        });
         return { tenant, user };
     }
 

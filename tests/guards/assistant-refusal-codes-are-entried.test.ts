@@ -128,9 +128,10 @@ describe('assistant refusal and halt codes (#2578)', () => {
 
     it('the no-partial-answer exception stays SMALL and every member is a halt', () => {
         // An exception list that can grow without comment is how a
-        // distinction stops being enforced. One member today; if a second
-        // arrives it should cost a reader's attention.
-        expect(HALT_WITHOUT_PARTIAL_ANSWER.length).toBeLessThanOrEqual(2);
+        // distinction stops being enforced. Four members: the two provider
+        // failures, and the two budget refusals that can also come before the
+        // first token. A fifth should cost a reader's attention.
+        expect(HALT_WITHOUT_PARTIAL_ANSWER.length).toBeLessThanOrEqual(4);
         for (const c of HALT_WITHOUT_PARTIAL_ANSWER) {
             expect(isHaltCode(c)).toBe(true);
         }

@@ -20,6 +20,7 @@
 import { z } from 'zod';
 
 import { authRefusingSuspended } from '@/lib/auth/session-gate';
+import { assertNotSsoSession } from '@/lib/auth/sso-session-origin';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedForbidden } from '@/lib/errors/types';
 import { withValidatedBody } from '@/lib/validation/route';
@@ -52,6 +53,7 @@ export const POST = withApiErrorHandling(
         if (session.user.mfaPending || (session.user.mfaPendingTenantIds?.length ?? 0) > 0) {
             throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
         }
+        await assertNotSsoSession(session.user.userSessionId);
 
         if (body.newPassword === body.currentPassword) {
             return jsonResponse(

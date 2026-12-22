@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { RequestContext } from '../types';
 import { runInTenantContext } from '@/lib/db-context';
+import { lockReplayKey } from '@/lib/db/replay-lock';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
@@ -178,6 +179,7 @@ export async function listContractDeliveries(
 export async function createGrainDelivery(
     ctx: RequestContext,
     input: CreateGrainDeliveryInput,
+    idempotencyKey?: string | null,
 ) {
     assertCanWrite(ctx);
 
@@ -192,6 +194,15 @@ export async function createGrainDelivery(
         input.reference != null ? sanitizePlainText(input.reference).trim() || null : null;
 
     return runInTenantContext(ctx, async (db) => {
+        if (idempotencyKey) {
+            // Before the contract checks: a re-send of a delivery that WAS
+            // recorded is answered with it even if the contract changed since.
+            await lockReplayKey(db, ctx.tenantId, idempotencyKey);
+            const recorded = await db.grainDelivery.findFirst({
+                where: { tenantId: ctx.tenantId, contractId: input.contractId, clientMutationId: idempotencyKey },
+            });
+            if (recorded) return recorded;
+        }
         const contract = await requireContract(db, ctx.tenantId, input.contractId);
 
         // A cancelled deal cannot receive grain. DRAFT can't either —
@@ -211,6 +222,7 @@ export async function createGrainDelivery(
                 deliveredAt,
                 tonnes: new Prisma.Decimal(input.tonnes),
                 reference,
+                clientMutationId: idempotencyKey ?? null,
             },
         });
 

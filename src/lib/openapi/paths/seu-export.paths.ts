@@ -58,11 +58,14 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
             + 'the part of each parcel within the water strip the «Какво важи» card sets — where the spreader or the '
             + 'boom switches off; none for a parcel whose width is not yet known (named in the README). And '
             + '`TASKDATA/TASKDATA.XML`, ISO 11783-10 v4: per parcel a partfield with its boundary (PLN 1), its zones '
-            + '(PLN 11, BufferZone) and its AB line (GGP › GPN type 1).',
+            + '(PLN 11, BufferZone) and its AB line (GGP › GPN type 1). At most 1,000 parcels a pack, and 30 packs '
+            + 'per person per hour across this route and the per-block one.',
         tags: ['Exports'],
         params: TenantParams,
         query: SeuExportQuerySchema,
-        extraResponses: codedErrorResponses({ 400: 'INVALID_BODY: locationId is not a block id.' }),
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_BODY: locationId is not a block id. TERMINAL_EXPORT_TOO_MANY_PARCELS: more than `max` parcels (`count`); ask for one block.',
+        }),
         success: { status: 200, description: 'The zip.', content: { 'application/zip': z.string().openapi({ format: 'binary' }) } },
     });
     op(registry, {
@@ -81,9 +84,11 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
     const BlockParams = TenantParams.extend({
         locationId: z.string().openapi({ param: { name: 'locationId', in: 'path' } }),
     });
-    for (const [suffix, operationId, summary] of [
-        ['seu', 'downloadBlockSeuExport', 'One block\'s СЕУ upload pack'],
-        ['terminal', 'downloadBlockTerminalExport', 'One block\'s GPS-terminal pack'],
+    for (const [suffix, operationId, summary, refusals] of [
+        ['seu', 'downloadBlockSeuExport', 'One block\'s СЕУ upload pack', {}],
+        ['terminal', 'downloadBlockTerminalExport', 'One block\'s GPS-terminal pack', {
+            400: 'TERMINAL_EXPORT_TOO_MANY_PARCELS: the block has more than `max` parcels (`count`).',
+        }],
     ] as const) {
         op(registry, {
             method: 'get',
@@ -93,6 +98,7 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
             description: `As \`/agro/exports/${suffix}?locationId=\`, with the block in the path for clients that must not put an id in a query (the phone).`,
             tags: ['Exports'],
             params: BlockParams,
+            extraResponses: codedErrorResponses(refusals),
             success: { status: 200, description: 'The zip.', content: { 'application/zip': z.string().openapi({ format: 'binary' }) } },
         });
     }

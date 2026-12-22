@@ -36,6 +36,7 @@ import {
     createTaskDueNotification,
     type TaskDueWindow,
 } from '../notifications/task-due';
+import { loadActiveRecipients } from '../notifications/active-recipients';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { EXCLUDE_DIARY_CONTAINERS } from '@/lib/operations/diary-container';
 
@@ -115,8 +116,6 @@ export async function processTaskDueNotifications(
     const where: any = {
         deletedAt: null,
         assigneeUserId: { not: null },
-        // An erased assignee's tasks stay (farm records); they are not told.
-        assignee: { pseudonymisedAt: null },
         status: { notIn: [...TERMINAL_WORK_ITEM_STATUSES] },
         dueAt: { gte: horizonStart, lt: horizonEnd },
         // A recorded activity must never produce a due-date email. It cannot
@@ -156,10 +155,17 @@ export async function processTaskDueNotifications(
     let created = 0;
     let skippedDuplicate = 0;
 
+    // A task keeps its assignee when that person leaves the farm.
+    const active = await loadActiveRecipients(
+        db,
+        tasks.map((t) => ({ tenantId: t.tenantId, userId: t.assigneeUserId })),
+    );
+
     for (const task of tasks) {
         // The query guarantees these are non-null, but TS still sees
         // them nullable through the `select` projection.
         if (!task.dueAt || !task.assigneeUserId) continue;
+        if (!active.get(task.tenantId, task.assigneeUserId)) continue;
 
         const { status, window } = await createTaskDueNotification(
             db,

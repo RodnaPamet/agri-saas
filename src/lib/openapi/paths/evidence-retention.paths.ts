@@ -179,7 +179,11 @@ export function registerEvidenceRetentionPaths(registry: OpenAPIRegistry): void 
         extraResponses: codedErrorResponses({
             400: '`retentionDays` outside 1–36500, an unknown `retentionPolicy`, or a '
                 + 'malformed `retentionUntil`.',
-            403: 'Read-only on this farm.',
+            403:
+                '- `EVIDENCE_RETENTION_SHORTEN_NOT_PERMITTED` — the date is past, or earlier than '
+                + 'the one stored, and the caller is not a farm admin. Compared with the date that '
+                + 'would be STORED, so a derived `DAYS_AFTER_UPLOAD` date counts.\n'
+                + '- otherwise, read-only on this farm.',
             404: EVIDENCE_404,
         }),
     });

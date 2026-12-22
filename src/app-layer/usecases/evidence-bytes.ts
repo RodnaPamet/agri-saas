@@ -129,6 +129,12 @@ export async function purgeEvidenceBytes(
     }
 
     if (deletable.length > 0) {
+        // The delete below is a SOFT delete, and the storage quota counts such a
+        // row because its bytes normally outlive it. Here they are gone.
+        await db.fileRecord.updateMany({
+            where: { id: { in: deletable }, tenantId },
+            data: { status: 'DELETED' },
+        });
         const del = await db.fileRecord.deleteMany({
             where: { id: { in: deletable }, tenantId },
         });

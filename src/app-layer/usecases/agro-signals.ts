@@ -31,6 +31,7 @@ import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { logEvent } from '../events/audit';
 import { createAgroSignalNotification } from '../notifications/agro';
 import { renderDiseaseReason, renderFrostReason, renderSprayReason } from '@/lib/agro/reason-label';
+import { findActiveRecipient } from '../notifications/active-recipients';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import {
@@ -122,6 +123,9 @@ export async function evaluateLocationSignals(
         frost: { fired: false, days: [], retracted: 0 },
     };
 
+    /** Who hears about this block. See the owner check in phase 1. */
+    let notifyUserId = ctx.userId;
+
     // ── Phase 1 — load weather, evaluate, claim signals (one tx). ──
     const phase1 = await runInTenantContext(ctx, async (db) => {
         const location = await db.location.findFirst({
@@ -130,22 +134,23 @@ export async function evaluateLocationSignals(
                 id: true,
                 name: true,
                 ownerUserId: true,
-                // The recipient's language, for the notification copy
-                // (#2490). Taken off the existing relation rather than a
-                // second query: this runs inside the claim transaction, and
-                // a read that needs its own connection is #1191's P0.8
-                // deadlock at `PG_POOL_MAX`.
-                owner: { select: { uiLanguage: true, pseudonymisedAt: true } },
             },
         });
         if (!location) return null;
 
-        // Both notifications go to the location's owner, falling back to the
-        // acting user. `resolveRecipientLocale` answers `bg` for an absent
+        // Both notifications go to the location's owner while they are still
+        // an ACTIVE member, falling back to the acting user: a block keeps
+        // naming its owner after they leave the farm. Read on this
+        // transaction, since a second connection inside it is #1191's P0.8
+        // deadlock at `PG_POOL_MAX`. `resolveRecipientLocale` answers `bg` for an absent
         // preference — which is the column default, so the fallback branch
         // (an unowned location, notified to `ctx.userId`) lands on the same
         // language the row would have carried anyway.
-        const recipientLocale = resolveRecipientLocale(location.owner?.uiLanguage);
+        const owner = location.ownerUserId
+            ? await findActiveRecipient(db, ctx.tenantId, location.ownerUserId)
+            : null;
+        if (owner) notifyUserId = owner.id;
+        const recipientLocale = resolveRecipientLocale(owner?.uiLanguage);
 
         const since = new Date(now.getTime() - DISEASE_LOOKBACK_DAYS * 86_400_000);
         const obs = (await db.weatherObservation.findMany({
@@ -326,8 +331,7 @@ export async function evaluateLocationSignals(
         let sprayNotification: { title: string; message: string; pushBody: string; linkUrl: string } | null = null;
         let sprayRecipientUserId: string | null = null;
         if (sprayNew) {
-            // An erased owner is no owner: the field record stays, they are not told.
-            const recipient = (location.owner?.pseudonymisedAt ? null : location.ownerUserId) ?? ctx.userId;
+            const recipient = notifyUserId;
             sprayRecipientUserId = recipient;
             const sprayOut = await createAgroSignalNotification(db, 'SPRAY_WINDOW_WARNING', {
                 tenantId: ctx.tenantId,
@@ -412,8 +416,7 @@ export async function evaluateLocationSignals(
                     where: { tenantId: ctx.tenantId, locationId, kind: 'DISEASE_RISK', signalDate },
                     data: { notified: true },
                 });
-                // An erased owner is no owner: the field record stays, they are not told.
-                const recipient = (phase1.location.owner?.pseudonymisedAt ? null : phase1.location.ownerUserId) ?? ctx.userId;
+                const recipient = notifyUserId;
                 await createAgroSignalNotification(db, 'DISEASE_RISK_RAISED', {
                     tenantId: ctx.tenantId,
                     recipientUserId: recipient,
@@ -467,8 +470,7 @@ export async function evaluateLocationSignals(
                     },
                     data: { notified: true },
                 });
-                // An erased owner is no owner: the field record stays, they are not told.
-                const recipient = (phase1.location.owner?.pseudonymisedAt ? null : phase1.location.ownerUserId) ?? ctx.userId;
+                const recipient = notifyUserId;
                 await createAgroSignalNotification(db, 'FROST_RISK_WARNING', {
                     tenantId: ctx.tenantId,
                     recipientUserId: recipient,

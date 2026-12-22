@@ -51,7 +51,8 @@ const TAGS = ['Knowledge'];
 
 const ARTICLE_404 =
     'No such article on this farm. An id belonging to a DIFFERENT tenant '
-    + 'answers identically, so the base cannot be enumerated one id at a time.';
+    + 'answers identically, so the base cannot be enumerated one id at a time. '
+    + 'So does an unpublished article, for a caller who cannot write articles.';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ description: 'The farm whose knowledge base this is.' }),

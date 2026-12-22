@@ -1006,14 +1006,16 @@ interface MembershipOutcome {
  *
  * The exception is the last-OWNER trigger: ending that membership would raise
  * P0001, abort the transaction and make the erasure a retry for ever. The row
- * stays ACTIVE with its three fields cleared, and names an emptied User row.
+ * stays ACTIVE with its certificate fields and Entra-gate stamp cleared, and names an emptied User row.
  * (A sole owner of a farm with other members is warned and offered a handover
  * before asking to delete; erasure never waits for it.)
  */
 async function clearAndEndMemberships(tx: TxClient, userId: string): Promise<MembershipOutcome> {
     const cleared = await tx.tenantMembership.updateMany({
         where: { userId },
-        data: { applicatorCertNo: null, agronomistName: null, agronomistCertNo: null },
+        // `entraGateDeniedAt` too: a fact about this person's access, and
+        // the only row that keeps it is a sole owner's emptied one.
+        data: { applicatorCertNo: null, agronomistName: null, agronomistCertNo: null, entraGateDeniedAt: null },
     });
     const ended = await tx.$executeRaw`
         UPDATE "TenantMembership" tm

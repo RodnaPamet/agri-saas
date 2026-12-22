@@ -10,7 +10,7 @@ import { fetchPublicUrl } from './safe-fetch';
  * - OpenID Connect Discovery (well-known endpoint)
  * - Authorization URL construction with PKCE
  * - Token exchange (authorization_code → id_token + access_token)
- * - ID token validation and claim extraction
+ * - ID token checks (issuer, audience, expiry, nonce) and claim extraction
  *
  * Uses native fetch — no external OIDC libraries required.
  */
@@ -65,6 +65,7 @@ export async function discoverOidc(config: OidcConfig): Promise<OidcDiscoveryDoc
 
     const cached = discoveryCache.get(discoveryUrl);
     if (cached && cached.expiresAt > Date.now()) {
+        assertConfiguredIssuer(cached.doc, config);
         return cached.doc;
     }
 
@@ -89,6 +90,7 @@ export async function discoverOidc(config: OidcConfig): Promise<OidcDiscoveryDoc
     if (!doc.issuer || !doc.authorization_endpoint || !doc.token_endpoint) {
         throw new Error('OIDC discovery document missing required fields');
     }
+    assertConfiguredIssuer(doc, config);
 
     discoveryCache.set(discoveryUrl, {
         doc,
@@ -96,6 +98,21 @@ export async function discoverOidc(config: OidcConfig): Promise<OidcDiscoveryDoc
     });
 
     return doc;
+}
+
+/**
+ * The document must describe the issuer this farm configured (OpenID Connect
+ * Discovery 1.0 §4.3). Checked on a cache hit too: the cache is keyed by URL,
+ * and two farms may point one `discoveryUrl` at different issuers.
+ *
+ * A trailing slash is the one tolerated difference, because `discoverOidc`
+ * itself strips it to build the URL.
+ */
+function assertConfiguredIssuer(doc: OidcDiscoveryDocument, config: OidcConfig): void {
+    const bare = (v: string) => v.replace(/\/$/, '');
+    if (bare(doc.issuer) !== bare(config.issuer)) {
+        throw new Error('OIDC discovery document names a different issuer');
+    }
 }
 
 // ─── PKCE ────────────────────────────────────────────────────────────
@@ -197,31 +214,77 @@ export async function exchangeCodeForTokens(
 // ─── ID Token Claims Extraction ──────────────────────────────────────
 
 /**
- * Extract claims from an ID token (JWT).
- *
- * Note: This performs base64 decoding only — full signature validation
- * should be done with the IdP's JWKS in production. For enterprise SSO
- * behind TLS with PKCE, the token exchange itself provides sufficient
- * authenticity (the token came directly from the token endpoint over HTTPS).
+ * Extract the profile claims from an ID token (JWT). Decoding only: the caller
+ * establishes that the token is for this sign-in with {@link verifyIdToken}.
  */
 export function extractIdTokenClaims(idToken: string): OidcUserClaims {
-    const parts = idToken.split('.');
-    if (parts.length !== 3) {
-        throw new Error('Invalid ID token format');
-    }
-
-    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-
     const ClaimsSchema = z.object({
         sub: z.string().min(1),
         email: z.string().email().optional(),
-        email_verified: z.boolean().optional(),
+        // Some providers send the string form. Anything else is not a yes.
+        email_verified: z.preprocess(
+            (v) => (v === undefined ? undefined : v === true || v === 'true'),
+            z.boolean().optional(),
+        ),
         name: z.string().optional(),
         given_name: z.string().optional(),
         family_name: z.string().optional(),
     });
 
-    return ClaimsSchema.parse(payload);
+    return ClaimsSchema.parse(decodeIdTokenPayload(idToken));
+}
+
+function decodeIdTokenPayload(idToken: string): unknown {
+    const parts = idToken.split('.');
+    if (parts.length !== 3) {
+        throw new Error('Invalid ID token format');
+    }
+    return JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+}
+
+/** Clock difference allowed between this server and the provider's. */
+const ID_TOKEN_CLOCK_SKEW_SECONDS = 60;
+
+/**
+ * Was this ID token issued BY the configured provider, FOR this client, for
+ * THIS sign-in, and is it still valid? Throws otherwise.
+ *
+ * OpenID Connect Core 3.1.3.7 lets a client skip the signature when the token
+ * arrives straight from the token endpoint over TLS, which is the only way one
+ * arrives here. It does not let it skip any of the checks below.
+ */
+export function verifyIdToken(
+    idToken: string,
+    expected: { issuer: string; clientId: string; nonce: string },
+    nowSeconds = Math.floor(Date.now() / 1000),
+): void {
+    const payload = z.object({
+        iss: z.string(),
+        aud: z.union([z.string(), z.array(z.string()).min(1)]),
+        azp: z.string().optional(),
+        exp: z.number(),
+    }).parse(decodeIdTokenPayload(idToken));
+
+    if (payload.iss !== expected.issuer) {
+        throw new Error('ID token was issued by a different issuer');
+    }
+    const audience = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    if (!audience.includes(expected.clientId)) {
+        throw new Error('ID token was issued for a different client');
+    }
+    // With several audiences the token must say which of them asked for it.
+    if (audience.length > 1 && !payload.azp) {
+        throw new Error('ID token names several audiences and no authorized party');
+    }
+    if (payload.azp && payload.azp !== expected.clientId) {
+        throw new Error('ID token was authorized for a different client');
+    }
+    if (payload.exp + ID_TOKEN_CLOCK_SKEW_SECONDS <= nowSeconds) {
+        throw new Error('ID token has expired');
+    }
+    if (!validateIdTokenNonce(idToken, expected.nonce)) {
+        throw new Error('ID token nonce does not match this sign-in');
+    }
 }
 
 /**

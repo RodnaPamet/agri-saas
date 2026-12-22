@@ -42,16 +42,20 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { logger } from '@/lib/observability/logger';
 import { TERMINAL_WORK_ITEM_STATUSES } from '../domain/work-item-status';
 import { MS_PER_DAY, daysUntilDue, startOfUtcDay } from '../notifications/task-due';
+import { loadActiveRecipients } from '../notifications/active-recipients';
 import { publishFreshNotifications } from '../notifications/publish-fresh';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { EXCLUDE_DIARY_CONTAINERS } from '@/lib/operations/diary-container';
 import { dayKeyInTz } from '@/lib/calendar-day-key';
 import { enqueue } from './queue';
+import { RELATED_READ_CAP, scanPerFarm, warnIfReadCapped } from './per-farm-scan';
 
 /** ЕПОРД's window, in whole Sofia days before the spraying. */
 export const EPORD_WINDOW = { from: 3, to: 15 } as const;
 export const EPORD_TZ = 'Europe/Sofia';
+/** Sprayings read per FARM per run, so one farm cannot use up the others'. */
+const FARM_SCAN_CAP = 500;
 /** The library's «Пръскане» is typed PEST_CONTROL (#3656). */
 const SPRAYING_FARM_TASK_TYPE = 'PEST_CONTROL';
 
@@ -110,24 +114,33 @@ export async function processEpordReminders(
     };
     if (tenantId) where.tenantId = tenantId;
 
-    const tasks = await db.task.findMany({
-        where,
-        select: {
-            id: true,
-            tenantId: true,
-            title: true,
-            key: true,
-            dueAt: true,
-            assigneeUserId: true,
-            // The assignee's language and switch on the query that already
-            // runs — `task-due`'s reason: a separate read of the tenantless
-            // `User` table cannot carry the `if (tenantId)` gate
-            // `job-scope-audit` requires of every job read.
-            assignee: { select: { uiLanguage: true, epordReminderEnabled: true, pseudonymisedAt: true } },
-            tenant: { select: { slug: true } },
+    const tasks = await scanPerFarm({
+        job: 'epord-reminder',
+        tenantId,
+        cap: FARM_SCAN_CAP,
+        listFarms: async () => {
+            const farms = await db.task.groupBy({ by: ['tenantId'], where });
+            return farms;
         },
-        orderBy: { dueAt: 'asc' },
-        take: 2000,
+        readFarm: (farmId, take) => db.task.findMany({
+            where: { ...where, tenantId: farmId },
+            select: {
+                id: true,
+                tenantId: true,
+                title: true,
+                key: true,
+                dueAt: true,
+                assigneeUserId: true,
+                // The assignee's language and switch on the query that already
+                // runs — `task-due`'s reason: a separate read of the tenantless
+                // `User` table cannot carry the `if (tenantId)` gate
+                // `job-scope-audit` requires of every job read.
+                assignee: { select: { uiLanguage: true, epordReminderEnabled: true } },
+                tenant: { select: { slug: true } },
+            },
+            orderBy: { dueAt: 'asc' },
+            take,
+        }),
     });
 
     const due = tasks.filter((t) => {
@@ -156,20 +169,33 @@ export async function processEpordReminders(
     const notices = await db.epordNotice.findMany({
         where: noticeWhere,
         select: { tenantId: true, startAt: true },
-        take: 5000,
+        take: RELATED_READ_CAP,
     });
+    warnIfReadCapped('epord-reminder', 'notices', notices.length);
     const noticed = new Set(notices.map((n) => `${n.tenantId}:${dayKeyInTz(n.startAt, EPORD_TZ)}`));
 
     // Each farm's OWNER/ADMIN members, with their language and their switch.
-    // An erased account's sole-owner membership stays ACTIVE (last-OWNER
-    // trigger); it is never a recipient.
-    const memberWhere: Prisma.TenantMembershipWhereInput = { tenantId: { in: tenantIds }, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] }, user: { pseudonymisedAt: null } };
+    const memberWhere: Prisma.TenantMembershipWhereInput = {
+        tenantId: { in: tenantIds },
+        status: 'ACTIVE',
+        role: { in: ['OWNER', 'ADMIN'] },
+        // An erased sole owner keeps an ACTIVE membership.
+        user: { pseudonymisedAt: null },
+    };
     if (tenantId) memberWhere.tenantId = tenantId;
     const admins = await db.tenantMembership.findMany({
         where: memberWhere,
         select: { tenantId: true, userId: true, user: { select: { uiLanguage: true, epordReminderEnabled: true } } },
-        take: 5000,
+        take: RELATED_READ_CAP,
     });
+    warnIfReadCapped('epord-reminder', 'recipients', admins.length);
+
+    // A task keeps its assignee when that person leaves the farm; only an
+    // ACTIVE member is still told about its work.
+    const activeAssignees = await loadActiveRecipients(
+        db,
+        due.map((t) => ({ tenantId: t.tenantId, userId: t.assigneeUserId })),
+    );
 
     type Person = { uiLanguage: string | null; epordReminderEnabled: boolean };
     const person = new Map<string, Person>();
@@ -186,9 +212,9 @@ export async function processEpordReminders(
         const recipients = new Set<string>(
             admins.filter((a) => a.tenantId === task.tenantId).map((a) => a.userId),
         );
-        // An erased assignee is never told (their row stays as the task's
-        // assignee for the farm's record).
-        if (task.assigneeUserId && !task.assignee?.pseudonymisedAt) recipients.add(task.assigneeUserId);
+        if (task.assigneeUserId && activeAssignees.get(task.tenantId, task.assigneeUserId)) {
+            recipients.add(task.assigneeUserId);
+        }
 
         for (const userId of recipients) {
             const who = person.get(userId);
