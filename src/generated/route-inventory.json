@@ -3006,6 +3006,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/trends/today",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/units",
       "status": "live",
       "documented": true

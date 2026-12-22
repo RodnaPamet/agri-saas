@@ -50,6 +50,8 @@
 import { z } from '@/lib/openapi/zod';
 import {
     TrendPricesQuerySchema,
+    TrendTodayQuerySchema,
+    TrendCommodity,
     TrendNewsQuerySchema,
 } from '@/app-layer/schemas/trends.schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
@@ -303,6 +305,65 @@ export function registerTrendsPaths(registry: OpenAPIRegistry): void {
             status: 200,
             description: 'The series. May be EMPTY for a commodity nothing has quoted yet.',
             schema: TrendPricesResponseSchema,
+        },
+    });
+
+    const PriceTodayRow = z
+        .object({
+            source: z.string().openapi({
+                description:
+                    'Backend source slug (`zarnoborsa`, `mzh`, `ec-agrifood`, `oil-bulletin`, `world-bank`, `manual`, …). Name it; treat an unknown slug as "another source", never as an error.',
+                example: 'mzh',
+            }),
+            sourceUrl: z.string().nullable().openapi({
+                description: 'Where the figure was published, when the series carries one.',
+            }),
+            label: z.string().nullable().openapi({
+                description:
+                    'The series\u2019 own localised label, or null. Diesel carries TWO rows (with and without duties), told apart by this.',
+            }),
+            region: z.string().openapi({ example: 'BG' }),
+            unit: z.string().openapi({
+                description:
+                    'As stored, never converted. A crop row is always `t` (per tonne); an input row carries its series\u2019 own unit.',
+                example: 't',
+            }),
+            currency: z.string().openapi({ example: 'EUR' }),
+            price: z.number().openapi({ example: 188 }),
+            observedOn: z.string().openapi({
+                description: 'yyyy-mm-dd of the observation. ALWAYS show it.',
+                example: '2026-12-16',
+            }),
+            stale: z.boolean().openapi({
+                description:
+                    'Past its source\u2019s freshness window. A stale row is still SHOWN, with its date and a "not current" mark \u2014 never hidden and never labelled as today\u2019s.',
+            }),
+        })
+        .openapi('PriceTodayRow');
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/trends/today',
+        operationId: 'getPricesToday',
+        summary: '\u00ab\u0426\u0435\u043d\u0438 \u0434\u043d\u0435\u0441\u00bb \u2014 the price strip above a channel feed',
+        description:
+            'The newest price for ONE of the nine chartable commodities, for the strip pinned above that commodity\u2019s channel. Derive `commodity` from the channel `key` (`crop:wheat` \u2192 `wheat`, `input:diesel` \u2192 `diesel`); any other channel has no strip, so do not call this. ' +
+            '\n\n**No selection of its own.** A crop row is the ranked benchmark `getMarketReferences` gives the Home price block (ZarnoBorsa, then МЗХ, then EC, freshness first), so the strip falls back to МЗХ while ZarnoBorsa is stale. An input row is the Prices tab\u2019s headline group from `/trends/prices`, so diesel keeps both tax stages. ' +
+            '\n\n**A stale price is returned and must be shown, dated and marked** \u2014 see `stale`. `day` is the farm\u2019s today (Europe/Sofia) by the SERVER\u2019s clock; use it rather than the device clock. `prices` is EMPTY when nothing has quoted the commodity. ' +
+            '\n\nSame gates as `/trends/prices`: tenant-authenticated, and refused with 403 `PAST_DUE_RESTRICTED` for a farm whose market surfaces are restricted. Weak ETag; handle **304**.',
+        tags: ['Trends'],
+        params: TenantParams,
+        query: TrendTodayQuerySchema,
+        success: {
+            status: 200,
+            description: 'The strip. `prices` may be empty.',
+            schema: z
+                .object({
+                    commodity: TrendCommodity,
+                    day: z.string().openapi({ example: '2026-12-22' }),
+                    prices: z.array(PriceTodayRow),
+                })
+                .openapi('PricesToday'),
         },
     });
 

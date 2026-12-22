@@ -1,0 +1,178 @@
+/**
+ * «Цени днес» — `getPricesToday` delegates to the existing price reads and
+ * adds no selection or staleness rule of its own.
+ *
+ * The two reads are mocked; `isMarketReferenceStale` is the REAL one, so the
+ * staleness this asserts is the window the ranking uses.
+ */
+jest.mock('@/app-layer/usecases/trends', () => {
+    const actual = jest.requireActual('@/app-layer/usecases/trends');
+    return {
+        ...actual,
+        getMarketReferences: jest.fn(),
+        getPriceTrends: jest.fn(),
+    };
+});
+
+import { getPricesToday } from '@/app-layer/usecases/prices-today';
+import {
+    getMarketReferences,
+    getPriceTrends,
+    isMarketReferenceStale,
+    type TrendSeries,
+} from '@/app-layer/usecases/trends';
+
+const refs = getMarketReferences as jest.MockedFunction<typeof getMarketReferences>;
+const trends = getPriceTrends as jest.MockedFunction<typeof getPriceTrends>;
+
+// 23:30 UTC on the 21st is already the 22nd in Sofia.
+const NOW = new Date('2026-12-21T23:30:00Z');
+
+function series(over: Partial<TrendSeries>): TrendSeries {
+    return {
+        source: 'oil-bulletin',
+        sourceUrl: null,
+        region: 'BG',
+        stage: null,
+        unit: '1000 l',
+        currency: 'EUR',
+        label: null,
+        lastObservedAt: '2026-12-15',
+        points: [
+            { date: '2026-12-08', price: 1300 },
+            { date: '2026-12-15', price: 1310 },
+        ],
+        ...over,
+    };
+}
+
+beforeEach(() => {
+    refs.mockReset();
+    trends.mockReset();
+});
+
+describe('getPricesToday — crops', () => {
+    it('quotes the ranked benchmark, per tonne, with the farm day from the server clock', async () => {
+        refs.mockResolvedValue(
+            new Map([
+                [
+                    'wheat',
+                    {
+                        commodity: 'wheat',
+                        pricePerTonne: 188,
+                        currency: 'EUR',
+                        observedAt: '2026-12-16',
+                        source: 'mzh',
+                    },
+                ],
+            ]),
+        );
+        const out = await getPricesToday('wheat', 'bg', NOW);
+        expect(refs).toHaveBeenCalledWith(['wheat'], NOW);
+        expect(trends).not.toHaveBeenCalled();
+        expect(out.day).toBe('2026-12-22');
+        expect(out.prices).toEqual([
+            {
+                source: 'mzh',
+                sourceUrl: null,
+                label: null,
+                region: 'BG',
+                unit: 't',
+                currency: 'EUR',
+                price: 188,
+                observedOn: '2026-12-16',
+                stale: false,
+            },
+        ]);
+    });
+
+    it('returns a stale benchmark DATED and MARKED, never dropped', async () => {
+        refs.mockResolvedValue(
+            new Map([
+                [
+                    'maize',
+                    {
+                        commodity: 'maize',
+                        pricePerTonne: 170,
+                        currency: 'EUR',
+                        observedAt: '2026-12-01',
+                        source: 'zarnoborsa',
+                    },
+                ],
+            ]),
+        );
+        const out = await getPricesToday('maize', 'bg', NOW);
+        expect(out.prices).toHaveLength(1);
+        expect(out.prices[0]).toMatchObject({ observedOn: '2026-12-01', stale: true, price: 170 });
+    });
+
+    it('answers an empty list when nothing quotes the crop', async () => {
+        refs.mockResolvedValue(new Map());
+        const out = await getPricesToday('sunflower', 'bg', NOW);
+        expect(out).toEqual({ commodity: 'sunflower', day: '2026-12-22', prices: [] });
+    });
+});
+
+describe('getPricesToday — inputs', () => {
+    it("keeps both of diesel's tax stages and dates each line", async () => {
+        trends.mockResolvedValue({
+            commodity: 'diesel',
+            range: '1y',
+            generatedAt: NOW.toISOString(),
+            series: [
+                series({ label: 'with duties' }),
+                series({ label: 'without duties', points: [{ date: '2026-12-15', price: 700 }] }),
+            ],
+        });
+        const out = await getPricesToday('diesel', 'bg', NOW);
+        expect(trends).toHaveBeenCalledWith('diesel', '1y', 'bg');
+        expect(refs).not.toHaveBeenCalled();
+        expect(out.prices.map((p) => [p.label, p.price, p.observedOn, p.stale])).toEqual([
+            ['with duties', 1310, '2026-12-15', false],
+            ['without duties', 700, '2026-12-15', false],
+        ]);
+    });
+
+    it('marks a series past its own source window as stale and still returns it', async () => {
+        trends.mockResolvedValue({
+            commodity: 'urea',
+            range: '1y',
+            generatedAt: NOW.toISOString(),
+            series: [
+                series({
+                    source: 'world-bank',
+                    region: 'GLOBAL',
+                    unit: 't',
+                    currency: 'USD',
+                    lastObservedAt: '2026-08-01',
+                    points: [{ date: '2026-08-01', price: 400 }],
+                }),
+            ],
+        });
+        const out = await getPricesToday('urea', 'bg', NOW);
+        expect(out.prices).toEqual([
+            expect.objectContaining({ source: 'world-bank', price: 400, stale: true }),
+        ]);
+    });
+
+    it('answers an empty list when the payload has no series', async () => {
+        trends.mockResolvedValue({
+            commodity: 'map',
+            range: '1y',
+            generatedAt: NOW.toISOString(),
+            series: [],
+        });
+        expect((await getPricesToday('map', 'bg', NOW)).prices).toEqual([]);
+    });
+});
+
+describe('isMarketReferenceStale', () => {
+    it('uses each source window, and reads an unparseable date as stale', () => {
+        // ZarnoBorsa: 7 days. МЗХ: 21.
+        expect(isMarketReferenceStale({ source: 'zarnoborsa', observedAt: '2026-12-14' }, NOW)).toBe(true);
+        expect(isMarketReferenceStale({ source: 'zarnoborsa', observedAt: '2026-12-18' }, NOW)).toBe(false);
+        expect(isMarketReferenceStale({ source: 'mzh', observedAt: '2026-12-02' }, NOW)).toBe(false);
+        expect(isMarketReferenceStale({ source: 'mzh', observedAt: '2026-11-20' }, NOW)).toBe(true);
+        expect(isMarketReferenceStale({ source: 'mzh', observedAt: 'not-a-date' }, NOW)).toBe(true);
+    });
+});
