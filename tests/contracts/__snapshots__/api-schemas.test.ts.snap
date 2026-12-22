@@ -29337,6 +29337,24 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
           ],
           "description": "A BUCKETED total across every tenant, never an exact figure, and \`unknown\` when the read failed. Bucketed because this endpoint is anonymous."
         },
+        "aiDeploymentBudget": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "near_limit",
+                "reached",
+                "unknown"
+              ]
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "description": "AI tokens used by every farm together this UTC month, against the deployment ceiling. \`near_limit\` from 80%; at \`reached\` farm AI answers 503 \`AI_DEPLOYMENT_LIMIT_REACHED\`. \`unknown\` is a read that could not run. No figures, because this endpoint is anonymous."
+        },
         "cardHealth": {
           "type": "object",
           "properties": {
@@ -29655,6 +29673,7 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
         "mailCanary",
         "worker",
         "documentStorage",
+        "aiDeploymentBudget",
         "cardHealth",
         "marketFeeds",
         "socialSlo"

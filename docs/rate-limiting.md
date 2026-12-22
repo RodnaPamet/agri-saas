@@ -20,6 +20,8 @@ spray attack does not consume the read budget for legitimate users.
 | **File upload** | `UPLOAD_LIMIT` | 120 per **hour** | every route that stores an uploaded file of the farm's, one scope per route | `userId` |
 | **Evidence archive** | `EVIDENCE_IMPORT_LIMIT` | 5 per **hour** | `POST /t/{slug}/evidence/imports`, scope `evidence-import` | `userId` |
 | **Conversation / channel media** | `SOCIAL_MEDIA_UPLOAD_LIMIT` | 30 per **hour** | the DM photo and channel media routes | `userId` |
+| **Invoice scan** | `INVOICE_SCAN_LIMIT` | 20 per **hour** | `POST /t/{slug}/grain/costs/invoice-scan`, scope `invoice-scan` | `userId` |
+| **МЗХ key points** | `MZH_KEY_POINTS_LIMIT` | 30 per **hour** | `POST /t/{slug}/mzh/documents/{id}/key-points`, scope `mzh-key-points` | `userId` |
 
 ### Why the native handoff legs are Edge-only
 

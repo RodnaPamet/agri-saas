@@ -107,6 +107,8 @@ model AiUsageEvent {
 
   // Layer A (tenantId-leading) + backs the monthly-sum budget aggregate.
   @@index([tenantId, createdAt])
+  // The same sum over every farm (`ai/deployment-usage.ts`).
+  @@index([createdAt])
 }
 
 // ─── Assistant memory (#2671) ──────────────────────────────────────────

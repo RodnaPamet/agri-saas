@@ -1470,8 +1470,15 @@ The codebase has two billing modes, decided by a single env var:
     `src/lib/billing/entitlements.ts`. **`ai_tokens` is the exception**:
     it is a monthly SUM, not a row count, so it is enforced at the
     MODEL-CALL boundary instead — `assertAiBudget(ctx)` in
-    `src/app-layer/ai/budget.ts`, called unconditionally by
-    `completeWithRouting` in `src/app-layer/ai/routing.ts`. It reads the
+    `src/app-layer/ai/budget.ts`, reached through `withAiBudget`
+    (`budget-reservation.ts`), which every completion path uses:
+    `completeWithRouting`, invoice scan and photo hint. The wrapper reserves
+    an estimate in Redis for the length of the call, so calls started together
+    count each other (`AI_BUDGET_IN_USE`, 409; a lost reservation expires in 5
+    minutes; no Redis means the ledger check alone). The same gate also holds
+    ALL farms together to `AI_DEPLOYMENT_TOKENS_MONTHLY` (default 50M,
+    `AI_DEPLOYMENT_LIMIT_REACHED`, 503, watched as
+    `capabilities.aiDeploymentBudget`). It reads the
     SAME `PLAN_LIMITS` row via `getLimit` + `getAiTokensUsedThisMonth`
     (never a second limits table), but throws
     `codedForbidden('AI_BUDGET_EXCEEDED', …, { plan, limit, used })` — NOT
@@ -4096,7 +4103,7 @@ answers off for a null user.
 `POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from
 ONE crop photo; `GET` answers `{ available }`. Behind `ai.photo-hint` (default
 OFF), `knowledge.view`, `PHOTO_HINT_LIMIT` (10/hour per caller) and the farm's AI
-budget — `assertAiBudget`, which already carries OD11, so an unverified farm gets
+budget — `withAiBudget`, whose gate already carries OD11, so an unverified farm gets
 `AI_BUDGET_REQUIRES_VERIFIED_FARM` before any scan or model call. Entry point: the
 journal list header. Note: `docs/implementation-notes/2026-12-20-p10-8-ai-photo-hint.md`.
 

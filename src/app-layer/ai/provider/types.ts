@@ -218,7 +218,13 @@ export interface AiUsage {
      */
     promptTokens: number;
     completionTokens: number;
-    /** `promptTokens + completionTokens`, and so also full-rate only. */
+    /**
+     * `promptTokens + completionTokens`, and so also full-rate only. This is
+     * the figure the monthly budget sums, and cached prompt tokens are left out
+     * of it on purpose: they are the assistant's own fixed prefix, the same for
+     * every farm, and the budget's size was derived without them. What they
+     * cost is in `costMicros`.
+     */
     totalTokens: number;
     /**
      * Prompt tokens served FROM the cache, billed at ~0.1× (#2669).

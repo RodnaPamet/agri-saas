@@ -24,7 +24,7 @@ const code = (f: string) => blankNonCode(fs.readFileSync(f, 'utf-8'));
 
 /** Presets that budget an upload. A new one is a line here, on purpose. */
 const BUDGET =
-    /config:\s*(UPLOAD_LIMIT|EVIDENCE_IMPORT_LIMIT|SOCIAL_MEDIA_UPLOAD_LIMIT|PHOTO_HINT_LIMIT)\b/;
+    /config:\s*(UPLOAD_LIMIT|EVIDENCE_IMPORT_LIMIT|SOCIAL_MEDIA_UPLOAD_LIMIT|PHOTO_HINT_LIMIT|INVOICE_SCAN_LIMIT)\b/;
 const REPOSITORY = 'src/app-layer/repositories/FileRepository.ts';
 const MINTS = /FileRepository\.createPending\s*\(/;
 const RAW_CREATE = /\bfileRecord\.create(?:Many)?\s*\(/;

@@ -272,6 +272,7 @@ export const env = createEnv({
          * Unset is a bound, never unlimited.
          */
         MAX_FARMS_PER_PERSON: z.coerce.number().int().positive().optional(),
+        /**
          * Per-tenant byte ceiling over ALL stored files, documents included.
          * Optional with no default for the reason above; the default (5 GiB)
          * lives in `src/lib/upload/storage-quota.ts`.
@@ -643,6 +644,13 @@ export const env = createEnv({
         //                               Ignored in SaaS mode, where the plan
         //                               ladder decides.
         AI_MONTHLY_TOKEN_CAP: z.coerce.number().int().positive().optional(),
+        //   AI_DEPLOYMENT_TOKENS_MONTHLY — ceiling on what ALL farms use
+        //                               together in a UTC month. Unset means
+        //                               50,000,000. A string, like
+        //                               PLATFORM_AI_TOKENS_MONTHLY: a typo
+        //                               falls back to the default and is
+        //                               logged instead of refusing to boot.
+        AI_DEPLOYMENT_TOKENS_MONTHLY: z.string().optional(),
         // ── Dhenu2 A/B eval hook (feat/ai-guardrails, OPTIONAL) ──
         // When set to a base URL + model (`<baseURL>|<model>`), the offline
         // eval harness runs the agronomy suites a SECOND time against this
@@ -1042,6 +1050,7 @@ export const env = createEnv({
         AI_EMBED_CACHE_TTL_SECONDS: process.env.AI_EMBED_CACHE_TTL_SECONDS,
         AI_RATE_LIMIT_PER_MIN: process.env.AI_RATE_LIMIT_PER_MIN,
         AI_MONTHLY_TOKEN_CAP: process.env.AI_MONTHLY_TOKEN_CAP,
+        AI_DEPLOYMENT_TOKENS_MONTHLY: process.env.AI_DEPLOYMENT_TOKENS_MONTHLY,
         AI_EVAL_AB_BACKEND: process.env.AI_EVAL_AB_BACKEND,
         AGRO_DATASTREAMS_ENABLED: process.env.AGRO_DATASTREAMS_ENABLED,
         GEE_PROJECT_ID: process.env.GEE_PROJECT_ID,
