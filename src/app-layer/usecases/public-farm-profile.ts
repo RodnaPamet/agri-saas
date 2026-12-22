@@ -345,12 +345,39 @@ export async function withdrawPagesWithoutAccountableOwnerOnTx(
         // A person owns a handful of farms; bounded like any other read.
         take: 100,
     });
-    if (owned.length === 0) return;
-    const tenantIds = owned.map((m) => m.tenantId);
+    const orphaned = await farmsLeftWithoutAccountableOwnerOnTx(
+        tx,
+        userId,
+        owned.map((m) => m.tenantId),
+    );
+    for (const tenantId of orphaned) {
+        // guardrail-allow: n+1 — bounded by the farms ONE person owns, and
+        // each is a write that must land in this transaction.
+        await withdrawFarmPublicationOnTx(tx, tenantId, { unpublish: true });
+    }
+}
+
+/**
+ * Of the farms `userId` owns (`ownedTenantIds`), the ones with NO OTHER
+ * ACTIVE owner who can still answer for the page — THE rule for "nobody is
+ * accountable for this farm's page", in one place for every caller: a
+ * suspension, a deletion request and the erasure itself. A second spelling is
+ * how one of them comes to keep a page up that another takes down.
+ *
+ * The owned list is passed in rather than read here because the erasure ends
+ * the person's memberships before it asks, so only its own snapshot still
+ * says which farms they owned.
+ */
+export async function farmsLeftWithoutAccountableOwnerOnTx(
+    tx: PrismaTx,
+    userId: string,
+    ownedTenantIds: readonly string[],
+): Promise<string[]> {
+    if (ownedTenantIds.length === 0) return [];
     // ONE read for the co-owners of every farm, not one per farm (D1).
     const others = await tx.tenantMembership.findMany({
         where: {
-            tenantId: { in: tenantIds },
+            tenantId: { in: [...ownedTenantIds] },
             role: 'OWNER',
             status: 'ACTIVE',
             userId: { not: userId },
@@ -365,12 +392,7 @@ export async function withdrawPagesWithoutAccountableOwnerOnTx(
         take: 1000,
     });
     const covered = new Set(others.map((o) => o.tenantId));
-    for (const tenantId of tenantIds) {
-        if (covered.has(tenantId)) continue;
-        // guardrail-allow: n+1 — bounded by the farms ONE person owns, and
-        // each is a write that must land in this transaction.
-        await withdrawFarmPublicationOnTx(tx, tenantId, { unpublish: true });
-    }
+    return ownedTenantIds.filter((t) => !covered.has(t));
 }
 
 /**
