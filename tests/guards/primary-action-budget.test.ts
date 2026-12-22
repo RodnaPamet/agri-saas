@@ -52,11 +52,6 @@ const EXEMPT_FILE_PATTERNS: RegExp[] = [
  * as a separate visual zone.
  */
 const PRIMARY_BUDGET: Record<string, number> = {
-    // Sole-owner handover (owner decision 2026-12-22) — two REGIONS, never
-    // shown together: a pending deletion's «Отмени изтриването», and each
-    // farm's «Предай собствеността» in the flow that starts one. A pending
-    // deletion has no flow to start.
-    "src/app/account/security/DeleteAccountSection.tsx": 2,
     // #3664 map markers — two REGIONS, never open together: the marker's
     // sheet («Запази» for an edited note) and the new-marker form («Запази»
     // for the new marker). Opening a marker and holding the map are separate

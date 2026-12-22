@@ -246,7 +246,7 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
 
         // The caller's ownership, read under the lock.
         const mine = await tx.tenantMembership.findFirst({
-            where: { id: mineRow!.id, role: 'OWNER', status: 'ACTIVE' },
+            where: { id: mineRow!.id, userId: ctx.userId, role: 'OWNER', status: 'ACTIVE' },
             select: { id: true, tenant: { select: { name: true } } },
         });
         if (!mine) farmNotOwned();
@@ -322,7 +322,16 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
         toUserId: input.newOwnerUserId,
     });
 
-    await tellNewOwner(ctx.userId, done.farmName, done.candidate.user.email, done.candidate.user.uiLanguage);
+    // Bounded: the handover has committed, and the person waiting for this
+    // answer must not wait on a slow mailer. Past the bound the mail goes on
+    // in the background and its failure is still logged.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+        tellNewOwner(ctx.userId, done.farmName, done.candidate.user.email, done.candidate.user.uiLanguage),
+        new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, NEW_OWNER_MAIL_WAIT_MS);
+        }),
+    ]).finally(() => clearTimeout(timer));
 
     return {
         tenantSlug: input.tenantSlug,
@@ -330,6 +339,9 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
         previousOwnerRole: 'ADMIN',
     };
 }
+
+/** How long a handover's answer waits for the new owner's email. */
+export const NEW_OWNER_MAIL_WAIT_MS = 3_000;
 
 /**
  * The new owner's email, in their own language. Best-effort: the handover has

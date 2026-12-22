@@ -23,7 +23,11 @@ jest.mock('@/lib/mailer', () => ({
 
 import { sendEmail } from '@/lib/mailer';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
-import { handOverFarm, listFarmsLeftWithoutOwner } from '@/app-layer/usecases/sole-owner-handover';
+import {
+    handOverFarm,
+    listFarmsLeftWithoutOwner,
+    NEW_OWNER_MAIL_WAIT_MS,
+} from '@/app-layer/usecases/sole-owner-handover';
 import { getAccountDeletionState, requestAccountDeletion } from '@/app-layer/usecases/account-erasure';
 import { resolveTenantContext } from '@/lib/tenant-context';
 
@@ -252,6 +256,24 @@ describeFn('sole-owner handover before account deletion', () => {
         });
         expect(role?.role).toBe('OWNER');
     });
+
+    it('a mailer that never answers does not hold the answer past the bound', async () => {
+        const f = await farm();
+        const next = await member(f.tenantId, 'EDITOR');
+        sendEmailMock.mockImplementationOnce(() => new Promise<void>(() => undefined));
+
+        const started = Date.now();
+        await handOverFarm(ctx(f.ownerId), { tenantSlug: f.slug, newOwnerUserId: next.id });
+        const waited = Date.now() - started;
+
+        expect(waited).toBeGreaterThanOrEqual(NEW_OWNER_MAIL_WAIT_MS - 50);
+        expect(waited).toBeLessThan(NEW_OWNER_MAIL_WAIT_MS + 2_000);
+        const role = await prisma.tenantMembership.findFirst({
+            where: { tenantId: f.tenantId, userId: next.id },
+            select: { role: true },
+        });
+        expect(role?.role).toBe('OWNER');
+    }, 15_000);
 
     it.each([
         ['suspended', { suspended: true }],

@@ -46,7 +46,9 @@ export function DeletionRequestedNotice({
     const date = parseErasesAt(erasesAt);
     return (
         <InlineNotice variant="info" className="mb-4" icon={null}>
-            {date ? t('deletionRequested', { date: formatDate(date) }) : t('deletionRequestedNoDate')}
+            {date
+                ? t('deletionRequested', { date: formatDate(date) })
+                : t('deletionRequestedNoDate', { graceDays: DELETION_GRACE_DAYS })}
         </InlineNotice>
     );
 }

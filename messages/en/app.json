@@ -6039,11 +6039,14 @@
                     },
                     "farms": {
                         "loading": "Checking your farms…",
+                        "handoverUnknown": "We do not know whether “{farm}” was handed over — checking.",
+                        "handoverUnknownStill": "We could not check whether “{farm}” was handed over. Check again before you try again.",
+                        "checkAgain": "Check again",
                         "handoverFailed": "Ownership was not handed over. Try again or choose someone else.",
                         "confirmBody": "The change takes effect at once. If you later cancel the deletion of your account, it will not be undone.",
                         "confirmTitle": "Make {name} the owner of “{farm}”?",
                         "title": "Farms that will be left without an owner",
-                        "explanation": "After the deletion the farm will have no owner. Administrators keep their rights and can invite people and change roles, but nobody will be able to appoint a new owner. The farm, its records and its public page stay.",
+                        "explanation": "After the deletion the farm will have no owner. Administrators keep their rights and can invite people and change roles, but nobody will be able to appoint a new owner. The farm and its records stay, but its public page will be taken down.",
                         "row": "“{farm}” — other people on the farm: {count}",
                         "picker": "New owner",
                         "handOver": "Hand over ownership",
@@ -7514,7 +7517,7 @@
     },
     "suspended": {
         "erasure": {
-            "pending": "Your account is scheduled for deletion on {date}. You can cancel the request even while access is suspended.",
+            "pending": "Your account will be deleted on {date}. You can cancel even while access is suspended.",
             "cancel": "Cancel deletion",
             "cancelled": "The deletion is cancelled. Access to the account stays suspended.",
             "failed": "The deletion was not cancelled. Please try again."
