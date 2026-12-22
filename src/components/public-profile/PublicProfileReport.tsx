@@ -4,6 +4,10 @@ import { useId, useState, type FormEvent } from 'react';
 
 import { buttonVariants } from '@/components/ui/button-variants';
 import { cn } from '@/lib/cn';
+import {
+    PROFILE_REPORT_REASONS,
+    type ProfileReportReason,
+} from '@/lib/public-profile/report-reasons';
 
 /**
  * «Сигнализирай» on the public farm page — owner ruling 2026-12-21.
@@ -30,18 +34,6 @@ import { cn } from '@/lib/cn';
  * moderator will find.
  */
 
-/** The categories that make sense for a PAGE. `MISLEADING_LISTING` is a
- *  listing's case and is left out; every value is in `REPORT_REASON_CODES`. */
-export const PROFILE_REPORT_REASONS = [
-    'ILLEGAL_CONTENT',
-    'SCAM_OR_FRAUD',
-    'SPAM',
-    'HARASSMENT_OR_HATE',
-    'INTELLECTUAL_PROPERTY',
-    'PERSONAL_DATA',
-    'OTHER',
-] as const;
-export type ProfileReportReason = (typeof PROFILE_REPORT_REASONS)[number];
 
 export interface PublicProfileReportLabels {
     trigger: string;

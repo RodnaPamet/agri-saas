@@ -7,10 +7,8 @@ import { getTranslations } from 'next-intl/server';
 import { readPublicFarmProfile } from '@/app-layer/usecases/public-farm-profile';
 import { PublicFarmBody } from '@/components/public-profile/public-farm-body';
 import { ShareKitPanel } from '@/components/share/ShareKitPanel';
-import {
-    PROFILE_REPORT_REASONS,
-    PublicProfileReport,
-} from '@/components/public-profile/PublicProfileReport';
+import { PublicProfileReport } from '@/components/public-profile/PublicProfileReport';
+import { PROFILE_REPORT_REASONS } from '@/lib/public-profile/report-reasons';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 import { shareKit } from '@/lib/public-profile/share-links';
 
