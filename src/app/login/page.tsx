@@ -372,9 +372,11 @@ function LoginForm() {
                                 Production's Entra app admits ONE directory
                                 (#2140), so most farmers who tapped it failed.
                                 The provider stays registered in `src/auth.ts`
-                                — Entra provider rows, group mappings and role
-                                sync keep working for whoever reaches it — but
-                                the web no longer offers it. */}
+                                and the Entra provider rows and group mappings
+                                are kept, but nothing STARTS a Microsoft
+                                sign-in while this is hidden: the native
+                                handoff redirects here, and this page no longer
+                                offers it. Reverting the change brings it back. */}
                             {/* Apple (#1673). Rendered only when the provider
                                 is registered — see `appleAvailable` above.
 
