@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 
 import { openNoticeEvidence } from '@/app-layer/usecases/moderation-evidence';
 import { jsonResponse } from '@/lib/api-response';
-import { assertPlatformSupport } from '@/lib/auth/platform-support';
+import { assertModerationConsolePerson } from '@/lib/auth/moderation-console-gate';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { requirePermission } from '@/lib/security/permission-middleware';
 
@@ -24,7 +24,7 @@ export const GET = withApiErrorHandling(
     requirePermission<{ tenantSlug: string; noticeId: string }>(
         'admin.manage',
         async (_req: NextRequest, { params }, ctx) => {
-            assertPlatformSupport(ctx);
+            assertModerationConsolePerson(ctx);
             const evidence = await openNoticeEvidence({
                 noticeId: params.noticeId,
                 actor: { kind: 'user', userId: ctx.userId },

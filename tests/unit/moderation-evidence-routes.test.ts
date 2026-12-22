@@ -107,7 +107,7 @@ describe('session door — /api/t/{slug}/admin/moderation/notices/{noticeId}/sna
     const permissionKeys: string[] = [];
     const assertPlatformSupport = jest.fn();
 
-    function loadRoute(): { GET: Handler } {
+    function loadRoute(extraCtx: Record<string, unknown> = {}): { GET: Handler } {
         jest.resetModules();
         jest.doMock('@/lib/security/permission-middleware', () => ({
             requirePermission:
@@ -117,7 +117,7 @@ describe('session door — /api/t/{slug}/admin/moderation/notices/{noticeId}/sna
                     const params = await routeArgs.params;
                     return (handler as (r: unknown, a: unknown, c: unknown) => Promise<unknown>)(
                         req, { ...routeArgs, params },
-                        { userId: 'u-moderator', tenantId: 't-platform', tenantSlug: 'platform' },
+                        { userId: 'u-moderator', tenantId: 't-platform', tenantSlug: 'platform', ...extraCtx },
                     );
                 },
         }));
@@ -162,6 +162,19 @@ describe('session door — /api/t/{slug}/admin/moderation/notices/{noticeId}/sna
         });
         const res = await GET(makeReq(path), args);
         expect(res.status).toBe(404);
+        expect(openSpy).not.toHaveBeenCalled();
+    });
+
+    it('refuses a farm API key with 403 before anything is read or recorded', async () => {
+        // An `iflk_` key on the platform farm with `*` resolves to
+        // `admin.manage`, and would otherwise open a private copy as
+        // `user:<the key's creator>`. `openNoticeEvidence` is what reads the
+        // copy AND writes the chain entry, so not calling it is both halves.
+        const { GET } = loadRoute({ apiKeyId: 'ak-1' });
+        const res = await GET(makeReq(path), args);
+        expect(res.status).toBe(403);
+        expect(((await res.json()) as { error: { code: string } }).error.code)
+            .toBe('API_KEY_FAMILY_NOT_ENABLED');
         expect(openSpy).not.toHaveBeenCalled();
     });
 });
