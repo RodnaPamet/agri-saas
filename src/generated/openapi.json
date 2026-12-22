@@ -26218,6 +26218,92 @@
             ],
             "description": "Organisations this person belongs to."
           },
+          "farmMemberships": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "farmName": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "invitedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "deactivatedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "applicatorCertNo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "agronomistCertNo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "agronomistName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "tenantId",
+                    "farmName",
+                    "role",
+                    "status",
+                    "createdAt",
+                    "invitedAt",
+                    "deactivatedAt",
+                    "applicatorCertNo",
+                    "agronomistCertNo",
+                    "agronomistName"
+                  ]
+                }
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+              }
+            },
+            "required": [
+              "rows",
+              "truncated"
+            ],
+            "description": "Farms this person is or was a member of, with the certificate numbers and agronomist they recorded there."
+          },
           "featureCohorts": {
             "type": "object",
             "properties": {
@@ -26274,6 +26360,7 @@
           "insuranceLeads",
           "promotionLeads",
           "organisationMemberships",
+          "farmMemberships",
           "featureCohorts"
         ],
         "description": "Every collection is `{ rows, truncated }` and bounded at 1000. The collections present here are derived from one registry the ERASURE also reads, so a column exported but not erased — or erased but never shown — is not reachable."
@@ -57854,7 +57941,7 @@
       "post": {
         "operationId": "requestAccountDeletion",
         "summary": "Account — ask for your account to be deleted",
-        "description": "Starts a 30-day grace period and FREEZES the account: every live session is revoked immediately. Owner ruling — frozen rather than visible, because a person who asked to be deleted should stop appearing to other farms at once rather than keep showing up in live negotiations for a month. The 30 days protects THEM, from an impulse or a compromised account.\n\nIdempotent, and asking twice does NOT restart the clock — otherwise a person could never actually be deleted. `erasesAt` is returned so a client can state the date rather than recompute it: two places deriving one deadline is two places to get it wrong.\n\n**What happens at the end is pseudonymisation, not deletion, and erasure is INCOMPLETE by design.** The basis is GDPR Art 17(3)(b), legal obligation: the DSA audit trail survives, so a notice this person filed stays linkable to them and the `User` row is kept but emptied — the email becomes a tombstone at an unroutable domain and the name is removed, which also frees the original address for re-registration. Credentials, sessions, social blocks and cohort memberships are DELETED; listings, conversations, messages and enquiries survive with the authorship column overwritten by a random pseudonym, because those rows are also a farm’s or a counterparty’s record. The hash-chained audit logs are untouched: rewriting a row inside one breaks verification for every entry after it.\n\n404 `ACCOUNT_ALREADY_ERASED` when there is nothing left to request.",
+        "description": "Starts a 30-day grace period and FREEZES the account: every live session is revoked immediately. Owner ruling — frozen rather than visible, because a person who asked to be deleted should stop appearing to other farms at once rather than keep showing up in live negotiations for a month. The 30 days protects THEM, from an impulse or a compromised account.\n\nIdempotent, and asking twice does NOT restart the clock — otherwise a person could never actually be deleted. `erasesAt` is returned so a client can state the date rather than recompute it: two places deriving one deadline is two places to get it wrong.\n\n**What happens at the end is pseudonymisation, not deletion, and erasure is INCOMPLETE by design.** The basis is GDPR Art 17(3)(b), legal obligation: the DSA audit trail survives, so a notice this person filed stays linkable to them and the `User` row is kept but emptied — the email becomes a tombstone at an unroutable domain and the name is removed, which also frees the original address for re-registration. Credentials, device push tokens, assistant conversations and memory, in-app notifications, settings, mail queued to the address, social blocks and cohort memberships are DELETED; sessions are ended and kept with their IP address and browser removed; farm memberships are ended, their certificates first copied into the farm’s diary; preferences return to their defaults; listings, conversations, messages and enquiries survive with the authorship column overwritten by a random pseudonym, because those rows are also a farm’s or a counterparty’s record. The hash-chained audit logs are untouched: rewriting a row inside one breaks verification for every entry after it.\n\n404 `ACCOUNT_ALREADY_ERASED` when there is nothing left to request.",
         "tags": [
           "Account"
         ],

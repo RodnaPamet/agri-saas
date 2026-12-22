@@ -62,7 +62,7 @@ import type { Prisma } from '@prisma/client';
 import { PLATFORM_AUDIENCE_TYPES } from '@/app-layer/notifications/audience';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { withdrawFarmPublicationOnTx } from './public-farm-profile';
-import { hashForLookupCandidates } from '@/lib/security/encryption';
+import { hashForLookupCandidates, isEncryptedValue } from '@/lib/security/encryption';
 import { normaliseEmail } from '@/lib/auth/email-verification-code';
 import { resolveOperationType } from '@/app-layer/usecases/field-operation';
 import { lineCertificates } from '@/app-layer/reports/pdf/farm-record-diary';
@@ -74,7 +74,7 @@ import { invalidateDeletionPendingCache } from '@/lib/auth/deletion-pending';
 import { logger } from '@/lib/observability/logger';
 import { PERSONAL_DATA_REGISTRY, TENANT_SCOPED_PERSONAL_DATA } from '@/lib/privacy/personal-data-registry';
 import type { DeletionInitiator } from '@prisma/client';
-import { codedForbidden } from '@/lib/errors/types';
+import { codedForbidden, internal } from '@/lib/errors/types';
 import { getStorageProvider } from '@/lib/storage';
 import { avatarStorageKey } from '@/lib/account/avatar';
 import { GOOGLE_PROVIDER } from '@/app-layer/integrations/providers/google/token';
@@ -236,6 +236,15 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // Still requested, and still past the grace period.
         const cutoff = new Date(Date.now() - DELETION_GRACE_DAYS * DAY_MS);
         if (!existing.deletionRequestedAt || existing.deletionRequestedAt >= cutoff) return false;
+        // The address is the only key for the outbox, invitation and code rows
+        // below. The PII middleware reads an address it cannot decrypt as NULL
+        // (the column is required, so NULL means exactly that), and the field
+        // extension would hand back the ciphertext; either matches none of
+        // those rows, so the erasure would finish with them left behind.
+        // Throwing rolls it back; the sweep records the attempt and retries.
+        if (!existing.email || isEncryptedValue(existing.email)) {
+            throw internal('account-erasure: the stored address could not be decrypted');
+        }
 
         // BEFORE the registry loop, which overwrites the very authorship
         // columns these reads select by.
@@ -488,6 +497,11 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // the same order.
         farmsAudited = await auditErasurePerFarm(tx, userId, perFarm);
 
+        // The two JSON preferences. Raw because a JSON NULL needs
+        // `Prisma.DbNull`, a value import this module avoids.
+        await tx.$executeRaw`
+            UPDATE "User" SET "bottomTabOrder" = NULL, "newsTagPreferences" = NULL
+            WHERE "id" = ${userId}`;
         await tx.user.update({
             where: { id: userId },
             data: {
@@ -502,6 +516,17 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 // records nothing about anyone (screening, 2026-12-22).
                 aiConsentAt: null,
                 aiConsentVersion: null,
+                // The person's preferences, back to their schema defaults: the
+                // privacy notice says preferences are deleted. Nothing after
+                // this point composes text in `uiLanguage`, and an erased
+                // account is sent nothing.
+                uiLanguage: 'bg',
+                channelDigestOptIn: false,
+                channelDigestSentOn: null,
+                epordReminderEnabled: true,
+                navTrialLayout: null,
+                // A fact about the address the tombstone replaces.
+                isPrivateRelay: null,
                 deletionRequestedAt: null,
                 pseudonymisedAt: new Date(),
                 // Any live credential is already gone with `Account` and

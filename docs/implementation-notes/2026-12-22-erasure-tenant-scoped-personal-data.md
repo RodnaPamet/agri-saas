@@ -211,9 +211,10 @@ No migration.
 - **The outbox sender marks with `updateMany`**, so a row erased mid-send is a
   zero count rather than an exception that aborts the batch.
 - **The erasure transaction has an explicit budget**: 60 s, 10 s to acquire.
-- **The export caps assistant turns** (`TURN_LIMIT`) with `turnsTruncated` on
-  each conversation, and splits the usage line: product events go after their
-  own 90 days, AI usage loses the name at erasure.
+- **The export caps assistant turns** per farm, keeping the newest, and says
+  so in the collection's `truncated` (the shape #3766 documented, kept when the
+  two were merged). It also splits the usage line: product events go after
+  their own 90 days, AI usage loses the name at erasure.
 
 ## Third screening (same PR)
 
@@ -254,3 +255,28 @@ No migration.
   consumption (`recordInputApplication` answers `already_applied`); and with
   a fresh treatment handle a withdrawal orphans it into the journal list. The
   decision went to the owner, and the line-level column above replaced it.
+
+## Fourth screening (certificates-on-the-line PR)
+
+- **Farm memberships are exported** (`farmMemberships`): farm name, role,
+  status, dates, both certificate numbers and the agronomist, because erasure
+  clears those fields. `TenantMembership` is `exported` in the tenant-scoped
+  list, and the column guard and the export suite now range over the
+  tenant-scoped exported models as well as the tenantless ones.
+  `OperationParcel.certificatesJson` is not exported: erasure alone writes it,
+  so there is no export afterwards to carry it.
+- **Preferences reset.** `uiLanguage`, `bottomTabOrder`, `newsTagPreferences`,
+  `channelDigestOptIn`, `channelDigestSentOn`, `epordReminderEnabled`,
+  `navTrialLayout` and `isPrivateRelay` return to their schema defaults with the
+  tombstone. Nothing after that point composes text in `uiLanguage`.
+- **An undecryptable address stops the erasure.** The address is the only key
+  for the outbox, invitation and code rows, and a failed decrypt reads back as
+  NULL (the PII middleware) or as ciphertext (the field extension), which
+  matches none of them. The erasure throws instead, so the
+  sweep records the attempt and retries.
+- **A token refresh in flight cannot restore a cleared secret.** The Google and
+  SharePoint refresh write-backs update only a connection still enabled and
+  still holding a secret.
+- **Export wording.** The credentials line no longer says sessions are deleted,
+  and the attachments line names voice notes and says they are removed at
+  erasure.

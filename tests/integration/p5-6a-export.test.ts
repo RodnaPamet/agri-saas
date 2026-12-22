@@ -27,7 +27,7 @@ import { randomUUID } from 'crypto';
 import { RAW_POSITION_RETENTION_DAYS } from '@/lib/machines/fleet-view';
 import { exportPersonalData } from '@/app-layer/usecases/personal-data-export';
 import { encryptField, hashForLookup } from '@/lib/security/encryption';
-import { EXPORTED_MODELS } from '@/lib/privacy/personal-data-registry';
+import { EXPORTED_MODELS, EXPORTED_TENANT_SCOPED_MODELS } from '@/lib/privacy/personal-data-registry';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
 const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -311,6 +311,37 @@ describeFn('P5.6a — the personal-data export (#1597)', () => {
         }
     });
 
+    it('includes the caller\u2019s farm memberships with their certificates, and nobody else\u2019s', async () => {
+        const me = await makeUser('member');
+        const other = await makeUser('member-too');
+        const slug = `t-p56m-${randomUUID()}`;
+        const tenant = await globalPrisma.tenant.create({ data: { name: 'Ферма P56', slug } });
+        try {
+            await globalPrisma.tenantMembership.create({
+                data: {
+                    tenantId: tenant.id, userId: me, role: 'EDITOR',
+                    applicatorCertNo: 'ПРЗ-111', agronomistCertNo: 'АГ-222', agronomistName: 'Иван Агрономов',
+                },
+            });
+            await globalPrisma.tenantMembership.create({
+                data: { tenantId: tenant.id, userId: other, role: 'READER', applicatorCertNo: 'ПРЗ-999' },
+            });
+
+            const out = await exportPersonalData(me);
+
+            expect(out.farmMemberships.rows).toEqual([
+                expect.objectContaining({
+                    tenantId: tenant.id, farmName: 'Ферма P56', role: 'EDITOR', status: 'ACTIVE',
+                    applicatorCertNo: 'ПРЗ-111', agronomistCertNo: 'АГ-222', agronomistName: 'Иван Агрономов',
+                }),
+            ]);
+            expect(JSON.stringify(out)).not.toContain('ПРЗ-999');
+        } finally {
+            await globalPrisma.tenantMembership.deleteMany({ where: { tenantId: tenant.id } });
+            await globalPrisma.tenant.delete({ where: { id: tenant.id } });
+        }
+    });
+
     it('represents every EXPORTED model from the registry', async () => {
         // Completeness against the derived registry rather than against a list
         // here: the guard proves the registry covers the schema, and this
@@ -370,9 +401,12 @@ describeFn('P5.6a — the personal-data export (#1597)', () => {
             AssistantConversation: out.assistantConversations,
             UserInterest: out.followedKeywords,
             UserNotificationPreference: out.notificationPreferences,
+            TenantMembership: out.farmMemberships,
         };
 
-        const unrepresented = EXPORTED_MODELS.filter((m) => !(m in collections));
+        const unrepresented = [...EXPORTED_MODELS, ...EXPORTED_TENANT_SCOPED_MODELS]
+            .filter((m) => !(m in collections));
+        expect(EXPORTED_TENANT_SCOPED_MODELS.length).toBeGreaterThanOrEqual(4);
         expect(unrepresented).toEqual([]);
     });
 
