@@ -7543,7 +7543,7 @@
             "allPrices": "Всички цени",
             "asOf": "към {date}",
             "notCurrent": "не е актуална",
-            "noPrices": "Все още няма цени."
+            "noPrices": "Все още няма цени"
         }
     },
     "referralLeadsConsole": {

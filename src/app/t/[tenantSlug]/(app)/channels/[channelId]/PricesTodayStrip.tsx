@@ -24,6 +24,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 
 import { Badge } from '@/components/ui/badge';
+import { Heading } from '@/components/ui/typography';
 import { sourceLabelKey } from '@/components/trends/trends-helpers';
 import { TREND_CHARTABLE } from '@/app-layer/schemas/trends.schemas';
 import useSWR from 'swr';
@@ -104,7 +105,9 @@ export function PricesTodayStrip({
             className="rounded-lg border border-border-subtle bg-bg-muted px-3 py-2 text-sm"
         >
             <div className="flex items-baseline justify-between gap-tight">
-                <h2 className="font-[560]">{t('title')}</h2>
+                {/* Panel-sized (level 3), but an <h2> in the outline: the
+                  * feed's own title is the page's <h1>. */}
+                <Heading level={3} as="h2">{t('title')}</Heading>
                 <Link
                     href={`/t/${encodeURIComponent(tenantSlug)}/trends`}
                     className="text-xs text-content-muted underline underline-offset-2"

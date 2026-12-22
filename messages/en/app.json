@@ -7543,7 +7543,7 @@
             "allPrices": "All prices",
             "asOf": "as of {date}",
             "notCurrent": "not current",
-            "noPrices": "No prices yet."
+            "noPrices": "No prices yet"
         }
     },
     "referralLeadsConsole": {
