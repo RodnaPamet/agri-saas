@@ -291,9 +291,11 @@ describe('Infrastructure Regression Guards', () => {
             // 46 -> 47 by #3653: `referral-lead-retention`, 03:50 UTC daily —
             // deletes «Покани земеделец» contact requests 180 days after the
             // request, the period the privacy notice states.
-            // 47 -> 48 by #3676: `dsa-record-retention`, 04:40 UTC daily —
+            // 47 -> 48 by #3703: `dsa-recipient-count`, 04:05 UTC daily —
+            // records each closed month's active accounts for DSA Art 24(3).
+            // 48 -> 49 by #3676: `dsa-record-retention`, 04:40 UTC daily —
             // ends DSA trust & safety records six years on (owner, 2026-12-21).
-            expect(SCHEDULED_JOBS).toHaveLength(48);
+            expect(SCHEDULED_JOBS).toHaveLength(49);
         });
 
         test('scheduled job names match expected set', () => {
@@ -339,6 +341,9 @@ describe('Infrastructure Regression Guards', () => {
                 // tombstone honest.
                 'document-drive-copy-sweep',
                 'document-retention-sweep',
+                // #3703 — DSA Art 24(3): each closed month's distinct active
+                // accounts, recorded before the usage events age out.
+                'dsa-recipient-count',
                 // #3676 — DSA trust & safety records end six years on.
                 'dsa-record-retention',
                 // #3654 — daily 07:30 Sofia: the ЕПОРД notice question for

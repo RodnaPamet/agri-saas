@@ -350,6 +350,14 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         name: 'dsa-record-retention',
         pattern: '40 4 * * *',
         description: 'Delete DSA notices, actions and statements of reasons older than six years (#3676)',
+         * DSA Art 24(3) (#3703). Daily rather than on the 1st, so a missed run
+         * costs nothing: the next one records the same month. 04:05 UTC, before
+         * `usage-event-retention` (04:30) — the job only counts months wholly
+         * inside the retention window anyway, so the order is belt and braces.
+         */
+        name: 'dsa-recipient-count',
+        pattern: '5 4 * * *',
+        description: 'Record each closed month\'s distinct active accounts for DSA Art 24(3) (#3703)',
         defaultPayload: {},
     },
     {

@@ -504,6 +504,8 @@ export interface AccountErasureSweepPayload {
 export interface DsaRecordRetentionPayload {
     dryRun?: boolean;
 }
+/** DSA Art 24(3) (#3703): record closed months' active-recipient counts. */
+export type DsaRecipientCountPayload = Record<string, never>;
 
 export interface UsageEventRetentionPayload {
     /** Rows per statement. Defaults to 5000. */
@@ -1156,6 +1158,7 @@ export interface JobPayloadMap {
     'account-erasure-sweep': AccountErasureSweepPayload;
     'usage-event-retention': UsageEventRetentionPayload;
     'dsa-record-retention': DsaRecordRetentionPayload;
+    'dsa-recipient-count': DsaRecipientCountPayload;
     'document-retention-sweep': DocumentRetentionSweepPayload;
     'document-drive-copy-sweep': DocumentDriveCopySweepPayload;
     'notice-triage-alert': NoticeTriageAlertPayload;
@@ -1702,6 +1705,8 @@ export const JOB_DEFAULTS: Record<JobName, {
     // Idempotent: the queue is "older than the window", and each record is
     // deleted in one transaction, so a retry repeats nothing.
     'dsa-record-retention': {
+    // Idempotent (a month with a row is skipped), so a retry is safe.
+    'dsa-recipient-count': {
         attempts: 2,
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: 200,
