@@ -11,7 +11,11 @@ import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
 import { RAW_POSITION_RETENTION_DAYS } from '@/lib/machines/fleet-view';
 import { INSURANCE_LEAD_RETENTION_DAYS } from '@/app-layer/jobs/insurance-lead-retention';
 import { REFERRAL_LEAD_RETENTION_DAYS } from '@/app-layer/jobs/referral-lead-retention';
-import { BACKUP_DUMP_RETENTION_DAYS } from '@/lib/privacy/backup-retention';
+import {
+    BACKUP_DUMP_RETENTION_DAYS,
+    BACKUP_LONGEST_COPY_DAYS,
+    BACKUP_PITR_WINDOW_MAX_DAYS,
+} from '@/lib/privacy/backup-retention';
 
 /**
  * Privacy notice — a PUBLIC route (no tenant, no auth), because the promotions
@@ -102,9 +106,12 @@ export default async function PrivacyPage() {
             body: ['socialDm', 'socialDmOperator', 'socialChannels', 'socialProfile', 'socialReferrals'],
         },
         { key: 'moderation', body: ['moderationNotices', 'moderationDecisions'] },
-        // `{backupDays}` comes from `BACKUP_DUMP_RETENTION_DAYS`, pinned to the
-        // dump bucket's lifecycle. `backupsErasure` is the part a person needs
-        // told: an erasure reaches the copies only when they expire.
+        // Every number comes from `@/lib/privacy/backup-retention`, each pinned
+        // to the configuration that enforces it. `{restoreDays}` is how far
+        // back we can RESTORE; `{backupMaxDays}` is how long a copy can EXIST
+        // (archive window plus its soft-delete) — two different promises.
+        // `backupsErasure` also promises that a restore re-applies deletions,
+        // which `docs/backup-restore.md` makes a required restore step.
         { key: 'backups', body: ['backupsBody', 'backupsErasure'] },
         // AI processing (App Store 5.1.2(i); owner ruling 2026-12-21). Names
         // the provider, what is sent, the no-training term and the way out —
@@ -184,7 +191,12 @@ export default async function PrivacyPage() {
                                 unused parameter, and a per-line conditional
                                 here is how one paragraph ends up rendering a
                                 literal `{graceDays}` after an edit. */}
-                            {t(line, { graceDays: DELETION_GRACE_DAYS, backupDays: BACKUP_DUMP_RETENTION_DAYS })}
+                            {t(line, {
+                                graceDays: DELETION_GRACE_DAYS,
+                                backupDays: BACKUP_DUMP_RETENTION_DAYS,
+                                restoreDays: BACKUP_PITR_WINDOW_MAX_DAYS,
+                                backupMaxDays: BACKUP_LONGEST_COPY_DAYS,
+                            })}
                         </p>
                     ))}
                 </section>

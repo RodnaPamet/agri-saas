@@ -388,6 +388,12 @@ sudo docker run --rm -u postgres \
 The monthly drill performs exactly this restore (to the newest point rather
 than a time), so a passing drill is the rehearsal.
 
+**Before step 2 starts `app`: [re-apply deletions made after the recovery
+point](#re-apply-deletions-made-after-the-recovery-point).** A restore to a
+time is the case that step exists for — and the old cluster is still on
+`agrent-pgdata` because this procedure never restores over it, which is what
+makes the list readable.
+
 ---
 
 ## The restore drill
@@ -630,6 +636,69 @@ serving unreadable columns.
 against a clean Postgres, so the half of this procedure that can be rehearsed
 is rehearsed. Step 0 is not covered by that drill — the drill restores schema
 and rows, which need no key.
+
+**Then, before `app` and `worker` serve anybody: [re-apply deletions made after
+the recovery point](#re-apply-deletions-made-after-the-recovery-point).** In
+step 1's salvage case there is nothing to re-apply — the salvage IS the
+newest state. Every other path restores to an older point.
+
+### Re-apply deletions made after the recovery point
+
+**Required after ANY restore into production, before `app` and `worker` are
+started.** Owner ruling 2026-12-22 (ADR 0002): the privacy notice
+(`privacy.backupsErasure`) promises that if the service is restored from a
+copy, everything deleted after the moment restored to is deleted again before
+the service reopens. `privacy-notice-discloses-social` requires this heading
+to exist.
+
+A restored database does not know about those deletions. It holds the state at
+the recovery point, so an account erased afterwards is back with its name and
+email, a deletion REQUEST made afterwards has vanished (and so has its 30-day
+clock), and a message or post the author retracted afterwards is readable
+again. Nothing reopens until the list below has been worked.
+
+**Where the list comes from: the OLD cluster, and only the old cluster.** There
+is no record of a deletion anywhere outside the database (measured 2026-12-22):
+
+| candidate | why it is not a record |
+|---|---|
+| `PlatformAuditLog`, `AuditLog` | inside the database, so restored to the same point |
+| container logs (`account-erasure.completed` carries the user id) | `json-file`, 10 MB × 3 per container, on the same disk: a few days at best, gone with the disk |
+| the audit stream (Epic C.4) | per-TENANT SIEM delivery, configured by a farm; an erasure is tenantless and is not streamed |
+| Sentry | errors only |
+
+So the list exists only while the cluster being replaced still exists. Both
+procedures above leave it in place (`agrent-pgdata`, never overwritten) — keep
+it that way, and do not delete that volume until this step is done. Against the
+OLD cluster, with `T` the recovery point (for a dump, the dump's timestamp):
+
+```sql
+-- Accounts erased after T: re-run the erasure for each (eraseAccount(userId)).
+SELECT id FROM "User" WHERE "pseudonymisedAt" > :T;
+-- Deletion requests made after T and still pending: re-apply the request with
+-- its ORIGINAL timestamp, so the 30-day clock is not restarted.
+SELECT id, "deletionRequestedAt" FROM "User"
+ WHERE "deletionRequestedAt" > :T AND "pseudonymisedAt" IS NULL;
+-- Requests that existed at T and were CANCELLED after it: clear them, or the
+-- sweep erases a person who asked to stay.
+-- (compare: pending in the RESTORED cluster, NULL in the old one)
+-- Content retracted by its author after T: set deletedAt again (and the body
+-- to '' / attachment columns to NULL, as the delete usecases do).
+SELECT id FROM "DirectMessage" WHERE "deletedAt" > :T;
+SELECT id FROM "ChannelPost"   WHERE "deletedAt" > :T;
+```
+
+Rows the retention sweeps deleted after `T` need nothing by hand: each sweep
+selects by age, so its next run deletes them again. Run each once before
+reopening (`account-erasure-sweep` and the other retention sweeps in `schedules.ts`).
+
+**When the old cluster is gone, so is the list.** That is the disk-loss case.
+With WAL archiving healthy the restore replays to within about 5 minutes of the
+loss, so the gap is the deletions of those minutes. With the archive broken and
+only the dump left it is up to 24 hours, and there is no way to find them. Say
+so in the incident record rather than reopening as if the promise held. Closing
+that gap needs a record of deletions kept outside the database; the proposal
+(opaque user ids and timestamps only) is #3762.
 
 ### The key is stored, and what that does and does not protect
 

@@ -9,7 +9,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readCatalogue } from '../helpers/catalogue';
-import { BACKUP_DUMP_RETENTION_DAYS } from '@/lib/privacy/backup-retention';
+import {
+    BACKUP_DUMP_RETENTION_DAYS,
+    BACKUP_LONGEST_COPY_DAYS,
+    BACKUP_PITR_WINDOW_MAX_DAYS,
+    BACKUP_WAL_SOFT_DELETE_DAYS,
+} from '@/lib/privacy/backup-retention';
 import { PERSONAL_DATA_REGISTRY } from '@/lib/privacy/personal-data-registry';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -76,16 +81,58 @@ describe('the load-bearing facts', () => {
         expect(bg.moderationDecisions).toMatch(/изложение на мотивите/i);
     });
 
-    it('backups: the dump retention is a parameter, and erasure reaching the copies is disclosed', () => {
-        expect(en.backupsBody).toContain('{backupDays}');
-        expect(bg.backupsBody).toContain('{backupDays}');
-        expect(page).toContain('backupDays: BACKUP_DUMP_RETENTION_DAYS');
-        expect(en.backupsErasure).toMatch(/remain in these copies/i);
-        expect(bg.backupsErasure).toMatch(/останат в тези копия/i);
+    it('a direct message shows the PUBLISHED name and the farm, never the account name (owner ruling 2026-12-22)', () => {
+        expect(en.socialDm).toMatch(/published/i);
+        expect(en.socialDm).toMatch(/only your farm/i);
+        expect(en.socialDm).toMatch(/never see the name on your account/i);
+        expect(bg.socialDm).toMatch(/публикували/i);
+        expect(bg.socialDm).toMatch(/само стопанството/i);
+        expect(bg.socialDm).toMatch(/никога не вижда името във Вашия акаунт/i);
     });
 
-    it('the constant agrees with the backup script’s statement of the bucket lifecycle', () => {
+    it('a report copies TEXT only: photos and voice notes are not captured, and the notice says so', () => {
+        // The capture names an attachment by type and size and never reads or
+        // stores the file. If it ever does, this fails and the two sentences
+        // below must change with it.
+        const capture = fs.readFileSync(path.join(ROOT, 'src/app-layer/usecases/trust-safety.ts'), 'utf8');
+        expect(capture).not.toMatch(/attachmentKey|getObject|readFile|storage\./);
+        expect(capture).toMatch(/attachmentMime: true/);
+        expect(en.moderationNotices).toMatch(/only text is copied/i);
+        expect(en.socialDmOperator).toMatch(/voice note in it is not copied/i);
+        expect(bg.moderationNotices).toMatch(/копира се само текст/i);
+        expect(bg.socialDmOperator).toMatch(/гласово съобщение в него не се копира/i);
+    });
+
+    it('backups: how far back we can RESTORE and how long a copy can EXIST are separate parameters', () => {
+        for (const cat of [en, bg]) {
+            expect(cat.backupsBody).toContain('{backupDays}');
+            expect(cat.backupsBody).toContain('{restoreDays}');
+            expect(cat.backupsErasure).toContain('{backupMaxDays}');
+        }
+        expect(page).toContain('backupDays: BACKUP_DUMP_RETENTION_DAYS');
+        expect(page).toContain('restoreDays: BACKUP_PITR_WINDOW_MAX_DAYS');
+        expect(page).toContain('backupMaxDays: BACKUP_LONGEST_COPY_DAYS');
+        // A deleted archive object is still recoverable; the notice must not
+        // read as though expiry ends the copy.
+        expect(en.backupsErasure).toMatch(/already been deleted but that the storage keeps recoverable/i);
+        expect(bg.backupsErasure).toMatch(/вече са изтрити, но хранилището ги пази възстановими/i);
+    });
+
+    it('backups: the promise to re-apply deletions after a restore is in the notice AND in the restore procedure', () => {
+        expect(en.backupsErasure).toMatch(/delete again everything that was deleted after the moment we restore to/i);
+        expect(bg.backupsErasure).toMatch(/изтриваме повторно всичко, което е било изтрито след момента/i);
+        const runbook = fs.readFileSync(path.join(ROOT, 'docs/backup-restore.md'), 'utf8');
+        expect(runbook).toMatch(/Re-apply deletions made after the recovery point/);
+    });
+
+    it('each backup constant agrees with the configuration that enforces it', () => {
         const script = fs.readFileSync(path.join(ROOT, 'deploy/backup/agrent-db-backup'), 'utf8');
         expect(script).toContain(`${BACKUP_DUMP_RETENTION_DAYS}-day lifecycle`);
+        const pgbr = fs.readFileSync(path.join(ROOT, 'deploy/postgres/pgbackrest.conf'), 'utf8');
+        expect(pgbr).toMatch(/^repo1-retention-full=2$/m);
+        expect(pgbr).toContain(`recovery window of 7 to ${BACKUP_PITR_WINDOW_MAX_DAYS} days`);
+        expect(pgbr).toContain(`further\n# ${BACKUP_WAL_SOFT_DELETE_DAYS} days`);
+        expect(BACKUP_LONGEST_COPY_DAYS).toBe(BACKUP_PITR_WINDOW_MAX_DAYS + BACKUP_WAL_SOFT_DELETE_DAYS);
+        expect(BACKUP_LONGEST_COPY_DAYS).toBeGreaterThanOrEqual(BACKUP_DUMP_RETENTION_DAYS);
     });
 });
