@@ -51,30 +51,14 @@ The guard reads this table. Keep the column order and one row per concept.
 | forYou | За Вас | For you | sidebarNav.forYou, channels.forYou.title, channels.forYou.breadcrumbCurrent | Активност, Активността | sidebarNav., channels.forYou. |
 | channelNav | Канали | Channel | sidebarNav.channels |  |  |
 | library | Вдъхновение | Inspiration | library.title, sidebarNav.library | Библиотека, Книги, Четене | library. |
-| hubHome | Начало | Home | hubNav.home |  |  |
-| hubField | Поле | Field | hubNav.field |  |  |
-| hubConversations | Разговори | Conversations | hubNav.conversations |  |  |
-| hubProfile | Профил | Profile | hubNav.profile |  |  |
 
 
-### The four hub nouns — a TRIAL, not yet the product (ADR 0003)
+### The four hub nouns — RETIRED with the trial (ADR 0003)
 
-«Начало», «Поле», «Разговори» and «Профил» name the four hubs of Layout B in
-the bottom-bar trial (owner ruling 2026-12-20). They are pinned here so the
-trial cannot drift into two spellings, and they leave with Layout B if the
-owner picks Layout A. None carries a `Never` list: each word is also ordinary
-Bulgarian elsewhere in the product, and sweeping it would ban correct copy.
-
-- **«Разговори» is still not a name for a channel.** The `channels` row bans
-  it under `channels.` and that stands: the hub HOLDS the channels and the
-  message inbox, and is the broader noun for both. Its key lives under
-  `hubNav.`, outside that sweep.
-- **«Поле» is the hub, not a Location.** A Location stays «Блок» and its screen
-  stays «Карта»; «Поле» is the place in the bar that holds the map, the journal
-  and the tasks.
-- The paths `/hubs/home`, `/hubs/field`, `/hubs/conversations` and
-  `/hubs/profile` are shared verbatim with iOS, like `/exchange` and `/trends`
-  in the table below.
+«Начало», «Поле», «Разговори» and «Профил» named the four hubs of Layout B in
+the bottom-bar trial (owner ruling 2026-12-20). The owner kept the bottom bar
+and retired the trial on 2026-12-21, so the rows, the `hubNav.` keys and the
+`/hubs/*` paths are gone.
 
 ### «За Вас» — and why NOT «Активност» (owner ruling 2026-11-14)
 

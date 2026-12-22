@@ -1705,6 +1705,11 @@ export const JOB_DEFAULTS: Record<JobName, {
     // Idempotent: the queue is "older than the window", and each record is
     // deleted in one transaction, so a retry repeats nothing.
     'dsa-record-retention': {
+        attempts: 2,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
     // Idempotent (a month with a row is skipped), so a retry is safe.
     'dsa-recipient-count': {
         attempts: 2,

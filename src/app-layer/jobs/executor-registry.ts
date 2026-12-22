@@ -1223,6 +1223,8 @@ executorRegistry.register('dsa-record-retention', async (payload) => {
     const r = await runDsaRecordRetention({ dryRun: payload.dryRun });
     const deleted = r.actions + r.statements + r.reports + r.snapshots + r.scores;
     return makeResult('dsa-record-retention', startedAt, startMs, deleted, deleted, 0, { ...r });
+});
+
 // ── dsa-recipient-count ──────────────────────────────────────────────
 
 executorRegistry.register('dsa-recipient-count', async () => {
