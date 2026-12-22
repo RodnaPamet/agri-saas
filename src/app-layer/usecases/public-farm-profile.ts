@@ -145,6 +145,14 @@ export async function projectFarmBrand(ctx: RequestContext): Promise<ProjectionR
     assertCanAdmin(ctx);
 
     return runInTenantContext(ctx, async (db) => {
+        // LOCK THE ROW before reading it. A moderator's takedown writes
+        // `removedByModerationAt` on this row and withdraws the projection in
+        // its own transaction; without the lock an owner's save that read the
+        // row a moment earlier would go on to RE-CREATE the public page after
+        // the takedown committed, leaving a page live while it is marked held.
+        // With it the two serialise: whichever runs second sees the other's
+        // result. The takedown's UPDATE takes the same row lock.
+        await db.$queryRaw`SELECT 1 FROM "FarmBrand" WHERE "tenantId" = ${ctx.tenantId} FOR UPDATE`;
         const brand = await db.farmBrand.findFirst({
             where: { tenantId: ctx.tenantId },
         });

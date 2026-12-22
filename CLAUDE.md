@@ -4210,7 +4210,12 @@ recipients — the `ModerationAction.subjectId` of a PROFILE decision is a
 FarmBrand id, never a handle. A notice whose page was not live at capture has no
 pin and refuses `MODERATION_SUBJECT_GONE` rather than resolving the handle now.
 `claimFarmBrandHandle` also refuses a rename during a hold, so the address
-cannot pass to another farm during an appeal.
+cannot pass to another farm during an appeal. The moderation queue shows the
+pinned farm's CURRENT name and address (`QueuedNotice.farm`) and flags
+`handleChanged`, so a moderator does not judge whatever now answers at the
+reported address. `projectFarmBrand` takes the FarmBrand row `FOR UPDATE`
+before reading it: an owner's save overlapping a takedown otherwise re-created
+the public page after the takedown committed.
 
 **A `'use client'` module exports COMPONENTS to the server, nothing else.** The
 report form's reason list was first imported into `/f/[handle]/page.tsx` from

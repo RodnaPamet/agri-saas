@@ -43,6 +43,17 @@ const QueuedNoticeSchema = z
                 description:
                     'Whether evidence was captured and, if not, why. `SUBJECT_NOT_FOUND` means the content was gone before the capture ran — the normal case for a notice about something real — and `SUBJECT_KIND_NOT_CAPTURABLE` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code. `SUBJECT_NOT_VISIBLE` means a LISTING exists but was hidden when the notice arrived — withdrawn, expired, suppressed for its seller\u2019s account deletion, or removed by a moderator — so its content was deliberately NOT copied: the notifier could not have seen it.',
             }),
+        farm: z
+            .object({
+                displayName: z.string().nullable(),
+                handle: z.string().nullable(),
+                handleChanged: z.boolean(),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`).',
+            }),
     })
     .openapi('QueuedNotice', { description: 'A notice as the triage queue shows it.' });
 

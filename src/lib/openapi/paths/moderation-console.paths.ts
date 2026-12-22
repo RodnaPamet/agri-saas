@@ -58,6 +58,17 @@ const QueuedNotice = z
                 + 'for the reason it covers the AI score — "order the triage queue by report '
                 + 'count" looks like an improvement and is a number a brigade can drive.',
         }),
+        farm: z
+            .object({
+                displayName: z.string().nullable(),
+                handle: z.string().nullable(),
+                handleChanged: z.boolean(),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`).',
+            }),
     })
     .openapi('QueuedModerationNotice');
 

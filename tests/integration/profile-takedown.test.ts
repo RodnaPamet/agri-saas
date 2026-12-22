@@ -50,7 +50,7 @@ import {
     updateFarmBrand,
 } from '@/app-layer/usecases/public-farm-profile';
 import { fileNotice } from '@/app-layer/usecases/trust-safety';
-import { actOnNotice, restoreRemovedContent } from '@/app-layer/usecases/moderation';
+import { actOnNotice, listNotices, restoreRemovedContent } from '@/app-layer/usecases/moderation';
 import { suspendAccount } from '@/app-layer/usecases/account-suspension';
 import { deleteTenantUnderOrg } from '@/app-layer/usecases/org-tenants';
 import { assertPlatformSupport } from '@/lib/auth/platform-support';
@@ -214,6 +214,12 @@ describeFn('a moderator can take a public farm page down (2026-12-21)', () => {
             );
             const snap = await snapshotOf(filed.id);
             expect(snap.e).toBeNull();
+            // The control for the queue's warning: an address that has not
+            // moved is shown without one.
+            const queued = (await listNotices({ status: 'RECEIVED', limit: 500 }))
+                .find((n) => n.id === filed.id);
+            expect(queued?.farm?.handleChanged).toBe(false);
+            expect(queued?.farm?.handle).toBe(farm.handle);
             expect(snap.body).toContain('Стопанство Победа');
             expect(snap.body).toContain('Зърно от Добруджа');
             expect(snap.rawBody).toMatch(/^v[12]:/);
@@ -273,6 +279,47 @@ describeFn('a moderator can take a public farm page down (2026-12-21)', () => {
 
             // The editor is told why.
             expect((await readFarmBrandDraft(farm.ownerCtx))?.removedByModeration).toBe(true);
+        }, 60_000);
+
+        it('an owner save that RACES a takedown cannot recreate the page — the row lock serialises them', async () => {
+            const farm = await aPublishedFarm();
+            expect(await readPublicFarmProfile(farm.handle)).not.toBeNull();
+
+            // A takedown in flight: the hold written and the projection gone,
+            // but NOT yet committed — the window the race lives in.
+            let commitTakedown!: () => void;
+            const gate = new Promise<void>((r) => { commitTakedown = r; });
+            let takedownWrote!: () => void;
+            const wrote = new Promise<void>((r) => { takedownWrote = r; });
+            const takedown = db.$transaction(async (tx) => {
+                await tx.farmBrand.update({
+                    where: { tenantId: farm.tenantId },
+                    data: { removedByModerationAt: new Date() },
+                });
+                await tx.publicFarmProfile.deleteMany({ where: { handle: farm.handle } });
+                await tx.farmBrand.update({
+                    where: { tenantId: farm.tenantId },
+                    data: { projectedHandle: null },
+                });
+                takedownWrote();
+                await gate;
+            }, { timeout: 30_000 });
+            await wrote;
+
+            // The owner saves while the takedown is open. Without the lock it
+            // reads the pre-takedown row and re-creates the projection after
+            // the takedown commits.
+            const ownerSave = projectFarmBrand(farm.ownerCtx);
+            // Give the save time to reach the lock (or, unlocked, to read).
+            await new Promise((r) => setTimeout(r, 500));
+            commitTakedown();
+            await takedown;
+            await ownerSave;
+
+            expect(await readPublicFarmProfile(farm.handle)).toBeNull();
+            const state = await brandState(farm.tenantId);
+            expect(state.removedByModerationAt).not.toBeNull();
+            expect(state.projectedHandle).toBeNull();
         }, 60_000);
 
         it('an outsider cannot act: a farm admin who is not the platform is refused the console', async () => {
@@ -345,6 +392,17 @@ describeFn('a moderator can take a public farm page down (2026-12-21)', () => {
             await claimFarmBrandHandle(bystander.ownerCtx, reported.handle);
             expect((await readPublicFarmProfile(moved))?.displayName).toBe('Стопанство Победа');
             expect(await readPublicFarmProfile(reported.handle)).not.toBeNull();
+
+            // The queue shows the moderator the farm the decision WILL act on,
+            // at its current address, and flags that the reported address moved.
+            const queued = (await listNotices({ status: 'RECEIVED', limit: 500 }))
+                .find((n) => n.id === notice.id);
+            expect(queued?.subjectId).toBe(reported.handle);
+            expect(queued?.farm).toEqual({
+                displayName: 'Стопанство Победа',
+                handle: moved,
+                handleChanged: true,
+            });
 
             const decision = await actOnNotice({
                 reportId: notice.id,

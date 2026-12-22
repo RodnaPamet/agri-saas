@@ -8203,6 +8203,8 @@
             "ACCOUNT": "Account"
         },
         "subjectLine": "{kind} · {id}",
+        "profileFarm": "The farm: {name} · /f/{handle}",
+        "profileHandleChanged": "The address reported, /f/{reported}, no longer belongs to this farm — it now answers at /f/{current}, and the old address may belong to another farm. Judge the farm named above and its snapshot, not the page at the reported address.",
         "anonymousYes": "Anonymous notice",
         "anonymousNo": "Notifier has an account",
         "noticeCount": "notices about this subject: {count}",

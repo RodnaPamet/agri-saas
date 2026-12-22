@@ -102,6 +102,18 @@ export interface QueuedNotice {
      * Minimum 1, never 0 — the notice being displayed is itself one of them.
      */
     subjectNoticeCount: number;
+    /**
+     * For a `PROFILE` notice, the farm a decision would ACT on — the one the
+     * capture pinned (`ReportSnapshot.resolvedSubjectId`) — as it stands now.
+     * NULL for every other kind, and for a page that was not live at capture.
+     *
+     * The notice shows the HANDLE the notifier saw, and that address may since
+     * have moved: the farm renamed, and another farm may hold the old address.
+     * A moderator who opened `/f/{subjectId}` would then be judging a page the
+     * decision will not touch, so the console shows the pinned farm's current
+     * name and address and flags `handleChanged` when they differ.
+     */
+    farm: { displayName: string | null; handle: string | null; handleChanged: boolean } | null;
 }
 
 /**
@@ -148,10 +160,41 @@ export async function listNotices(opts: {
     const snaps = rows.length
         ? await prisma.reportSnapshot.findMany({
             where: { reportId: { in: rows.map((r) => r.id) } },
-            select: { reportId: true, capturedAt: true, captureError: true },
+            select: {
+                reportId: true,
+                capturedAt: true,
+                captureError: true,
+                resolvedSubjectId: true,
+            },
         })
         : [];
     const byReport = new Map(snaps.map((s) => [s.reportId, s]));
+
+    // The farms PROFILE notices are pinned to — one query for the page.
+    const pinnedFarmIds = [
+        ...new Set(snaps.map((s) => s.resolvedSubjectId).filter((x): x is string => !!x)),
+    ];
+    const farms = pinnedFarmIds.length
+        ? await prisma.farmBrand.findMany({
+            where: { id: { in: pinnedFarmIds } },
+            select: { id: true, displayName: true, handle: true, projectedHandle: true },
+            take: pinnedFarmIds.length,
+        })
+        : [];
+    const farmById = new Map(farms.map((f) => [f.id, f]));
+    const farmFor = (r: { id: string; subjectKind: string; subjectId: string }) => {
+        if (r.subjectKind !== 'PROFILE') return null;
+        const pin = snaps.find((x) => x.reportId === r.id && x.resolvedSubjectId)?.resolvedSubjectId;
+        const farm = pin ? farmById.get(pin) : undefined;
+        if (!farm) return null;
+        // The address the page answers at now, else the one it has claimed.
+        const current = farm.projectedHandle ?? farm.handle;
+        return {
+            displayName: farm.displayName,
+            handle: current,
+            handleChanged: current !== r.subjectId.trim().toLowerCase(),
+        };
+    };
 
     /**
      * How many notices exist about each SUBJECT on this page (#1600).
@@ -214,6 +257,7 @@ export async function listNotices(opts: {
          * minimum is 1 and never 0. DISPLAY ONLY; see the `groupBy` above.
          */
         subjectNoticeCount: bySubject.get(countKey(r.subjectKind, r.subjectId)) ?? 1,
+        farm: farmFor(r),
         snapshot: byReport.has(r.id)
             ? {
                 capturedAt: byReport.get(r.id)!.capturedAt,
