@@ -777,14 +777,6 @@ export interface ReconcileInventoryLedgersPayload {
     tenantId?: string;
 }
 
-/** AI — on-demand agronomy-copilot explanation for a fired AgroSignal. */
-export interface AgronomyCopilotPayload {
-    tenantId: string;
-    locationId: string;
-    kind: 'SPRAY_WINDOW' | 'DISEASE_RISK';
-    signalDateIso: string;
-}
-
 /**
  * Agro-intel — daily cross-tenant weather pull (Open-Meteo) + agro-signal
  * evaluation. Scoped to one tenant when `tenantId` is set, else every
@@ -1176,7 +1168,6 @@ export interface JobPayloadMap {
     'lease-expiry-sweep': LeaseExpirySweepPayload;
     'contract-delivery-window-sweep': ContractDeliveryWindowSweepPayload;
     'reconcile-inventory-ledgers': ReconcileInventoryLedgersPayload;
-    'agronomy-copilot': AgronomyCopilotPayload;
     'weather-pull': WeatherPullPayload;
     'sentinel-ndvi-sync': SentinelNdviSyncPayload;
     'dem-tile-sync': DemTileSyncPayload;
@@ -1490,15 +1481,6 @@ export const JOB_DEFAULTS: Record<JobName, {
         // Fully idempotent (re-running re-verifies, never mutates).
         attempts: 2,
         backoff: { type: 'exponential', delay: 10000 },
-        removeOnComplete: 100,
-        removeOnFail: 200,
-    },
-    'agronomy-copilot': {
-        // On-demand AI enrichment; one retry. Idempotent — re-running
-        // re-generates and overwrites detailsJson.copilot; the
-        // notification dedupeKey prevents a double-notify.
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 15000 },
         removeOnComplete: 100,
         removeOnFail: 200,
     },

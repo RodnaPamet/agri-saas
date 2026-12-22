@@ -19340,6 +19340,48 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
         "windows"
       ]
     },
+    "diseaseRisk": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MODERATE",
+            "HIGH"
+          ]
+        },
+        "reasonCodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ]
+          }
+        }
+      },
+      "required": [
+        "level",
+        "reasonCodes"
+      ],
+      "description": "Leaf-disease pressure over the recent days, judged exactly as the notification judges it. Only \`HIGH\` is a warning. Null when the block has no recent weather."
+    },
     "nextPlanting": {
       "type": [
         "object",
@@ -19377,6 +19419,7 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
     "byParcel",
     "defaultUnitId",
     "sprayWindow",
+    "diseaseRisk",
     "nextPlanting"
   ],
   "description": "Pre-fill hints for the spray-job wizard on this location."
@@ -36578,6 +36621,64 @@ exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`
   },
   "required": [
     "eik"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WarningExplanation 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SPRAY_WINDOW",
+        "DISEASE_RISK"
+      ]
+    },
+    "explanation": {
+      "type": "string"
+    },
+    "factors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Short facts behind the warning. May be empty."
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "explanation",
+    "factors",
+    "confidence"
+  ],
+  "description": "Written by AI, in the caller's language. Always show it as an AI suggestion. Never contains a dose."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WarningExplanationRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SPRAY_WINDOW",
+        "DISEASE_RISK"
+      ]
+    }
+  },
+  "required": [
+    "kind"
   ]
 }"
 `;

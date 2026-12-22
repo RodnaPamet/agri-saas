@@ -44,7 +44,7 @@
  *   src/app-layer/usecases/rag.ts        getAiProvider()
  *
  * That matters most for the P3.5f verification gate below: an unverified farm
- * cannot use the copilot, but RAG ingestion and query embedding still run, and
+ * cannot use the assistant, but RAG ingestion and query embedding still run, and
  * that is the cost which scales with how much a speculative signup uploads.
  * Stated here rather than left implied, because "zero AI budget until
  * verified" reads as a guarantee and this is not yet one. #1345 proposes the

@@ -77,6 +77,7 @@ import { env } from '@/env';
  *   copilot-tool-select — the assistant's TOOL-PICKING rounds only (#2670).
  *                       Same tier as `copilot-chat`, cheaper model.
  *   spray-explanation — explain a spray/treatment recommendation.
+ *   warning-explanation — «Обясни» beside a block's weather warning (#3773).
  *   dosage-calc       — compute a chemical dosage (load-bearing: wrong
  *                       numbers are dangerous → premium tier).
  *   regulatory        — regulatory / compliance reasoning (premium).
@@ -87,6 +88,7 @@ export type AiTask =
     | 'copilot-chat'
     | 'copilot-tool-select'
     | 'spray-explanation'
+    | 'warning-explanation'
     | 'dosage-calc'
     | 'regulatory'
     | 'long-horizon'
@@ -205,6 +207,23 @@ const ROUTES: Record<AiTask, AiRoute> = {
             { backend: 'claude', model: CLAUDE_SONNET },
             { backend: 'ollama', model: env.AI_MODEL },
         ],
+    },
+    /*
+     * «Обясни» on a block's warning (#3773) — a short answer over a dozen
+     * figures the server already judged, with a farmer waiting for it.
+     *
+     * `tier: 'cheap'` for the reason above: the tier is the ENTITLEMENT, and a
+     * FREE farm may ask. Claude only, both targets: the consent screen names
+     * that provider, so this must never fail over to another one.
+     */
+    'warning-explanation': {
+        tier: 'cheap',
+        backend: 'claude',
+        model: CLAUDE_HAIKU,
+        maxTokens: 1024,
+        timeoutMs: 45_000,
+        retries: 1,
+        failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
     // Interactive chat — standard reasoning on Sonnet, fail over to Haiku.
     'copilot-chat': {

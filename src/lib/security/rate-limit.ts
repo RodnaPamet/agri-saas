@@ -904,6 +904,12 @@ export const KNOWLEDGE_ASK_LIMIT: RateLimitConfig = {
     windowMs: 60 * 1000,
 };
 
+/** «Обясни» on a block's warning (#3773) — the same model call per press as the two above. */
+export const WARNING_EXPLANATION_LIMIT: RateLimitConfig = {
+    maxAttempts: 10,
+    windowMs: 60 * 1000,
+};
+
 // ═══════════════════════════════════════════════════════════════════
 // Progressive rate limit — Epic A.3 auth brute-force protection
 // ═══════════════════════════════════════════════════════════════════

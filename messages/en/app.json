@@ -706,12 +706,6 @@
                 "bodyWithDetail": "Frost is expected at {label} — {detail}",
                 "pushBody": "Frost is expected. Open for the block and the date.",
                 "detailOn": "for {date}: {reason}"
-            },
-            "copilot": {
-                "title": "Agronomy copilot explanation",
-                "body": "An agronomy explanation is ready for {label}.",
-                "bodyWithDetail": "An agronomy explanation is ready for {label} — {detail}",
-                "pushBody": "An agronomy explanation is ready. Open for details."
             }
         }
         ,"social": {
@@ -1513,7 +1507,7 @@
             "activeMembers": "{count} active members",
             "pendingInvitesSuffix": " · {count} pending invites",
             "inviteMember": "Invite Member",
-            "inviteNeedsKey": "If their account is new, they will also need an access key. Only a mechanisator gets in without one.",
+            "inviteNeedsKey": "If their account is new and registration is not yet open to everyone, they will also need an access key. A mechanisator never needs one.",
             "inviteNewMember": "Invite a New Member",
             "emailAddress": "Email Address",
             "emailPlaceholder": "colleague@company.com",
@@ -2835,7 +2829,6 @@
         },
         "ai": {
             "disclaimer": "AI suggestion — verify with an agronomist.",
-            "copilotTitle": "Agronomy copilot",
             "photoIdTitle": "Photo identification",
             "analyzing": "Analyzing…",
             "confidence": {
@@ -5643,6 +5636,12 @@
             "sprayWindowRange": "{from}–{to}",
             "sprayNoWindowToday": "No suitable window today",
             "nextCropPlanTask": "Next crop-plan task",
+            "diseaseRiskToday": "Disease risk",
+            "diseaseHigh": "High",
+            "explain": "Explain",
+            "explainLabel": "Explain: {warning}",
+            "explainTitle": "{warning} — explanation",
+            "explainFailed": "The explanation could not be loaded. Try again.",
             "sprayReason": {
                 "windUnsuitable": "Wind {wind} km/h exceeds the {limit} km/h drift limit",
                 "windCaution": "Wind {wind} km/h — drift caution above {limit} km/h",
@@ -8041,6 +8040,8 @@
         "INVOICE_SCAN_TOO_MANY_PAGES": "This PDF has more than {limitPages} pages. Upload only the invoice pages.",
         "INVOICE_SCAN_UNAVAILABLE": "Invoice scanning is not set up on this installation.",
         "PHOTO_HINT_UNAVAILABLE": "Photo hints are not set up on this installation.",
+        "WARNING_EXPLANATION_UNAVAILABLE": "The explanation could not be written. Try again in a little while.",
+        "WARNING_NOT_ACTIVE": "This block no longer has that warning. Refresh the page.",
         "ITEM_NAME_ALREADY_EXISTS": "A product with that name already exists. Open it instead of creating a second one — two rows with one name split a product's history between them.",
         "JOURNAL_ENTRY_NOT_DELETED": "Journal entry is not deleted",
         "JOURNAL_ENTRY_NOT_FOUND": "Journal entry not found",
@@ -8509,10 +8510,13 @@
             "body": "Agrent is a field diary, a marketplace and channels for farmers in Bulgaria.",
             "ownFarm": "You will have a farm of your own. The invitation does not add you to anybody's farm.",
             "staffWillCall": "For now, new farms get in with an access key. Leave your name and phone number and someone from Agrent will contact you shortly to give you one.",
+            "openBody": "Registration is open — create your farm now, no access key needed.",
+            "register": "Register a farm",
+            "callBackInstead": "Would you rather we called you? Leave your name and phone number and someone from Agrent will contact you.",
             "nameLabel": "Name",
             "phoneLabel": "Phone",
             "emailLabel": "Email (optional)",
-            "consent": "I agree that Agrent may use these details only to contact me about an access key.",
+            "consent": "I agree that Agrent may use these details only to contact me about joining Agrent.",
             "privacyLink": "How we handle your data — Privacy notice",
             "submit": "Please contact me",
             "submitting": "Sending…",

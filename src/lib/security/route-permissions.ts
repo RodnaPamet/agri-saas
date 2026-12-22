@@ -550,6 +550,15 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
             'AI photo hint — a vision call per POST against the farm budget, ' +
             'on top of the PHOTO_HINT_LIMIT rate limit.',
     },
+
+    // ── «Обясни» on a block's warning (#3773) ────────────────────────
+    {
+        path: new RegExp(`^${T}\\/locations\\/[^/]+\\/warning-explanation$`),
+        permission: 'knowledge.view',
+        note:
+            'AI explanation of a weather warning — a model call per POST against ' +
+            'the farm budget, on top of the WARNING_EXPLANATION_LIMIT rate limit.',
+    },
 ] as const;
 
 // ─── Resolver ───────────────────────────────────────────────────────

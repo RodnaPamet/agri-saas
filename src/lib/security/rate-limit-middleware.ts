@@ -401,5 +401,6 @@ export {
     EXCHANGE_MESSAGE_LIMIT,
     INSURANCE_LEAD_LIMIT,
     KNOWLEDGE_ASK_LIMIT,
+    WARNING_EXPLANATION_LIMIT,
 } from './rate-limit';
 export type { RateLimitConfig, RateLimitResult } from './rate-limit';

@@ -337,8 +337,8 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 '- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ' +
                 'ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send ' +
                 'the person\'s data to the external AI provider: the assistant stream, ' +
-                '`knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing` and ' +
-                '`POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent ' +
+                '`knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing`, ' +
+                '`locations/{id}/warning-explanation` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent ' +
                 'screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` ' +
                 'with `{ "agree": true, "version": params.currentVersion }`, then retry. ' +
                 '`GET /api/auth/me` carries the same state as `user.aiConsent`, so a client ' +

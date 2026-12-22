@@ -10,9 +10,13 @@ import { RequestContext } from '../types';
 import { runInTenantContext } from '@/lib/db-context';
 import { assertCanRead } from '../policies/common';
 import {
+    evaluateDiseaseRisk,
     evaluateSprayWindow,
     computeSprayWindows,
     DEFAULT_SPRAY_THRESHOLDS,
+    DISEASE_LOOKBACK_DAYS,
+    type DiseaseReason,
+    type DiseaseRiskLevel,
     type SprayWindowStatus,
     type SprayReason,
     type SprayHour,
@@ -57,6 +61,12 @@ export interface SmartSprayWindow {
     windows: SprayWindow[];
 }
 
+/** Leaf-disease pressure over the recent days, as the notification judges it. */
+export interface SmartDiseaseRisk {
+    level: DiseaseRiskLevel;
+    reasonCodes: DiseaseReason[];
+}
+
 export interface SmartNextPlanting {
     id: string;
     label: string;
@@ -73,6 +83,8 @@ export interface LocationSmartDefaults {
     defaultUnitId: string | null;
     /** Today's spray-window suitability from the latest WeatherObservation. null if no weather. */
     sprayWindow: SmartSprayWindow | null;
+    /** Leaf-disease pressure over the recent days. null if no recent weather. */
+    diseaseRisk: SmartDiseaseRisk | null;
     /** The next upcoming crop-plan milestone for this location. null if none. */
     nextPlanting: SmartNextPlanting | null;
 }
@@ -109,11 +121,11 @@ export async function getLocationSmartDefaults(ctx: RequestContext, locationId: 
 
         // No parcels ⇒ nothing op-derived to recall (weather + planting still apply).
         if (parcelIds.length === 0) {
-            const [obs, planting] = await Promise.all([
-                loadSprayWindow(db, t, locationId, now),
+            const [warnings, planting] = await Promise.all([
+                loadWarnings(db, t, locationId, now),
                 loadNextPlanting(db, t, locationId, now),
             ]);
-            return { repeatLast: null, byParcel: {}, defaultUnitId: null, sprayWindow: obs, nextPlanting: planting };
+            return { repeatLast: null, byParcel: {}, defaultUnitId: null, ...warnings, nextPlanting: planting };
         }
 
         // 2. ONE bounded query over every op line on these parcels, newest first.
@@ -145,13 +157,13 @@ export async function getLocationSmartDefaults(ctx: RequestContext, locationId: 
         const defaultUnitId = lines.length > 0 ? lines[0].doseUnitId : null;
 
         // 3. repeatLast — the latest line's taskId → load that job's lines, regroup.
-        const [repeatLast, sprayWindow, nextPlanting] = await Promise.all([
+        const [repeatLast, warnings, nextPlanting] = await Promise.all([
             loadRepeatLast(db, t, lines.length > 0 ? lines[0].taskId : null),
-            loadSprayWindow(db, t, locationId, now),
+            loadWarnings(db, t, locationId, now),
             loadNextPlanting(db, t, locationId, now),
         ]);
 
-        return { repeatLast, byParcel, defaultUnitId, sprayWindow, nextPlanting };
+        return { repeatLast, byParcel, defaultUnitId, ...warnings, nextPlanting };
     });
 }
 
@@ -211,14 +223,61 @@ function dayKey(date: Date): string {
     return date.toISOString().slice(0, 10);
 }
 
-async function loadSprayWindow(db: Db, tenantId: string, locationId: string, now: Date): Promise<SmartSprayWindow | null> {
-    // Pull a small recent window (latest first): enough to hold "today" and to
-    // read the location's UTC offset (identical across a location's rows).
+async function loadWarnings(
+    db: Db,
+    tenantId: string,
+    locationId: string,
+    now: Date,
+): Promise<Pick<LocationSmartDefaults, 'sprayWindow' | 'diseaseRisk'>> {
+    const today = await loadTodaysWarnings(db, tenantId, locationId, now);
+    return {
+        sprayWindow: today?.sprayWindow ?? null,
+        diseaseRisk: today?.diseaseRisk
+            ? { level: today.diseaseRisk.level, reasonCodes: today.diseaseRisk.reasonCodes }
+            : null,
+    };
+}
+
+export interface WarningWeatherDay {
+    /** YYYY-MM-DD, the block's own calendar day. */
+    date: string;
+    tempMeanC: number | null;
+    precipMm: number | null;
+    windMaxKmh: number | null;
+    humidityMean: number | null;
+}
+
+export interface TodaysWarnings {
+    sprayWindow: SmartSprayWindow;
+    /** null when no stored day is recent enough to judge. */
+    diseaseRisk: ReturnType<typeof evaluateDiseaseRisk> | null;
+    /** The stored days, oldest first. Includes tomorrow's forecast when there is one. */
+    days: WarningWeatherDay[];
+}
+
+/**
+ * What the block's stored weather says today: the verdicts the page shows, and
+ * the days they were read from. «Обясни» (`warning-explanation.ts`) explains
+ * what comes back from here, so the farmer is never told about another verdict
+ * than the one in front of them. null when the block has no weather.
+ */
+export async function loadTodaysWarnings(db: Db, tenantId: string, locationId: string, now: Date): Promise<TodaysWarnings | null> {
+    // Pull a small recent window (latest first): enough to hold the disease
+    // look-back plus the forecast day, and to read the location's UTC offset
+    // (identical across a location's rows).
     const rows = await db.weatherObservation.findMany({
         where: { tenantId, locationId },
         orderBy: { obsDate: 'desc' },
-        select: { obsDate: true, windMaxKmh: true, precipMm: true, tempMeanC: true, hourlyJson: true, utcOffsetSeconds: true },
-        take: 10,
+        select: {
+            obsDate: true,
+            windMaxKmh: true,
+            precipMm: true,
+            tempMeanC: true,
+            humidityMean: true,
+            hourlyJson: true,
+            utcOffsetSeconds: true,
+        },
+        take: DISEASE_LOOKBACK_DAYS + 4,
     });
     if (rows.length === 0) return null;
 
@@ -248,7 +307,21 @@ async function loadSprayWindow(db: Db, tenantId: string, locationId: string, now
         isToday ? { fromHour: localHour } : {},
     );
 
-    return { status, reasons, reasonCodes, obsDate: todayRow.obsDate.toISOString(), windows };
+    const since = now.getTime() - DISEASE_LOOKBACK_DAYS * 86_400_000;
+    const days = [...rows].reverse().map((r) => ({
+        date: dayKey(r.obsDate),
+        tempMeanC: toNumberOrNull(r.tempMeanC),
+        precipMm: toNumberOrNull(r.precipMm),
+        windMaxKmh: toNumberOrNull(r.windMaxKmh),
+        humidityMean: toNumberOrNull(r.humidityMean),
+    }));
+    const recent = days.filter((d) => new Date(d.date).getTime() >= since);
+
+    return {
+        sprayWindow: { status, reasons, reasonCodes, obsDate: todayRow.obsDate.toISOString(), windows },
+        diseaseRisk: recent.length > 0 ? evaluateDiseaseRisk(recent) : null,
+        days,
+    };
 }
 
 async function loadNextPlanting(db: Db, tenantId: string, locationId: string, now: Date): Promise<SmartNextPlanting | null> {
