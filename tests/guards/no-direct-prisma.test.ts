@@ -325,6 +325,14 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // in review.
         'channels.ts',
         'direct-messages.ts',
+        // 2026-12-22 — WHO WROTE THIS, shared by channels and direct messages.
+        // Privileged for ONE read: `resolveActingFarmId` checks the caller's
+        // ACTIVE membership of the farm a slug names, and a DM or a channel
+        // has no tenant context to run that read in. The person id is always
+        // `ctx.userId` from the verified session, and the two resolvers take
+        // their client as an argument, so the global client is reached only
+        // through that one membership check.
+        'person-attribution.ts',
         // P8.6 (#2800) — conversation photographs. Privileged for ONE narrow
         // thing and otherwise user-scoped: the insert needs the `lastMessageAt`
         // stamp to be atomic with it (the request rule reads that column), and

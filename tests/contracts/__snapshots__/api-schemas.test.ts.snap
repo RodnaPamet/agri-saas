@@ -10125,6 +10125,64 @@ exports[`API contract — per-schema snapshots schema: DisputeFarmClaimRequest 1
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: DmCounterparty 1`] = `
+"{
+  "allOf": [
+    {
+      "$ref": "#/components/schemas/DmPersonIdentity"
+    },
+    {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "userId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "NULL while the caller opened the conversation and the other person has not written in it — so opening a conversation from a farm’s page does not hand a stranger the owner’s id (and with it their photo). Once they write, their id is on their messages anyway. Take a block target from a message’s \`senderUserId\`, not from here."
+        }
+      },
+      "required": [
+        "userId"
+      ]
+    }
+  ],
+  "description": "Who a DM row is with: the other person’s published name and the farm they speak as there. NULL on an exchange row, whose counterpart is a listing rather than a person."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: DmPersonIdentity 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "displayName": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The person’s PUBLISHED display name, or null when they have not published one, or while they await deletion (they were told they stop being visible at once). Never their account name.",
+      "example": "Иван Петров"
+    },
+    "farmName": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The farm they speak AS in this conversation, or null. The farm is recorded once per conversation and never changed afterwards, so a person who leaves a farm is not relabelled. It is NAMED by its PUBLISHED public name whenever its page is live; otherwise by its registered name only once this person has written in the conversation; otherwise null. A recipient reached through a farm’s page who has not answered is therefore never shown by the registered name, which for a sole trader is often a person’s own.",
+      "example": "ЗК Победа"
+    }
+  },
+  "required": [
+    "displayName",
+    "farmName"
+  ],
+  "description": "Render «{displayName}, {farmName}» when both are present, the one that is present otherwise, and a NEUTRAL label («Потребител» / \\"Member\\") when both are null. Never an id, never an empty header. The same rules as a channel post’s author."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: EditDirectMessage 1`] = `
 "{
   "type": "object",
@@ -22357,6 +22415,11 @@ exports[`API contract — per-schema snapshots schema: OpenConversation 1`] = `
       "type": "string",
       "minLength": 1,
       "maxLength": 100
+    },
+    "tenantSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
     }
   },
   "required": [
@@ -31084,6 +31147,11 @@ exports[`API contract — per-schema snapshots schema: SendDirectMessage 1`] = `
       "type": "string",
       "minLength": 1,
       "maxLength": 200
+    },
+    "tenantSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
     }
   },
   "required": [
