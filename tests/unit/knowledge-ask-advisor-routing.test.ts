@@ -23,7 +23,7 @@ const auditMock = jest.fn<Promise<void>, unknown[]>(async () => undefined);
 // tests/unit/ai-consent-route.test.ts covers the gate itself.
 jest.mock('@/lib/legal/ai-consent', () => ({
     ...jest.requireActual('@/lib/legal/ai-consent'),
-    assertAiConsent: jest.fn(async () => undefined),
+    assertAiConsent: jest.fn(async () => ({ extraData: true })),
 }));
 
 jest.mock('@/app-layer/context', () => ({
@@ -52,6 +52,7 @@ import {
     SAFE_FALLBACK_ANSWER_BG,
 } from '@/app-layer/ai/safety/disclaimer';
 import { NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
+import { assertAiConsent } from '@/lib/legal/ai-consent';
 
 const CHUNK = {
     id: 'c1',
@@ -151,5 +152,25 @@ describe('flag ON — the route goes through the safety advisor', () => {
             disclaimer: ADVISORY_DISCLAIMER,
         });
         expect(auditMock).not.toHaveBeenCalled();
+    });
+});
+
+/*
+ * The farm's OWN articles are searched only with the second switch on: the
+ * excerpts go to the AI provider with the question. Both branches of the
+ * route forward the scope the consent gate returned.
+ */
+describe('own articles follow «Асистентът да вижда данните на стопанството»', () => {
+    it.each([
+        [false, false],
+        [false, true],
+        [true, false],
+        [true, true],
+    ])('advisor flag %s, extraData %s', async (flag, extraData) => {
+        isFeatureEnabledMock.mockResolvedValue(flag);
+        jest.mocked(assertAiConsent).mockResolvedValueOnce({ extraData });
+        askKnowledgeBaseMock.mockResolvedValue({ answer: 'x', sources: [] });
+        await call('Кога да сея?');
+        expect(askKnowledgeBaseMock.mock.calls[0][2]).toEqual({ includeOwn: extraData });
     });
 });

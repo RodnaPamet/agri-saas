@@ -11,8 +11,30 @@
  */
 import { NextRequest } from 'next/server';
 
-type Row = { aiConsentAt: Date | null; aiConsentVersion: string | null };
-let row: Row = { aiConsentAt: null, aiConsentVersion: null };
+type Row = {
+    aiConsentAt: Date | null;
+    aiConsentVersion: string | null;
+    aiExtraDataConsentAt: Date | null;
+    aiExtraDataConsentVersion: string | null;
+};
+const EMPTY: Row = {
+    aiConsentAt: null,
+    aiConsentVersion: null,
+    aiExtraDataConsentAt: null,
+    aiExtraDataConsentVersion: null,
+};
+let row: Row = { ...EMPTY };
+type Cond = Record<string, unknown>;
+/** The `OR: [{ col: null }, { NOT: { col: value } }]` shape the module writes. */
+const matches = (or: Cond[]): boolean =>
+    or.some((c) => {
+        if ('NOT' in c) {
+            const [[k, v]] = Object.entries(c.NOT as Cond);
+            return (row as Record<string, unknown>)[k] !== v;
+        }
+        const [[k, v]] = Object.entries(c);
+        return (row as Record<string, unknown>)[k] === v;
+    });
 const updateMany = jest.fn();
 const update = jest.fn();
 
@@ -20,15 +42,21 @@ jest.mock('@/lib/prisma', () => {
     const client = {
         user: {
             findUnique: jest.fn(async () => ({ ...row })),
-            updateMany: jest.fn(async (args: { where: { OR: unknown }; data: Row }) => {
+            updateMany: jest.fn(async (args: { where: Cond & { OR: Cond[] }; data: Partial<Row> }) => {
                 updateMany(args);
-                const stale = row.aiConsentAt === null || row.aiConsentVersion !== args.data.aiConsentVersion;
-                if (stale) row = { ...args.data };
+                // Every other column in the WHERE: `{ not: null }` or an equality.
+                const rest = Object.entries(args.where).filter(([k]) => k !== 'OR' && k !== 'id');
+                const holds = rest.every(([k, v]) => {
+                    const cur = (row as Record<string, unknown>)[k];
+                    return v && typeof v === 'object' && 'not' in v ? cur !== (v as { not: unknown }).not : cur === v;
+                });
+                const stale = holds && matches(args.where.OR);
+                if (stale) row = { ...row, ...args.data };
                 return { count: stale ? 1 : 0 };
             }),
-            update: jest.fn(async (args: { data: Row }) => {
+            update: jest.fn(async (args: { data: Partial<Row> }) => {
                 update(args);
-                row = { ...args.data };
+                row = { ...row, ...args.data };
                 return row;
             }),
         },
@@ -41,7 +69,11 @@ jest.mock('@/app-layer/context', () => ({
 }));
 
 import { DELETE, GET, POST } from '@/app/api/account/ai-consent/route';
-import { AI_CONSENT_VERSION, assertAiConsent } from '@/lib/legal/ai-consent';
+import {
+    DELETE as DELETE_EXTRA,
+    POST as POST_EXTRA,
+} from '@/app/api/account/ai-consent/extra-data/route';
+import { AI_CONSENT_VERSION, assertAiConsent, assertAiExtraDataConsent } from '@/lib/legal/ai-consent';
 
 const URL = 'http://localhost/api/account/ai-consent';
 const ctx = { params: Promise.resolve({}) };
@@ -65,7 +97,7 @@ async function gateCode(): Promise<string | null> {
 }
 
 beforeEach(() => {
-    row = { aiConsentAt: null, aiConsentVersion: null };
+    row = { ...EMPTY };
     updateMany.mockClear();
     update.mockClear();
 });
@@ -73,7 +105,7 @@ beforeEach(() => {
 it('refuses AI with AI_CONSENT_REQUIRED until the person agrees, then lets it through', async () => {
     expect(await gateCode()).toBe('AI_CONSENT_REQUIRED');
 
-    const res = await post({ agree: true, version: AI_CONSENT_VERSION });
+    const res = await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { required: boolean; consentedAt: string | null; provider: string };
     expect(body.required).toBe(false);
@@ -91,7 +123,7 @@ it('carries the provider and the current version on the refusal, for the client 
 });
 
 it('does not count a consent given under an OLDER text', async () => {
-    row = { aiConsentAt: new Date('2026-01-01T00:00:00Z'), aiConsentVersion: '2000-01-01' };
+    row = { ...EMPTY, aiConsentAt: new Date('2026-01-01T00:00:00Z'), aiConsentVersion: '2000-01-01' };
     expect(await gateCode()).toBe('AI_CONSENT_REQUIRED');
     const res = await GET(new NextRequest(URL), ctx);
     const body = (await res.json()) as { required: boolean; consentedAt: string | null; version: string };
@@ -99,14 +131,14 @@ it('does not count a consent given under an OLDER text', async () => {
 });
 
 it('keeps the FIRST timestamp when the person agrees twice', async () => {
-    await post({ agree: true, version: AI_CONSENT_VERSION });
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
     const first = row.aiConsentAt;
     await new Promise((r) => setTimeout(r, 5));
-    await post({ agree: true, version: AI_CONSENT_VERSION });
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
     expect(row.aiConsentAt).toBe(first);
     // The keep-the-first rule lives in the WHERE (the mock above only mirrors
     // it), so pin the predicate the real database evaluates.
-    for (const [args] of updateMany.mock.calls) {
+    for (const [args] of updateMany.mock.calls.filter(([a]) => 'aiConsentAt' in a.data)) {
         expect(args.where).toEqual({
             id: 'u1',
             OR: [{ aiConsentAt: null }, { NOT: { aiConsentVersion: AI_CONSENT_VERSION } }],
@@ -134,13 +166,13 @@ it('refuses a stale consent text with AI_CONSENT_VERSION_MISMATCH and writes not
 });
 
 it('withdrawal clears both columns and re-arms the gate', async () => {
-    await post({ agree: true, version: AI_CONSENT_VERSION });
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
     expect(await gateCode()).toBeNull();
 
     const res = await DELETE(new NextRequest(URL, { method: 'DELETE' }), ctx);
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ required: true, consentedAt: null });
-    expect(update.mock.calls[0]![0]).toMatchObject({
+    expect(update.mock.calls.at(-1)![0]).toMatchObject({
         where: { id: 'u1' },
         data: { aiConsentAt: null, aiConsentVersion: null },
     });
@@ -150,4 +182,160 @@ it('withdrawal clears both columns and re-arms the gate', async () => {
 it('is never cached', async () => {
     const res = await GET(new NextRequest(URL), ctx);
     expect(res.headers.get('cache-control')).toBe('no-store');
+});
+
+// ── The second switch (owner ruling 2026-12-22) ─────────────────────────
+
+const EXTRA_URL = 'http://localhost/api/account/ai-consent/extra-data';
+const postExtra = (body: unknown) =>
+    POST_EXTRA(
+        new NextRequest(EXTRA_URL, {
+            method: 'POST',
+            body: JSON.stringify(body),
+            headers: { 'content-type': 'application/json' },
+        }),
+        ctx,
+    );
+const grant = async () => (await assertAiConsent('u1')).extraData;
+
+it('the version is 2026-12-22, so an agreement to the 2026-12-21 text asks again', async () => {
+    // The 2026-12-21 text said «Само това, което изпращате», which was not true
+    // of the assistant; everybody who agreed to it is asked again.
+    expect(AI_CONSENT_VERSION).toBe('2026-12-22');
+    row = { ...EMPTY, aiConsentAt: new Date('2026-12-21T12:00:00Z'), aiConsentVersion: '2026-12-21' };
+    expect(await gateCode()).toBe('AI_CONSENT_REQUIRED');
+    const old = await post({ agree: true, version: '2026-12-21' });
+    expect(old.status).toBe(400);
+    expect(((await old.json()) as { error?: { code?: string } }).error?.code).toBe('AI_CONSENT_VERSION_MISMATCH');
+});
+
+it('the second switch is OFF after a plain agreement, and on only when asked for', async () => {
+    const plain = await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
+    await expect(plain.json()).resolves.toMatchObject({ extraData: { enabled: false, consentedAt: null } });
+    expect(await grant()).toBe(false);
+
+    const both = await post({ agree: true, version: AI_CONSENT_VERSION, extraData: true });
+    const body = (await both.json()) as { extraData: { enabled: boolean; consentedAt: string | null; version: string } };
+    expect(body.extraData).toMatchObject({ enabled: true, version: AI_CONSENT_VERSION });
+    expect(body.extraData.consentedAt).not.toBeNull();
+    expect(await grant()).toBe(true);
+
+    // `extraData: false` turns it back off.
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
+    expect(await grant()).toBe(false);
+});
+
+/*
+ * A body without a boolean `extraData` comes from a client showing OLDER
+ * words: a web page left open across the deploy echoes the server's
+ * `currentVersion` from a refusal, so the version alone cannot tell. Every
+ * client showing the 2026-12-22 text sends `extraData`.
+ */
+it.each([[undefined], ['yes'], [1], [null]])(
+    'extraData %j is AI_CONSENT_VERSION_MISMATCH and writes nothing',
+    async (extraData) => {
+        const res = await post({ agree: true, version: AI_CONSENT_VERSION, extraData });
+        expect(res.status).toBe(400);
+        const json = (await res.json()) as { error?: { code?: string; params?: { currentVersion?: string } } };
+        expect(json.error?.code).toBe('AI_CONSENT_VERSION_MISMATCH');
+        expect(updateMany).not.toHaveBeenCalled();
+        expect(update).not.toHaveBeenCalled();
+    },
+);
+
+it('turning the first switch on again does not revive an earlier second switch', async () => {
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: true });
+    expect(await grant()).toBe(true);
+    // Withdrawn, then the first switch alone agreed to again.
+    await DELETE(new NextRequest(URL, { method: 'DELETE' }), ctx);
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
+    expect(await grant()).toBe(false);
+    // And a stale second switch left on a row is cleared by a fresh first agreement.
+    row = { ...row, aiExtraDataConsentAt: new Date('2026-12-22T00:00:00Z'), aiExtraDataConsentVersion: AI_CONSENT_VERSION };
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
+    expect(row.aiExtraDataConsentAt).toBeNull();
+    expect(row.aiExtraDataConsentVersion).toBeNull();
+});
+
+it('the second switch is written only while the first is current, in the same statement', async () => {
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: true });
+    const extraWrite = updateMany.mock.calls.map(([a]) => a).find((a) => 'aiExtraDataConsentAt' in a.data);
+    expect(extraWrite.where).toMatchObject({
+        id: 'u1',
+        aiConsentAt: { not: null },
+        aiConsentVersion: AI_CONSENT_VERSION,
+    });
+});
+
+it('extra-data POST needs the first switch: 403 AI_CONSENT_REQUIRED and nothing written', async () => {
+    const res = await postExtra({ agree: true, version: AI_CONSENT_VERSION });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error?: { code?: string } }).error?.code).toBe('AI_CONSENT_REQUIRED');
+    expect(row.aiExtraDataConsentAt).toBeNull();
+});
+
+it('extra-data POST checks the version shown, like the first switch', async () => {
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
+    const res = await postExtra({ agree: true, version: '2026-12-21' });
+    expect(res.status).toBe(400);
+    expect(row.aiExtraDataConsentAt).toBeNull();
+});
+
+it('extra-data on and off leave the first switch alone', async () => {
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
+    const on = await postExtra({ agree: true, version: AI_CONSENT_VERSION });
+    expect(on.status).toBe(200);
+    expect(await grant()).toBe(true);
+
+    const off = await DELETE_EXTRA(new NextRequest(EXTRA_URL, { method: 'DELETE' }), ctx);
+    expect(off.status).toBe(200);
+    await expect(off.json()).resolves.toMatchObject({ required: false, extraData: { enabled: false } });
+    expect(await grant()).toBe(false);
+    expect(await gateCode()).toBeNull();
+});
+
+it('withdrawing the first switch withdraws the second too', async () => {
+    await post({ agree: true, version: AI_CONSENT_VERSION, extraData: true });
+    await DELETE(new NextRequest(URL, { method: 'DELETE' }), ctx);
+    expect(row).toEqual(EMPTY);
+});
+
+it('a second switch left over from an older version, or without the first, counts for nothing', async () => {
+    // Under the current version for the second only — the first is stale.
+    row = {
+        aiConsentAt: new Date('2026-12-21T12:00:00Z'),
+        aiConsentVersion: '2026-12-21',
+        aiExtraDataConsentAt: new Date('2026-12-22T12:00:00Z'),
+        aiExtraDataConsentVersion: AI_CONSENT_VERSION,
+    };
+    const res = await GET(new NextRequest(URL), ctx);
+    await expect(res.json()).resolves.toMatchObject({ required: true, extraData: { enabled: false } });
+});
+
+
+// ── The field briefing needs BOTH switches (owner ruling 2026-12-22) ────
+
+describe('assertAiExtraDataConsent', () => {
+    const code = async () => {
+        try {
+            await assertAiExtraDataConsent('u1');
+            return null;
+        } catch (err) {
+            return (err as { code?: string }).code ?? 'UNKNOWN';
+        }
+    };
+
+    it('no consent at all → AI_CONSENT_REQUIRED', async () => {
+        expect(await code()).toBe('AI_CONSENT_REQUIRED');
+    });
+
+    it('first switch only → its OWN code, because the remedy is a different question', async () => {
+        await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
+        expect(await code()).toBe('AI_EXTRA_DATA_CONSENT_REQUIRED');
+    });
+
+    it('both → through', async () => {
+        await post({ agree: true, version: AI_CONSENT_VERSION, extraData: true });
+        expect(await code()).toBeNull();
+    });
 });

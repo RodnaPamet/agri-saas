@@ -13,7 +13,7 @@ import { AssistantMemoryCard } from './AssistantMemoryCard';
 import { AssistantConversationsCard } from './AssistantConversationsCard';
 import { ChannelDigestCard } from './ChannelDigestCard';
 import { AiConsentCard } from './AiConsentCard';
-import { AI_PROVIDER_NAME, hasCurrentAiConsent } from '@/lib/legal/ai-consent';
+import { AI_CONSENT_SELECT, aiConsentState } from '@/lib/legal/ai-consent';
 
 /**
  * Account → Profile. Avatar roadmap P3 — the first home for the
@@ -56,12 +56,9 @@ export default async function AccountProfilePage() {
      */
     const aiConsentRow = await prisma.user.findUnique({
         where: { id: session.user.id },
-        select: { aiConsentAt: true, aiConsentVersion: true },
+        select: AI_CONSENT_SELECT,
     });
-    const aiConsentedAt =
-        aiConsentRow && hasCurrentAiConsent(aiConsentRow) && aiConsentRow.aiConsentAt
-            ? aiConsentRow.aiConsentAt.toISOString()
-            : null;
+    const aiState = aiConsentState(aiConsentRow);
 
     return (
         <div className="w-full max-w-md">
@@ -95,7 +92,12 @@ export default async function AccountProfilePage() {
                     advertises a feature that does not exist. */}
                 {channelsEnabled && <ChannelDigestCard initialOptIn={digestOptIn} />}
 
-                <AiConsentCard initialConsentedAt={aiConsentedAt} provider={AI_PROVIDER_NAME} />
+                <AiConsentCard
+                    initialConsentedAt={aiState.consentedAt}
+                    initialExtraConsentedAt={aiState.extraData.consentedAt}
+                    provider={aiState.provider}
+                    currentVersion={aiState.currentVersion}
+                />
 
         </div>
     );
