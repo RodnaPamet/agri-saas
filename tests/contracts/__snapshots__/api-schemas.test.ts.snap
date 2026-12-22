@@ -15779,6 +15779,8 @@ exports[`API contract — per-schema snapshots schema: HomePricesBlock 1`] = `
           },
           "observedAt": {
             "type": "string",
+            "format": "date",
+            "example": "2026-12-19",
             "description": "\`YYYY-MM-DD\` of the observation — show it."
           },
           "source": {

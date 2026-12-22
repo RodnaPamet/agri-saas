@@ -14944,6 +14944,8 @@
                 },
                 "observedAt": {
                   "type": "string",
+                  "format": "date",
+                  "example": "2026-12-19",
                   "description": "`YYYY-MM-DD` of the observation — show it."
                 },
                 "source": {

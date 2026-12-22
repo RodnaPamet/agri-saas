@@ -3418,7 +3418,7 @@
             "title": "Today on the farm",
             "allTasks": "All tasks",
             "taskCounts": "Due today: {dueToday} · Overdue: {overdue}",
-            "noTasks": "No tasks due today.",
+            "noTasks": "No tasks due today",
             "overdue": "Overdue",
             "dueToday": "Today",
             "journalCount": "Journal entries today: {count}"

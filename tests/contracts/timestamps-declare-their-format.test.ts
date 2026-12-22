@@ -220,6 +220,9 @@ describe('a timestamp a client reads declares its format (#1391)', () => {
             // committed files compiled on a day, the calendar's reasoning.
             'AgroThresholds.compiledAt',
             'CalculatorRow.priceObservedAt',
+            // P10.4's price block on Табло carries the same day-resolution
+            // observation as MarketReference, which it is read from.
+            'HomePricesBlock.properties/items/items/observedAt',
             'MarketReference.observedAt',
             'TrendSeries.lastObservedAt',
         ]);

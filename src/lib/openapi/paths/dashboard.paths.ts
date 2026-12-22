@@ -312,7 +312,7 @@ const HomePrices = z
                 commodity: z.string(),
                 pricePerTonne: z.number(),
                 currency: z.string(),
-                observedAt: z.string().openapi({ description: '`YYYY-MM-DD` of the observation — show it.' }),
+                observedAt: z.string().openapi({ format: 'date', example: '2026-12-19', description: '`YYYY-MM-DD` of the observation — show it.' }),
                 source: z.string(),
                 stale: z.boolean().openapi({
                     description: 'True when the newest price is older than its source\'s freshness window. Show it as not current; never hide the date.',

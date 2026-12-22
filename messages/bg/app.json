@@ -3418,7 +3418,7 @@
             "title": "Днес в стопанството",
             "allTasks": "Всички задачи",
             "taskCounts": "За днес: {dueToday} · Просрочени: {overdue}",
-            "noTasks": "Няма задачи за днес.",
+            "noTasks": "Няма задачи за днес",
             "overdue": "Просрочена",
             "dueToday": "Днес",
             "journalCount": "Записи в дневника днес: {count}"
