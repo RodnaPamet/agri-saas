@@ -227,3 +227,38 @@ describe('what is allowed back, by unit (#3787 screening)', () => {
         });
     });
 });
+
+describe('the recheck of 63ec90d8', () => {
+    it('labels the warning day as the forecast for the whole day, and says so to the model', async () => {
+        await requestWarningExplanation(ctx, 'loc1', 'SPRAY_WINDOW');
+        const today = new Date().toISOString().slice(0, 10);
+        expect(prompt()).toContain(`${today} (today, forecast for the whole day): mean temperature 18 °C`);
+        expect(model.mock.calls[0][2].messages[0].content).toContain('never say that it has rained');
+    });
+
+    it('lets through the humidity it sent, and refuses any other percentage', async () => {
+        const sentHumidity = 'Влажността е 50%, а вятърът е силен.';
+        model.mockResolvedValue({
+            text: '',
+            parsed: { ...GOOD, explanation: `${sentHumidity} Около 30% от капките ще се отнесат.` },
+        });
+        await expect(requestWarningExplanation(ctx, 'loc1', 'SPRAY_WINDOW')).resolves.toMatchObject({
+            explanation: sentHumidity,
+        });
+    });
+
+    describe('a stretch that ends at midnight', () => {
+        beforeAll(() => jest.useFakeTimers({ now: new Date('2026-12-22T06:00:00Z'), doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] }));
+        afterAll(() => jest.useRealTimers());
+        it.each(['от 20:00 до 24:00', 'от 20:00 до 00:00', 'от 20:00 до полунощ'])('is named by «%s»', async (said) => {
+            const rows = weather(14);
+            const evening = Array.from({ length: 24 }, (_, hour) => ({ hour, windKmh: hour >= 20 ? 8 : 30, precipMm: 0, tempC: 18 }));
+            rows[0] = { ...rows[0], hourlyJson: evening as never };
+            db.weatherObservation.findMany.mockResolvedValue(rows);
+            model.mockResolvedValue({ text: '', parsed: { ...GOOD, explanation: `${GOOD.explanation} По-добре ${said}.` } });
+            await requestWarningExplanation(ctx, 'loc1', 'SPRAY_WINDOW');
+            expect(prompt()).toContain('20:00–24:00');
+            expect(model).toHaveBeenCalledTimes(1);
+        });
+    });
+});

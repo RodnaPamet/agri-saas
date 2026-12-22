@@ -13,6 +13,23 @@ import type { WarningExplanation } from '@/app-layer/usecases/warning-explanatio
 type Kind = WarningExplanation['kind'];
 
 /**
+ * What to say when «Обясни» fails. Only a coded refusal from our own server
+ * carries a message already in the reader's language; everything else — no
+ * connection, no answer in time, a rate limit, or a proxy's bare 502 — would
+ * show the client's English, so it is said from the catalogue.
+ */
+function explainError(err: unknown, t: (key: string) => string): string {
+    if (isOfflineError(err)) return t('explainOffline');
+    if (!(err instanceof ApiClientError)) return t('explainFailed');
+    if (err.code === API_TIMEOUT_CODE) return t('explainTimeout');
+    if (err.status === 429) return t('explainRateLimited');
+    // `handleErrorResponse` falls back to UNKNOWN when the body carried no code:
+    // that is a proxy or a crash, not one of our translated refusals.
+    if (err.code === 'UNKNOWN' || !err.code) return t('explainFailed');
+    return err.message;
+}
+
+/**
  * «Обясни» beside a block's warning (#3773): the button for each warning, and
  * the one answer under them. Nothing is sent before the person has agreed to
  * AI, and nobody without `knowledge.view` is offered it — the server refuses
@@ -53,15 +70,7 @@ export function useWarningExplanation(locationId: string) {
             // A failure that never reached the server, or one it did not answer
             // in time, carries English text from the client; say it in the
             // reader's language.
-            setError(
-                isOfflineError(err)
-                    ? t('explainOffline')
-                    : err instanceof ApiClientError && err.code === API_TIMEOUT_CODE
-                      ? t('explainTimeout')
-                      : err instanceof ApiClientError
-                        ? err.message
-                        : t('explainFailed'),
-            );
+            setError(explainError(err, t));
         } finally {
             busy.current = false;
             setAsking(null);

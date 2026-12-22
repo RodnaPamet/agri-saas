@@ -40,9 +40,18 @@ POST /locations/{id}/warning-explanation  { kind }
   question classifier missed «200 мл на 100 л вода», «0,3% разтвор», «80
   см3/дка» and dropped «Дозата няма да стигне до листата». Weather needs мм,
   л/м², km/h, °C and % humidity, none a volume or mass, so a number beside a
-  volume or mass unit is refused, as are a percentage solution, waiting periods
-  and product names with a formulation code. The photo hint keeps the
+  volume or mass unit is refused, and so is a rate per area with or without a
+  number («г/ха», «два литра на хектар»), checked before the year and rain
+  exceptions. A percentage is allowed in «Обясни» only if it equals a humidity
+  figure that was sent; the photo hint, which has no such facts, refuses one
+  only next to «разтвор» / «концентрация». A mix is two kinds of product in a
+  sentence, or a tank-mix verb. Waiting periods are «карантинен срок / период»
+  or a quarantine with a number of days — not a quarantine DISEASE or PEST,
+  which the photo hint must still be able to name. The photo hint keeps the
   classifier as well, so it is never less strict.
+- **The warning day is a forecast too.** weather-pull runs once a day at 06:00
+  UTC, so that row is the whole day's forecast. It is labelled so, and the model
+  is told never to say it has rained today.
 - **The days sent are the days judged.** The disease verdict counts tomorrow's
   forecast when it is stored; the first version dropped that day and told the
   model no forecast was given, so a HIGH resting on tomorrow was explained from

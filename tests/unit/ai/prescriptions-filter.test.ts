@@ -23,6 +23,16 @@ const PRESCRIBES = [
     'Вземете 1,5 литра препарат на 10 декара.',
     'Използвайте доза 2 л/дка.',
     'A 0.5% solution is enough.',
+    // Rates per area, with or without digits (recheck of 63ec90d8).
+    'Нормата е 2000 г/ха.',
+    'Внесете 2000 г на хектар.',
+    '1900 г/ха',
+    'Сложете два литра на хектар.',
+    'двеста грама на декар',
+    '½ л на декар',
+    'two litres per hectare',
+    'Сложете две капачки в пръскачката.',
+    'Пръскайте с 0,3 л/м² разтвор.',
     // Waiting periods.
     'Карантинен срок 14 дни.',
     'Спазвайте срока на изчакване преди прибиране.',
@@ -36,6 +46,10 @@ const PRESCRIBES = [
     // Mixing products.
     'Смесете фунгицида с инсектицид.',
     'Tank-mix the fungicide with an adjuvant.',
+    'Добавете прилепител към фунгицида.',
+    'Използвайте комбинация от фунгицид и инсектицид.',
+    'Карантинният срок е 14 дни.',
+    'Спазвайте карантина от 21 дни.',
 ];
 
 const WEATHER = [
@@ -48,6 +62,11 @@ const WEATHER = [
     'Валежът беше 20 л/м².',
     'Паднаха 12 литра на квадратен метър.',
     'Rain of 15 l/m² will wash the leaves.',
+    'Паднаха 20 л/кв.м.',
+    'Паднаха 20 л на м².',
+    'Паднаха 20 литра дъжд на квадратен метър.',
+    'Вятър, комбиниран с дъжд, отнася препарата.',
+    'При влажност 35% капките от препарата изсъхват бързо.',
     'Влажността е 92%.',
     'Wind of 28 km/h and 92% humidity.',
     'Средната температура е 18 °C.',
@@ -71,7 +90,33 @@ describe('«Обясни» (statesPrescription)', () => {
     });
 });
 
+describe('«Обясни» with the facts it sent: a percentage must be one of them', () => {
+    const facts = { percents: [35, 91.6] };
+    it.each(['При влажност 35% капките от препарата изсъхват бързо.', 'Влажността ще е 92%.'])('lets through %s', (s) => {
+        expect(statesPrescription(s, facts)).toBe(false);
+    });
+    it.each(['Влажността ще е 80%.', 'Използвайте 2% от препарата.', 'Около 30% от листата ще пострадат.'])(
+        'refuses %s',
+        (s) => {
+            expect(statesPrescription(s, facts)).toBe(true);
+        },
+    );
+});
+
+/** The live photo hint names plant-health facts that must reach the farmer. */
+const PHOTO_HINT_PASSES = [
+    'Златисто пожълтяване (карантинна болест).',
+    'При съмнение за карантинен вредител се обадете в БАБХ.',
+    'Около 30% от листата са засегнати.',
+    'При влажност 35% капките от препарата изсъхват бързо.',
+    'Петната по листата приличат на мана.',
+];
+
 describe('the photo hint (isPrescriptive) is never less strict', () => {
+    it.each(PHOTO_HINT_PASSES)('still shows %s', (s) => {
+        expect(isPrescriptive(s)).toBe(false);
+    });
+
     it.each(PRESCRIBES)('refuses %s', (s) => {
         expect(isPrescriptive(s)).toBe(true);
     });
