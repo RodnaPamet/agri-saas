@@ -32,8 +32,9 @@ it (OD39).
 Every person-naming model is classified, guard-enforced, in
 `src/lib/privacy/personal-data-registry.ts` (`PERSONAL_DATA_REGISTRY`). That
 file is the authority; the "Registry models" column below restates it per
-purpose. Farm records (`FARM_RECORD_MODELS` in the same file, one reason per
-model) are covered by purpose P2 as a class rather than listed table by table.
+purpose. Tenant-scoped models are classified in `TENANT_SCOPED_PERSONAL_DATA`
+in the same file; its farm records (`KEEP`, one reason per model) are covered
+by purpose P2 as a class rather than listed table by table.
 
 ## Processors and other recipients the code actually uses
 
@@ -54,7 +55,7 @@ unless it cites a measurement.**
 | X8 | **Microsoft Entra ID** (OAuth sign-in) | independent controller | `src/auth.ts` (`azure-ad`) | **yes** — `MICROSOFT_CLIENT_ID`/`_SECRET`/`_TENANT_ID` present (measured by env-var name, 2026-12-21) | n/a / **TO CONFIRM** | **TO CONFIRM** |
 | X9 | **Browser push services** (Web Push via VAPID — Google FCM, Mozilla, Apple) | processor-like transport | `src/lib/notifications/web-push.ts` | **TO CONFIRM** `VAPID_*` | none possible per vendor — **lawyer** | varies |
 | X10 | **Stripe** | processor (billing) | `src/lib/stripe.ts` | **no** — no `STRIPE_*` var (measured by env-var name, 2026-12-21); self-hosted billing mode, no data sent. Not an active processor | n/a | n/a |
-| X11 | **OpenRouter** or another OpenAI-compatible LLM endpoint | processor | `src/app-layer/ai/provider/openai-compatible-provider.ts` | **no** — `AI_BACKEND=claude` (measured by env-var name, 2026-12-21). Not an active processor, and since 2026-12-21 no farm-scoped AI route can name one: they fail over to another Claude model | n/a | n/a |
+| X11 | **OpenRouter** or another OpenAI-compatible LLM endpoint | processor | `src/app-layer/ai/provider/openai-compatible-provider.ts` | **no** — `AI_BACKEND=claude` (measured by env-var name, 2026-12-21). Not an active processor. **Until 2026-12-22 it was a recipient nonetheless**: the assistant's route table failed over to openrouter.ai on an Anthropic failure and posted the prompt with a placeholder key before the 401. Since #3766 no route names one — every route fails over to another Claude model, and the local `ollama` target is refused unless `AI_BASE_URL` is this machine or network — and `tests/unit/ai-routing-contracted-provider.test.ts` holds the table to that | n/a | n/a |
 | X12 | **MapTiler** (basemap tiles) | recipient of IP address via the browser | `src/lib/geo/basemap-style.ts` | **yes** — `NEXT_PUBLIC_MAPTILER_KEY` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | Switzerland — **TO CONFIRM** |
 | X13 | **Have I Been Pwned** (password range API) | recipient of a 5-character SHA-1 prefix only (k-anonymity) | `checkPasswordAgainstHIBP` | yes by code; **TO CONFIRM** whether a prefix is personal data at all (**lawyer**) | n/a | **TO CONFIRM** |
 | X14 | **Google Earth Engine** | processor (parcel geometry, not person data) | `GEE_*` | **yes** — `GEE_PROJECT_ID`, `GEE_SERVICE_ACCOUNT_KEY` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | USA |
@@ -88,7 +89,7 @@ them) or for ever.
 | Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `PasswordResetToken`, `OrgMembership`, `UserSession`, `NativeRefreshToken`, `NativeAuthCode`, `UserMfaEnrollment`, `UserIdentityLink` |
 | Basis | Art 6(1)(b) — **lawyer** |
 | Recipients | X1, X3/X4 (verification and reset mail), X6/X7/X8 (sign-in) |
-| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). **Expired and revoked `UserSession` rows (IP, user agent) are swept by no job** — they stay until the account is erased (gap G-08) |
+| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). **Expired and revoked `UserSession` rows (IP, user agent) are swept by no job** (gap G-08). At erasure every session is revoked and its IP and user agent cleared, but the row is kept: the session check reads a missing row as not revoked |
 | Transfers | X6/X7/X8 — **TO CONFIRM** |
 
 ### P2 — Farm records (tenant data)
@@ -98,8 +99,8 @@ them) or for ever.
 | Subjects | farm members; third parties named in records (lessors, workers) |
 | Categories | journal, parcels, leases (`lessorName`/`lessorEik` encrypted), tasks, documents and photos, contracts |
 | Basis | Art 6(1)(b) for the farm's own use; the farm's own legal duties (БАБХ ДНЕВНИК) — **lawyer** |
-| Recipients | X1; X6 if the farm connects Google Drive |
-| Retention | while the farm exists; evidence retention per `retentionUntil` (`jobs/retention.ts`); **no general deletion on account erasure** — authorship becomes unattributable |
+| Recipients | X1; X6 if the farm connects Google Drive. A Google or SharePoint connection holds the grant of the person who authorised it; at that person's erasure it is switched off and the credential deleted (the farm's admin reconnects with their own account). The grant itself at Google or Microsoft is revoked by the person in their own account; we no longer hold a token for it |
+| Retention | while the farm exists; evidence retention per `retentionUntil` (`jobs/retention.ts`); **no general deletion on account erasure** — authorship becomes unattributable. **The treatment diary keeps a member's certificates:** at erasure their certificate numbers and agronomist name are copied into the diary entries of treatments they carried out (of any status, so a reopened line keeps them), then cleared from the membership; the farm must keep that register. A done treatment line with no diary entry at all cannot hold the copy and prints blank afterwards (counted). The person's name typed as ANOTHER member's agronomist stays: it is free text on that member's row, with no id to match |
 | Transfers | X6 only on opt-in |
 
 ### P3 — Direct messages
@@ -158,7 +159,7 @@ them) or for ever.
 | Categories | one image (metadata stripped, downscaled), locale; `AiUsageEvent` (token counts, model, random correlation id, `userId`) |
 | Basis | Art 6(1)(b) at the user's request — **lawyer**. Not sent until the person has agreed on the one-time AI screen (`User.aiConsentAt`, versioned; withdrawable on `/account/profile`) |
 | Recipients | X2 |
-| Retention | photo and hint: not stored. `AiUsageEvent`: **no automated deletion** — **TO CONFIRM** intended period |
+| Retention | photo and hint: not stored. `AiUsageEvent`: **no automated deletion** — **TO CONFIRM** intended period; the person's id is removed at erasure, the token totals stay |
 | Transfers | USA via X2 — **TO CONFIRM** mechanism |
 
 ### P8 — AI assistant, memory and document readers
@@ -166,10 +167,10 @@ them) or for ever.
 | | |
 |---|---|
 | Subjects | users; persons named in invoices or documents |
-| Categories | prompts and answers (`AssistantConversation` with its turns), farm context, assistant memory facts (`AssistantMemoryFact`), invoice images. Conversations and memory facts are exported and erased |
+| Categories | prompts and answers (`AssistantConversation` with its turns, per-farm encrypted), farm context, assistant memory facts (`AssistantMemoryFact`), invoice images. Conversations and memory facts are exported and erased |
 | Basis | Art 6(1)(b) — **lawyer**. Every person-facing AI route, and memory extraction, waits for the one-time AI consent (`User.aiConsentAt`, versioned; withdrawable) |
 | Recipients | X2 (`AI_BACKEND=claude` in production) |
-| Retention | conversations and memory facts until the person deletes them or the account is erased — deleting a conversation removes its text at once; usage ledger **no automated deletion** |
+| Retention | conversations and memory facts until the person deletes them or the account is erased — deleting a conversation removes its text at once; usage ledger **no automated deletion**, the person's id removed at erasure |
 | Transfers | USA via X2 — mechanism **TO CONFIRM** |
 
 ### P9 — Trust & safety: notices, moderation, statements, suspension
@@ -206,7 +207,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Registry models | `PersonPushDeferral` (ERASE_ONLY) |
 | Basis | Art 6(1)(b) |
 | Recipients | X3/X4, X7, X9 |
-| Retention | deferrals until the 06:00 summary; outbox **TO CONFIRM** |
+| Retention | deferrals until the 06:00 summary; outbox **TO CONFIRM**. At erasure: push subscriptions, in-app notifications and settings are deleted, and every outbox row to the person's address (exact match, platform-audience mail excluded). **Not reached by erasure:** copies of the person's words in OTHER people's notifications and mail — a seller's bell and e-mail quote a buyer's enquiry text, and bells written before 2026-12-22 to a buyer's admins quote the seller's contact (no longer written). Those rows have no retention yet; proposed: in-app notifications deleted 12 months after creation, e-mail copies per the outbox period **TO CONFIRM** |
 | Transfers | X7/X9 |
 
 ### P12 — Usage telemetry
@@ -238,7 +239,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Categories | tenant `AuditLog` (hash-chained), `OrgAuditLog`, `PlatformAuditLog` |
 | Basis | Art 6(1)(c)/(f) — **lawyer** |
 | Recipients | X1; SIEM stream only if configured (opaque actor id, no free text) |
-| Retention | **no automated deletion**; never rewritten on erasure |
+| Retention | **no automated deletion**; never rewritten on erasure. Member, custom-role, invitation and farm-creation rows hold the e-mail address of the member, invitee or owner in their details, and those stay after an erasure; stopping new ones is a separate change, not yet done |
 
 ### P15 — Insurance and supplier leads
 

@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { listNotices, actOnNotice } from '@/app-layer/usecases/moderation';
 import { jsonResponse } from '@/lib/api-response';
-import { assertPlatformSupport } from '@/lib/auth/platform-support';
+import { assertModerationConsolePerson } from '@/lib/auth/moderation-console-gate';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { ActOnNoticeSchema } from '@/lib/schemas';
@@ -101,7 +101,7 @@ export const GET = withApiErrorHandling(
     requirePermission<{ tenantSlug: string }>(
         'admin.manage',
         async (req: NextRequest, _routeArgs, ctx) => {
-            assertPlatformSupport(ctx);
+            assertModerationConsolePerson(ctx);
 
             const url = new URL(req.url);
             const parsed = Query.safeParse({
@@ -133,7 +133,7 @@ export const POST = withApiErrorHandling(
     requirePermission<{ tenantSlug: string }>(
         'admin.manage',
         async (req: NextRequest, _routeArgs, ctx) => {
-            assertPlatformSupport(ctx);
+            assertModerationConsolePerson(ctx);
 
             let raw: unknown;
             try {

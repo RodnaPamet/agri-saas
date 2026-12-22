@@ -173,4 +173,23 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   ahead where recall@3 had four ahead by three questions; both are single runs over 44 passages. The owner
   kept five letters on 2026-12-19. See
   `docs/implementation-notes/2026-12-18-answer-grading.md`.
+  With vectors on (2026-12-22), prefix 5, the same scratch setup plus a scratch TEI serving production's e5 at its
+  digest and revision, two runs, with a second keyword-only run beside them as the noise check. Answers passing all
+  three criteria:
+
+  | Arm | 44 questions | 80 holdout | All 124 |
+  |---|---|---|---|
+  | Keyword-only, run 1 (2026-12-19) | 42 | 73 | 115 |
+  | Keyword-only, run 2 | 41 | 71 | 112 |
+  | Hybrid, run 1 | 39 | 70 | 109 |
+  | Hybrid, run 2 | 43 | 69 | 112 |
+
+  Every miss but one, across all four runs, fails on support (a claim its sources do not carry). Agreement misses
+  at most two answers a run, and every answer cites a labelled passage. Each hybrid run logged one fallback to
+  keyword-only. The rule was fixed before the second runs: the gap is real only if every hybrid run trails every
+  keyword-only run by more than either arm's own spread. It does not: on the 44 the arms overlap (39 and 43 against
+  41 and 42), and on the holdout hybrid trails by 1 to 4 against a keyword-only spread of 2. So vectors do not show
+  a difference in answers at this size. Recall@1 and @3 are better with them (above), and answer quality is
+  unchanged within run-to-run noise. **A4 is done**, and A4.H
+  closes on these figures. See `docs/implementation-notes/2026-12-22-answer-grading-hybrid.md`.
 - **A5 · release each feature independently.**

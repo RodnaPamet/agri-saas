@@ -18,7 +18,6 @@
  * `accessGrantingTenantSlugs` + `slugsTheTokenDoesNotKnow` run and the test
  * covers the whole path from rows to sentence.
  */
-import * as React from 'react';
 import { render, screen } from '@testing-library/react';
 
 import { setViewport } from './viewport';

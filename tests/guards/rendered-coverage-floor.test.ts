@@ -475,11 +475,13 @@ const ROOT = path.resolve(__dirname, '../..');
 // 308 → 309: `warning-explanation-errors` — «Обясни» says offline, timeout,
 // a rate limit and a bare 502 in Bulgarian, waits for the server's chain, and
 // sends one request on a double tap.
-// 313 → 314: `not-found-offers-sign-out` — the 404 page offers a signed-in
+// 313 → 314: `moderation-notice-evidence` — a moderator opens a notice's saved
+// copy once, recorded first, and the queue shows a decision's action id.
+// 314 → 315: `not-found-offers-sign-out` — the 404 page offers a signed-in
 // person a way to sign out.
-// 314 → 315: `mfa-enrol-page-remove` — «Remove» is not offered to a machine
+// 315 → 316: `mfa-enrol-page-remove` — «Remove» is not offered to a machine
 // operator, and a refused removal says so, at both viewports.
-const RENDERED_TEST_FLOOR = 315;
+const RENDERED_TEST_FLOOR = 316;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
