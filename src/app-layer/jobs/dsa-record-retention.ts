@@ -5,36 +5,54 @@
  * `StatementOfReasons` survive a person's erasure under GDPR Art 17(3)(b),
  * because the DSA requires an auditable record of what was reported and what
  * was done (P5.6). A legal-obligation basis still needs an END, and the owner
- * set it at six years. This sweep is that end.
+ * set it at six years. This sweep is that end. Nothing can be eligible before
+ * late 2032.
  *
- * ## A record goes only when everything about it is old
+ * ## The unit is a CASE, never a row
  *
- * The five tables carry no foreign keys between them, so deleting in the wrong
- * order would leave a statement pointing at an action that no longer exists —
- * the record of a decision with the decision gone. So:
+ * The five tables have no foreign keys between them. A notice, every action
+ * taken on it (a removal AND a later restoration both carry its `reportId`),
+ * every statement of reasons about those actions, its snapshot and its shadow
+ * score are one record of one matter, and deleting part of it would leave a
+ * decision without its notice, or a statement without its decision. So:
  *
- *   1. an ACTION goes when it AND every statement of reasons about it are past
- *      the window (a statement queued later is younger, and holds its action);
- *      its statements go with it;
- *   2. a REPORT goes when it is past the window AND no action about it is left
- *      (a young action holds its report); its snapshots and its shadow score go
- *      with it.
+ *   - a REPORT CASE is a notice plus everything hanging off it. It is deleted
+ *     only when the notice, every action on it and every statement on those
+ *     actions are all past the cutoff;
+ *   - an ACTION CASE is an action with no notice (a threshold auto-hide, or an
+ *     action whose notice is already gone) plus its statements, on the same
+ *     rule.
  *
- * Each step is one transaction, so a crash leaves either the whole record or
- * none of it. Batched and capped per run; the queue IS "older than the window",
- * so tomorrow's run continues where today's stopped.
+ * Each case kind is deleted by ONE SQL statement of data-modifying CTEs, so the
+ * selection and every delete see one snapshot and commit together: a failure
+ * in any one delete leaves every case whole. The hold conditions are
+ * `NOT EXISTS` inside that statement rather than a list read beforehand, so no
+ * truncated read can let a young statement through, and a held case never
+ * occupies the batch.
  *
- * Six CALENDAR years, not 6 × 365 days: a reader told "six years" counts on
- * the calendar. Runs on the base client (the tables are tenantless and
- * bypass-only under RLS) and reads ids and timestamps only, never an encrypted
- * column.
+ * ## Held by default, and counted (the owner rules on the permanent rule)
  *
- * The `PlatformAuditLog` `moderation` chain is NOT touched: its entries are
- * hash-chained and carry no rationale or body (#1619), and rewriting a chain
- * breaks verification for every later entry.
+ * Past the cutoff but NOT deleted, and logged as a warning with a count:
+ *
+ *   - **undecided** — a notice still RECEIVED or TRIAGED;
+ *   - **undelivered** — a case with a statement of reasons that was never
+ *     delivered (including one that failed terminally);
+ *   - **in force** — a removal whose content is still hidden, an auto-hide
+ *     still hiding its post, or a suspension or termination whose account is
+ *     still suspended (read through the statement's recipient, the only place
+ *     the suspended person is recorded; an account action with NO statement is
+ *     treated as in force, because it cannot be shown not to be).
+ *
+ * Six CALENDAR years, not 6 × 365 days. Runs on the base client (the tables
+ * are tenantless and bypass-only under RLS) and reads ids, timestamps and
+ * states only, never an encrypted column. One batch per case kind per DAILY
+ * run, so there is no loop of reads; a backlog drains over days. The
+ * `PlatformAuditLog` `moderation` chain is NOT touched: it is hash-chained and
+ * carries no rationale or body (#1619).
  *
  * @module app-layer/jobs/dsa-record-retention
  */
+import { Prisma } from '@prisma/client';
 import { prisma as defaultPrisma } from '@/lib/prisma';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
@@ -46,8 +64,8 @@ import { logger } from '@/lib/observability/logger';
  */
 export const DSA_RECORD_RETENTION_YEARS = 6;
 
-const BATCH = 500;
-const MAX_BATCHES = 20;
+/** Cases per kind per run. */
+export const DSA_RETENTION_BATCH = 500;
 
 /** The instant `years` calendar years before `now`. */
 export function dsaRetentionCutoff(now: Date, years = DSA_RECORD_RETENTION_YEARS): Date {
@@ -61,16 +79,67 @@ export interface DsaRecordRetentionOptions {
     dryRun?: boolean;
     db?: typeof defaultPrisma;
     years?: number;
+    batch?: number;
 }
 
 export interface DsaRecordRetentionResult {
-    actions: number;
-    statements: number;
     reports: number;
     snapshots: number;
     scores: number;
+    actions: number;
+    statements: number;
+    /** Past the cutoff and deliberately kept — see the module docblock. */
+    held: { undecided: number; undelivered: number; inForce: number };
     dryRun: boolean;
 }
+
+// ── SQL fragments. `a` is a "ModerationAction" alias throughout. ──
+//
+// `<` for "past the cutoff" and `>=` for "young": a row exactly AT the cutoff
+// is still inside the window.
+
+/** A statement on action `a` that is young or was never delivered. */
+const statementHolds = (cutoff: Date) => Prisma.sql`EXISTS (
+    SELECT 1 FROM "StatementOfReasons" s
+    WHERE s."actionId" = a.id
+      AND (s."createdAt" >= ${cutoff} OR s."deliveredAt" IS NULL)
+)`;
+
+/** Action `a` is a decision still in effect. */
+const inForce = Prisma.sql`(
+    (a."actionKind"::text = 'CONTENT_REMOVED' AND (
+        (a."subjectKind"::text = 'LISTING' AND EXISTS (SELECT 1 FROM "ExchangeListing" x
+            WHERE x.id = a."subjectId" AND x."removedByModerationAt" IS NOT NULL))
+     OR (a."subjectKind"::text = 'MESSAGE' AND EXISTS (SELECT 1 FROM "ExchangeMessage" x
+            WHERE x.id = a."subjectId" AND x."removedByModerationAt" IS NOT NULL))
+     OR (a."subjectKind"::text = 'CHANNEL_POST' AND EXISTS (SELECT 1 FROM "ChannelPost" x
+            WHERE x.id = a."subjectId" AND x."removedByModerationAt" IS NOT NULL))
+    ))
+ OR (a."actionKind"::text = 'CONTENT_AUTO_HIDDEN' AND EXISTS (SELECT 1 FROM "ChannelPost" x
+        WHERE x.id = a."subjectId" AND x."autoHiddenAt" IS NOT NULL))
+ OR (a."actionKind"::text IN ('ACCOUNT_SUSPENDED', 'ACCOUNT_TERMINATED') AND (
+        NOT EXISTS (SELECT 1 FROM "StatementOfReasons" s WHERE s."actionId" = a.id)
+     OR EXISTS (SELECT 1 FROM "StatementOfReasons" s JOIN "User" u ON u.id = s."recipientUserId"
+            WHERE s."actionId" = a.id AND u."suspendedAt" IS NOT NULL)))
+)`;
+
+/** Report `r` is past the cutoff, decided, and nothing about it holds it. */
+const reportCaseEligible = (cutoff: Date) => Prisma.sql`
+    r."createdAt" < ${cutoff}
+    AND r."status"::text IN ('ACTIONED', 'REJECTED')
+    AND NOT EXISTS (SELECT 1 FROM "ModerationAction" a WHERE a."reportId" = r.id
+        AND (a."createdAt" >= ${cutoff} OR ${statementHolds(cutoff)} OR ${inForce}))
+    AND NOT EXISTS (SELECT 1 FROM "ReportSnapshot" sn WHERE sn."reportId" = r.id AND sn."capturedAt" >= ${cutoff})
+    AND NOT EXISTS (SELECT 1 FROM "NoticeScore" ns WHERE ns."reportId" = r.id AND ns."createdAt" >= ${cutoff})`;
+
+/** Action `a` has no notice (or its notice is gone) and nothing holds it. */
+const actionCaseEligible = (cutoff: Date) => Prisma.sql`
+    (a."reportId" IS NULL OR NOT EXISTS (SELECT 1 FROM "ContentReport" r WHERE r.id = a."reportId"))
+    AND a."createdAt" < ${cutoff}
+    AND NOT ${statementHolds(cutoff)}
+    AND NOT ${inForce}`;
+
+type Counts = { reports: bigint; snapshots: bigint; scores: bigint; actions: bigint; statements: bigint };
 
 export async function runDsaRecordRetention(
     options: DsaRecordRetentionOptions = {},
@@ -79,93 +148,89 @@ export async function runDsaRecordRetention(
         const db = options.db ?? defaultPrisma;
         const now = options.now ?? new Date();
         const dryRun = options.dryRun ?? false;
+        const batch = options.batch ?? DSA_RETENTION_BATCH;
         const cutoff = dsaRetentionCutoff(now, options.years);
+
+        const reportCases = Prisma.sql`SELECT r.id FROM "ContentReport" r
+            WHERE ${reportCaseEligible(cutoff)} ORDER BY r."createdAt" LIMIT ${batch}`;
+        const actionCases = Prisma.sql`SELECT a.id FROM "ModerationAction" a
+            WHERE ${actionCaseEligible(cutoff)} ORDER BY a."createdAt" LIMIT ${batch}`;
+
+        // ONE statement per case kind: selection and deletes share a snapshot
+        // and commit or fail together. A dry run runs the SAME selection and
+        // counts instead of deleting, so its figures are what a real run does.
+        const reportSql = dryRun
+            ? Prisma.sql`WITH cases AS (${reportCases}),
+                acts AS (SELECT id FROM "ModerationAction" WHERE "reportId" IN (SELECT id FROM cases))
+              SELECT (SELECT count(*) FROM cases) AS reports,
+                     (SELECT count(*) FROM "ReportSnapshot" WHERE "reportId" IN (SELECT id FROM cases)) AS snapshots,
+                     (SELECT count(*) FROM "NoticeScore" WHERE "reportId" IN (SELECT id FROM cases)) AS scores,
+                     (SELECT count(*) FROM acts) AS actions,
+                     (SELECT count(*) FROM "StatementOfReasons" WHERE "actionId" IN (SELECT id FROM acts)) AS statements`
+            : Prisma.sql`WITH cases AS (${reportCases}),
+                acts AS (SELECT id FROM "ModerationAction" WHERE "reportId" IN (SELECT id FROM cases)),
+                d_st AS (DELETE FROM "StatementOfReasons" WHERE "actionId" IN (SELECT id FROM acts) RETURNING 1),
+                d_act AS (DELETE FROM "ModerationAction" WHERE id IN (SELECT id FROM acts) RETURNING 1),
+                d_sn AS (DELETE FROM "ReportSnapshot" WHERE "reportId" IN (SELECT id FROM cases) RETURNING 1),
+                d_sc AS (DELETE FROM "NoticeScore" WHERE "reportId" IN (SELECT id FROM cases) RETURNING 1),
+                d_r AS (DELETE FROM "ContentReport" WHERE id IN (SELECT id FROM cases) RETURNING 1)
+              SELECT (SELECT count(*) FROM d_r) AS reports, (SELECT count(*) FROM d_sn) AS snapshots,
+                     (SELECT count(*) FROM d_sc) AS scores, (SELECT count(*) FROM d_act) AS actions,
+                     (SELECT count(*) FROM d_st) AS statements`;
+        const actionSql = dryRun
+            ? Prisma.sql`WITH acts AS (${actionCases})
+              SELECT 0::bigint AS reports, 0::bigint AS snapshots, 0::bigint AS scores,
+                     (SELECT count(*) FROM acts) AS actions,
+                     (SELECT count(*) FROM "StatementOfReasons" WHERE "actionId" IN (SELECT id FROM acts)) AS statements`
+            : Prisma.sql`WITH acts AS (${actionCases}),
+                d_st AS (DELETE FROM "StatementOfReasons" WHERE "actionId" IN (SELECT id FROM acts) RETURNING 1),
+                d_act AS (DELETE FROM "ModerationAction" WHERE id IN (SELECT id FROM acts) RETURNING 1)
+              SELECT 0::bigint AS reports, 0::bigint AS snapshots, 0::bigint AS scores,
+                     (SELECT count(*) FROM d_act) AS actions, (SELECT count(*) FROM d_st) AS statements`;
+
+        // Report cases FIRST. Run the other way round, an action on a notice
+        // deleted later in the same run is never an action case, so the order
+        // only matters for a dry run's count, which then matches a real run.
+        const [r] = await db.$queryRaw<Counts[]>(reportSql);
+        const [a] = await db.$queryRaw<Counts[]>(actionSql);
+
+        // What was kept on purpose. Counts only, as a reading for the owner.
+        const [held] = await db.$queryRaw<{ undecided: bigint; undelivered: bigint; inForce: bigint }[]>(Prisma.sql`
+            SELECT
+              (SELECT count(*) FROM "ContentReport" r
+                 WHERE r."createdAt" < ${cutoff} AND r."status"::text IN ('RECEIVED', 'TRIAGED')) AS undecided,
+              (SELECT count(*) FROM "ModerationAction" a
+                 WHERE a."createdAt" < ${cutoff} AND EXISTS (SELECT 1 FROM "StatementOfReasons" s
+                   WHERE s."actionId" = a.id AND s."deliveredAt" IS NULL)) AS undelivered,
+              (SELECT count(*) FROM "ModerationAction" a
+                 WHERE a."createdAt" < ${cutoff} AND ${inForce}) AS "inForce"
+        `);
+
         const result: DsaRecordRetentionResult = {
-            actions: 0, statements: 0, reports: 0, snapshots: 0, scores: 0, dryRun,
+            reports: Number(r?.reports ?? 0) + Number(a?.reports ?? 0),
+            snapshots: Number(r?.snapshots ?? 0),
+            scores: Number(r?.scores ?? 0),
+            actions: Number(r?.actions ?? 0) + Number(a?.actions ?? 0),
+            statements: Number(r?.statements ?? 0) + Number(a?.statements ?? 0),
+            held: {
+                undecided: Number(held?.undecided ?? 0),
+                undelivered: Number(held?.undelivered ?? 0),
+                inForce: Number(held?.inForce ?? 0),
+            },
+            dryRun,
         };
-
-        // A dry run deletes nothing, so step 2 must treat the actions step 1
-        // WOULD delete as gone, or its counts would understate a real run.
-        const wouldDelete = new Set<string>();
-
-        // ── 1. actions whose every statement is also past the window ──
-        // `lt`, never `lte`: a record exactly at the boundary is still inside it.
-        for (let batch = 0; batch < MAX_BATCHES; batch++) {
-            const actions = await db.moderationAction.findMany({
-                where: { createdAt: { lt: cutoff } },
-                select: { id: true },
-                orderBy: { createdAt: 'asc' },
-                take: BATCH,
-                skip: dryRun ? batch * BATCH : 0,
-            });
-            if (actions.length === 0) break;
-            const ids = actions.map((a) => a.id);
-            const young = await db.statementOfReasons.findMany({
-                where: { actionId: { in: ids }, createdAt: { gte: cutoff } },
-                select: { actionId: true },
-                take: ids.length,
-            });
-            const held = new Set(young.map((s) => s.actionId));
-            const doomed = ids.filter((id) => !held.has(id));
-
-            if (dryRun) {
-                for (const id of doomed) wouldDelete.add(id);
-                result.actions += doomed.length;
-                result.statements += await db.statementOfReasons.count({ where: { actionId: { in: doomed } } });
-            } else if (doomed.length > 0) {
-                const [s, a] = await db.$transaction([
-                    db.statementOfReasons.deleteMany({ where: { actionId: { in: doomed } } }),
-                    db.moderationAction.deleteMany({ where: { id: { in: doomed } } }),
-                ]);
-                result.statements += s.count;
-                result.actions += a.count;
-            }
-            // Every row in this batch was held: a later batch cannot be freed
-            // by this run, and re-reading the same held rows would not end.
-            if (actions.length < BATCH || doomed.length === 0) break;
-        }
-
-        // ── 2. reports past the window with no action left about them ──
-        for (let batch = 0; batch < MAX_BATCHES; batch++) {
-            const reports = await db.contentReport.findMany({
-                where: { createdAt: { lt: cutoff } },
-                select: { id: true },
-                orderBy: { createdAt: 'asc' },
-                take: BATCH,
-                skip: dryRun ? batch * BATCH : 0,
-            });
-            if (reports.length === 0) break;
-            const ids = reports.map((r) => r.id);
-            const acted = await db.moderationAction.findMany({
-                where: { reportId: { in: ids } },
-                select: { id: true, reportId: true },
-                take: ids.length * 10,
-            });
-            const held = new Set(acted.filter((a) => !wouldDelete.has(a.id)).map((a) => a.reportId));
-            const doomed = ids.filter((id) => !held.has(id));
-
-            if (dryRun) {
-                result.reports += doomed.length;
-                result.snapshots += await db.reportSnapshot.count({ where: { reportId: { in: doomed } } });
-                result.scores += await db.noticeScore.count({ where: { reportId: { in: doomed } } });
-            } else if (doomed.length > 0) {
-                const [sn, sc, r] = await db.$transaction([
-                    db.reportSnapshot.deleteMany({ where: { reportId: { in: doomed } } }),
-                    db.noticeScore.deleteMany({ where: { reportId: { in: doomed } } }),
-                    db.contentReport.deleteMany({ where: { id: { in: doomed } } }),
-                ]);
-                result.snapshots += sn.count;
-                result.scores += sc.count;
-                result.reports += r.count;
-            }
-            if (reports.length < BATCH || doomed.length === 0) break;
-        }
 
         logger.info(dryRun ? 'dsa record retention dry run' : 'dsa record retention sweep complete', {
             component: 'job',
             ...result,
             years: options.years ?? DSA_RECORD_RETENTION_YEARS,
         });
+        if (result.held.undecided + result.held.undelivered + result.held.inForce > 0) {
+            logger.warn('dsa record retention: records past six years were kept', {
+                component: 'job',
+                ...result.held,
+            });
+        }
         return result;
     });
 }
