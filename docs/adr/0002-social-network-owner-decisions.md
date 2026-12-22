@@ -135,6 +135,8 @@ Answered while writing the P11.4 compliance pack (#1202, `docs/compliance/`).
 | **OD60** | **P10.10 5-farmer task test dropped** (2026-12-22). Dropped, not deferred. |
 | **OD61** | **P10.10 load check for `GET /dashboard/home` kept** (2026-12-22). `tests/load/dashboard-home.js` (#3753). |
 | **OD62** | **P10.4 prices: all three surfaces stay** (2026-12-22). The Табло block «Цени на зърното» (with a «Всички цени» link to `/trends`), «Тенденции», and the channel strip. |
+| **OD63** | **A direct message shows the PUBLISHED name plus the farm, or the farm alone; never the account name** (2026-12-22). Reason: `User.name` is private account data and is published nowhere else; a channel post already follows this rule (P9.3). The privacy notice (#3757) states it and must not go live until DMs implement it. |
+| **OD64** | **The backup promise is kept and made real** (2026-12-22): after any restore into production, deletions made after the recovery point are re-applied before the service reopens. Reason: the notice says deleted data is not brought back; `docs/backup-restore.md` now makes the re-application a required step. The gap when the old cluster is lost is #3762. |
 
 ## Consequences worth stating
 
