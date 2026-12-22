@@ -85,7 +85,9 @@ export async function runSharePointDeltaSyncDispatch(_payload: SharePointDeltaSy
     // query for all eligible admins, keyed to the oldest per tenant.
     const tenantIds = [...new Set(connections.map((c) => c.tenantId))];
     const admins = await prisma.tenantMembership.findMany({
-        where: { tenantId: { in: tenantIds }, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] } },
+        // Never an erased account as the actor: its sole-owner row stays ACTIVE,
+        // and the sync would act in its name.
+        where: { tenantId: { in: tenantIds }, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] }, user: { pseudonymisedAt: null } },
         select: { tenantId: true, userId: true },
         orderBy: { createdAt: 'asc' },
         take: 5000,

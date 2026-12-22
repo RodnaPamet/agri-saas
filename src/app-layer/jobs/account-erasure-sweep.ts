@@ -67,7 +67,7 @@ export async function runAccountErasureSweep(
         } catch (err) {
             // Rolled back whole. The account stays selectable, so tomorrow's
             // run tries again — and the name is logged because a repeat needs
-            // a human (an organisation cannot be left ownerless). The attempt
+            // a human (a trigger or constraint refused it). The attempt
             // is RECORDED so the account goes behind every request not yet
             // refused, rather than holding a slot in every batch (#2574).
             failed += 1;

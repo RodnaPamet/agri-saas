@@ -808,6 +808,10 @@ async function notifyOtherParty(
                         { userId: recipientPrincipalUserId },
                         { role: { in: ['OWNER', 'ADMIN'] } },
                     ],
+                    // Never an erased account — its sole-owner membership
+                    // stays ACTIVE (last-OWNER trigger), and an erased
+                    // principal is nobody to tell.
+                    user: { pseudonymisedAt: null },
                 },
                 // `uiLanguage` because this crosses a tenant boundary: the
                 // reader is a different person from the writer.

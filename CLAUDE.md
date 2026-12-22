@@ -3238,20 +3238,62 @@ walks `Prisma.dmmf.datamodel.models` and fails when a model gains a
 person-naming column that nobody has classified — which is what #1597 asked
 for, because pseudonymisation is an UPDATE across enumerated columns rather
 than a cascade and "a new table holding a person id is a new place to forget".
-**A `tenantId` does not make a row a farm record.** The guard looked only at
-tenantless models until 2026-12-21, so sessions with IP addresses, push
-endpoints, notifications and assistant conversations (all tenant-scoped, all
-one person's own data) outlived an erasure. Every person-naming model is now
-in the registry or in `FARM_RECORD_MODELS` with a reason. Rows that name a
-person by ADDRESS (outbox, invites, verification codes) carry no `*UserId`, so
-`deleteRowsKeyedByEmail` in `account-erasure.ts` handles them.
+The guard prints its populations; do not re-derive them from here.
+
+**The tenant-scoped half is classified too, since 2026-12-22.** This said the
+tenant-scoped models were all "farm records, out of scope", and that was the
+gap: a person's assistant conversations, sessions (IP, user agent), device
+push tokens, e-mail outbox rows and AI usage attribution all sat on
+tenant-scoped tables and survived erasure. `TENANT_SCOPED_PERSONAL_DATA` in the
+same file now classifies every tenant-scoped person column as `DELETE_ROW`,
+`NULL_COLUMN` or `KEEP` (a farm record, with its reason), `eraseAccount`
+iterates it, and §7 of the guard derives that population from the DMMF in both
+directions. `NotificationOutbox` holds an ADDRESS, not a person id, so the
+derivation cannot see it: erasure deletes it by the e-mail read before the
+tombstone. `TenantMembership` is `END_MEMBERSHIP` (owner ruling 2026-12-22,
+"copy to the diary, then remove"): the ДНЕВНИК prints a spray line's
+certificates with `lineCertificates` (`farm-record-diary.ts`, #3803) — a value
+saved with the treatment never changes, and an absent or null one (null means
+"not in the app that day", owner decision on #3801) is filled from the
+applicator's CURRENT membership, the agronomist's name and number as one pair;
+the applicator is the assignee, else whoever completed the line last
+(`completedByUserId`, #3809). So erasure first
+rewrites each of the person's register entries to hold what
+`lineCertificates` prints for it now — the same function, never a second copy
+of the rule — then clears `agronomistName` and both certificate numbers and
+sets every membership REMOVED, except a farm's only ACTIVE OWNER, whose row
+stays ACTIVE (cleared), because the last-OWNER trigger would otherwise block
+the erasure for ever. What prints before the erasure prints after it. A
+treatment line with NO journal entry has nowhere to hold the copy and prints
+blank afterwards; the outcome counts it as `diary.linesWithoutEntry`. The copy
+is frozen: re-completing or correcting an erased person's line keeps the
+certificates of the prior (or a sibling) snapshot rather than writing nulls
+over them. The copy reaches lines of ANY status, so a reopened line completed
+again after the erasure keeps them too.
+
+**Erasure takes the `User` row lock first** (`lockUserRow`, `SELECT … FOR
+UPDATE`) and re-reads the request and the 30-day cutoff under it;
+`cancelAccountDeletion` and `liftSuspension` take the same lock first, so a
+cancel that lands during the sweep is never overwritten. Per farm where THIS
+run changed something it appends one `MEMBER_ACCOUNT_ERASED` audit row on the
+same transaction, last and in farm-id order (ids and counts only; a farm left
+long ago with nothing held gets none), and a farm left with no other USABLE
+owner (ACTIVE, not suspended, not erased — the suspension takedown's rule) has
+its public page withdrawn (`FarmBrand` unpublished, `PublicFarmProfile`
+deleted). Google and SharePoint connections the person authorised (their
+`INTEGRATION_CONNECTION_CREATED` row names them) are switched off and their
+credential cleared, and the note on the access key they redeemed is cleared. An
+organisation left without an `ORG_ADMIN` is counted, not prevented — no
+trigger exists for organisations (#3797). Notifications and mail written TO
+OTHER PEOPLE that quote the erased person are not reached; the buyer's
+accept notification no longer copies the seller's contact for that reason.
 
 **The person column is matched by SUFFIX, not by a list of spellings.** The
 schema uses at least seven — `reporterUserId`, `blockerUserId`, `blockedUserId`,
 `recipientUserId`, `inquirerUserId`, `senderUserId`, `actorUserId` — and a list
 of them is the thing that goes stale.
 
-**Farm records are out of scope deliberately.** A journal entry naming a farmer
+**Farm records are kept deliberately.** A journal entry naming a farmer
 is authorship; the record belongs to a farm with its own retention duty (БАБХ
 ДНЕВНИК), and a farmer's own compliance diary is not theirs to take away from
 the farm. The boundary is stated in the export response's `notIncluded` rather
@@ -3335,12 +3377,25 @@ which **Prisma 7 no longer emits**, so the property was `undefined` for every
 field and the probe returned the same answer whatever it was asked. A uniform
 answer across every input is the tell.
 
-**Hence two actions, and the registry says which applies where.**
-`DELETE_ROW` where the row has no meaning without the person (credentials,
-cohort memberships, social blocks). `PSEUDONYMISE_COLUMN` where the row is also
-somebody ELSE's record — a listing the farm still sells, a conversation the
-counterparty is still in. The guard asserts every PSEUDONYMISE target carries a
-tenant column, which is what makes "somebody else's record" checkable.
+**Hence two actions on the TENANTLESS list, and the registry says which
+applies where.** `DELETE_ROW` where the row has no meaning without the person
+(credentials, cohort memberships, social blocks). `PSEUDONYMISE_COLUMN` where
+the row is also somebody ELSE's record — a listing the farm still sells, a
+conversation the counterparty is still in. The guard asserts every PSEUDONYMISE
+target carries a tenant column, which is what makes "somebody else's record"
+checkable. **The tenant-scoped list (2026-12-22) has five**: `DELETE_ROW`,
+`NULL_COLUMN`, `KEEP`, and two that apply to one model each — `REVOKE_SESSION`
+(`UserSession`: revoked and stripped of IP and user agent but KEPT, because the
+session check reads a missing row as not revoked) and `END_MEMBERSHIP`
+(`TenantMembership`, below). Address-keyed rows (outbox, invitations,
+verification tokens) are deleted by EXACT lower-cased equality in SQL — never
+`mode: 'insensitive'`, which compiles to ILIKE where `_` and `%` match other
+people's addresses. `address-matching-and-erased-recipients` holds that, and
+that no recipient read — in a job, the notification code or a usecase picking
+OWNER/ADMIN members — returns an erased account. Audit rows still carry
+member and invitee addresses after an erasure; that is a known gap, fixed
+separately with read-time resolution. An erased account is refused by
+`isAccountSuspended` (cookie and bearer) and by `/api/auth/me`.
 
 **The pseudonym is per-user and RANDOM, not a shared `deleted-user`.**
 `ExchangeThread` carries `@@unique([listingId, inquirerUserId])`, so two deleted
