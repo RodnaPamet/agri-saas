@@ -116,6 +116,13 @@ export interface PersonPushSendInput {
 export interface PersonPushSendResult {
     attempted: number;
     delivered: number;
+    /**
+     * Set only for a `trailing` send that found quiet hours: nothing was sent
+     * AND nothing was recorded, so the caller must not treat it as done. The
+     * trailing job throws on it, and its retry takes the night branch, which
+     * writes the deferral rows.
+     */
+    quietHoursBegan?: true;
 }
 
 /**
@@ -268,11 +275,12 @@ export async function runPersonPushSend(
     const decision = await resolvePersonDelivery(recipientUserId, new Date());
 
     if (decision.deferral !== null && input.trailing) {
-        // The end-of-window push says "there is more" about events that each
-        // wrote their OWN deferral row (they ran as `throttled` sends), so a
-        // row here would count the same activity twice in the 06:00 summary.
+        // Quiet hours began between the trailing job's own check and this
+        // send (the 22:00 instant). No row here: the trailing job owns the
+        // rows for what it drains, and writes them in its night branch on the
+        // retry this result makes it take.
         logger.info('person-push.trailing_quiet', { component: 'person-push', collapseKey });
-        return { attempted: 0, delivered: 0 };
+        return { attempted: 0, delivered: 0, quietHoursBegan: true };
     }
 
     if (decision.deferral !== null) {

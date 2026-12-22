@@ -28,24 +28,29 @@ jest.mock('@/app-layer/jobs/queue', () => ({
 
 const mockThrottleRedis = new RedisMock();
 const mockClearFails = { next: false };
+/** Runs before each note is written — a test advances the clock here. */
+const mockBeforeNote: { fn: (() => void) | null } = { fn: null };
 jest.mock('@/lib/channels/push-throttle', () => {
     const actual = jest.requireActual('@/lib/channels/push-throttle');
     return {
         ...actual,
-        claimChannelPushSlot: (u: string, c: string) =>
-            actual.claimChannelPushSlot(u, c, mockThrottleRedis),
+        claimChannelPushSlot: (u: string, c: string, _client: unknown, id?: string) =>
+            actual.claimChannelPushSlot(u, c, mockThrottleRedis, id),
         releaseChannelPushSlot: (u: string, c: string, w: string) =>
             actual.releaseChannelPushSlot(u, c, w, mockThrottleRedis),
-        noteHeldChannelPush: (u: string, c: string, w: string, h: unknown) =>
-            actual.noteHeldChannelPush(u, c, w, h, mockThrottleRedis),
+        noteHeldChannelPush: async (u: string, c: string, w: string, h: unknown) => {
+            const ok = await actual.noteHeldChannelPush(u, c, w, h, mockThrottleRedis);
+            mockBeforeNote.fn?.();
+            return ok;
+        },
         readHeldChannelPushes: (u: string, c: string, w: string) =>
             actual.readHeldChannelPushes(u, c, w, mockThrottleRedis),
-        clearHeldChannelPushes: (u: string, c: string, w: string) => {
+        clearHeldChannelPushes: (u: string, c: string, w: string, read: unknown) => {
             if (mockClearFails.next) {
                 mockClearFails.next = false;
                 return Promise.reject(new Error('redis went away'));
             }
-            return actual.clearHeldChannelPushes(u, c, w, mockThrottleRedis);
+            return actual.clearHeldChannelPushes(u, c, w, read, mockThrottleRedis);
         },
     };
 });
@@ -187,6 +192,7 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
         enqueueMock.mockResolvedValue(undefined);
         sentWeb.mockClear();
         mockClearFails.next = false;
+        mockBeforeNote.fn = null;
         await mockThrottleRedis.flushall();
         await prisma.personPushDeferral.deleteMany({ where: { recipientUserId: DEVICE_READER } });
         await prisma.userBlock.deleteMany({ where: { blockerUserId: DEVICE_READER } });
@@ -304,12 +310,15 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
             expect(sentWeb).not.toHaveBeenCalled();
         }, 60_000);
 
-        it('stands down when a new event already opened the next window', async () => {
+        it('a new event that opened the next window CARRIES the held post into it', async () => {
             fakeNow(DAY);
             const payload = await holdOne();
             await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Трето', mentionUserIds: [DEVICE_READER] });
-            expect((await runChannelPushTrailing(payload)).outcome).toBe('superseded');
+            expect((await runChannelPushTrailing(payload)).outcome).toBe('carried_forward');
+            // Nothing sent NOW — the open window's own trailing job will.
             expect(sentWeb).not.toHaveBeenCalled();
+            const next = trailingFor(DEVICE_READER).filter((t) => t.payload.windowId !== payload.windowId);
+            expect(next).toHaveLength(1);
         }, 60_000);
     });
 
@@ -429,9 +438,12 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
         expect(sentWeb).toHaveBeenCalledTimes(1);
         // The retry still finds the held post (it was read, not taken)…
         const retry = await runChannelPushTrailing(trailing!.payload);
-        // …and stands down, because the first run's push holds the window.
+        // …and stands down, because the first run's push holds the window —
+        // its OWN window, recognised by the derived id, so nothing is carried.
         expect(retry.outcome).toBe('superseded');
         expect(sentWeb).toHaveBeenCalledTimes(1);
+        expect(trailingFor(DEVICE_READER).filter((t) => t.payload.windowId !== trailing!.payload.windowId))
+            .toHaveLength(0);
     }, 60_000);
     describe('the coordinator\'s five corrections (2026-12-22)', () => {
         // 05:59:50 and 06:00:20 Sofia (EET, UTC+2).
@@ -522,6 +534,100 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
             // One item links to the item itself, not to the «За Вас» list.
             const [summaryPush] = sendsFor(DEVICE_READER);
             expect(summaryPush!.farmRelativePath).toContain(post.postId);
+        }, 60_000);
+    });
+
+    describe('the coordinator\'s second screening (2026-12-22)', () => {
+        it('1. a superseded window loses nothing: 0 s mention, 8 s reply held, 30.2 s mention → one later «Има още»', async () => {
+            fakeNow(DAY);
+            const parent = await postToChannel(ctxFor(DEVICE_READER), channelA, { body: 'Въпрос' });
+            // 0 s: A mentions — sent, opens W1.
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'А', mentionUserIds: [DEVICE_READER] });
+            // 8 s: B replies — held in W1.
+            await replyToPost(ctxFor(SECOND_AUTHOR), parent.postId, { body: 'Б' });
+            const [w1] = trailingFor(DEVICE_READER);
+            expect(w1).toBeDefined();
+            // 30 s: W1 closes. 30.2 s: C mentions — sent, opens W2.
+            await mockThrottleRedis.del(`channel-push:${DEVICE_READER}:${channelA}`);
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'В', mentionUserIds: [DEVICE_READER] });
+            // 30.5 s: W1's trailing job loses the claim to W2.
+            expect((await runChannelPushTrailing(w1!.payload)).outcome).toBe('carried_forward');
+            expect(sentWeb).not.toHaveBeenCalled();
+            // W2 closes; its trailing job announces B.
+            const w2 = trailingFor(DEVICE_READER).filter((t) => t.payload.windowId !== w1!.payload.windowId);
+            expect(w2).toHaveLength(1);
+            await mockThrottleRedis.del(`channel-push:${DEVICE_READER}:${channelA}`);
+            expect((await runChannelPushTrailing(w2[0]!.payload)).outcome).toBe('sent');
+            expect(sentWeb).toHaveBeenCalledTimes(1);
+        }, 60_000);
+
+        it('1b. a carry that cannot be noted THROWS, and the old set is kept for the retry', async () => {
+            fakeNow(DAY);
+            const payload = await (async () => {
+                await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Първо', mentionUserIds: [DEVICE_READER] });
+                await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Второ', mentionUserIds: [DEVICE_READER] });
+                await mockThrottleRedis.del(`channel-push:${DEVICE_READER}:${channelA}`);
+                return trailingFor(DEVICE_READER)[0]!.payload;
+            })();
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Трето', mentionUserIds: [DEVICE_READER] });
+            enqueueMock.mockRejectedValueOnce(new Error('queue down'));
+            await expect(runChannelPushTrailing(payload)).rejects.toThrow('queue down');
+            const key = `channel-push-held:${DEVICE_READER}:${channelA}:${payload.windowId}`;
+            expect(await mockThrottleRedis.scard(key)).toBe(1);
+        }, 60_000);
+
+        it('2. posting does not wait for each recipient\'s failing enqueue in turn', async () => {
+            const DELAY = 1_000;
+            enqueueMock.mockImplementation(
+                () => new Promise((_, reject) => setTimeout(() => reject(new Error('redis down')), DELAY)),
+            );
+            const recipients = [READER, OTHER_READER, DEVICE_READER, SECOND_AUTHOR];
+            const started = Date.now();
+            await postToChannel(ctxFor(AUTHOR), channelB, { body: 'Бавно', mentionUserIds: recipients });
+            const took = Date.now() - started;
+            // One delay, not one per recipient.
+            expect(took).toBeLessThan(DELAY * 2.5);
+            expect(took).toBeGreaterThanOrEqual(DELAY - 50);
+        }, 60_000);
+
+        it('4. a note written after its window closed is not relied on: the event is SENT', async () => {
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Първо', mentionUserIds: [READER] });
+            const realNow = Date.now;
+            // The note lands 31 s later than the claim — past the window.
+            mockBeforeNote.fn = () => {
+                const shifted = realNow() + 31_000;
+                jest.spyOn(Date, 'now').mockReturnValue(shifted);
+            };
+            try {
+                await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Второ', mentionUserIds: [READER] });
+            } finally {
+                jest.restoreAllMocks();
+            }
+            expect(pushesFor(READER)).toHaveLength(2);
+            expect(trailingFor(READER)).toHaveLength(0);
+        }, 60_000);
+
+        it('5. quiet hours beginning at the send makes the job retry into the night branch', async () => {
+            fakeNow(DAY);
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Първо', mentionUserIds: [DEVICE_READER] });
+            await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Второ', mentionUserIds: [DEVICE_READER] });
+            await mockThrottleRedis.del(`channel-push:${DEVICE_READER}:${channelA}`);
+            const [t] = trailingFor(DEVICE_READER);
+            // The send itself sees 22:00 — what the real send answers then:
+            const real = pushSendModule.runPersonPushSend;
+            const spy = jest.spyOn(pushSendModule, 'runPersonPushSend').mockImplementationOnce(async (input) => {
+                fakeNow(NIGHT);
+                return real(input);
+            });
+            try {
+                await expect(runChannelPushTrailing(t!.payload)).rejects.toThrow('quiet hours began');
+            } finally {
+                spy.mockRestore();
+            }
+            expect(sentWeb).not.toHaveBeenCalled();
+            // The retry, now at night, records the post for the 06:00 summary.
+            expect((await runChannelPushTrailing(t!.payload)).outcome).toBe('held_for_quiet_hours');
+            expect(await prisma.personPushDeferral.count({ where: { recipientUserId: DEVICE_READER } })).toBe(1);
         }, 60_000);
     });
 });

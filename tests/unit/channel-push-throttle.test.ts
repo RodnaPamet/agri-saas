@@ -14,6 +14,7 @@ jest.mock('@/lib/redis', () => ({ getRedis: () => null }));
 
 import {
     CHANNEL_PUSH_THROTTLE_SECONDS,
+    HELD_SET_TTL_MS,
     CLAIM_TIMEOUT_MS,
     channelPushHeldKey,
     channelPushThrottleKey,
@@ -22,6 +23,7 @@ import {
     noteHeldChannelPush,
     readHeldChannelPushes,
     releaseChannelPushSlot,
+    trailingWindowIdFor,
 } from '@/lib/channels/push-throttle';
 
 describe('claimChannelPushSlot', () => {
@@ -155,10 +157,28 @@ describe('the held set', () => {
         // READ, not taken: a run that fails after this still finds them.
         expect((await readHeldChannelPushes('u-1', 'ch-1', 'w1', redis)).sort(byId)).toEqual(first);
 
-        await clearHeldChannelPushes('u-1', 'ch-1', 'w1', redis);
-        expect(await readHeldChannelPushes('u-1', 'ch-1', 'w1', redis)).toEqual([]);
+        // A post noted AFTER the read survives the clear: it was never acted on.
+        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w1', held('p-late'), redis)).toBe(true);
+        await clearHeldChannelPushes('u-1', 'ch-1', 'w1', first, redis);
+        expect(await readHeldChannelPushes('u-1', 'ch-1', 'w1', redis)).toEqual([held('p-late')]);
         // Another window is untouched.
         expect(await readHeldChannelPushes('u-1', 'ch-1', 'w2', redis)).toEqual([held('p-3')]);
+    });
+
+    it('a held set outlives a long outage: 24 hours, not minutes', async () => {
+        // An expired set reads as "nothing held" and the trailing job then
+        // succeeds having told nobody — so the TTL must outlast an outage.
+        expect(HELD_SET_TTL_MS).toBe(24 * 60 * 60 * 1000);
+        await noteHeldChannelPush('u-1', 'ch-1', 'w1', held('p-1'), redis);
+        expect(await redis.pttl(channelPushHeldKey('u-1', 'ch-1', 'w1'))).toBeGreaterThan(60 * 60 * 1000);
+    });
+
+    it('a claim can be opened under a caller-chosen id, which a later loser reads back', async () => {
+        const own = trailingWindowIdFor('w1');
+        expect(await claimChannelPushSlot('u-1', 'ch-1', redis, own)).toEqual({ send: true, windowId: own });
+        const lost = await claimChannelPushSlot('u-1', 'ch-1', redis, own);
+        expect(lost.send).toBe(false);
+        expect(lost.windowId).toBe(own);
     });
 
     it('a note that cannot be written answers false, so the caller SENDS', async () => {

@@ -2788,8 +2788,16 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
             });
         }
 
+        // The deadline of each held window, taken the moment its claim
+        // returned: a note written after the window closed is in a set whose
+        // trailing job may already have run, so it is not relied on.
+        const claimedAt = Date.now();
+
         let failed = 0;
-        for (const [i, t] of targets.entries()) {
+        // In PARALLEL, each recipient caught on its own. A sequential loop
+        // made a Redis outage cost every recipient's command timeout in turn
+        // (5 s each) before the post's response came back.
+        await Promise.all(targets.map(async (t, i) => {
             const claim = claims[i]!;
             try {
                 // The RECIPIENT's language, never the author's. `translateFor`
@@ -2878,7 +2886,7 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
                         { postId: args.postId, reason: t.reason },
                     );
                     let scheduled = false;
-                    if (noted) {
+                    if (noted && Date.now() < claimedAt + claim.endsInMs) {
                         try {
                             await enqueue(
                                 'channel-push-trailing',
@@ -2915,7 +2923,7 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
                             body: pushBody,
                             throttled: true,
                         });
-                        continue;
+                        return;
                     }
                 }
 
@@ -2939,7 +2947,7 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
                     error: err instanceof Error ? err.message : String(err),
                 });
             }
-        }
+        }));
         if (failed > 0) {
             // Each failure was logged above; this is the run's total.
             logger.error('channel.push_enqueue_incomplete', {

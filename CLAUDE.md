@@ -5387,21 +5387,32 @@ closes. Its id comes from `jobIdFor`, and the id is what dedupes it. The job:
 - in quiet hours, writes the deferral rows still missing, through
   `holdPersonPushes` (the one writer). This covers a window held before 22:00
   that closes after it;
-- otherwise claims the NEXT window, standing down when a fresh event already
-  pushed, and sends «Има още за Вас в {channel}» linking to «За Вас».
+- otherwise claims the NEXT window under an id derived from the one it
+  drains, and sends «Има още за Вас в {channel}» linking to «За Вас».
+- **If a fresh event already opened that window, it CARRIES its posts into
+  it** — notes them there and schedules that window's trailing job, throwing
+  if either fails. That event's push named only ITS post; standing down
+  instead lost a reply held between two mentions (0 s / 8 s / 30.2 s), which
+  main had pushed.
 
-It clears the set only after acting. An unreadable set throws and the job
-retries (3 attempts). A send that throws gives its window back first, so the
-retry can send; a retry after a successful send finds the next window held and
-stands down. At night the summary is enqueued even when every row exists (the
-id dedupes it). One post can carry two rows (its own throttled send and the
-trailing job), so the summary counts DISTINCT posts.
+It clears only the members it READ (SREM, never DEL), and only after acting.
+An unreadable set throws and the job retries (3 attempts); the set lives 24
+hours, because an expired one reads as "nothing held" and the job would
+succeed having told nobody. A send that throws gives its window back first,
+so the retry can send. A retry after a successful send finds its OWN derived
+id on the window and stands down without carrying. A send that meets quiet
+hours at the 22:00 instant throws, so the retry writes the deferral rows. At
+night the summary is enqueued even when every row exists (the id dedupes it).
+One post can carry two rows (its own throttled send and the trailing job), so
+the summary counts DISTINCT posts.
 
-Each recipient is enqueued in its own try/catch:
+Recipients are handled IN PARALLEL, each in its own try/catch — a sequential
+loop made a Redis outage cost every recipient's 5 s command timeout in turn:
 - one failure costs nobody else their push;
 - a recipient whose push was not enqueued gives its window back;
-- a held event whose note or trailing job cannot be written is sent as an
-  ordinary push instead (fail open).
+- a held event whose note or trailing job cannot be written, or whose note
+  landed after its window closed, is sent as an ordinary push instead (fail
+  open).
 
 `tests/integration/channel-push-throttle.test.ts` executes all of this.
 

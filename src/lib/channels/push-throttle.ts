@@ -61,11 +61,13 @@ export const CHANNEL_PUSH_THROTTLE_SECONDS = 30;
 export const CLAIM_TIMEOUT_MS = 250;
 
 /**
- * How long a window's held set survives. Far longer than the window, because
- * the trailing job that drains it can sit in a busy push queue; far shorter
- * than anything a person would still want a push about.
+ * How long a window's held set survives: 24 hours. An expired set reads as
+ * "nothing held" and the trailing job then SUCCEEDS having told nobody, so the
+ * TTL must outlast any realistic worker or Redis outage, not merely a busy
+ * queue. It was 10 minutes, which lost the events of any longer outage
+ * silently. The trailing job clears the set itself once it has acted.
  */
-export const HELD_SET_TTL_MS = 10 * 60 * 1000;
+export const HELD_SET_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
  * How long after a window closes its trailing push runs — enough that the
@@ -85,7 +87,7 @@ export function channelPushHeldKey(
     return `channel-push-held:${recipientUserId}:${channelId}:${windowId}`;
 }
 
-type ThrottleClient = Pick<Redis, 'set' | 'get' | 'del' | 'multi' | 'smembers'>;
+type ThrottleClient = Pick<Redis, 'set' | 'get' | 'del' | 'multi' | 'smembers' | 'srem'>;
 
 /**
  * The answer to "may this push go out now".
@@ -143,12 +145,19 @@ export async function claimChannelPushSlot(
     recipientUserId: string,
     channelId: string,
     client: ThrottleClient | null = getRedis(),
+    /**
+     * The id to open the window under. Omitted, a fresh one. The trailing
+     * job passes one DERIVED from the window it drains, so that a retry after
+     * its own successful send recognises the window it lost to as its own
+     * (`trailingWindowIdFor`) rather than as a new event's.
+     */
+    requestedWindowId?: string,
 ): Promise<ChannelPushClaim> {
     if (!client) return SEND_UNTHROTTLED;
     const key = channelPushThrottleKey(recipientUserId, channelId);
     try {
         for (let attempt = 0; attempt < 2; attempt += 1) {
-            const windowId = newWindowId();
+            const windowId = requestedWindowId ?? newWindowId();
             const won = await bounded(
                 client.set(key, windowId, 'EX', CHANNEL_PUSH_THROTTLE_SECONDS, 'NX'),
             );
@@ -175,6 +184,15 @@ export async function claimChannelPushSlot(
         unavailable('claim', 'error', err);
         return SEND_UNTHROTTLED;
     }
+}
+
+/**
+ * The window id a trailing job claims under, derived from the window it
+ * drains. Deterministic, so the job's own retry can tell "I already sent for
+ * this window" from "a new event pushed and opened the next one".
+ */
+export function trailingWindowIdFor(drainedWindowId: string): string {
+    return `${drainedWindowId}.t`;
 }
 
 /**
@@ -265,14 +283,22 @@ export async function readHeldChannelPushes(
     return r.map(decodeHeld).filter((h): h is HeldChannelPush => h !== null);
 }
 
-/** Clear a window's held set once the run has acted on it. Throws on failure. */
+/**
+ * Remove the posts the run READ and acted on — SREM of exactly those, never a
+ * DEL of the key. An event noted against the window after the read (a slow
+ * producer) stays, and is not wiped unannounced. Throws on failure.
+ */
 export async function clearHeldChannelPushes(
     recipientUserId: string,
     channelId: string,
     windowId: string,
+    read: ReadonlyArray<HeldChannelPush>,
     client: ThrottleClient | null = getRedis(),
 ): Promise<void> {
+    if (read.length === 0) return;
     if (!client) throw new Error('channel push held set: no Redis');
-    const r = await bounded(client.del(channelPushHeldKey(recipientUserId, channelId, windowId)));
+    const r = await bounded(
+        client.srem(channelPushHeldKey(recipientUserId, channelId, windowId), ...read.map(encodeHeld)),
+    );
     if (r === 'timeout') throw new Error('channel push held set: Redis timed out');
 }
