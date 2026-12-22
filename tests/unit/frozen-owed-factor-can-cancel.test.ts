@@ -28,6 +28,7 @@ const auth = jest.fn(async () => ({
         id: 'u-frozen',
         email: 'farmer@example.com',
         tenantId: 't-acme',
+        userSessionId: 's-frozen',
         mfaPending: !factorPresented,
         mfaPendingTenantIds: factorPresented ? [] : ['t-acme'],
     },
@@ -58,9 +59,18 @@ jest.mock('@/lib/security/rate-limit-middleware', () => ({
 }));
 
 const verifyMfaChallenge = jest.fn(async () => {
-    factorPresented = true;
-    return { success: true, message: 'ok' };
+    return { success: true, message: 'ok', enrollmentId: 'e-acme' };
 });
+
+// The code is recorded on the caller's session (#3766); that is what clears it.
+const recordSecondFactor = jest.fn(async () => {
+    factorPresented = true;
+    return true;
+});
+jest.mock('@/lib/security/session-tracker', () => ({
+    ...jest.requireActual('@/lib/security/session-tracker'),
+    recordSecondFactor: (...a: unknown[]) => recordSecondFactor(...(a as [])),
+}));
 jest.mock('@/app-layer/usecases/mfa-challenge', () => ({
     resolveChallengeTenantId: jest.fn(async () => 't-acme'),
     verifyMfaChallenge: (...a: unknown[]) => verifyMfaChallenge(...(a as [])),
@@ -109,6 +119,7 @@ describe('frozen, owing a farm’s factor: verify, then cancel', () => {
         // THE STEP item 16 opens: before it, this was ACCOUNT_DELETION_PENDING.
         expect(presented.status).toBe(200);
         expect(verifyMfaChallenge).toHaveBeenCalled();
+        expect(recordSecondFactor).toHaveBeenCalledWith({ sessionId: 's-frozen', userId: 'u-frozen', enrollmentId: 'e-acme' });
 
         const second = await cancel();
         expect(second.status).toBe(200);
