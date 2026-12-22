@@ -67,6 +67,10 @@ export default async function AdminPage({
     // platform operator had no discoverable path to their own console either.
     const usageConsole = isPlatformTenant(tenantSlug) && ctx.permissions.canAdmin;
 
+    // API keys exist on the platform farm only (owner ruling 2026-12-22). The
+    // screen answers `notFound()` elsewhere on the same condition.
+    const apiKeys = isPlatformTenant(tenantSlug);
+
     // Tenant SAML / OIDC SSO and SCIM are turned off, dormant rather than
     // removed (owner ruling 2026-11-18). Their tiles are absent on the same
     // flags their pages and APIs answer 404 on, so nothing here offers a
@@ -124,14 +128,16 @@ export default async function AdminPage({
                     <ShieldPlus className="w-3.5 h-3.5" />
                     {t('hub.customRoles')}
                 </Link>
-                <Link
-                    href={tenantHref('/admin/api-keys')}
-                    className={buttonVariants({ variant: 'secondary' })}
-                    id="api-keys-pill-btn"
-                >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    {t('hub.apiKeys')}
-                </Link>
+                {apiKeys ? (
+                    <Link
+                        href={tenantHref('/admin/api-keys')}
+                        className={buttonVariants({ variant: 'secondary' })}
+                        id="api-keys-pill-btn"
+                    >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        {t('hub.apiKeys')}
+                    </Link>
+                ) : null}
                 <Link
                     href={tenantHref('/admin/billing')}
                     className={buttonVariants({ variant: 'secondary' })}

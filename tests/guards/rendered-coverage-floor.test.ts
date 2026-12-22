@@ -459,7 +459,12 @@ const ROOT = path.resolve(__dirname, '../..');
 // notice already decided refreshes the queue and says so, not a generic error.
 // 305 → 306 (AI consent): `ai-consent-gate` — the consent question before the
 // first AI request, at both viewports.
-const RENDERED_TEST_FLOOR = 307;
+// Lowered 306 → 305 when the bottom-bar trial was retired (owner ruling
+// 2026-12-21): `nav-trial-card.test.tsx` went with the layout switch it
+// rendered, which nothing mounts any more.
+// 305 → 306: `channel-post-safety-and-media` — «Сигнализирай», «Блокирай
+// потребителя» and attachments on channel posts, at both viewports.
+const RENDERED_TEST_FLOOR = 306;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
