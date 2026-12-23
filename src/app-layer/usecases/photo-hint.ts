@@ -32,7 +32,7 @@
  * ## Budget: the TENANT's
  *
  * `assertAiBudget` gives a farm that is not verified a smaller monthly
- * allowance (OD71), so that rule is not re-implemented here, it is
+ * allowance (OD72), so that rule is not re-implemented here, it is
  * inherited. The ledger write follows EVERY model call, including one whose
  * answer could not be parsed, because those tokens were spent too.
  *
@@ -196,7 +196,7 @@ export async function requestPhotoHint(
 
     if (!photoHintReaderAvailable()) unavailable();
 
-    // The smaller allowance of an unverified farm rides inside this (OD71).
+    // The smaller allowance of an unverified farm rides inside this (OD72).
     // The ledger row is written inside too, before the reservation is released.
     const { read, locale } = await withAiBudget(ctx, PHOTO_HINT_TOKENS, async () => {
         await scanOrRefuse(input.bytes, {

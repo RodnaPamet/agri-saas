@@ -17,7 +17,7 @@
  * ## What makes this worth a gate rather than a convention
  *
  * `assertAiBudget` holds every farm to a monthly limit, and a farm that is not
- * verified to a smaller one (OD71). An ungated path is not a cost inefficiency
+ * verified to a smaller one (OD72). An ungated path is not a cost inefficiency
  * but a way around both.
  */
 import { readFileSync } from 'node:fs';

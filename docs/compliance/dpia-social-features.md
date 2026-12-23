@@ -98,7 +98,7 @@ specifically.
   a house in the background. Location metadata is stripped before sending.
 - **Gate:** flag `ai.photo-hint` (default OFF), permission `knowledge.view`,
   `PHOTO_HINT_LIMIT` 10/hour per caller, and the farm's AI budget, which is
-  smaller for a farm that is not verified (100,000 tokens a month, OD71).
+  smaller for a farm that is not verified (100,000 tokens a month, OD72).
 
 ### 2.5 Referrals and referral leads (P10.5)
 

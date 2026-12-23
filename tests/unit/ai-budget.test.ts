@@ -129,7 +129,7 @@ describe('assertAiBudget', () => {
     });
 });
 
-// ─── OD71: a smaller allowance until the farm is verified ───
+// ─── OD72: a smaller allowance until the farm is verified ───
 
 describe('assertAiBudget: a farm that is not verified', () => {
     const selfHosted = (over: Record<string, unknown> = {}) => {

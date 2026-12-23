@@ -7,7 +7,7 @@
  *  - no field of the RESPONSE carries a dose, whichever field the model put it
  *    in (the schema has no treatment slot; this is the second layer);
  *  - an absent or empty answer is reported as `cannot_tell`, never filled in;
- *  - the budget (which carries OD71) is asserted BEFORE the scan and the model,
+ *  - the budget (which carries OD72) is asserted BEFORE the scan and the model,
  *    so a farm with none left costs neither;
  *  - the ledger is written on EVERY model call, parsed or not;
  *  - the photo the model sees is the STRIPPED one, and nothing is stored.

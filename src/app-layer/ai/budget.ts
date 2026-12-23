@@ -118,7 +118,7 @@ export async function assertAiSpendAllowed(ctx: RequestContext): Promise<AiBudge
 
 /**
  * What an UNVERIFIED farm may use in a UTC month when
- * `AI_UNVERIFIED_MONTHLY_TOKEN_CAP` is unset (OD71, owner ruling 2026-12-23).
+ * `AI_UNVERIFIED_MONTHLY_TOKEN_CAP` is unset (OD72, owner ruling 2026-12-23).
  */
 const DEFAULT_UNVERIFIED_AI_TOKEN_CAP = 100_000;
 
@@ -138,7 +138,7 @@ async function isPlatformFarm(ctx: RequestContext): Promise<boolean> {
 
 /**
  * The farm's own monthly limit: the plan's, or the smaller unverified-farm
- * allowance when that is what binds (OD71, replacing OD11's "no budget").
+ * allowance when that is what binds (OD72, replacing OD11's "no budget").
  *
  * Applied only where somebody can verify a farm: SaaS, or a deployment whose
  * platform farm is configured (`PLATFORM_TENANT_SLUG`), which is where the
