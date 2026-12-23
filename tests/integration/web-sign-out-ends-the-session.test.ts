@@ -13,6 +13,7 @@ import { DB_AVAILABLE } from './db-helper';
 import { authOptions } from '@/auth';
 import { issueRefreshToken } from '@/lib/auth/native/refresh-tokens';
 import { prisma } from '@/lib/prisma';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 const email = `wso-${randomUUID()}@example.test`;
@@ -29,7 +30,7 @@ const row = (token: JWT) =>
 describeFn('web sign-out', () => {
     beforeAll(async () => {
         userId = (await prisma.user.create({
-            data: { email, emailVerified: new Date(), acceptedTermsAt: new Date(), accessGrantedAt: new Date(), ageConfirmedAt: new Date() },
+            data: { email, emailVerified: new Date(), acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION, accessGrantedAt: new Date(), ageConfirmedAt: new Date() },
             select: { id: true },
         })).id;
     }, 60_000);

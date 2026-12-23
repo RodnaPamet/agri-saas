@@ -125,9 +125,14 @@ it to the first and a single legitimate signup should still succeed. **Run both.
 why the checked-in experiment has that positive control and why a manual drill
 needs it too.
 
-## The open item
+## Status in production
 
-Setting `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET_KEY` on the VM is the one
-action that turns the second row of that table into the third. It needs no
-deploy. Until then the measurement above stands as the honest description of
-what registration will accept.
+Done: `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET_KEY` are set in the running
+app container (measured 2026-12-23, names only), so production is in the
+third row of that table, not the second. `docs/runbooks/launch.md` step 5
+re-checks it before the launch.
+
+Since OD71 (#3874) new accounts are created with Google or Apple only, and
+those never pass `register/start`, so Turnstile now guards only the password
+registration path that is closed to new sign-ups. A flood through Google or
+Apple is bounded by those providers, not by this control.

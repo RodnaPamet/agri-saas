@@ -65,6 +65,7 @@ import { recordSecondFactor } from '@/lib/security/session-tracker';
 import { POST as issueNativeToken } from '@/app/api/auth/token/route';
 import { POST as registerPasskey } from '@/app/api/account/passkeys/route';
 import { POST as passkeyOptions } from '@/app/api/account/passkeys/options/route';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 
@@ -223,7 +224,7 @@ describeFn('the second factor is remembered per session, end to end (#3798)', ()
             data: {
                 email,
                 name: 'Two farms',
-                acceptedTermsAt: now, accessGrantedAt: now, ageConfirmedAt: now,
+                acceptedTermsAt: now, acceptedTermsVersion: TERMS_VERSION, accessGrantedAt: now, ageConfirmedAt: now,
             },
             select: { id: true },
         })).id;

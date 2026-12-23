@@ -57,6 +57,7 @@ import { buildSessionClaims } from '@/auth';
 import { AGE_CONFIRMATION_FLAG, MINIMUM_AGE, isAgeConfirmationPending } from '@/lib/legal/age';
 import { isAgeConfirmationAllowedPath } from '@/lib/auth/guard';
 import middleware from '../../src/middleware';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 
 const ENV_SNAPSHOT: Record<string, string | undefined> = {
     RATE_LIMIT_MODE: process.env.RATE_LIMIT_MODE,
@@ -149,6 +150,7 @@ function existingUser(ageConfirmedAt: Date | null) {
     userFindUnique.mockResolvedValue({
         email: 'farmer@example.test',
         acceptedTermsAt: new Date('2026-10-08T09:00:00Z'),
+        acceptedTermsVersion: TERMS_VERSION,
         accessGrantedAt: new Date('2026-10-08T09:00:00Z'),
         ageConfirmedAt,
     });

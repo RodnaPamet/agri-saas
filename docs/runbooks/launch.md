@@ -97,20 +97,21 @@ api() {  # api METHOD PATH [JSON]
 4. **The rehearsal has been done** (see `launch-rollback.md`). The chain then
    holds a rehearsal `LAUNCH_OPENED` / `LAUNCH_ROLLED_BACK` pair, and staff
    received the "closed by hand" mail.
-5. **Bot protection is on.** Sign-up without it lets a flood from rotating
-   addresses through (`docs/runbooks/signup-flood-drill.md`). On the VM, by
-   name only, never the values:
-   `sudo docker compose exec -T app printenv | sed -n 's/^\(TURNSTILE_SECRET_KEY\|TURNSTILE_SITEKEY\)=.*/\1 PRESENT/p'`
-   must print both names, and
-   `curl -sS https://app.agrent.bg/api/auth/ui-config` must show a non-null
-   `turnstileSitekey`. A success logs nothing, so the log cannot settle this;
-   if either is missing, stop and set them (a container recreate, not a
-   deploy).
-
-   Then read `https://app.agrent.bg/start` in a private window: it offers
+5. **Sign-up is Google and Apple only, and bot protection is recorded.**
+   Read `https://app.agrent.bg/start` in a private window: it offers
    sign-up with Google and with Apple and has no password field (OD71). A
    password field there means the build or the configuration predates that
    ruling; stop.
+
+   Then record Turnstile. It does NOT stop the launch by itself: since OD71
+   (#3874) new accounts come only through Google or Apple, which never reach
+   Turnstile, so it guards only the password registration path, closed to new
+   sign-ups. A missing key is set and the container recreated (not a deploy).
+   On the VM, by name only, never the values:
+   `cd /opt/agrent && sudo docker compose -f docker-compose.vm.yml exec -T app printenv | sed -n 's/^\(TURNSTILE_SECRET_KEY\|TURNSTILE_SITEKEY\)=.*/\1 PRESENT/p'`
+   prints both names, and
+   `curl -sS https://app.agrent.bg/api/auth/ui-config` shows a non-null
+   `turnstileSitekey`. A success logs nothing, so the log cannot settle this.
 6. **Open it:** `api POST /api/admin/launch '{"mode":"launch"}'` → `201`,
    `launch.state: "open"`, `launch.snapshot` holding the two rows above.
 7. **Verify the flags:** `api GET /api/admin/feature-flags` shows both launch

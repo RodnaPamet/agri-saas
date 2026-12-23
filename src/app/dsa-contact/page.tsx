@@ -31,7 +31,9 @@ import { Heading } from '@/components/ui/typography';
  *     job was scheduled: being dormant while too few farms are verified does
  *     not make it absent. Every other automated check (malware scanning on
  *     upload, identifier validation at entry) refuses an ACTION rather than
- *     judging content, which the terms say in those words.
+ *     judging content, and nobody reviews it; the terms (`moderationTools`)
+ *     say that it refuses. They said the checks "only flag things for
+ *     review" until #3878, which was not what either check does.
  *   - no recommender system — nothing ranks what a user sees. Lists are sorted
  *     by the column the user chose.
  *   - no advertising — there is no ad surface in the product.

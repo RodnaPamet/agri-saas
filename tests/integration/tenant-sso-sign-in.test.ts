@@ -52,6 +52,7 @@ import { decode } from 'next-auth/jwt';
 import { env } from '@/env';
 import { recordNewSession } from '@/lib/security/session-tracker';
 import { markEmailVerifiedByIdp } from '@/lib/auth/email-verified-by-idp';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 
@@ -241,7 +242,7 @@ describeFn('sign-in through a farm OIDC provider', () => {
         await prisma.passkeyCredential.create({
             data: { userId: id, credentialId: `c-${randomUUID()}`, publicKey: Buffer.from('k'), deviceType: 'singleDevice' },
         });
-        await prisma.user.update({ where: { id }, data: { acceptedTermsAt: new Date() } });
+        await prisma.user.update({ where: { id }, data: { acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION } });
 
         await markEmailVerifiedByIdp(id);
 

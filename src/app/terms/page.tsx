@@ -36,7 +36,8 @@ import { InlineNotice } from '@/components/ui/inline-notice';
  *   - a conflicting claim is DISPUTED, and the incumbent keeps the ЕИК
  *       → the partial unique index on `(eikHash) WHERE status='VERIFIED'`,
  *         and `verifyFarmClaim`'s zero incumbent-touching writes
- *   - uploaded files are scanned
+ *   - uploaded files are scanned, and an infected one is REFUSED (no person
+ *     reviews it), like an invalid identifier at entry
  *       → `ingestUploadedFile` / `scanOrRefuse`
  *   - moderation is a person reading a report, with ONE automated decision:
  *     a channel post reported by several verified farms is hidden until a

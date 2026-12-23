@@ -26,6 +26,7 @@ import { mintPasswordResetToken } from '@/lib/auth/password-management';
 import { hashPassword } from '@/lib/auth/passwords';
 import { setEmailProvider, StubEmailProvider } from '@/lib/mailer';
 import { prisma } from '@/lib/prisma';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 const EARLIER = 'Synthetic-Earlier-Pass-9!';
@@ -40,6 +41,7 @@ async function unverifiedAccount(password: string | null = EARLIER) {
             email,
             passwordHash: password ? await hashPassword(password) : null,
             acceptedTermsAt: new Date(),
+            acceptedTermsVersion: TERMS_VERSION,
             ageConfirmedAt: new Date(),
         },
         select: { id: true },

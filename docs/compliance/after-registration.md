@@ -39,8 +39,10 @@ registration:
 4. Read `/terms` in a browser: «С кого се договаряте» shows the same name,
    address and phone. The Terms read the same three variables (#3845), so
    there is nothing to set for them — only to check. If the section still
-   reads «организацията, която стопанисва тази инсталация», the container
-   did not pick the variables up (step 2).
+   shows the PREVIOUS company's name (the variables name it today), the
+   container did not pick the new values up (step 2); the generic sentence
+   «организацията, която стопанисва тази инсталация» appears only if the
+   variables are unset altogether.
 5. **Move the Terms version in the same deploy** (#3846): a build with a new
    `TERMS_VERSION` and every earlier version in `RETIRED_TERMS_VERSIONS`
    (`src/lib/legal/terms.ts`). The provider's name on `/terms` comes from the
