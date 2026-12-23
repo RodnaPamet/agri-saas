@@ -87,6 +87,11 @@ if count >= maxAttempts then
     return {0, 0, math.max(0, tonumber(oldest[2]) + windowMs - now)}
 end
 
+-- No member: the caller is only looking, and nothing may be stored.
+if member == '' then
+    return {1, maxAttempts - count, 0}
+end
+
 -- Only an ALLOWED attempt joins the window.
 redis.call('ZADD', key, now, member)
 redis.call('PEXPIRE', key, windowMs)
@@ -184,10 +189,13 @@ async function withBudget<T>(p: Promise<T>): Promise<T | null> {
  * `null` means "Redis could not answer in time" — the CALLER decides what to do
  * with that, and every caller here degrades to the in-process Map rather than
  * failing open, because a limiter that still counts locally beats no limiter.
+ *
+ * `record: false` only looks, and stores nothing.
  */
 export async function checkRateLimitRedis(
     key: string,
     config: RateLimitConfig,
+    record = true,
 ): Promise<RateLimitResult | null> {
     const redis = clientWithCommand();
     if (!redis) return null;
@@ -200,7 +208,7 @@ export async function checkRateLimitRedis(
                 String(config.windowMs),
                 String(config.maxAttempts),
                 String(config.lockoutMs ?? 0),
-                `${Date.now()}-${randomUUID()}`,
+                record ? `${Date.now()}-${randomUUID()}` : '',
             ),
         );
         if (raw === null) {

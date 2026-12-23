@@ -58,7 +58,7 @@ All defined in `src/lib/security/rate-limit.ts`. Applied via `withApiErrorHandli
 | Preset | Budget | Window | Lockout | Used by |
 |---|---:|---|---|---|
 | `API_MUTATION_LIMIT` | 60 | 1 min | — | Default for POST/PUT/DELETE/PATCH on every `withApiErrorHandling` route |
-| `LOGIN_LIMIT` | 10 | 15 min | 15 min | `src/app/api/auth/[...nextauth]/route.ts` POST |
+| `LOGIN_LIMIT` | 10 | 15 min | 15 min | `src/app/api/auth/[...nextauth]/route.ts` POST, password attempts only |
 | `API_KEY_CREATE_LIMIT` | 5 | 1 hr | 1 hr | `src/app/api/t/[tenantSlug]/admin/api-keys/route.ts` POST |
 | `MFA_VERIFY_LIMIT` | 5 | 15 min | 5 min | MFA challenge verify (inline in route) |
 | `MFA_ENROLL_VERIFY_LIMIT` | 10 | 15 min | — | MFA enrollment verify (inline in route) |
@@ -329,10 +329,11 @@ ratchet at `tests/guardrails/api-read-rate-limit.test.ts` enforces
 the ordering + exclusion list.
 
 **Auth tier** (covered separately by `src/lib/rate-limit/authRateLimit.ts`).
-Tiered per-endpoint policy at the Edge: 10/min for sign-in callbacks,
-30/min for session probes, 60/min for csrf/providers. Keyed `(IP,
-ua-hash)` because it runs pre-authentication, with a ceiling of ten times the
-tier per IP because the caller writes the User-Agent.
+Tiered per-endpoint policy at the Edge. Password attempts are 10/min per
+`(IP, ua-hash)` and 100/min per IP; everything else is counted under the
+credential it carries and a per-IP ceiling sized for a mobile operator's shared
+address, without a lockout. The numbers and the calculation are in
+`docs/rate-limiting.md` (#3869).
 
 429 responses carry `Retry-After` + `X-RateLimit-*` + `x-request-id`.
 Body never contains IP/userId/tenantSlug. Bypass via

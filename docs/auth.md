@@ -232,8 +232,12 @@ for SRE visibility (`event: "login_failure"`, `reason: "unknown_email"`,
 
 | Gate | Key | Limit | Catches |
 |---|---|---|---|
-| Per-IP | SHA-256(ip + UA-hash) | 10 per 60s | Volumetric abuse from one source (any NextAuth endpoint) |
+| Per-IP | ip, and ip + UA-hash | 10 per 60s per client, 100 per address; then 10 per 15 min per address with a lockout (`LOGIN_LIMIT`) | Password guessing from one source |
 | Per-email | SHA-256(lowercased email) | 5 per 15-min sliding window | Credential stuffing across rotated IPs |
+
+Provider sign-in, passkeys, sign-out and session renewal carry no password and
+do not share those counts: an operator's shared address reached them honestly
+(#3869). Their numbers are in [rate-limiting.md](rate-limiting.md).
 
 ### Operator kill switches
 

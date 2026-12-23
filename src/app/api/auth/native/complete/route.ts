@@ -190,9 +190,8 @@ export const GET = withApiErrorHandling(handleComplete, {
     // This line read `rateLimit: { config: LOGIN_LIMIT, scope: … }`, which
     // `resolveRateLimitScope` discards for any non-mutation method: the
     // control was declared and never ran. It is enforced at the EDGE instead,
-    // where `classifyEndpoint` puts the three native handoff GETs in the
-    // 'high' tier — 10/min per (IP, ua-hash). Keyed there rather than here
-    // because the route is unauthenticated, so a handler-level LOGIN_LIMIT
+    // in the sign-in tier (`authRateLimit.ts`): a ceiling on the address with
+    // no lockout. The route is unauthenticated, so a handler-level LOGIN_LIMIT
     // would key on IP alone and lock a whole shared egress out of signing in.
     rateLimit: false,
 });

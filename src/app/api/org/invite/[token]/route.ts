@@ -8,7 +8,7 @@
  * (expired / revoked / accepted / not-found) into the same 410
  * response so callers can't distinguish.
  *
- * Rate limited: INVITE_REDEEM_LIMIT (10/min per IP), same shape as
+ * Rate limited: 10/min per invitation, 300/min per address, same shape as
  * the tenant-invite redemption endpoint.
  */
 import { NextRequest, NextResponse } from 'next/server';
@@ -19,31 +19,16 @@ import {
     redeemOrgInvite,
 } from '@/app-layer/usecases/org-invites';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { INVITE_REDEEM_LIMIT } from '@/lib/security/rate-limit';
-import {
-    enforceRateLimit,
-    getClientIp,
-    isRateLimitBypassed,
-} from '@/lib/security/rate-limit-middleware';
+import { limitInviteStep } from '@/lib/invites/redeem-limit';
 import { unauthorized } from '@/lib/errors/types';
 import { jsonResponse } from '@/lib/api-response';
 
-async function applyRedeemRateLimit(req: NextRequest): Promise<NextResponse | null> {
-    if (isRateLimitBypassed()) return null;
-    const enforcement = await enforceRateLimit(req, {
-        scope: 'org-invite-redeem',
-        config: INVITE_REDEEM_LIMIT,
-        ip: getClientIp(req),
-    });
-    return enforcement.response ?? null;
-}
-
 export const GET = withApiErrorHandling(
     async (req: NextRequest, routeArgs: { params: Promise<{ token: string }> }) => {
-        const limitResponse = await applyRedeemRateLimit(req);
-        if (limitResponse) return limitResponse;
-
         const { token } = await routeArgs.params;
+        const limited = await limitInviteStep(req, 'org-invite-redeem', token);
+        if (limited) return limited;
+
         // Preview — proceeds for a suspended account, for the reason given on
         // the tenant invite route next door (#1652).
         const { session } = await authWithSuspension();
@@ -69,11 +54,10 @@ export const GET = withApiErrorHandling(
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest, routeArgs: { params: Promise<{ token: string }> }) => {
-        const limitResponse = await applyRedeemRateLimit(req);
-        if (limitResponse) return limitResponse;
-
         // Read BEFORE the gate — see the tenant half for why.
         const { token } = await routeArgs.params;
+        const limited = await limitInviteStep(req, 'org-invite-redeem', token);
+        if (limited) return limited;
 
         // Refused for a suspended account (owner ruling, #1652) — the
         // organisation half of the same hole, recorded the same way (#1656).

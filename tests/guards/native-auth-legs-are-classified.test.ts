@@ -1,6 +1,6 @@
 /**
  * Every native handoff leg is CLASSIFIED at the Edge, and none carries a
- * handler preset — #3259.
+ * locking handler preset — #3259.
  *
  * ## The defect this is derived from
  *
@@ -18,8 +18,12 @@
  * 2026-12-07: they were not — all four declared
  * `rateLimit: { config: LOGIN_LIMIT, scope: … }`, which for a POST *does*
  * execute, so the issue's premise was inverted and the routes were on the
- * stricter-and-worse side. Owner ruling 2026-12-07 moved them to the Edge
- * 'high' tier (10/min per (IP, ua-hash), no lockout) and dropped the preset.
+ * stricter-and-worse side. Owner ruling 2026-12-07 moved them to the Edge and
+ * dropped the preset.
+ *
+ * #3869 found the 60 a minute that dropping it left behind was still too few
+ * for one mobile operator's address, so the POSTs name `SIGN_IN_ADDRESS_LIMIT`
+ * now: a ceiling with no lockout. That is the ONE config a leg may carry.
  *
  * ## Why a guard rather than four fixes
  *
@@ -67,7 +71,7 @@ function urlPathOf(rel: string): string {
 
 /**
  * Does any `withApiErrorHandling` option object in this source pass a
- * rate-limit CONFIG?
+ * rate-limit CONFIG other than the one sized for a shared address?
  *
  * Deliberately coarse — any `rateLimit: { … config: … }` anywhere in the
  * file, not only on the exported handler. A preset smuggled in through a
@@ -92,7 +96,7 @@ function declaresAHandlerPreset(src: string): boolean {
             }
         }
     }
-    return /\bconfig\s*:/.test(code.slice(open, end));
+    return /\bconfig\s*:(?!\s*SIGN_IN_ADDRESS_LIMIT\b)/.test(code.slice(open, end));
 }
 
 describe('native auth legs are classified at the Edge (#3259)', () => {
@@ -125,7 +129,7 @@ describe('native auth legs are classified at the Edge (#3259)', () => {
         expect(stale).toEqual([]);
     });
 
-    it('no leg declares a handler rate-limit config', () => {
+    it('no leg declares a handler config but the shared-address ceiling', () => {
         const offenders = legs.filter((rel) =>
             declaresAHandlerPreset(readFileSync(join(ROOT, rel), 'utf8')),
         );
@@ -160,6 +164,12 @@ export const POST = withApiErrorHandling(handle, { rateLimit: { scope: 's' } });
 
         it('flags a declared preset', () => {
             expect(declaresAHandlerPreset(PRESET)).toBe(true);
+        });
+
+        it('does NOT flag the shared-address ceiling, and does flag a longer name', () => {
+            const with_ = (name: string) => PRESET.replace('LOGIN_LIMIT', name);
+            expect(declaresAHandlerPreset(with_('SIGN_IN_ADDRESS_LIMIT'))).toBe(false);
+            expect(declaresAHandlerPreset(with_('SIGN_IN_ADDRESS_LIMIT_STRICT'))).toBe(true);
         });
 
         it('does NOT flag a scope-only declaration', () => {

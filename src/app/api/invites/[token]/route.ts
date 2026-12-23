@@ -9,34 +9,23 @@
  * because there is no tenant-scope in scope at preview/redeem time — the
  * user is not yet a member of the target tenant.
  *
- * Rate limited: INVITE_REDEEM_LIMIT (10/min per IP).
+ * Rate limited: 10/min per invitation, 300/min per address.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { accountEmailOf } from '@/lib/auth/account-email';
 import { authRefusingSuspended, authWithSuspension } from '@/lib/auth/session-gate';
 import { previewInviteByToken, redeemInvite } from '@/app-layer/usecases/tenant-invites';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { INVITE_REDEEM_LIMIT } from '@/lib/security/rate-limit';
-import { enforceRateLimit, getClientIp, isRateLimitBypassed } from '@/lib/security/rate-limit-middleware';
+import { limitInviteStep } from '@/lib/invites/redeem-limit';
 import { unauthorized } from '@/lib/errors/types';
 import { jsonResponse } from '@/lib/api-response';
 
-async function applyRedeemRateLimit(req: NextRequest): Promise<NextResponse | null> {
-    if (isRateLimitBypassed()) return null;
-    const enforcement = await enforceRateLimit(req, {
-        scope: 'invite-redeem',
-        config: INVITE_REDEEM_LIMIT,
-        ip: getClientIp(req),
-    });
-    return enforcement.response ?? null;
-}
-
 export const GET = withApiErrorHandling(
     async (req: NextRequest, routeArgs: { params: Promise<{ token: string }> }) => {
-        const limitResponse = await applyRedeemRateLimit(req);
-        if (limitResponse) return limitResponse;
-
         const { token } = await routeArgs.params;
+        const limited = await limitInviteStep(req, 'invite-redeem', token);
+        if (limited) return limited;
+
         // The PREVIEW proceeds for a suspended account, deliberately. The
         // owner's #1652 ruling was about ACCEPTANCE; this is a read of an
         // invite the person was sent, it is already enumeration-safe, and
@@ -67,13 +56,12 @@ export const GET = withApiErrorHandling(
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest, routeArgs: { params: Promise<{ token: string }> }) => {
-        const limitResponse = await applyRedeemRateLimit(req);
-        if (limitResponse) return limitResponse;
-
         // Read BEFORE the gate, because the gate records what was refused
         // (#1656) and the invite is how the refusal is identified. Reading
         // route params has no side effect, so the order is free.
         const { token } = await routeArgs.params;
+        const limited = await limitInviteStep(req, 'invite-redeem', token);
+        if (limited) return limited;
 
         // Refused for a suspended account (owner ruling, #1652): a moderator
         // suspends somebody and that account could otherwise JOIN A SECOND FARM
