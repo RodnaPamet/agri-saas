@@ -192,4 +192,38 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   a difference in answers at this size. Recall@1 and @3 are better with them (above), and answer quality is
   unchanged within run-to-run noise. **A4 is done**, and A4.H
   closes on these figures. See `docs/implementation-notes/2026-12-22-answer-grading-hybrid.md`.
-- **A5 · release each feature independently.**
+- **A5 · release each feature independently.** Done (2026-12-22). Both features were already live for every farm when
+  A5 was reached, so the owner's decisions of that day turned it into a switch per feature, a signal, recovery checks
+  and read-only production counts instead of a pilot (#3825;
+  `docs/implementation-notes/2026-12-22-a5-independent-release.md`). One release decision per feature:
+
+  | Feature | Decision | Its switch |
+  |---|---|---|
+  | Trace (A1′ completeness, A2 witnesses, A3 evidence view) | Released | The INVENTORY module, or a revert. A cut is now logged (`lot trace cut`) and counted. |
+  | Advisor routing | Released | `ai.advisor-routing` |
+  | Vectors in retrieval | Released on recall, the original answer gate not met | `ai.keyword-only-retrieval` (new, within 30 s) |
+
+  The vectors decision is the owner's: recall@1 on the holdout is 64 of 80 against 54 keyword-only, but answers do
+  not improve within run-to-run noise over four runs (A4), so the original gate of at least 8 more correct answers out
+  of 80 is not met. Recovery was checked twice. An integration test against Postgres
+  (`tests/integration/a5-recovery.test.ts`) holds that a trace is a read (the inventory rows hash the same, no audit
+  row), that the INVENTORY module turns it off and on with the ledger untouched, that a model outage gives an error
+  and never an answer, that a high-stakes question with no sources is refused and audited, that the keyword-only flag
+  returns the same set as an embedder outage, that farms stay apart, and that the audit and stock chains verify. A
+  scratch drill on the VM (its own Postgres, Redis and TEI at production's digest and revision, the production
+  image, 6 questions a step, the scratch Redis flushed between steps so no step is served from cache) read: hybrid
+  baseline, 6 TEI requests; keyword-only flag on, 0 TEI requests and the note once; flag off, vectors back (6 TEI
+  requests); TEI paused, each question keyword-only after about 3 s, 6 fallbacks; advisor routing on, every answer
+  through the advisor with its disclaimer; routing off, every answer through the knowledge base; the answer model
+  unreachable, an error for all 6, no answer. Cleanup left nothing; production TEI stayed healthy and readyz 200. The
+  high-stakes question found sources there, so the refusal path is shown by the integration test alone.
+
+  Two defects the recovery test found are fixed in #3825: every advisor refusal and escalation audit row was lost
+  (the advisor hands `logEvent` the global client, and since #1223 the best-effort SAVEPOINT failed outside a
+  transaction and was swallowed; eight more call sites in five files did the same), and every stock change wrote an
+  audit row that failed chain verification (a Decimal stored as decimal.js internals). The production counts
+  (read-only, 2026-12-22) say neither has cost anything yet, because neither feature has been used: no advisor audit
+  row and no affected stock row exist, the inventory holds one lot and no link or stock transaction, and no
+  knowledge-base answer has ever been recorded; the only AI use is the assistant chat (117 calls) and its memory
+  extraction (34), on one farm. So the pilot the original plan asked for has not happened in any form, and the first
+  real use of either feature is the first evidence about it in the field.
