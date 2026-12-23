@@ -37,9 +37,9 @@ const OLD = new Date(Date.now() - 2 * 60 * 60_000);
 let userId = '';
 let tenantId = '';
 
-async function conversationSaying(text: string): Promise<string> {
+async function conversationSaying(text: string, at: Date = OLD): Promise<string> {
     const c = await prisma.assistantConversation.create({
-        data: { tenantId, userId, startedAt: OLD, lastTurnAt: OLD },
+        data: { tenantId, userId, startedAt: at, lastTurnAt: at },
         select: { id: true },
     });
     await prisma.assistantTurn.create({ data: { tenantId, conversationId: c.id, role: 'user', content: text } });
@@ -138,5 +138,57 @@ describeFn('the person\'s action holds against the memory sweep', () => {
         await conversationSaying('Започнах и с мента');
         await runMemoryExtract({ idleMinutes: 1 });
         expect(callsSaying('Започнах и с мента')).toHaveLength(1);
+    });
+
+    it('«Изтрий всичко» pressed while the model answers: nothing from that conversation is kept', async () => {
+        const answering = await conversationSaying('Отглеждам и тиквички');
+        mockExtract.mockImplementation(async (_ctx: unknown, turns: unknown) => {
+            if (JSON.stringify(turns).includes('Отглеждам и тиквички')) {
+                await forgetAllRememberedPoints(userId);
+                return { points: [{ text: 'Отглежда тиквички', sourceQuote: 'Отглеждам и тиквички' }], discarded: [] };
+            }
+            return { points: [], discarded: [] };
+        });
+        await runMemoryExtract({ idleMinutes: 1 });
+        expect(callsSaying('Отглеждам и тиквички')).toHaveLength(1);
+        // Its point rolled back with the stamp that matched nothing.
+        expect(await prisma.assistantMemoryFact.count({ where: { userId } })).toBe(0);
+        expect((await prisma.assistantConversation.findUnique({ where: { id: answering }, select: { extractedAt: true } }))
+            ?.extractedAt).not.toBeNull();
+    });
+
+    it('«Изтрий всичко» pressed during the run: a conversation still waiting is not sent', async () => {
+        await conversationSaying('Имам и пчели', new Date(OLD.getTime() - 60_000));
+        await conversationSaying('Имам и кози', OLD);
+        mockExtract.mockImplementation(async (_ctx: unknown, turns: unknown) => {
+            // The first one the sweep reaches; the other is still waiting.
+            if (mockExtract.mock.calls.length === 1 && /пчели|кози/.test(JSON.stringify(turns))) {
+                await forgetAllRememberedPoints(userId);
+            }
+            return { points: [], discarded: [] };
+        });
+        await runMemoryExtract({ idleMinutes: 1 });
+        const sent = mockExtract.mock.calls.filter((c) => /Имам и (пчели|кози)/.test(JSON.stringify(c[1])));
+        expect(sent).toHaveLength(1);
+        expect(await prisma.assistantMemoryFact.count({ where: { userId } })).toBe(0);
+    });
+
+    it('two new points replacing the same one are both written', async () => {
+        const point = await prisma.assistantMemoryFact.create({
+            data: { userId, text: 'Отглежда зеленчуци', sourceQuote: 'Отглеждам зеленчуци', sourceAt: OLD },
+            select: { id: true },
+        });
+        await conversationSaying('Отглеждам домати и чушки');
+        mockExtract.mockResolvedValue({
+            points: [
+                { text: 'Отглежда домати', sourceQuote: 'Отглеждам домати и чушки', supersedesId: point.id },
+                { text: 'Отглежда чушки', sourceQuote: 'Отглеждам домати и чушки', supersedesId: point.id },
+            ],
+            discarded: [],
+        });
+        await runMemoryExtract({ idleMinutes: 1 });
+        const texts = (await prisma.assistantMemoryFact.findMany({ where: { userId }, select: { text: true } }))
+            .map((r) => r.text).sort();
+        expect(texts).toEqual(['Отглежда домати', 'Отглежда чушки']);
     });
 });

@@ -18,6 +18,7 @@ const mockFactFindMany = jest.fn();
 const mockFactCreate = jest.fn();
 const mockFactUpdate = jest.fn();
 const mockFactDelete = jest.fn();
+const mockConvCount = jest.fn();
 const mockTurnFindMany = jest.fn();
 const mockTransaction = jest.fn();
 const mockUserFindUnique = jest.fn();
@@ -26,7 +27,12 @@ jest.mock('@/lib/prisma', () => {
     const client = {
         $queryRaw: (...a: unknown[]) => mockQueryRaw(...a),
         $transaction: (...a: unknown[]) => mockTransaction(...a),
-        assistantConversation: { update: (...a: unknown[]) => mockConvUpdate(...a) },
+        assistantConversation: {
+            update: (...a: unknown[]) => mockConvUpdate(...a),
+            // The re-read just before the model call: still unread and not
+            // deleted. One row unless a test says otherwise.
+            count: (...a: unknown[]) => mockConvCount(...a),
+        },
         user: { findUnique: (...a: unknown[]) => mockUserFindUnique(...a) },
         assistantMemoryFact: {
             findMany: (...a: unknown[]) => mockFactFindMany(...a),
@@ -119,6 +125,8 @@ beforeEach(() => {
     mockFactCreate.mockResolvedValue({});
     mockFactUpdate.mockResolvedValue({});
     mockFactDelete.mockResolvedValue({ count: 1 });
+    mockConvCount.mockReset();
+    mockConvCount.mockResolvedValue(1);
     mockConvUpdate.mockResolvedValue({ count: 1 });
     mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) =>
         cb({
@@ -392,7 +400,7 @@ describe('a conversation deleted WHILE it was being extracted', () => {
         });
         const res = await runMemoryExtract();
         const args = mockConvUpdate.mock.calls[0][0] as { where: Record<string, unknown> };
-        expect(args.where).toEqual({ id: 'c1', deletedAt: null });
+        expect(args.where).toEqual({ id: 'c1', deletedAt: null, extractedAt: null });
         // The callback threw, so a real transaction rolled the point back.
         expect(committed).toBe(false);
         expect(res.result.itemsActioned).toBe(0);

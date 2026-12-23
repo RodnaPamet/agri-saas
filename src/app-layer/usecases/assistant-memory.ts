@@ -173,14 +173,18 @@ export async function forgetRememberedPoint(userId: string, id: string): Promise
  */
 export async function forgetAllRememberedPoints(userId: string): Promise<number> {
     return prisma.$transaction(async (tx) => {
-        const visible = await tx.assistantMemoryFact.deleteMany({
-            where: { userId, deletedAt: null, supersededAt: null },
-        });
-        await tx.assistantMemoryFact.deleteMany({ where: { userId } });
+        // The conversations FIRST: a sweep committing between the two steps
+        // would otherwise leave the point it just wrote behind. Once they are
+        // marked, its conditional stamp matches nothing and its points roll
+        // back (`memory-extract`).
         await tx.assistantConversation.updateMany({
             where: { userId, extractedAt: null },
             data: { extractedAt: new Date() },
         });
+        const visible = await tx.assistantMemoryFact.deleteMany({
+            where: { userId, deletedAt: null, supersededAt: null },
+        });
+        await tx.assistantMemoryFact.deleteMany({ where: { userId } });
         return visible.count;
     });
 }

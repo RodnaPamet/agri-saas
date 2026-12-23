@@ -308,12 +308,30 @@ export async function runMemoryExtract(
                 attempted -= 1;
                 continue;
             }
+            // The conversation too, for the same reason: «Изтрий всичко» may
+            // have marked it read, or the person deleted it, since the batch
+            // was read. Then its words are not sent at all.
+            const stillQueued = await prisma.assistantConversation.count({
+                where: { id: conv.id, extractedAt: null, deletedAt: null },
+            });
+            if (stillQueued === 0) {
+                skipped += 1;
+                logger.info('memory-extract.conversation_deleted', {
+                    component: COMPONENT,
+                    conversationId: conv.id,
+                });
+                continue;
+            }
 
             const outcome = await extractMemoryPoints(ctx, turns, existing);
 
             const now = new Date();
             const written = await prisma.$transaction(async (tx) => {
                 let n = 0;
+                // Rows THIS transaction replaced: a second point naming the
+                // same older one finds nothing left to delete, and that zero
+                // is our own doing rather than the person's.
+                const replacedHere = new Set<string>();
                 for (const point of outcome.points) {
                     if (point.supersedesId) {
                         // The older version is DELETED, not kept beside the new
@@ -329,7 +347,8 @@ export async function runMemoryExtract(
                         const replaced = await tx.assistantMemoryFact.deleteMany({
                             where: { id: point.supersedesId, userId: conv.userId, editedByPerson: false },
                         });
-                        if (replaced.count === 0) continue;
+                        if (replaced.count > 0) replacedHere.add(point.supersedesId);
+                        else if (!replacedHere.has(point.supersedesId)) continue;
                     }
                     await tx.assistantMemoryFact.create({
                         data: {
@@ -343,12 +362,13 @@ export async function runMemoryExtract(
                     n += 1;
                 }
                 // LAST, and in the same transaction. See the module note.
-                // Conditional on the conversation still being there: the
-                // person may have deleted it while the model was answering,
-                // and points learned from a deleted conversation must not be
-                // written. A zero count rolls the points back.
+                // Conditional on the conversation still being there AND still
+                // unread: the person may have deleted it, or pressed «Изтрий
+                // всичко» (which marks it read), while the model was
+                // answering. Points learned from it must not be written then.
+                // A zero count rolls the points back.
                 const stamped = await tx.assistantConversation.updateMany({
-                    where: { id: conv.id, deletedAt: null },
+                    where: { id: conv.id, deletedAt: null, extractedAt: null },
                     data: { extractedAt: now },
                 });
                 if (stamped.count === 0) throw new ConversationGoneError();
