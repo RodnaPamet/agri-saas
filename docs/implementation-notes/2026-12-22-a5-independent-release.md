@@ -71,3 +71,27 @@ The recovery test's last two checks failed on main, and both are fixed here.
   signature and the nine that pass the global client are fixed without editing them.
 - A model outage on the live path is an error, not a refusal: `askKnowledgeBase` throws before the safety guard
   sees an answer. That is the safe direction (nothing unsupported is said) and is recorded rather than changed.
+
+## The drill and the counts (after merge)
+
+**VM scratch drill.** It ran on the agrent VM against its own Postgres, Redis and TEI, with TEI at production's digest and revision and the production app image. Each step asked 6 questions, and the scratch Redis was flushed between steps so that no step could be answered from the embedding or answer cache. The first run without the flush was discarded for exactly that reason.
+
+| Step | Result |
+|---|---|
+| Baseline (hybrid) | 6 TEI requests |
+| `ai.keyword-only-retrieval` on | 0 TEI requests; the note written once |
+| Flag off again | vectors back (6 TEI requests) |
+| TEI paused | each question keyword-only after about 3 s; 6 fallbacks |
+| `ai.advisor-routing` on | every answer through the advisor, with its disclaimer |
+| Routing off | every answer through the knowledge base |
+| Answer model unreachable | an error for all 6; no answer |
+
+Cleanup left no containers, networks or directory behind. Production TEI stayed healthy with no restart, and `readyz` returned 200. The drill's high-stakes question found sources, so the refusal path is shown by the integration test alone.
+
+**Production counts** (read-only, 2026-12-22):
+- AuditLog: no `AI_ADVISORY_*` row, and no `InventoryLot` row carrying Decimal internals.
+- Inventory: one lot, no lot links, no stock transactions.
+- AI use: no knowledge-base answer in `AiUsageEvent`. The only recorded use is the assistant chat (117 events) and its memory extraction (34), on one farm.
+- The app log covered only minutes, because the container had just restarted.
+
+So neither defect has cost anything in production yet, and no pilot has happened in any form.
