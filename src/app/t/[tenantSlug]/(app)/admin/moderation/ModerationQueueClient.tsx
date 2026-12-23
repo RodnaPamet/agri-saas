@@ -140,6 +140,16 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
         setOutcome(null);
     }
 
+    /**
+     * Put an account from the evidence into the decision. It never picks the
+     * OUTCOME: naming who wrote something is not deciding to lock them out.
+     * A form already open for this notice keeps what was typed in it.
+     */
+    function fillAccount(noticeId: string, userId: string) {
+        if (openId !== noticeId) openFor(noticeId);
+        setSuspendUserId(userId);
+    }
+
     const needsAccount = WITHHOLDS_ACCESS.includes(kind);
     const canSubmit =
         rationale.trim().length > 0 && (!needsAccount || suspendUserId.trim().length > 0);
@@ -316,7 +326,11 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                                 where a copy exists — opening nothing would still
                                 write an audit entry for no reason. */}
                             {n.snapshot && !n.snapshot.captureError ? (
-                                <NoticeEvidencePanel apiUrl={apiUrl} noticeId={n.id} />
+                                <NoticeEvidencePanel
+                                    apiUrl={apiUrl}
+                                    noticeId={n.id}
+                                    onUseAccount={(id) => fillAccount(n.id, id)}
+                                />
                             ) : null}
 
                             {openId === n.id ? (
@@ -371,6 +385,12 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                                                 onChange={(e) => setSuspendUserId(e.target.value)}
                                             />
                                         </FormField>
+                                    ) : suspendUserId ? (
+                                        // The field is not on screen for this outcome, so
+                                        // say what the click did.
+                                        <p className="text-content-muted" role="status">
+                                            {t('accountReady', { id: suspendUserId })}
+                                        </p>
                                     ) : null}
 
                                     {outcome === 'NOT_PERFORMABLE' ? (

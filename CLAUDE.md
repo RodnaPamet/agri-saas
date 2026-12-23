@@ -2848,7 +2848,11 @@ enumerated there individually for the same reason.
 `GET /api/admin/moderation/notices/{noticeId}/snapshot` (platform key) and its
 session twin under `/api/t/{slug}/admin/moderation/…` (`admin.manage` +
 `assertPlatformSupport`), which the «Сигнали» console calls from «Отвори
-запазеното копие». `no-store`; never the reporter, never the conversation.
+запазеното копие». `no-store`; never the reporter, never the conversation. It also carries
+`accountIds` (#3850): the live accounts behind a listing, exchange message,
+channel post or farm page, resolved by `resolveContentRecipients` and, for a
+page, through the farm PINNED at capture. Empty when the capture was refused.
+«Попълни в решението» fills the account field and never picks the outcome.
 
 **The audit entry is the control, so it is written FIRST and the text is
 withheld without it.** `MODERATION_EVIDENCE_OPENED` (notice id, subject kind,

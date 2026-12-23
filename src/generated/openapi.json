@@ -21117,6 +21117,13 @@
               "null"
             ],
             "description": "The reported item's text as captured when the notice was filed — a COPY, so it still reads after the live item was edited, retracted or removed. NULL unless `state` is `captured`."
+          },
+          "accountIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "User ids of the live accounts that answer for the reported item: a listing's seller, an exchange message's sender, a channel post's author, a farm page's ACTIVE owners. What `suspendUserId` takes. Empty for every other kind, and whenever the capture did not read the item."
           }
         },
         "required": [
@@ -21126,7 +21133,8 @@
           "subjectId",
           "capturedAt",
           "captureError",
-          "body"
+          "body",
+          "accountIds"
         ],
         "description": "One notice's saved copy. Never the reporter's identity, never the surrounding conversation."
       },

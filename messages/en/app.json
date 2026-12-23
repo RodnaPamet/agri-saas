@@ -8528,6 +8528,8 @@
             "capturedAt": "Saved copy, captured {at}",
             "notCaptured": "There is no saved copy to read ({reason}). The notice still has to be answered.",
             "hide": "Hide",
+            "accounts": "Accounts responsible for this content",
+            "useAccount": "Use in the decision",
             "failure": {
                 "UNRECORDED": "The opening could not be recorded, so the copy was not shown. Try again.",
                 "NOT_FOUND": "That notice no longer exists.",
@@ -8620,6 +8622,7 @@
         "rationaleHint": "This is the text the statement of reasons sent to the affected person is built from. Required.",
         "accountLabel": "Account the measure applies to",
         "accountHint": "A notice names CONTENT. Which account to restrict is your judgement — one listing may belong to a farm with several members.",
+        "accountReady": "Account {id} is filled in. It is used only if you choose to suspend or close an account.",
         "outcome": {
             "ACTED": "The decision is recorded and the statement of reasons is queued.",
             "NOT_PERFORMABLE": "That measure is not possible for this kind of subject. Choose another.",

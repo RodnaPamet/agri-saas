@@ -142,6 +142,12 @@ console, or `GET /api/admin/moderation/notices/{noticeId}/snapshot` with
 `x-platform-admin-key` (#3758). The answer is the captured text, its capture
 time and its subject — never the reporter, never the conversation around it.
 
+It also lists the accounts behind the item (`accountIds`): a listing's seller,
+an exchange message's sender, a channel post's author, a farm page's active
+owners. «Попълни в решението» puts one in the account field; suspending is
+still your choice of outcome. A direct message's copy names its sender in the
+text. The list is empty when the capture did not read the item.
+
 Every opening is appended to the `moderation` chain of the platform audit log
 (`MODERATION_EVIDENCE_OPENED`: who, which notice, the subject kind — never the
 text) BEFORE the copy is returned. If that entry cannot be written, the answer
