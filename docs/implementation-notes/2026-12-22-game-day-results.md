@@ -52,3 +52,9 @@ passed and its log shows no error, but it shares the disk.
   stopped first.
 - The monthly drill already runs outside this machine (Cloud Build), so
   repeating this scenario here is only needed to measure the time again.
+
+## Decision
+
+A new version that breaks one screen while `readyz` stays green alerts nobody,
+and one operator does the rollback once somebody reports it. The owner accepted
+that for the launch (2026-12-23). No second person and no extra alert.
