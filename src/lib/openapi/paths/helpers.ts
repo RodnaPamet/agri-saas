@@ -316,7 +316,11 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'whose `Origin` is not this app. Retrying will not help; the request must ' +
                 'originate from the app. A bearer client never receives the second.\n' +
                 '- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete ' +
-                'it and retry; the credential is valid.\n' +
+                'it and retry; the credential is valid. `error.params.tenantSlug` names the ' +
+                'farm to send the code to (`POST /api/t/{tenantSlug}/security/mfa/challenge/verify`) ' +
+                '— the farm in the path on a farm route, the first farm still owed on a person ' +
+                'route — and is absent when the server does not know it. It is always one of the ' +
+                'caller\u2019s own farms.\n' +
                 '- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. ' +
                 '`POST /api/auth/accept-terms` is the way out, and the session must be ' +
                 're-minted afterwards because `termsPending` is a JWT claim.\n' +

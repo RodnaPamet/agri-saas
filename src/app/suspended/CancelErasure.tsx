@@ -61,12 +61,17 @@ async function remintOwed(): Promise<string[] | null> {
     }
 }
 
-async function errorCode(res: Response): Promise<string | null> {
+/** The refusal's code, and the farm a `MFA_REQUIRED` names (#3792). */
+async function refusal(res: Response): Promise<{ code: string | null; tenantSlug: string | null }> {
     try {
-        const body = (await res.json()) as { error?: { code?: unknown } } | null;
-        return typeof body?.error?.code === 'string' ? body.error.code : null;
+        const body = (await res.json()) as { error?: { code?: unknown; params?: { tenantSlug?: unknown } } } | null;
+        const slug = body?.error?.params?.tenantSlug;
+        return {
+            code: typeof body?.error?.code === 'string' ? body.error.code : null,
+            tenantSlug: typeof slug === 'string' && slug ? slug : null,
+        };
     } catch {
-        return null;
+        return { code: null, tenantSlug: null };
     }
 }
 
@@ -106,13 +111,22 @@ export function CancelErasure({
             if (res.ok) return setState('cancelled');
             // A 401 is a session that is over: signing in again, not retrying.
             if (res.status === 401) return setState('signedOut');
-            if (res.status === 403 && (await errorCode(res)) === 'MFA_REQUIRED') {
+            const refused = res.status === 403 ? await refusal(res) : null;
+            if (refused?.code === 'MFA_REQUIRED') {
                 // The cookie disagrees with what the page read: re-mint it and
                 // ask it which farms are still owed.
                 const owed = await remintOwed();
                 const known = owed ? initialOwing.filter((f) => owed.includes(f.tenantId)) : [];
                 if (known.length > 0) {
                     setOwing(known);
+                    setAsking(true);
+                    return setState('idle');
+                }
+                // A farm the page's list did not know about, named by the
+                // refusal itself: ask for its code by slug. After the code the
+                // cancel is the final check.
+                if (refused.tenantSlug && owed && owed.length > 0) {
+                    setOwing([{ tenantId: '', slug: refused.tenantSlug, name: refused.tenantSlug, canPresent: true }]);
                     setAsking(true);
                     return setState('idle');
                 }

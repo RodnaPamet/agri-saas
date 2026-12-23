@@ -137,10 +137,13 @@ describeFn('suspended, in a farm that requires a code: present it from /suspende
         const listed = await listFarmsOwingCodeToCancel({ userId, userSessionId: SESSION_ID });
         expect(listed).toEqual([{ tenantId: FARM, slug: FARM, name: FARM, canPresent: true }]);
 
-        // Suspended AND owing: refused for the code, not for the suspension.
+        // Suspended AND owing: refused for the code, not for the suspension,
+        // and the refusal names the farm to send it to (#3792).
         const first = await cancel();
         expect(first.status).toBe(403);
-        expect(await codeOf(first)).toBe('MFA_REQUIRED');
+        const refusal = ((await first.json()) as { error?: { code?: string; params?: unknown } }).error;
+        expect(refusal?.code).toBe('MFA_REQUIRED');
+        expect(refusal?.params).toEqual({ tenantSlug: FARM });
 
         // The challenge route admits a suspended person.
         const presented = await verify(totpNow(secret));

@@ -291,3 +291,33 @@ describe('a person page is sent to the farm that owes the code', () => {
         expect(location(res)).toBe('/t/globex/auth/mfa?next=%2Ft%2Fglobex%2Fdashboard');
     });
 });
+
+describe('MFA_REQUIRED names the farm to send the code to (#3792)', () => {
+    const bodyOf = async (res: Response) => (await res.json()) as { error?: { code?: string; params?: { tenantSlug?: string } } };
+
+    it('on a PERSON route, the first farm still owed', async () => {
+        getToken.mockResolvedValue(twoFarmToken({ mfaOwingSlug: 'globex' }));
+        const res = await middleware(req('/api/account/deletion'), NO_EVENT);
+        expect(res.status).toBe(403);
+        const body = await bodyOf(res);
+        expect(body.error?.code).toBe('MFA_REQUIRED');
+        expect(body.error?.params).toEqual({ tenantSlug: 'globex' });
+    });
+
+    it('on a FARM route, the farm in the path', async () => {
+        getToken.mockResolvedValue(twoFarmToken({ mfaOwingSlug: 'globex' }));
+        const body = await bodyOf(await middleware(req('/api/t/globex/tasks'), NO_EVENT));
+        expect(body.error?.params).toEqual({ tenantSlug: 'globex' });
+    });
+
+    it('absent when the cookie cannot name one', async () => {
+        getToken.mockResolvedValue(
+            twoFarmToken({ membershipsTruncated: true, mfaPendingTenantIds: ['tnt_far'], mfaOwingSlug: null }),
+        );
+        const res = await middleware(req('/api/account/deletion'), NO_EVENT);
+        expect(res.status).toBe(403);
+        const body = await bodyOf(res);
+        expect(body.error?.code).toBe('MFA_REQUIRED');
+        expect(body.error && 'params' in body.error).toBe(false);
+    });
+});
