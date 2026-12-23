@@ -69,6 +69,7 @@ import { env } from '@/env';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { SIGN_IN_ADDRESS_LIMIT } from '@/lib/security/rate-limit';
 import { codedForbidden } from '@/lib/errors/types';
 import { resolveMfaRequirement } from '@/lib/auth/mfa-requirement';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
@@ -525,21 +526,9 @@ async function assertMfaNotOwed(
 }
 
 export const POST = withApiErrorHandling(handleAppleSignIn, {
-    // The Edge owns this route's budget — #3259, owner ruling 2026-12-07.
-    //
-    // This line read `rateLimit: { config: LOGIN_LIMIT, scope: … }`. Unlike
-    // the three GET legs next door, that DID execute — and `buildRateLimitKey`
-    // resolves an unauthenticated caller to `<scope>:ip:<ip>:anon`, so that
-    // preset's 15-minute lockout was IP-wide: ten attempts from one carrier
-    // NAT egress locked everyone behind it out of signing in for a quarter of
-    // an hour. `classifyEndpoint` puts every native handoff leg in the Edge
-    // 'high' tier instead — 10/min per (IP, ua-hash), no lockout, so a shared
-    // egress recovers in a minute.
-    //
-    // The `scope` stays and the CONFIG is dropped, which leaves the wrapper's
-    // default `API_MUTATION_LIMIT` (60/min, no lockout) as a Node-side
-    // backstop for the case where the Edge limiter fails open — it has a
-    // global circuit breaker — while keeping this route's counter
-    // attributable rather than folded into the shared `api-mutation` bucket.
-    rateLimit: { scope: 'native-auth-apple' },
+    // A ceiling on the address, with no lockout. NEVER `LOGIN_LIMIT` here:
+    // the caller is anonymous, so the key is the address alone and the lockout
+    // is everybody's behind it (#3259). The wrapper's default 60 a minute is
+    // too few for a mobile operator's address as well (#3869).
+    rateLimit: { config: SIGN_IN_ADDRESS_LIMIT, scope: 'native-auth-apple' },
 });

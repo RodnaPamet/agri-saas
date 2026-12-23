@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
+import { isOperatorOnly } from '@/app-layer/context';
 import { auth } from '@/auth';
 import { Heading } from '@/components/ui/typography';
 import { ChevronLeft } from '@/components/ui/icons/nucleo/chevron-left';
@@ -59,6 +60,8 @@ export default async function AccountLayout({ children }: { children: ReactNode 
     // shape: a pending deletion shows the way to cancel on every account page.
     const deletionPending = await isDeletionPending(session.user.id);
 
+    const operatorOnly = await isOperatorOnly(session.user.id);
+
     return (
         <div className="min-h-screen bg-bg-page">
             <header className="border-b border-border-subtle bg-bg-default">
@@ -81,7 +84,7 @@ export default async function AccountLayout({ children }: { children: ReactNode 
                         )}
                     </div>
 
-                    <AccountNav />
+                    <AccountNav showSafety={!operatorOnly} />
                 </div>
             </header>
 

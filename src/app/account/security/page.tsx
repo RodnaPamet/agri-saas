@@ -3,6 +3,8 @@ import { getTranslations } from 'next-intl/server';
 
 import { auth } from '@/auth';
 import { DELETION_GRACE_DAYS, getAccountDeletionState } from '@/app-layer/usecases/account-erasure';
+import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
+import { accountHasPassword } from '@/lib/auth/password-management';
 import { Heading } from '@/components/ui/typography';
 
 import { ChangePasswordForm } from './ChangePasswordForm';
@@ -22,6 +24,9 @@ export default async function AccountSecurityPage() {
     // paint rather than the start button for a moment.
     const deletion = await getAccountDeletionState(session.user.id);
 
+    // Where passwords are closed (OD71), only somebody who has one may change it.
+    const offersPassword = !passwordAccountsClosed() || (await accountHasPassword(session.user.id));
+
     return (
         <div className="w-full max-w-xl">
             {/* P2.7: wrapper, background effects and the standalone shield
@@ -32,7 +37,7 @@ export default async function AccountSecurityPage() {
             </div>
 
             <div className="space-y-section">
-                <ChangePasswordForm />
+                {offersPassword && <ChangePasswordForm />}
                 {/* Google and Apple on this account (#3741): the way out of a
                     second, empty account. First of the ways in, because it is
                     what a person is sent here for. */}

@@ -190,7 +190,7 @@ export function RentPayoutSheet({
                                             <a
                                                 href={apiUrl(`/arenda/rent/payouts/${p.id}/receipt`)}
                                                 onClick={fanfare}
-                                                className="text-brand hover:underline"
+                                                className="text-content-link hover:underline"
                                                 aria-label={t('receiptOf', { number: p.number })}
                                             >
                                                 {t('receipt')}
@@ -256,7 +256,7 @@ function Figures({
             {person.paidToDeceased.filter((d) => d.eur > 0 || d.kg > 0).map((d) => (
                 <p key={d.ownerId} className="text-sm text-content-muted">
                     {t('paidToDeceased', { paid: moneyAndKg(d.eur, d.kg), name: d.fullName })}{' '}
-                    <button type="button" className="text-brand hover:underline" onClick={() => onOpenPerson(d)}>
+                    <button type="button" className="text-content-link hover:underline" onClick={() => onOpenPerson(d)}>
                         {t('seePayouts')}
                     </button>
                 </p>

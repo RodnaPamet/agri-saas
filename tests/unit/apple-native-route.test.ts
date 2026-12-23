@@ -46,6 +46,7 @@ import { NextRequest } from 'next/server';
 import { POST } from '@/app/api/auth/native/apple/route';
 import { hashForLookup } from '@/lib/security/encryption';
 import prisma from '@/lib/prisma';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 
 const madeUsers: string[] = [];
 
@@ -186,7 +187,7 @@ describe('§4 an existing user is LINKED, never duplicated', () => {
     it('links the Apple account to a user who signed up another way', async () => {
         const email = `existing-${randomUUID()}@example.test`;
         const existing = await prisma.user.create({
-            data: { email, emailHash: hashForLookup(email), acceptedTermsAt: new Date() },
+            data: { email, emailHash: hashForLookup(email), acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION },
             select: { id: true },
         });
         madeUsers.push(existing.id);
@@ -318,7 +319,7 @@ describe('§7 Apple\'s private-relay claim is KEPT, not discarded (#1675)', () =
         // this pins the boundary rather than relying on that.)
         const email = `linkme-${randomUUID()}@example.test`;
         const existing = await prisma.user.create({
-            data: { email, emailHash: hashForLookup(email), acceptedTermsAt: new Date() },
+            data: { email, emailHash: hashForLookup(email), acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION },
             select: { id: true, isPrivateRelay: true },
         });
         madeUsers.push(existing.id);
@@ -387,7 +388,7 @@ describe('§6 an Apple identity connected to an existing account (#3741)', () =>
     it('looks for invitations to the ACCOUNT’s address, which Apple may not know', async () => {
         const email = `first-${randomUUID()}@example.test`;
         const existing = await prisma.user.create({
-            data: { email, emailHash: hashForLookup(email), emailVerified: new Date(), acceptedTermsAt: new Date() },
+            data: { email, emailHash: hashForLookup(email), emailVerified: new Date(), acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION },
             select: { id: true },
         });
         madeUsers.push(existing.id);

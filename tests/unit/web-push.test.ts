@@ -248,11 +248,10 @@ describe('sendWebPushToUser — SSRF gate', () => {
     });
 
     it('NEVER prunes a blocked endpoint', async () => {
-        // The load-bearing one. `PushOptIn.tsx:46-49` renders a static "alerts
-        // on" span with no button once the BROWSER holds a subscription, and
-        // `public/sw.js` has no `pushsubscriptionchange` handler — so deleting
-        // the row is permanent, silent notification loss the operator cannot
-        // undo. A blocked endpoint is skipped, not reaped.
+        // The load-bearing one. The block is our own policy rather than the
+        // push service saying the browser is gone, and `public/sw.js` has no
+        // `pushsubscriptionchange` handler, so a deleted row returns only if
+        // the person switches alerts on again. Skipped, not reaped.
         const wp = loadWithEnv(VAPID);
         findMany.mockResolvedValue([
             { id: 's1', endpoint: 'https://10.0.0.5/x', p256dh: 'k', auth: 'a' },

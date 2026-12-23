@@ -114,6 +114,7 @@ jest.mock('@/lib/observability/logger', () => ({
 }));
 
 import { GET } from '@/app/api/me/stream/route';
+import { unauthorized } from '@/lib/errors/types';
 
 const SESSION_RECHECK_MS = 5 * 60_000;
 
@@ -262,6 +263,17 @@ describe('GET /api/me/stream', () => {
         await expect(GET(request())).rejects.toThrow('API_KEY_NOT_PERSON_SCOPED');
         expect(isFeatureEnabledMock).not.toHaveBeenCalled();
         expect(acquireMock).not.toHaveBeenCalled();
+    });
+
+    it('answers a refusal with its own status, and still throws a real fault', async () => {
+        getUserCtxMock.mockRejectedValueOnce(unauthorized());
+        const res = await GET(request());
+        expect(res.status).toBe(401);
+        expect((await res.json()).error.code).toBe('UNAUTHORIZED');
+        expect(acquireMock).not.toHaveBeenCalled();
+
+        getUserCtxMock.mockRejectedValueOnce(new Error('database is down'));
+        await expect(GET(request())).rejects.toThrow('database is down');
     });
 
     it('resolves the flag against the caller, not globally', async () => {

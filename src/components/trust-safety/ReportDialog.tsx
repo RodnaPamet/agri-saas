@@ -37,6 +37,7 @@
  * it.
  */
 import { useState, type Dispatch, type SetStateAction } from 'react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 
 import { Modal } from '@/components/ui/modal';
@@ -154,7 +155,16 @@ export function ReportDialog({ open, setOpen, subjectKind, subjectId }: ReportDi
             <Modal.Header title={sent ? t('sent') : t('title')} />
             <Modal.Body>
                 {sent ? (
-                    <p className="text-sm text-content-subtle">{t('sentBody')}</p>
+                    <div className="space-y-tight text-sm text-content-subtle">
+                        <p>{t('sentBody')}</p>
+                        <Link
+                            href="/account/safety"
+                            onClick={dismiss}
+                            className="inline-flex min-h-[44px] items-center text-content-link underline"
+                        >
+                            {t('myReports')}
+                        </Link>
+                    </div>
                 ) : (
                     <div className="flex flex-col gap-default">
                         <p className="text-sm text-content-subtle">{t('intro')}</p>

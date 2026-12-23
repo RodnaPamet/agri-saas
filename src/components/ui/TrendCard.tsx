@@ -31,7 +31,7 @@ import {
     type TimeSeriesDatum,
 } from "@/components/ui/charts";
 import { AnimatedNumber } from "@/components/ui/animated-number";
-import { formatDate } from "@/lib/format-date";
+import { useDateFormat } from "@/lib/i18n/use-date-format";
 import { useMemo } from "react";
 
 export interface TrendCardProps {
@@ -56,6 +56,7 @@ export function TrendCard({
     points,
     colorClassName,
 }: TrendCardProps) {
+    const { formatDate } = useDateFormat();
     const data = useMemo<TrendDatum[]>(
         () => points.map((p) => ({ date: p.date, values: { value: p.value } })),
         [points],

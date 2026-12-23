@@ -62,6 +62,13 @@ const REPORTER_SAFE: Readonly<Record<string, string>> = {
         'Their own words. ENCRYPTED at rest, and decrypted under the global KEK for exactly this reader — see GLOBAL_KEK_MODELS.',
     alertedAt:
         'When a triage alert naming this notice was sent (P5.8). Reporter-visible and acceptable on its own terms: it says somebody was NOTIFIED, which is reassurance rather than disclosure — and under Art 16 a notifier is entitled to know their notice was received and is being handled. It reveals no moderator, no decision and no rationale; all of those live on ModerationAction, which denies app_user outright. Note what it is NOT: a triage clock. The handling time P5 measures runs to ModerationAction, so this column cannot be used to infer how long a decision took.',
+    outcomeNotifiedAt:
+        'When WE wrote to this same reporter with the decision (#3848). They received that mail, and it says only whether we acted, so the time of it tells them nothing new.',
+    outcomeAttempts:
+        'How many times that mail failed to send. About our delivery to them, not about the decision or anybody else.',
+    outcomeLastAttemptAt: 'When it last failed to send — the same delivery record.',
+    outcomeFailedAt:
+        'When we stopped trying to send it. Theirs to know: it means they were never told by mail.',
     status:
         'DELIBERATE, and the one entry worth arguing. It reveals that a notice was TRIAGED, ACTIONED or REJECTED — which is an outcome the reporter is entitled to under DSA Art 16, and the reason the arm was wanted at all. It reveals no moderator identity, no rationale and no timing beyond its own row; all of that is on ModerationAction, which denies app_user outright.',
 };

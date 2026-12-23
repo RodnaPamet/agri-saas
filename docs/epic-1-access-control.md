@@ -382,7 +382,8 @@ real-DB rollback proof now lives, retargeted onto
 The `Credentials()` provider is still registered unconditionally in
 `src/auth.ts`; what hides the sign-in form in production is
 `AUTH_CREDENTIALS_UI_HIDDEN`, a request-time flag served by
-`src/app/api/auth/ui-config/route.ts`. That same route now also serves
+`src/app/api/auth/ui-config/route.ts`. Since OD71 it also closes the routes
+that give an account a password (`src/lib/auth/password-accounts.ts`). That same route now also serves
 `registrationOpen`, because the login page is a client component and
 cannot resolve `social.farm-registration` itself — it links to
 `/start` only when the wizard is open, for the reason the landing page

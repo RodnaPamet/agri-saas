@@ -44,7 +44,7 @@ beforeEach(() => {
 
 describe('AccountNav', () => {
     it('offers both sections — the thing that did not exist before', () => {
-        render(<AccountNav />);
+        render(<AccountNav showSafety />);
         expect(screen.getByTestId('account-nav-profile')).toHaveAttribute(
             'href',
             '/account/profile',
@@ -55,8 +55,16 @@ describe('AccountNav', () => {
         );
     });
 
+    it('offers «Сигнали» to everyone but a machine operator, whose lists would all be refused', () => {
+        const { rerender } = render(<AccountNav showSafety />);
+        expect(screen.getByTestId('account-nav-safety')).toHaveAttribute('href', '/account/safety');
+        rerender(<AccountNav showSafety={false} />);
+        expect(screen.queryByTestId('account-nav-safety')).toBeNull();
+        expect(screen.getByTestId('account-nav-security')).toBeInTheDocument();
+    });
+
     it('marks the current section with aria-current, not colour alone', () => {
-        render(<AccountNav />);
+        render(<AccountNav showSafety />);
         expect(screen.getByTestId('account-nav-profile')).toHaveAttribute('aria-current', 'page');
         expect(screen.getByTestId('account-nav-security')).not.toHaveAttribute('aria-current');
     });
@@ -65,12 +73,12 @@ describe('AccountNav', () => {
         // A future `/account/security/sessions` must not leave the nav looking
         // as though nothing is selected.
         mockPath = '/account/security/sessions';
-        render(<AccountNav />);
+        render(<AccountNav showSafety />);
         expect(screen.getByTestId('account-nav-security')).toHaveAttribute('aria-current', 'page');
     });
 
     it('keeps every target >=44px (Apple HIG / WCAG 2.5.5)', () => {
-        render(<AccountNav />);
+        render(<AccountNav showSafety />);
         for (const a of screen.getByTestId('account-nav').querySelectorAll('a')) {
             expect(a.className).toContain('min-h-[44px]');
         }
@@ -85,13 +93,13 @@ describe('AccountNav', () => {
             c.querySelector('[data-testid="account-nav"]') as HTMLElement;
 
         setViewport('mobile');
-        const m = render(<AccountNav />);
+        const m = render(<AccountNav showSafety />);
         const mobileMarkup = nav(m.container).innerHTML;
         m.unmount();
         restoreViewport();
 
         setViewport('desktop');
-        const d = render(<AccountNav />);
+        const d = render(<AccountNav showSafety />);
         expect(nav(d.container).innerHTML).toBe(mobileMarkup);
         d.unmount();
         restoreViewport();

@@ -738,9 +738,16 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
   `src/lib/rate-limit/` and refuses an inline method comparison, and it also
   holds the count of routes exporting their own `HEAD` at zero — #3310's
   cadastre 405 was a stopgap for this class and was retired by the fix.
-- **Auth tier** — tiered per-endpoint at the Edge, keyed `(IP, ua-hash)`
-  because it runs pre-authentication. The caller writes the User-Agent,
-  so a second counter caps ONE IP at ten times the tier.
+- **Auth tier** — tiered per-endpoint at the Edge. **One mobile operator's
+  address is thousands of people** (#3869), so only a PASSWORD attempt
+  (`isPasswordAttempt`) keeps the tight per-address number and the
+  `LOGIN_LIMIT` lockout. Provider sign-in, native legs, renewal, invitations
+  and the referral page are counted under what the person holds (a hash of the
+  session, refresh token or invitation) plus an address ceiling with no lockout.
+  A new anonymous step on the way in names one of the `*_ADDRESS_LIMIT`
+  presets, never `LOGIN_LIMIT`; the sum behind them is in
+  `docs/rate-limiting.md` and `shared-address-traffic.test.ts` executes it.
+  The User-Agent tells nobody apart: every iPhone on one version sends the same.
 - **An in-memory counter is written with `putCounter`** (`bounded-store.ts`),
   never `map.set`, so no key a caller invents can grow a Map for ever.
 - **Storage is Upstash with an in-process Map fallback**, degrading
@@ -1351,7 +1358,28 @@ NextAuth v4.24.15 (stable) is configured in `src/auth.ts`. Providers: Google OAu
 
 **The web does NOT offer «Вход с Microsoft» (owner ruling 2026-12-21).** Production's Entra app admits a single directory (#2140), so most farmers who tapped it failed. Only the BUTTON is gone: the provider is still registered and the Entra provider rows and group mappings are kept. **But nothing starts a Microsoft sign-in while the button is hidden**: the native handoff (`/api/auth/native/start`) redirects to `/login`, which no longer offers it. Reverting the change brings it back. `oauth-buttons-match-registered-providers` records it as deliberately hidden and fails if the button returns without a ruling.
 
-**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **A farm's own provider is trusted only inside that farm**, which is what has to stay true before the flag goes on: it links or creates people only in an email domain the farm proved by DNS (`verifiedDomains`), it never writes `User.emailVerified`, and its session (`UserSession.ssoTenantId`) ends once the person reaches beyond that farm and cannot add a passkey or change the password (`src/lib/auth/sso-session-origin.ts`). **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync are kept (though since 2026-12-21 the web offers no Microsoft sign-in to reach them, see above) — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, the group gate's verdict (`TenantMembership.entraGateDeniedAt`, enforced per farm by `lib/auth/entra-gate.ts` on every request) is refreshed only at an Entra sign-in, so a password would let the last one go stale. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
+**Sign-in and registration are «Google and Apple only» (OD71, owner ruling
+2026-12-23), plus passkeys for existing accounts.** Production sets
+`AUTH_CREDENTIALS_UI_HIDDEN=1`, and since OD71 that flag is more than the login
+form: `passwordAccountsClosed()` (`src/lib/auth/password-accounts.ts`) also makes
+`register/start`, `register/verify`, `forgot-password` and `reset-password`
+answer 403 `PASSWORD_ACCOUNTS_CLOSED`, sends the two password pages to `/login`,
+and turns step 1 of `/start` into the provider buttons. A new route that gives an
+account a password calls `assertPasswordAccountsOpen()`. Unset, everything
+password-shaped works as before (self-hosted, E2E); the credentials provider and
+stored hashes are untouched. A provider sign-up records the terms and the 18+
+declaration at `/accept-terms`, never before the trip: there is no account yet.
+`/start` sends a person who owes a hold to its page itself, because the Edge
+holds only farm and person paths. `signin=1` on `/start` marks a visit that came through
+signing in (`src/lib/auth/registration-path.ts`): such a person is asked for a
+farm only when they belong to none (`placeAfterSignIn`); without it a signed-in
+person is adding another farm. `/login` links there with a plain `<a>` (a
+client-side navigation keeps `/login`'s strings and the wizard shows its keys)
+and offers no registration during the phone's hand-off.
+`POST /api/me/farms` takes an `Idempotency-Key`: the farm's slug ends in a hash
+of it, so a retry finds the farm the first attempt made.
+
+**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **A farm's own provider is trusted only inside that farm**, which is what has to stay true before the flag goes on: it links or creates people only in an email domain the farm proved by DNS (`verifiedDomains`), it never writes `User.emailVerified`, and its session (`UserSession.ssoTenantId`) ends once the person reaches beyond that farm and cannot add a passkey or change the password (`src/lib/auth/sso-session-origin.ts`). **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync are kept (though since 2026-12-21 the web offers no Microsoft sign-in to reach them, see above) — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. Not where passwords are closed (OD71): production is, so such a person has no way in until their Google or Apple is linked (#3741). An account with any linked OAuth account stays a no-op — for Entra, the group gate's verdict (`TenantMembership.entraGateDeniedAt`, enforced per farm by `lib/auth/entra-gate.ts` on every request) is refreshed only at an Entra sign-in, so a password would let the last one go stale. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
 
 **Google and Apple can be connected to an existing account (#3741), and the
 provider's answer alone never attaches anything.** `usecases/sign-in-methods.ts`
@@ -1419,7 +1447,10 @@ offers the new tenant. The sign-up walk is immune only by accident — it ends i
 `signIn`, which mints a token after the membership exists.
 Both invitation `accept-redirect` routes pay it through `/invite/accepted`, which
 awaits `remintSession()` (`@/lib/auth/remint-session`) before opening the farm or
-organization; a new accept surface redirects there too.
+organization; a new accept surface redirects there too. A page that finds a person-level hold has ENDED owes it
+as well: the claim is in the cookie, so a redirect meets the Edge's old copy and
+comes back. `/access-key`, `/accept-terms` and `/confirm-age` refresh in the browser and
+then go on (#3847); a new hold page does the same.
 
 **An organization read lists farms PER PERSON.** `getOrgTenantIds(orgId, userId)`
 and `GET /api/org/{slug}/tenants` go through `withoutHeldFarms`
@@ -1546,6 +1577,16 @@ The codebase has two billing modes, decided by a single env var:
     `plan_limit_exceeded` —
     and returns a non-blocking `softWarn` at 80% of the cap. No call
     site passes `'ai_tokens'` to `assertWithinLimit`.
+    **A farm that is not verified gets a smaller allowance (OD72, owner
+    ruling 2026-12-23, replacing OD11's "no budget until verified"):**
+    `AI_UNVERIFIED_MONTHLY_TOKEN_CAP`, default 100,000, applied in
+    `farmLimit` (`ai/budget.ts`) as a `min` with the plan's limit. It binds in
+    SaaS mode and, in self-hosted mode, only when `PLATFORM_TENANT_SLUG` is
+    set, because without a platform farm nobody could verify one. The platform
+    farm is exempt. When it is spent the code is still `AI_BUDGET_EXCEEDED`,
+    with `reason: 'unverified_farm'` selecting the sentence that says a
+    verified farm gets more; the assistant's `ASSISTANT_SPEND_CEILING` halt
+    carries the same reason.
     SaaS tenants without a
     `BillingAccount` row resolve to `FREE`.
 
@@ -2864,7 +2905,11 @@ enumerated there individually for the same reason.
 `GET /api/admin/moderation/notices/{noticeId}/snapshot` (platform key) and its
 session twin under `/api/t/{slug}/admin/moderation/…` (`admin.manage` +
 `assertPlatformSupport`), which the «Сигнали» console calls from «Отвори
-запазеното копие». `no-store`; never the reporter, never the conversation.
+запазеното копие». `no-store`; never the reporter, never the conversation. It also carries
+`accountIds` (#3850): the live accounts behind a listing, exchange message,
+channel post or farm page, resolved by `resolveContentRecipients` and, for a
+page, through the farm PINNED at capture. Empty when the capture was refused.
+«Попълни в решението» fills the account field and never picks the outcome.
 
 **The audit entry is the control, so it is written FIRST and the text is
 withheld without it.** `MODERATION_EVIDENCE_OPENED` (notice id, subject kind,
@@ -3182,6 +3227,15 @@ a security fix would have been a breaking change riding along.
 Found by the native client reading this section against the route, not by a
 test. The lesson is `count-the-routes-a-gate-covers`: a gate named correctly,
 with a population nobody printed.
+
+**A suspension also hides the person's ACTIVE listings (OD73, #3851)**, all of
+them, in its own transaction, under `ExchangeListing.hiddenForSuspensionAt` — a
+third marker beside `suppressedForDeletionAt` and `removedByModerationAt`,
+because each restore clears only its own. `liftSuspension` clears it, and when
+it stops a moderation erasure it also runs `restoreListingsAfterCancel`, which
+nothing else could reach. `listing-hiding-columns-are-filtered` holds every read
+to all three. An open exchange thread answers `counterpartyUnavailable` for a
+suspended person as for a leaving one, and never says which.
 
 **The two fail directions are OPPOSITE, and that asymmetry is the design.**
 Redis unreadable falls THROUGH to Postgres, because Redis is an optimisation
@@ -3660,8 +3714,12 @@ entitles a notifier to know. But P5's median-handling criterion runs from
 Where it runs TO was stated two ways in this repo — the `ModerationAction`
 here and in the runbook, `StatementOfReasons.deliveredAt` in #1595's exit
 criterion and the statements route. They are different duties (how fast we
-DECIDE vs how fast the notifier is ANSWERED under Art 17) and neither subsumes
-the other, so both are reported with separate denominators. See #1595.
+DECIDE vs how fast the AFFECTED person is told why under Art 17) and neither
+subsumes the other, so both are reported with separate denominators. See #1595.
+Neither is the REPORTER being told: that is Art 16(5), `notice-outcome-dispatch`
+stamping `ContentReport.outcomeNotifiedAt` (#3848). Its mail says whether we
+acted and never names the measure, and it is not a `StatementOfReasons`, whose
+body does.
 
 **Nothing is marked until the send resolves, and nothing is marked at all while
 `DSA_CONTACT_EMAIL` is unset.** The second half matters more than it looks: if
@@ -4425,7 +4483,8 @@ must never be confused. Note:
 **The farm-owner invitation grants nothing**: no `TenantMembership`, no
 `AccessKey`, no `accessGrantedAt`, because a link posted in a group is public.
 `/r/{code}` shows the inviter's PUBLISHED `PersonProfile.displayName` (else no
-name — never `User.name`) and asks for a name, phone and explicit consent,
+name — never `User.name`; and no name while a deletion is pending or the
+account is suspended or erased, #3852) and asks for a name, phone and explicit consent,
 which becomes a tenantless `ReferralLead` (global KEK, bypass-only RLS). Staff
 are the platform tenant's ACTIVE OWNER/ADMINs: `referral-lead-alert` mails them
 a COUNT every 10 minutes and they work the list at `/admin/referral-leads`
@@ -4497,8 +4556,8 @@ refuses the role too.
 `POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from
 ONE crop photo; `GET` answers `{ available }`. Behind `ai.photo-hint` (default
 OFF), `knowledge.view`, `PHOTO_HINT_LIMIT` (10/hour per caller) and the farm's AI
-budget — `withAiBudget`, whose gate already carries OD11, so an unverified farm gets
-`AI_BUDGET_REQUIRES_VERIFIED_FARM` before any scan or model call. Entry point: the
+budget — `withAiBudget`, whose gate already carries the smaller allowance of an
+unverified farm (OD72) and refuses before any scan or model call. Entry point: the
 journal list header. Note: `docs/implementation-notes/2026-12-20-p10-8-ai-photo-hint.md`.
 
 **Nothing is stored.** The photo is sniffed, `scanOrRefuse`d (the record-less
@@ -4893,11 +4952,23 @@ security screen. State holds a discriminant (`'load' | 'revoke' | null`); the
 render holds the copy. Found by the rendered test, where fetch was called three
 times before a single click.
 
-**Ending a phone's session stops its push too.** An APNs `PushSubscription`
-names the session that registered it (`userSessionId`, re-linked on every
-launch), and the sender skips and removes a row whose session is revoked or
-gone. NULL (a row older than the column) keeps receiving, and so does a session
-merely past its idle date. Web Push rows carry no link.
+**Ending a session stops its push too, on a phone and in a browser.** A
+`PushSubscription` names the session that registered it (`userSessionId`), and
+both senders go through `withoutEndedSessions` (`ended-sessions.ts`), which
+skips and removes a row whose session is revoked or gone. NULL (a row older
+than the link) keeps receiving, and so does a PHONE's session merely past its
+idle date. A device belongs to one person: registering it removes everybody else's
+rows. A phone re-links on every launch; a browser does it through
+`<PushSessionSync>` → `POST /api/account/push-device`, which is person-scoped
+because a MECHANISATOR cannot reach the farm route, and never creates a row.
+**A web session past its date, or ended by `policy:expired` or
+`policy:concurrent-limit`, is PAUSED: silent, but not removed**: web sessions last 14 days however much they are used, so
+removing the row would switch alerts off every two weeks with nobody told.
+The retention job removes a web registration together with its session, 90 days
+after it ended.
+Sign-out unsubscribes the browser once the server has confirmed it, so a
+sign-out that fails leaves the alerts on, and `PushOptIn`
+shows the server's answer for this person and farm, never the browser's.
 
 **Still open: `revoke-user`'s `targetUserId` is optional**, so omitting it
 revokes the CALLER and reports success — #3419, which is a contract narrowing
@@ -5300,6 +5371,13 @@ fired; a moderator review clears it). The feed collapses all three into
 its parent — and that collapse is the only place they look alike. Do not merge
 the columns: a statement of reasons would then claim a moderator looked when
 none did.
+
+**The author's own delete is `DELETE /api/social/channel-posts/{postId}`
+(#3853)** — `deletedAt` had readers and no writer until then. It overwrites the
+body, clears the attachment columns in the same statement and deletes the bytes
+after commit. A copy already in `ReportSnapshot` is kept, but that copy is TEXT:
+a reported photograph is destroyed with its post (#3758, part 2). Banned
+members, archived channels and already-hidden posts are allowed on purpose.
 
 `Channel.archivedAt` is a FOURTH state and not a fourth removal: it drops the
 channel from the directory and refuses joins, posts and replies, while
@@ -5866,6 +5944,13 @@ the #2844 shape, not the Edge-severance shape, and the two are worth telling
 apart: ask whether the mechanism is REACHABLE and separately whether anything
 OFFERS it.
 
+**A claim is filed at TWO doors, and neither stores the number**: creating the
+farm, and `POST /admin/farm-profile/eik` for a farm that has none (#3844). Both
+refuse through `assertUsableEik` and answer `pending_review` whoever holds the
+number. The second takes ONE submission, under a per-farm lock; the profile's
+own save never carries `eik`, and `FarmProfile.eik` is still written only by
+staff verification.
+
 **A PLATFORM-KEY ROUTE CANNOT BACK A PAGE, and the answer is a second door —
 never a key in the browser.** `route-permissions.ts` says it for the flag
 console: a browser holds no key, and shipping one inlines a platform credential
@@ -6110,13 +6195,20 @@ mechanism.
   and `MAX_SUM_INSURED_CENTS` is capped at 1e11 precisely so `cents * bp` stays
   inside `Number.MAX_SAFE_INTEGER`. Instalments are split so the parts sum back
   to the total EXACTLY, with the leftover cents on the FIRST one.
-  Render with `formatCents(cents, symbol)`, never `useExactMoneyFormatter` —
+  Render with `formatCents(cents, symbol, locale)`, never `useExactMoneyFormatter` —
   that goes through `formatDecimal`, which sets `maximumFractionDigits` only and
   renders "€10,000" and "€3,333.3", and a premium schedule must show its cents.
   The client may PREVIEW a price but never states one: the request body carries
   only the inputs, the server recomputes, and the stored snapshot is what the
   operator is shown. `tests/unit/insurance/client-server-agreement.test.ts` pins
   that the two sides agree.
+- **A number on a screen is written in the VIEWER's language (#3854).** The
+  comma is the decimal sign in Bulgarian, so an en-US «12,500 t» reads as twelve
+  and a half. A client component takes `formatDecimal` / `formatFixed` /
+  `formatTonnes` from `useNumberFormat()` (`@/lib/i18n/use-number-format`), as
+  dates come from `useDateFormat()`; anything else passes the locale, which
+  `@/lib/number-format` REQUIRES. An input's value, an export and an API body
+  stay machine-readable and never go through these.
 - **A URL field in a payload schema uses `httpsUrl()`** from
   `@/lib/schemas/url`, never a bare `z.string().url()`. Under the installed zod
   (4.4.3) the loose form accepts `http://`, `ftp://`, `file://`, `data:`,

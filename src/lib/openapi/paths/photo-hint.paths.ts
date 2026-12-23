@@ -81,7 +81,7 @@ export function registerPhotoHintPaths(registry: OpenAPIRegistry): void {
             + 'downscaled in memory, sent to the model, and dropped. The response is `no-store`. The only '
             + 'trace is the farm\'s AI spend ledger row (tokens and model).\n\n'
             + 'Gated on the `ai.photo-hint` runtime flag, the `knowledge.view` permission, the farm\'s AI '
-            + 'budget (an unverified farm has none: `AI_BUDGET_REQUIRES_VERIFIED_FARM`), and **10 requests '
+            + 'budget (`AI_BUDGET_EXCEEDED`; an unverified farm has a smaller one), and **10 requests '
             + 'per hour** per caller.',
         tags: ['Knowledge'],
         params: TenantParams,

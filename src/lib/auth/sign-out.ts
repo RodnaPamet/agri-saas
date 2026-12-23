@@ -27,6 +27,11 @@
  * timer, at its strongest setting. It clears CACHES: field snapshots,
  * the persistent SWR buckets, and the tenant Cache Storage buckets.
  *
+ * It also drops this browser's push subscription, but only once the session is
+ * known to be over. A sign-out that fails (no signal) leaves the person signed
+ * in, and their alerts must not have gone quietly in the meantime. The next
+ * person, or the same one, switches them on again for themselves.
+ *
  * It does **not** touch the outbox, and that is the whole reason this is
  * safe to run at sign-out at all. Queued field work exists nowhere else;
  * deleting it would be unrecoverable, it would race the flush loop, and
@@ -53,6 +58,7 @@
 import { signOut } from 'next-auth/react';
 import { sweepClientStores } from '@/lib/offline/client-data-retention';
 import { resetAppBadge } from '@/lib/pwa/app-badge';
+import { unsubscribeWebPush } from '@/lib/pwa/web-push-device';
 
 /** Longest the purge may delay the sign-out it precedes. */
 export const PURGE_BUDGET_MS = 2_000;
@@ -67,23 +73,41 @@ export interface SignOutOptions {
  * front of the navigation.
  */
 export async function purgeDeviceCaches(): Promise<void> {
+    await Promise.all([withinBudget(unsubscribeWebPush()), purgeCaches()]);
+}
+
+async function purgeCaches(): Promise<void> {
     // P11.5 — the icon badge counts THIS person's unread items, so it goes
     // with them. Synchronous and non-throwing; a phone left signed out must
     // not keep advertising a number from the session that just ended.
     resetAppBadge();
+    await withinBudget(sweepClientStores({ maxAgeMs: 0 }));
+}
+
+/** Settles when `work` does, or at the budget. Never throws. */
+async function withinBudget(work: Promise<unknown>): Promise<void> {
     try {
-        await Promise.race([
-            sweepClientStores({ maxAgeMs: 0 }),
-            new Promise((resolve) => setTimeout(resolve, PURGE_BUDGET_MS)),
-        ]);
+        await Promise.race([work, new Promise((resolve) => setTimeout(resolve, PURGE_BUDGET_MS))]);
     } catch {
-        // sweepClientStores never throws, but a wedged browser API might.
-        // A failed purge must not block the sign-out it precedes.
+        // A wedged browser API might throw. It must not block the sign-out.
     }
+}
+
+/**
+ * Did next-auth end the session? It answers a missing or stale CSRF token with
+ * 200 and the address of its own confirmation page (`…/signout?csrf=true`),
+ * having signed nobody out.
+ */
+function signedOut(url: string | undefined): boolean {
+    return !!url && !/\/signout\?(?:.*&)?csrf=true/.test(url);
 }
 
 export async function signOutAndPurge(options: SignOutOptions = {}): Promise<void> {
     const { callbackUrl = '/login' } = options;
-    await purgeDeviceCaches();
-    await signOut({ callbackUrl });
+    await purgeCaches();
+    // Not redirected by next-auth, so the subscription can be dropped between
+    // the answer and the navigation. Offline this throws and nothing changes.
+    const done = await signOut({ callbackUrl, redirect: false });
+    if (signedOut(done?.url)) await withinBudget(unsubscribeWebPush());
+    window.location.href = done?.url ?? callbackUrl;
 }

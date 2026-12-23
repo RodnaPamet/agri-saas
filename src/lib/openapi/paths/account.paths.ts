@@ -24,6 +24,7 @@
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { RemovePushSubscriptionSchema } from '@/app-layer/schemas/push.schemas';
 import { MAX_BOTTOM_TABS } from '@/lib/account/bottom-tabs';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
 import {
@@ -224,6 +225,12 @@ const PersonalDataExportSchema = z
                 status: z.string(),
                 detail: z.string().nullable(),
                 createdAt: z.string().datetime({ offset: true }),
+                outcomeNotifiedAt: z.string().datetime({ offset: true }).nullable().optional().openapi({
+                    description: 'When this person was mailed the decision, or null (#3848).',
+                }),
+                outcomeAttempts: z.number().int().optional(),
+                outcomeLastAttemptAt: z.string().datetime({ offset: true }).nullable().optional(),
+                outcomeFailedAt: z.string().datetime({ offset: true }).nullable().optional(),
             }),
             'DSA Art 16 notices this person filed. RETAINED through erasure under Art '
             + '17(3)(b), which is what makes erasure incomplete \u2014 and why they are shown.',
@@ -868,6 +875,38 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                 'Whether this call revoked it. 200 for every outcome — see the description for why '
                 + 'a refusal is not a 404.',
             schema: RevokeOwnSessionResponseSchema,
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/push-device',
+        operationId: 'syncOwnWebPushDevice',
+        summary: 'Link this browser’s push alerts to the current session',
+        description:
+            'For a BROWSER that already holds a Web Push subscription. A phone does not need it: '
+            + '`POST /api/t/{tenantSlug}/push-subscriptions` does the same for an APNs token on '
+            + 'every launch.'
+            + '\n\nA browser’s registrations belong to one person and to their current session. '
+            + 'This moves the caller’s own registrations of the endpoint to the session asking, '
+            + 'removes any other person’s, and answers with the caller’s farms the browser is '
+            + 'registered in. It never creates a registration, so an empty list means alerts are '
+            + 'off here.',
+        tags: ['Account'],
+        body: RemovePushSubscriptionSchema,
+        extraResponses: codedErrorResponses({
+            400: '`PUSH_ENDPOINT_REQUIRED`: the payload carried no https push endpoint.',
+        }),
+        success: {
+            status: 200,
+            description: 'The caller’s farms in which this browser receives alerts.',
+            schema: z
+                .object({
+                    farms: z.array(z.string()).openapi({
+                        description: 'Farm ids. Empty when alerts are off in this browser.',
+                    }),
+                })
+                .openapi('WebPushDeviceSync'),
         },
     });
 

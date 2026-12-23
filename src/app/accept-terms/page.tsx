@@ -9,6 +9,7 @@ import { sanitizeRedirectPath } from '@/lib/auth/guard';
 import { RelayAccountNotice } from '@/components/auth/RelayAccountNotice';
 import { Heading } from '@/components/ui/typography';
 import { Card } from '@/components/ui/card';
+import { OpenAccepted } from '@/app/invite/accepted/OpenAccepted';
 import { HeldAccountExits } from '@/app/account/security/HeldAccountExits';
 import { AcceptTermsForm } from './AcceptTermsForm';
 
@@ -65,29 +66,33 @@ export default async function AcceptTermsPage({ searchParams }: PageProps) {
     // A suspended account is told so, not asked to agree to terms it could not use.
     await redirectIfSuspended(session.user.id);
 
-    // Already accepted — do not show a consent page to somebody who has
-    // consented. Reachable by a back button after accepting, and by anyone
-    // typing the URL.
-    if (session.user.termsPending !== true) {
-        redirect('/tenants');
-    }
-
     const { next } = await searchParams;
+    const safeNext = sanitizeRedirectPath(next);
+    const destination = safeNext === '/' ? '/tenants' : safeNext;
     const t = await getTranslations('acceptTerms');
+    const held = session.user.termsPending === true;
 
     return (
         <main className="mx-auto w-full max-w-xl px-4 py-12 space-y-default">
-            <Heading level={1}>{t('title')}</Heading>
-            <p className="text-content-muted">{t('why')}</p>
-            <RelayAccountNotice userId={session.user.id} />
-
-            <Card className="p-6 space-y-default">
-                <AcceptTermsForm
-                    termsVersion={TERMS_VERSION}
-                    next={sanitizeRedirectPath(next)}
+            <Heading level={1}>{held ? t('title') : t('openTitle')}</Heading>
+            {held ? (
+                <>
+                    <p className="text-content-muted">{t('why')}</p>
+                    <RelayAccountNotice userId={session.user.id} />
+                    <Card className="p-6 space-y-default">
+                        <AcceptTermsForm termsVersion={TERMS_VERSION} next={destination} />
+                    </Card>
+                    <HeldAccountExits userId={session.user.id} />
+                </>
+            ) : (
+                // Settled since the cookie was written, for example on the
+                // phone. The Edge reads the cookie, so a plain redirect would
+                // come straight back here: refresh it first (#3847).
+                <OpenAccepted
+                    destination={destination}
+                    labels={{ opening: t('opening'), failed: t('openFailed'), retry: t('openRetry') }}
                 />
-            </Card>
-            <HeldAccountExits userId={session.user.id} />
+            )}
         </main>
     );
 }

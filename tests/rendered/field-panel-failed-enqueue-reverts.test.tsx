@@ -72,6 +72,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     useTenantSWR: () => ({ data: VIEW, error: undefined, isLoading: false, mutate }),
 }));
 jest.mock('@/lib/tenant-context-provider', () => ({
+    useTenantContext: () => ({ tenantId: 'tenant-1' }),
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
 }));
 jest.mock('next/navigation', () => ({

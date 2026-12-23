@@ -34,6 +34,7 @@
 import { NextRequest } from 'next/server';
 
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { assertPasswordAccountsOpen } from '@/lib/auth/password-accounts';
 import { jsonResponse } from '@/lib/api-response';
 import { retireAccessBeforeAddressProof } from '@/lib/auth/first-address-proof';
 import { hashPassword, validatePasswordPolicy } from '@/lib/auth/passwords';
@@ -56,6 +57,8 @@ const SAME_FAILURE = { error: 'invalid_code' } as const;
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
+        // It sets the password, so it closes with step 1.
+        assertPasswordAccountsOpen();
         let body: unknown;
         try {
             body = await req.json();

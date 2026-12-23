@@ -318,8 +318,7 @@ const BATCH_11: ReadonlyArray<[code: string, english: string]> = [
  * a word for "denomination" that the catalogue does not yet have.
  */
 const BATCH_12: ReadonlyArray<[code: string, english: string]> = [
-    ['AI_BUDGET_REQUIRES_VERIFIED_FARM', 'This farm must be verified before it can use AI features.'],
-    ['FARM_PROFILE_EIK_NOT_EDITABLE', 'The EIK of a verified farm cannot be changed.'],
+    ['FARM_PROFILE_EIK_NOT_EDITABLE', 'The ЕИК is not changed on this form.'],
     ['ITEM_NAME_ALREADY_EXISTS', 'A product with that name already exists.'],
     ['LISTING_INTEREST_ALREADY_SENT', 'You have already expressed interest in this listing.'],
     ['OPERATOR_SCOPE', 'A machine operator cannot use this surface.'],
@@ -1518,7 +1517,7 @@ describe('#1918 batch 11 — the protocol tranche, and one source message rewrit
 describe('#1918 batch 12 — vocabulary taken from the catalogue, not invented', () => {
     it('ranges over the batch — the denominator', () => {
         console.log(`[refusal-bg] batch 12 added ${BATCH_12.length} entries`);
-        expect(BATCH_12.length).toBe(7);
+        expect(BATCH_12.length).toBe(6);
     });
 
     it.each(BATCH_12.map(([c, e]) => [c, e] as const))(

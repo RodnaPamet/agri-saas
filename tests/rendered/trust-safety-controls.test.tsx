@@ -118,6 +118,18 @@ describe.each(VIEWPORTS)('«Сигнализирай» (%s)', (viewport) => {
             ).toBeInTheDocument(),
         );
     });
+
+    it('once sent, links to «Моите сигнали» — the place its own sentence promises (#3848)', async () => {
+        apiPost.mockResolvedValue({ id: 'cr-1', status: 'RECEIVED' });
+        const user = userEvent.setup();
+        render(<ReportButton subjectKind="LISTING" subjectId="lst-1" />);
+        await user.click(screen.getByText('trustSafety.report.trigger'));
+        await user.click(await screen.findByText('trustSafety.report.reasonPlaceholder'));
+        await user.click(await screen.findByText('trustSafety.report.reason.SPAM'));
+        await user.click(screen.getByText('trustSafety.report.submit'));
+        const link = await screen.findByRole('link', { name: 'trustSafety.report.myReports' });
+        expect(link).toHaveAttribute('href', '/account/safety');
+    });
 });
 
 describe.each(VIEWPORTS)('«Блокирай потребителя» (%s)', (viewport) => {
@@ -182,9 +194,12 @@ describe.each(VIEWPORTS)('«Блокирай потребителя» (%s)', (vi
         render(<BlockPersonButton blockedUserId="u-other" enabled blocked />);
         await user.click(screen.getByText('trustSafety.blockPerson.unblockTrigger'));
         await waitFor(() =>
-            expect(screen.getByText('trustSafety.blockPerson.title')).toBeInTheDocument(),
+            expect(screen.getByText('trustSafety.blockPerson.unblockTitle')).toBeInTheDocument(),
         );
-        await user.click(screen.getByText('trustSafety.blockPerson.confirm'));
+        // #3849 — lifting a block must not ask «Да блокираме ли».
+        expect(screen.queryByText('trustSafety.blockPerson.title')).toBeNull();
+        expect(screen.queryByText('trustSafety.blockPerson.confirm')).toBeNull();
+        await user.click(screen.getByText('trustSafety.blockPerson.unblockConfirm'));
 
         await waitFor(() => expect(apiDelete).toHaveBeenCalledTimes(1));
         const [url, init] = apiDelete.mock.calls[0] as [string, RequestInit];

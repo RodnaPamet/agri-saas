@@ -3,7 +3,12 @@ import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { TERMS_VERSION } from '@/lib/legal/terms';
+import { redirectIfSuspended } from '@/lib/auth/suspension-page';
+import { wizardNext, wizardPath } from '@/lib/auth/registration-path';
+import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
 import { FarmWizard } from './FarmWizard';
+import { holdPage } from './hold-pages';
+import { openInvitation, placeAfterSignIn } from './after-sign-in';
 
 /**
  * `/start` — the six-step front door (P3.8).
@@ -20,9 +25,19 @@ import { FarmWizard } from './FarmWizard';
  * email has been proven by a code at that point, which is strictly more than
  * a login establishes.
  *
+ * Where passwords are closed (OD71) steps 1–2 are one: Google or Apple, which
+ * returns to this page signed in. The terms and the 18+ declaration are then
+ * taken at `/accept-terms`, as for every provider sign-in: there is no account
+ * to record them against before it. The invitation and referral cookies and the
+ * way back all outlive the trip, so the person returns here at step 3.
+ *
  * An already-signed-in visitor skips straight to step 3. A person may hold
  * SEVERAL farms (owner ruling, relayed on P3.6), so "add another farm" is this
  * same flow minus the registration half — not a separate screen.
+ *
+ * Somebody who arrives by SIGNING IN (`signin=1`: from `/login`, or back from
+ * Google or Apple) is not asked to add a farm when they already have one:
+ * `placeAfterSignIn` sends them where they belong.
  *
  * ── the flag gate is here, not only on the API ──
  *
@@ -41,7 +56,11 @@ import { FarmWizard } from './FarmWizard';
  */
 export const dynamic = 'force-dynamic';
 
-export default async function StartPage() {
+interface PageProps {
+    searchParams: Promise<{ signin?: string | string[]; next?: string | string[] }>;
+}
+
+export default async function StartPage({ searchParams }: PageProps) {
     // The global flag state. A visitor at step 1 has no session, so a
     // cohort-scoped answer would be meaningless here.
     if (!(await isFeatureEnabled('social.farm-registration', null))) {
@@ -50,10 +69,29 @@ export default async function StartPage() {
 
     const session = await auth();
     const signedIn = Boolean(session?.user?.id);
-    // #3463: a signed-in account still owing its key gets it first, then
-    // comes back to add its farm.
+    const query = await searchParams;
+    const viaSignIn = query.signin === '1';
+    const next = wizardNext(query.next);
+    if (session?.user?.id) await redirectIfSuspended(session.user.id);
+    // A signed-in account settles what it owes first, then comes back to add
+    // its farm. The Edge holds only farm and person paths and this page is
+    // neither, so without this somebody who has just registered with Google
+    // fills in the whole wizard and is refused at the end. Same order as the
+    // Edge: the key (#3463), the terms with the 18+ declaration, the
+    // declaration alone.
+    const here = viaSignIn ? wizardPath(next) : '/start';
     if (session?.user?.accessPending === true) {
-        redirect('/access-key?next=%2Fstart');
+        // An invited person needs no key: accepting the invitation settles it.
+        // Somebody Apple returned with a hidden address has not accepted yet,
+        // and the key page would ask for something nobody gave them.
+        const invitation = viaSignIn ? await openInvitation(session.user, next) : null;
+        redirect(invitation ?? holdPage('ACCESS_KEY_REQUIRED', here));
+    }
+    if (session?.user?.termsPending === true) redirect(holdPage('TERMS_ACCEPTANCE_REQUIRED', here));
+    if (session?.user?.agePending === true) redirect(holdPage('AGE_CONFIRMATION_REQUIRED', here));
+    if (viaSignIn && session?.user?.id) {
+        const place = await placeAfterSignIn(session.user, next);
+        if (place) redirect(place);
     }
 
     // #2782 — the «Публикувайте стопанството си» step. Resolved for the
@@ -72,6 +110,13 @@ export default async function StartPage() {
             // A signed-in visitor is adding a farm, not registering: the first
             // two steps have nothing left to ask them.
             startAtFarmType={signedIn}
+            // OD71: with passwords closed, step 1 is Google or Apple, which
+            // comes back to this page signed in.
+            providersOnly={passwordAccountsClosed()}
+            // Signing in from the wizard comes back here, so that the check
+            // above runs for the account that signed in.
+            returnTo={wizardPath(next)}
+            reloadAfterCode={viaSignIn}
             // Passed down rather than imported in the client component, so
             // what the browser sends back as "the version I displayed" is the
             // version this render actually served. `register/start` refuses

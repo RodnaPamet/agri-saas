@@ -491,11 +491,18 @@ const ROOT = path.resolve(__dirname, '../..');
 // press, and the rate-limit, failure and signed-out lines, at both viewports.
 // 319 → 320: `ai-consent-refusal-asks-again` — a server refusal for lack of AI
 // consent makes the next press ask, on every surface that sends to the provider.
-// 320 → 322 (#3741): `sign-in-method-list` — adding, moving and removing Google
+// 320 → 323: numbers, form options and dates, each rendered in BOTH languages
+// (#3854, #3855, #3864).
+// 323 → 324: `push-opt-in` — the alerts switch shows the server's answer for
+// this person and farm, and switches off.
+// 324 → 326: `account-safety` — a person's own notices and blocks, with a failed
+// load never read as «nothing»; and `exchange-thread-person-block` — the header
+// offers to lift a PERSON block, never confused with the farm's.
+// 326 → 328 (#3741): `sign-in-method-list` — adding, moving and removing Google
 // and Apple; `relay-account-notice` — who is told they may have an account.
-// 322 → 323 (#3741): `passkey-list-refusals` — what the passkey list says when
+// 328 → 329 (#3741): `passkey-list-refusals` — what the passkey list says when
 // the server asks for a new sign-in, or keeps the last way in.
-const RENDERED_TEST_FLOOR = 323;
+const RENDERED_TEST_FLOOR = 329;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

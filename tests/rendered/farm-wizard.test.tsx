@@ -12,11 +12,13 @@
  *     a colliding claim is invisible at creation;
  *   * the slug comes from the RESPONSE, since it carries a uniqueness suffix.
  */
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const mockPush = jest.fn();
+let mockQuery = '';
 jest.mock('next/navigation', () => ({
     useRouter: () => ({ push: mockPush }),
+    useSearchParams: () => new URLSearchParams(mockQuery),
 }));
 
 /**
@@ -44,6 +46,7 @@ jest.mock('next-intl', () => ({
     },
 }));
 
+let mockProviders: Record<string, object> = {};
 const mockSignIn = jest.fn(async () => ({ error: undefined }));
 /**
  * `getCsrfToken` is mocked alongside `signIn` because #1738 made the wizard
@@ -55,6 +58,7 @@ const mockSignIn = jest.fn(async () => ({ error: undefined }));
 jest.mock('next-auth/react', () => ({
     signIn: (...a: unknown[]) => mockSignIn(...(a as [])),
     getCsrfToken: jest.fn(async () => 'csrf-test-token'),
+    getProviders: async () => mockProviders,
 }));
 
 /** The widget is covered by its own suite; here it must simply not render. */
@@ -62,6 +66,7 @@ jest.mock('@/components/auth/TurnstileWidget', () => ({
     TurnstileWidget: () => null,
 }));
 
+import LoginPage from '@/app/login/page';
 import { FarmWizard } from '@/app/start/FarmWizard';
 import { TERMS_VERSION } from '@/lib/legal/terms';
 
@@ -87,6 +92,7 @@ function chooseCompany() {
 
 beforeEach(() => {
     jest.clearAllMocks();
+    mockProviders = { google: {}, credentials: {} };
     calls = [];
     routes = {
         '/api/auth/ui-config': { ok: true, body: { turnstileSitekey: null } },
@@ -364,3 +370,91 @@ describe('a signed-in visitor is adding a farm, not registering', () => {
         expect(mockSignIn).not.toHaveBeenCalled();
     });
 });
+
+/** The way to the wizard from the sign-in page (#3843). */
+describe('the links on the sign-in page', () => {
+    const shown = async (config: { credentialsFormHidden: boolean; registrationOpen: boolean }) => {
+        routes = { '/api/auth/ui-config': { ok: true, body: config } };
+        mockFetch();
+        mockProviders = { google: {}, apple: {}, credentials: {} };
+        const { container } = render(<LoginPage />);
+        // Rendered once the providers and the configuration have both arrived.
+        await screen.findByRole('button', { name: 'continueWithApple' });
+        const hrefs = (name: string) => screen.queryAllByRole('link', { name }).map((a) => a.getAttribute('href'));
+        return {
+            form: container.querySelector('#credentials-form') !== null,
+            register: hrefs('registerLink'),
+            forgot: hrefs('forgotPassword'),
+        };
+    };
+
+    it.each([true, false])('offer registration whether or not the password form is hidden (%s)', async (credentialsFormHidden) => {
+        expect(await shown({ credentialsFormHidden, registrationOpen: true })).toEqual({
+            form: !credentialsFormHidden,
+            register: ['/start?signin=1'],
+            // A forgotten password is only offered beside a password.
+            forgot: credentialsFormHidden ? [] : ['/forgot-password'],
+        });
+    });
+
+    it('leave registration out while the phone waits for its sign-in, and carry any other destination', async () => {
+        const config = { credentialsFormHidden: true, registrationOpen: true };
+        try {
+            mockQuery = 'callbackUrl=%2Fapi%2Fauth%2Fnative%2Fcomplete';
+            expect((await shown(config)).register).toEqual([]);
+            cleanup();
+            mockQuery = 'next=%2Fshare';
+            expect((await shown(config)).register).toEqual(['/start?signin=1&next=%2Fshare']);
+        } finally {
+            mockQuery = '';
+        }
+    });
+
+    it.each([true, false])('do not offer a registration that is closed (form hidden: %s)', async (credentialsFormHidden) => {
+        expect((await shown({ credentialsFormHidden, registrationOpen: false })).register).toEqual([]);
+    });
+});
+
+/** Google and Apple only (OD71). */
+describe('step 1 where passwords are closed', () => {
+    const open = (startAtFarmType = false) =>
+        render(<FarmWizard providersOnly startAtFarmType={startAtFarmType} termsVersion={TERMS_VERSION} />);
+
+    it.each(['google', 'apple'])('registers with %s and comes back to the wizard', async (provider) => {
+        mockProviders = { google: {}, apple: {} };
+        const { container } = open();
+        await userClick(provider === 'google' ? 'continueWithGoogle' : 'continueWithApple');
+        expect(mockSignIn).toHaveBeenCalledWith(provider, { callbackUrl: '/start?signin=1' });
+        // Where a second account gets made: told how to keep the first (#3741).
+        expect(screen.getByText('appleExistingAccount')).toBeInTheDocument();
+        // No password, e-mail or code anywhere, and nothing was sent to register.
+        expect(container.querySelectorAll('input')).toHaveLength(0);
+        expect(calls.filter((c) => c.url.includes('/register/'))).toEqual([]);
+    });
+
+    it('offers Apple only where the server has it', async () => {
+        open();
+        await screen.findByRole('button', { name: 'continueWithGoogle' });
+        await act(async () => undefined);
+        expect(screen.queryByRole('button', { name: 'continueWithApple' })).not.toBeInTheDocument();
+        expect(screen.queryByText('appleExistingAccount')).not.toBeInTheDocument();
+    });
+
+    it('carries on at the farm step once signed in, counting from there', () => {
+        open(true);
+        expect(screen.getByText('typeTitle')).toBeInTheDocument();
+        expect(screen.getByText('stepOf:{"current":1,"total":4}')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'continueWithGoogle' })).not.toBeInTheDocument();
+    });
+
+    it('control: the password form is step 1 everywhere else', () => {
+        render(<FarmWizard startAtFarmType={false} termsVersion={TERMS_VERSION} />);
+        expect(screen.getByLabelText('password')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'continueWithGoogle' })).not.toBeInTheDocument();
+    });
+});
+
+async function userClick(name: string) {
+    fireEvent.click(await screen.findByRole('button', { name }));
+    await act(async () => undefined);
+}

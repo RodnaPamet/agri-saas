@@ -34,7 +34,7 @@
  * rather than having it silently stripped — see the schema's own note.
  */
 import { z } from '@/lib/openapi/zod';
-import { UpdateFarmProfileSchema } from '@/app-layer/schemas/farm-profile.schemas';
+import { SubmitFarmEikSchema, UpdateFarmProfileSchema } from '@/app-layer/schemas/farm-profile.schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { codedErrorResponses, op } from './helpers';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
@@ -112,7 +112,7 @@ const FarmProfileSchema = z
             .openapi({
                 description:
                     'What the farmer should be told about their ЕИК:\n\n' +
-                    '- `NONE` — no claim has been made. The number shown, if any, predates verification.\n' +
+                    '- `NONE` — no claim has been made. The number shown, if any, predates verification. With NO number shown, the farm can submit one: `POST …/admin/farm-profile/eik`.\n' +
                     '- `PENDING` — claimed, waiting for a staff reviewer. Nothing is wrong; nothing is confirmed either.\n' +
                     '- `VERIFIED` — a reviewer confirmed the number against the Търговски регистър. This is the only state in which `eik` is authoritative.\n' +
                     '- `DISPUTED` — the claim collided with an existing verified claim on the same number.\n\n' +
@@ -227,14 +227,15 @@ export function registerFarmProfilePaths(registry: OpenAPIRegistry): void {
                 400:
                     'Invalid request body, or a refused write.\n\n' +
                     '`error.code` is `FARM_PROFILE_EIK_NOT_EDITABLE` when the body carries an ' +
-                    '`eik` that DIFFERS from the stored one on a VERIFIED farm. The EIK is the ' +
+                    '`eik` that DIFFERS from the stored one, including a first one on a farm that ' +
+                    'has none: submit that with `POST …/admin/farm-profile/eik`. The EIK is the ' +
                     'identity the verification was performed against, so changing it would ' +
                     'silently move a verified badge onto a different legal entity. An IDENTICAL ' +
                     'value is a no-op and is accepted — a read-modify-write that round-trips the ' +
                     'whole object is still correct — and so is omitting the field. `null` is a ' +
                     'DIFFERENT value and is refused: clearing a verified identity is the same ' +
-                    'change in the other direction. The remedy is support, not another request; ' +
-                    'do not offer a retry.\n\n' +
+                    'change in the other direction. The remedy for a stored ' +
+                    'number is support, not another request; do not offer a retry.\n\n' +
                     '`error.code` is `FARM_PROFILE_EGN_NOT_COLLECTED` when the body carries an ' +
                     '`egn` holding a VALUE. The product does not store a Bulgarian national ' +
                     'identity number: there is no such column and the response carries no such ' +
@@ -249,6 +250,46 @@ export function registerFarmProfilePaths(registry: OpenAPIRegistry): void {
                     '`STALE_DATA` — optimistic-lock conflict: the profile moved on, or you sent a version for a row that does not exist. Re-read and retry; do NOT treat it as success. `details` carries `currentVersion` and `expectedVersion`.',
                 content: { 'application/json': { schema: FarmProfileStaleDataError } },
             },
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/admin/farm-profile/eik',
+        operationId: 'submitFarmEik',
+        summary: 'Submit the ЕИК of a farm that has none',
+        description:
+            'Requires `admin.manage`. For a farm created without an ЕИК, or whose number could not be recorded at creation (`identityVerification: deferred`). Offer it when `GET …/admin/farm-profile` answers `eik: null` AND `eikVerification: NONE`.' +
+            '\n\nThe number is NOT stored on the profile: it waits for a staff check, so after a 201 the profile still reads `eik: null` and `eikVerification` reads `PENDING`. Re-read the profile and say that it has been submitted, never that it was accepted.' +
+            '\n\nThe answer is the same whether or not another farm uses the number, exactly as at creation. It can be submitted once: after that the number is read-only, and a correction goes through support.' +
+            '\n\nNot idempotent. If the response was lost, a retry answers 409 `FARM_EIK_ALREADY_SUBMITTED`; re-read the profile, and treat `PENDING` as success.',
+        tags: ['Admin'],
+        params: TenantParams,
+        body: SubmitFarmEikSchema.openapi('SubmitFarmEikRequest', {
+            description:
+                '`eik` is 9 or 13 digits, sent as a string. Send it in the body only, never in a URL: what a person types here may be their ЕГН.',
+        }),
+        success: {
+            status: 201,
+            description: 'Submitted. A person at Agrent will check it against the register.',
+            schema: z
+                .object({
+                    identityVerification: z.literal('pending_review').openapi({
+                        description: 'Always this. The same value `POST /api/me/farms` answers for a number submitted at creation.',
+                    }),
+                })
+                .openapi('SubmitFarmEikResponse'),
+        },
+        extraResponses: {
+            ...codedErrorResponses({
+                400:
+                    'Nothing was stored.\n\n' +
+                    '`error.code` is `EIK_LOOKS_LIKE_EGN` when a personal identity number was typed: say so, do not say "invalid". ' +
+                    'It is `EIK_INVALID` when the checksum does not match. A missing or empty `eik` is the ordinary validation error.',
+                409:
+                    '`error.code` is `FARM_EIK_ALREADY_SUBMITTED`: this farm has a submitted or stored number, whatever its state. ' +
+                    'Re-read the profile and show `eikVerification`; do not offer a retry.',
+            }),
         },
     });
 }

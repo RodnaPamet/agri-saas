@@ -657,6 +657,7 @@ async function pullListings(
             side: 'SELL',
             kind: 'CULTURE',
             suppressedForDeletionAt: null,
+            hiddenForSuspensionAt: null,
             removedByModerationAt: null,
             OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
         },

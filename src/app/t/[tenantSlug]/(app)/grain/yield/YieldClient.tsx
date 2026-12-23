@@ -22,7 +22,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { Pen2, Trash } from '@/components/ui/icons/nucleo';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { buildYieldFilters, YIELD_FILTER_KEYS } from './filter-defs';
 import { YieldFormModal } from './YieldFormModal';
 
@@ -75,11 +75,6 @@ interface YieldClientProps {
     permissions: { canWrite: boolean };
 }
 
-function fmtNum(v: number | null): string {
-    if (v == null) return '—';
-    return formatDecimal(v, 2);
-}
-
 export function YieldClient(props: YieldClientProps) {
     const filterCtx = useFilterContext([], YIELD_FILTER_KEYS, {});
     return (
@@ -97,6 +92,7 @@ function YieldPageInner({
 }: YieldClientProps) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('grain.yield');
+    const { formatDecimal } = useNumberFormat();
     const tEnums = useTranslations('grainEnums');
     const apiUrl = useCallback(
         (path: string) => `/api/t/${tenantSlug}${path}`,
@@ -255,7 +251,7 @@ function YieldPageInner({
                     accessorFn: (r) => r.grossTonnes ?? -1,
                     cell: ({ row }) => (
                         <span className="text-xs text-content-default tabular-nums block text-right">
-                            {fmtNum(row.original.grossTonnes)}
+                            {formatDecimal(row.original.grossTonnes)}
                         </span>
                     ),
                 },
@@ -270,7 +266,7 @@ function YieldPageInner({
                     accessorFn: (r) => r.netTonnesStd ?? -1,
                     cell: ({ row }) => (
                         <span className="text-xs text-content-default tabular-nums block text-right">
-                            {fmtNum(row.original.netTonnesStd)}
+                            {formatDecimal(row.original.netTonnesStd)}
                         </span>
                     ),
                 },
@@ -280,7 +276,7 @@ function YieldPageInner({
                     accessorFn: (r) => r.moisturePct ?? -1,
                     cell: ({ row }) => (
                         <span className="text-xs text-content-muted tabular-nums block text-right">
-                            {fmtNum(row.original.moisturePct)}
+                            {formatDecimal(row.original.moisturePct)}
                         </span>
                     ),
                 },
@@ -290,7 +286,7 @@ function YieldPageInner({
                     accessorFn: (r) => r.areaHa ?? -1,
                     cell: ({ row }) => (
                         <span className="text-xs text-content-muted tabular-nums block text-right">
-                            {fmtNum(row.original.areaHa)}
+                            {formatDecimal(row.original.areaHa)}
                         </span>
                     ),
                 },
@@ -312,7 +308,7 @@ function YieldPageInner({
                             }
                         >
                             <span className="text-xs text-content-emphasis tabular-nums block text-right">
-                                {fmtNum(row.original.tPerHa)}
+                                {formatDecimal(row.original.tPerHa)}
                                 {row.original.tPerHaBasis === 'gross' && row.original.tPerHa != null ? '*' : ''}
                             </span>
                         </Tooltip>
@@ -378,7 +374,7 @@ function YieldPageInner({
                         ) : null,
                 },
             ]),
-        [permissions.canWrite, handleDelete, t, formatDate],
+        [permissions.canWrite, handleDelete, t, formatDate, formatDecimal],
     );
 
     return (

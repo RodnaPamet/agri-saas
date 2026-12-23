@@ -72,14 +72,14 @@ describe('Static Analysis: No process.env fallbacks', () => {
             // would ignore it until restarted — exactly when a kill switch
             // has to work.
             if (file.includes('feature-flags.ts')) continue;
+            // The same runtime switch, now read in one place by ui-config and
+            // by the routes that create passwords (OD71).
+            if (file.endsWith('auth/password-accounts.ts')) continue;
             // ui-config endpoint is intentionally a runtime process.env
             // reader so operators can toggle AUTH_CREDENTIALS_UI_HIDDEN
             // without a rebuild/rollout (NEXT_PUBLIC_* inlines at build
             // time). See the docblock in the file.
             if (file.endsWith('ui-config/route.ts')) continue;
-            // #3741 — the same toggle, read once here for that endpoint and for
-            // the "last way to sign in" rule, so the two cannot disagree.
-            if (file.endsWith('auth/credentials-form.ts')) continue;
             // Turnstile (P3.5c) reads TURNSTILE_SECRET_KEY and
             // TURNSTILE_SITEKEY at CALL time, for the same reason
             // feature-flags.ts and ui-config do, and it is the entire design

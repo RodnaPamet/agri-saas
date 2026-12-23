@@ -639,11 +639,16 @@ export const authOptions: NextAuthOptions = {
      * cross-site POST, so it failed for every attempt and would have failed
      * for every user.
      *
-     * ## Only these two cookies, and only over HTTPS
+     * `next-auth.callback-url` is lost the same way. Sign-in succeeds without
+     * it, and the person lands on `/` instead of where they started: a farmer
+     * registering at `/start` with Apple left the wizard. Its value is only
+     * ever a path here, checked by the `redirect` callback.
+     *
+     * ## Only these three cookies, and only over HTTPS
      *
      * The session cookie keeps `Lax` — it is not part of an OAuth callback and
-     * widening it would be a real loss. These two are short-lived (15 minutes,
-     * next-auth's own `maxAge`, preserved below) and `httpOnly`.
+     * widening it would be a real loss. The first two are short-lived (15
+     * minutes, next-auth's own `maxAge`, preserved below); all are `httpOnly`.
      *
      * `sameSite: 'none'` REQUIRES `Secure`, and a `Secure` cookie is not sent
      * over plain http — so on a local `http://` origin this stays `Lax`, which
@@ -678,6 +683,11 @@ export const authOptions: NextAuthOptions = {
             maxAge: 60 * 15,
         };
         return {
+            callbackUrl: {
+                name: `${prefix}next-auth.callback-url`,
+                // next-auth's default: a browser-session cookie, no `maxAge`.
+                options: { ...crossSiteCallback, maxAge: undefined },
+            },
             pkceCodeVerifier: {
                 name: `${prefix}next-auth.pkce.code_verifier`,
                 options: crossSiteCallback,

@@ -22,6 +22,9 @@
  * ONE bundle, and `scripts/i18n-diff.mjs` reports the alternative as
  * `duplicated` and refuses the commit.
  *
+ * `appMeta` is the browser tab title and description, set by the ROOT layout on
+ * every surface (#3855).
+ *
  * @module lib/i18n/shared-namespaces
  */
-export const SHARED_NAMESPACES: readonly string[] = ['notFound', 'legal'];
+export const SHARED_NAMESPACES: readonly string[] = ['notFound', 'legal', 'appMeta'];

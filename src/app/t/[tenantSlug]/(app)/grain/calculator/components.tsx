@@ -23,7 +23,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Heading, TextLink } from '@/components/ui/typography';
 import { useExactMoneyFormatter } from '@/lib/tenant-context-provider';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { UNCERTAINTY, type UncertaintyState } from '@/lib/grain/uncertainty';
 import type { BreakEvenFigures } from '@/lib/grain/break-even';
 import type { MarginScaleGroup, MarginScaleResult } from '@/lib/grain/margin-scale';
@@ -332,6 +332,7 @@ interface CommodityStripProps {
  */
 export function CommodityStrip({ items, selected, onSelect }: CommodityStripProps) {
     const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
 
     return (
         <Card as="section" density="compact" className="space-y-default border-border-subtle">
@@ -423,6 +424,7 @@ export function BreakEvenRow({
     figures: BreakEvenFigures;
 }) {
     const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
 
     if (figures.refusalCode != null) {
         // Absent-and-named. A crop with no yield estimate must not simply
@@ -563,6 +565,7 @@ function MarginScaleGroupRows({
     labelFor: (commodity: string) => string;
 }) {
     const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
 
     return (
         <div className="space-y-tight">

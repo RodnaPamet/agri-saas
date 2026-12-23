@@ -31,6 +31,7 @@ import {
     ensureOwnReferral,
     readOwnReferral,
     recordReferralOpen,
+    readInviterPublicName,
     resolveLiveReferral,
 } from '@/app-layer/usecases/referrals';
 import {
@@ -210,6 +211,34 @@ describeIfDb('P10.5 referrals', () => {
         await eraseDue(inviter);
         expect(await db.referralCode.count({ where: { userId: inviter } })).toBe(0);
         expect(await resolveLiveReferral(code)).toBeNull();
+    });
+
+    it('names the inviter while their account is in good standing, and not otherwise (#3852)', async () => {
+        const inviter = await aUser('inviter-name');
+        const { code } = await ensureOwnReferral({ userId: inviter });
+        const named = () => readInviterPublicName(inviter);
+        const set = (data: object) => db.user.update({ where: { id: inviter }, data });
+
+        await db.personProfile.create({ data: { userId: inviter, displayName: 'Иван Петров', published: false } });
+        expect(await named()).toBeNull();
+        await db.personProfile.update({ where: { userId: inviter }, data: { published: true } });
+        expect(await named()).toBe('Иван Петров');
+
+        // Asked to be deleted: gone at once, and back if they change their mind.
+        await set({ deletionRequestedAt: new Date() });
+        expect(await named()).toBeNull();
+        await set({ deletionRequestedAt: null });
+        expect(await named()).toBe('Иван Петров');
+
+        await set({ suspendedAt: new Date() });
+        expect(await named()).toBeNull();
+        // The invitation itself still opens; only the name is withheld.
+        expect(await resolveLiveReferral(code)).not.toBeNull();
+        await set({ suspendedAt: null });
+        expect(await named()).toBe('Иван Петров');
+
+        await eraseDue(inviter);
+        expect(await named()).toBeNull();
     });
 
     it('names a referred farm only by its PUBLISHED brand (§3)', async () => {

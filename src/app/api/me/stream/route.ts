@@ -65,9 +65,10 @@
  * the UI learns it is signed out. Going quiet would leave a tab believing it
  * was live for as long as nobody looked.
  */
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 import { getLegacyCtx, getUserCtx } from '@/app-layer/context';
+import { isAppError, toApiErrorResponse } from '@/lib/errors/types';
 import {
     subscribeToNotifications,
     subscribeToPersonEvents,
@@ -107,7 +108,22 @@ function notificationFrame(id: string, tenantId: string): string {
     return serialiseFrame({ kind: 'notification', id, tenantId });
 }
 
+/**
+ * A refusal is answered with its own status. This route is not wrapped in
+ * `withApiErrorHandling`, so a throw would be an unhandled 500, and a tab whose
+ * session has ended needs the 401 to know that it should stop asking.
+ */
 export async function GET(req: NextRequest): Promise<Response> {
+    try {
+        return await openStream(req);
+    } catch (err) {
+        if (!isAppError(err)) throw err;
+        const { payload, status } = toApiErrorResponse(err);
+        return NextResponse.json(payload, { status });
+    }
+}
+
+async function openStream(req: NextRequest): Promise<Response> {
     // `getUserCtx` FIRST, and the order is load-bearing: it is the only one of
     // the two that is given `req`, so it is the only one that can see an
     // `Authorization` header — and `getLegacyCtx` resolves a session without

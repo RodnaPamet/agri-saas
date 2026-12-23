@@ -34,8 +34,8 @@ import {
     stateForTicket,
     type ConnectProvider,
 } from '@/lib/auth/connect/provider-answer';
-import { credentialsFormHidden } from '@/lib/auth/credentials-form';
 import { classifyRedirect, nativeRedirectAllowlist } from '@/lib/auth/native/auth-codes';
+import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
 import { sendAccountClosedEmail, sendSignInMethodEmail } from '@/lib/auth/sign-in-method-email';
 import type { PrismaTx } from '@/lib/db-context';
 import { lockUserRow, lockUserRows } from '@/lib/db/user-row-lock';
@@ -119,7 +119,7 @@ async function assertAccountMayChange(db: Pick<PrismaTx, 'user'>, userId: string
 // ─── Listing ───────────────────────────────────────────────────────────────
 
 /** Is the email and password form offered on this deployment? */
-const passwordOffered = () => !credentialsFormHidden();
+const passwordOffered = () => !passwordAccountsClosed();
 
 interface WaysIn {
     providers: string[];

@@ -28,6 +28,7 @@ import {
 } from '@/lib/auth/passwords';
 import { checkPasswordAgainstHIBP } from '@/lib/security/password-check';
 import { exchangeVerificationForPasswordReset } from '@/lib/auth/email-verification';
+import { assertPasswordAccountsOpen } from '@/lib/auth/password-accounts';
 import { consumePasswordReset } from '@/lib/auth/password-management';
 import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
 // Declared ONCE in `@/lib/schemas` so this parse and the OpenAPI entry
@@ -36,6 +37,7 @@ import { ResetPasswordSchema } from '@/lib/schemas';
 
 export const POST = withApiErrorHandling(
     withValidatedBody(ResetPasswordSchema, async (_req, _ctx, body) => {
+        assertPasswordAccountsOpen();
         // ── New-password policy (length floor/ceiling) ──
         const policy = validatePasswordPolicy(body.newPassword);
         if (!policy.ok) {
