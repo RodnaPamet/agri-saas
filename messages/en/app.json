@@ -6156,6 +6156,22 @@
                 "confirmAction": "Revoke session"
             }
         },
+        "safety": {
+            "title": "Reports and blocks",
+            "reports": {
+                "title": "My reports",
+                "intro": "When we decide a report we also write to your email. We tell you whether we acted, but not exactly what we did, because that concerns another person.",
+                "empty": "You have not reported anything.",
+                "loadFailed": "Your reports could not be loaded.",
+                "filed": "Filed {date} · no. {id}",
+                "status": {
+                    "RECEIVED": "Received",
+                    "TRIAGED": "Being reviewed",
+                    "ACTIONED": "We acted",
+                    "REJECTED": "We took no action"
+                }
+            }
+        },
         "changePassword": {
             "title": "Change password",
             "successNotice": "Your password has been changed. Redirecting to sign in…",
@@ -6177,7 +6193,8 @@
             "label": "Account sections",
             "back": "Back to workspaces",
             "profile": "Profile",
-            "security": "Security"
+            "security": "Security",
+            "safety": "Reports and blocks"
         }
     },
     "auth": {
@@ -7536,7 +7553,7 @@
             "close": "Close",
             "sending": "Sending…",
             "sent": "Report sent",
-            "sentBody": "We have it. You can see what came of it under your reports.",
+            "sentBody": "We have it. We will write to your email when we have decided. You will also see it here:",
             "myReports": "My reports",
             "failed": "The report could not be sent. Please try again.",
             "reason": {
@@ -7550,6 +7567,16 @@
                 "PERSONAL_DATA": "Someone's personal data",
                 "OTHER": "Something else"
             }
+        },
+        "outcomeMail": {
+            "subject": "A decision on your report to Agrent",
+            "intro": "On {date} you reported something on Agrent. A person reviewed it and decided.",
+            "outcome": {
+                "ACTIONED": "We acted on it. We cannot tell you exactly what we did, because it concerns another person.",
+                "REJECTED": "We decided to take no action."
+            },
+            "reference": "Report number: {id}",
+            "list": "All your reports: {url}"
         },
         "blockPerson": {
             "trigger": "Block this person",

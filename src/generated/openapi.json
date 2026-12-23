@@ -22494,7 +22494,9 @@
               "LISTING",
               "MESSAGE",
               "PROFILE",
-              "THREAD"
+              "THREAD",
+              "DIRECT_MESSAGE",
+              "CHANNEL_POST"
             ]
           },
           "subjectId": {
@@ -22513,7 +22515,7 @@
           },
           "status": {
             "type": "string",
-            "description": "Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read."
+            "description": "Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. `ACTIONED` means we acted and `REJECTED` that we did not; show either as decided, and never infer WHICH measure was taken, because it is not disclosed. The caller is also mailed once it is decided. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read."
           }
         },
         "required": [
@@ -25865,6 +25867,31 @@
                     },
                     "createdAt": {
                       "type": "string",
+                      "format": "date-time"
+                    },
+                    "outcomeNotifiedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When this person was mailed the decision, or null (#3848)."
+                    },
+                    "outcomeAttempts": {
+                      "type": "integer"
+                    },
+                    "outcomeLastAttemptAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "outcomeFailedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
                       "format": "date-time"
                     }
                   },
@@ -143833,7 +143860,7 @@
       "get": {
         "operationId": "getModerationHandlingMetrics",
         "summary": "How fast notices are decided, and answered",
-        "description": "**Two clocks measuring two different duties.** `decision` runs from the notice arriving to the first moderation action — how fast we DECIDE. `answer` runs to the first DELIVERED statement — the Art 17 duty to tell the notifier. Neither subsumes the other, and each carries its own `n`.\n\n**Read `n` before reading a median.** `n: 0` means the figures say nothing, and `medianSeconds` is then NULL rather than 0 — guarded on the denominator rather than the value, because a percentile that returned 0 for an empty set would publish a flattering lie.\n\n**An invalid `windowDays` is NOT a 400.** It answers 200 over the default window with `windowDefaulted: true`. The three states are: absent → default, `windowDefaulted: FALSE` (so a reader who asked for nothing cannot misread the result as a refusal); invalid → default, `windowDefaulted: TRUE`; valid → that window, false.\n\n`undelivered` is a BREACH, not a backlog: a statement queued and never sent means the decision was made, the queue looks worked, and the recipient was never told. `unalerted` is the notice no human has been told about yet.",
+        "description": "**Two clocks measuring two different duties.** `decision` runs from the notice arriving to the first moderation action — how fast we DECIDE. `answer` runs to the first DELIVERED statement of reasons — the Art 17 duty to tell the person the measure falls on. It says nothing about the REPORTER, who is told separately. Neither subsumes the other, and each carries its own `n`.\n\n**Read `n` before reading a median.** `n: 0` means the figures say nothing, and `medianSeconds` is then NULL rather than 0 — guarded on the denominator rather than the value, because a percentile that returned 0 for an empty set would publish a flattering lie.\n\n**An invalid `windowDays` is NOT a 400.** It answers 200 over the default window with `windowDefaulted: true`. The three states are: absent → default, `windowDefaulted: FALSE` (so a reader who asked for nothing cannot misread the result as a refusal); invalid → default, `windowDefaulted: TRUE`; valid → that window, false.\n\n`undelivered` is a BREACH, not a backlog: a statement queued and never sent means the decision was made, the queue looks worked, and the recipient was never told. `unalerted` is the notice no human has been told about yet.",
         "tags": [
           "Platform review"
         ],

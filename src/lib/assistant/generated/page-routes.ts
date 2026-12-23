@@ -43,6 +43,7 @@ export const PAGE_ROUTE_TEMPLATES: readonly string[] = [
     "/access-key",
     "/account",
     "/account/profile",
+    "/account/safety",
     "/account/security",
     "/confirm-age",
     "/cookies",

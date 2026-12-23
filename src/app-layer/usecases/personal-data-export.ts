@@ -385,6 +385,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
                 // told, which Art 16 entitles a notifier to know, and it is
                 // explicitly NOT the triage clock (P5.8).
                 alertedAt: true,
+                // Whether, and when, we told them the decision (#3848).
+                outcomeNotifiedAt: true, outcomeAttempts: true,
+                outcomeLastAttemptAt: true, outcomeFailedAt: true,
             },
             orderBy: { createdAt: 'desc' },
             take,

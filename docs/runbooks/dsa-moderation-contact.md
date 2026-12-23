@@ -120,10 +120,19 @@ and it must not be used as one.
 difference is not cosmetic: this file and `CLAUDE.md` said the
 `ModerationAction`, while #1595's exit criterion and the statements route's
 docblock said `StatementOfReasons.deliveredAt`. They measure different duties —
-how fast we DECIDE, and how fast the notifier is ANSWERED (Art 17) — and an
-action taken but never explained leaves the notifier knowing nothing, so
-neither subsumes the other. Both are reported, separately and each with its own
+how fast we DECIDE, and how fast the AFFECTED person is told why (Art 17) — and
+an action taken but never explained leaves them knowing nothing, so neither
+subsumes the other. Both are reported, separately and each with its own
 denominator; see #1595.
+
+**Neither clock measures the REPORTER being told** (this section said it did
+until #3848). That is Art 16(5): once a notice is decided, including with «no
+action», `notice-outcome-dispatch` mails the signed-in reporter within about ten
+minutes, in their language, saying whether we acted and never what was done.
+`ContentReport.outcomeNotifiedAt` holds when. An anonymous notice stored nobody
+to tell. A row with `outcomeFailedAt` set was never delivered and is not
+retried; the reporter can still read the status under «Моите сигнали»
+(`/account/safety`).
 
 ## Reading the saved copy
 

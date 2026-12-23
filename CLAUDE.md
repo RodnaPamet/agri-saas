@@ -3644,8 +3644,12 @@ entitles a notifier to know. But P5's median-handling criterion runs from
 Where it runs TO was stated two ways in this repo — the `ModerationAction`
 here and in the runbook, `StatementOfReasons.deliveredAt` in #1595's exit
 criterion and the statements route. They are different duties (how fast we
-DECIDE vs how fast the notifier is ANSWERED under Art 17) and neither subsumes
-the other, so both are reported with separate denominators. See #1595.
+DECIDE vs how fast the AFFECTED person is told why under Art 17) and neither
+subsumes the other, so both are reported with separate denominators. See #1595.
+Neither is the REPORTER being told: that is Art 16(5), `notice-outcome-dispatch`
+stamping `ContentReport.outcomeNotifiedAt` (#3848). Its mail says whether we
+acted and never names the measure, and it is not a `StatementOfReasons`, whose
+body does.
 
 **Nothing is marked until the send resolves, and nothing is marked at all while
 `DSA_CONTACT_EMAIL` is unset.** The second half matters more than it looks: if

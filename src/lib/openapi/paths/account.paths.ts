@@ -216,6 +216,12 @@ const PersonalDataExportSchema = z
                 status: z.string(),
                 detail: z.string().nullable(),
                 createdAt: z.string().datetime({ offset: true }),
+                outcomeNotifiedAt: z.string().datetime({ offset: true }).nullable().optional().openapi({
+                    description: 'When this person was mailed the decision, or null (#3848).',
+                }),
+                outcomeAttempts: z.number().int().optional(),
+                outcomeLastAttemptAt: z.string().datetime({ offset: true }).nullable().optional(),
+                outcomeFailedAt: z.string().datetime({ offset: true }).nullable().optional(),
             }),
             'DSA Art 16 notices this person filed. RETAINED through erasure under Art '
             + '17(3)(b), which is what makes erasure incomplete \u2014 and why they are shown.',

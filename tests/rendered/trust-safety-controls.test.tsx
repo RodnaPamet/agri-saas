@@ -118,6 +118,18 @@ describe.each(VIEWPORTS)('«Сигнализирай» (%s)', (viewport) => {
             ).toBeInTheDocument(),
         );
     });
+
+    it('once sent, links to «Моите сигнали» — the place its own sentence promises (#3848)', async () => {
+        apiPost.mockResolvedValue({ id: 'cr-1', status: 'RECEIVED' });
+        const user = userEvent.setup();
+        render(<ReportButton subjectKind="LISTING" subjectId="lst-1" />);
+        await user.click(screen.getByText('trustSafety.report.trigger'));
+        await user.click(await screen.findByText('trustSafety.report.reasonPlaceholder'));
+        await user.click(await screen.findByText('trustSafety.report.reason.SPAM'));
+        await user.click(screen.getByText('trustSafety.report.submit'));
+        const link = await screen.findByRole('link', { name: 'trustSafety.report.myReports' });
+        expect(link).toHaveAttribute('href', '/account/safety');
+    });
 });
 
 describe.each(VIEWPORTS)('«Блокирай потребителя» (%s)', (viewport) => {

@@ -23824,7 +23824,9 @@ exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
         "LISTING",
         "MESSAGE",
         "PROFILE",
-        "THREAD"
+        "THREAD",
+        "DIRECT_MESSAGE",
+        "CHANNEL_POST"
       ]
     },
     "subjectId": {
@@ -23843,7 +23845,7 @@ exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
     },
     "status": {
       "type": "string",
-      "description": "Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read."
+      "description": "Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. \`ACTIONED\` means we acted and \`REJECTED\` that we did not; show either as decided, and never infer WHICH measure was taken, because it is not disclosed. The caller is also mailed once it is decided. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read."
     }
   },
   "required": [
@@ -27345,6 +27347,31 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
               },
               "createdAt": {
                 "type": "string",
+                "format": "date-time"
+              },
+              "outcomeNotifiedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When this person was mailed the decision, or null (#3848)."
+              },
+              "outcomeAttempts": {
+                "type": "integer"
+              },
+              "outcomeLastAttemptAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "outcomeFailedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "format": "date-time"
               }
             },
