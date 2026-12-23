@@ -9,8 +9,9 @@ stored `acceptedTermsVersion`: `termsPending` was `acceptedTermsAt == null`
 in all three producers in `src/auth.ts`. Now `isTermsPending` decides:
 
 - never accepted → pending (unchanged);
-- accepted a version not in `ACCEPTED_TERMS_VERSIONS` → pending, and the
+- accepted a version in `RETIRED_TERMS_VERSIONS` → pending, and the
   `/accept-terms` screen says the terms changed (`isTermsChange`);
+- accepted a version this build does not know → NOT pending;
 - an acceptance stored without a version reads as `FIRST_TERMS_VERSION`.
 
 The hold is the existing one: the JWT claim, the Edge gate, `session-holds`
@@ -23,15 +24,22 @@ alone, a changed-terms hold could never clear.
 
 ## Decisions
 
-- **A list, not `=== TERMS_VERSION`.** Accounts today hold `2026-10-07-draft`
-  or `2026-12-21-draft`. Comparing with the current version alone would ask
-  the October people now and again at the launch version. Both stay listed;
-  the 18+ change of 12-21 is asked by the age hold already.
-- **When the version moves.** Proposed: in the change that ships the reviewed
-  text naming «Агрент ООД» (OD10 / launch step 0), `TERMS_VERSION` becomes
-  that version and the list becomes `[TERMS_VERSION]`. Everybody is then asked
-  once. Not in this change: the text edits here (#3845) correct sentences and
-  do not add an obligation.
+- **A list of RETIRED versions, not `=== TERMS_VERSION` and not a list of
+  accepted ones.** Every production acceptance is `2026-10-07-draft`
+  (counted 2026-12-23). Comparing with the current version would ask those
+  people now and again at the launch version, so nothing is retired yet. A
+  list of ACCEPTED versions fails a rollback twice: an older build would hold
+  everybody who accepted the newer version, and its acceptance write would
+  replace their newer acceptance with its own draft. Naming retired versions,
+  an unknown version passes and is never overwritten.
+- **When the version moves.** In the change that ships the text naming
+  «Агрент ООД», `TERMS_VERSION` becomes that version and both drafts go into
+  `RETIRED_TERMS_VERSIONS`, deployed together with the switch of
+  `PRIVACY_CONTROLLER_*`. Everybody is then asked once. This is a hard item
+  in launch step 0 and in `after-registration.md`: since #3845 the provider's
+  name on `/terms` changes with an environment variable, and without the move
+  people would stay recorded against a version that named nobody. Not in this
+  change: the text edits here correct sentences and add no obligation.
 - **The iPhone.** The released build shows its terms screen whenever the grant
   or a 403 `TERMS_ACCEPTANCE_REQUIRED` says so, reads the version from
   `GET /api/auth/terms`, and sends it back. All of that works unchanged; its

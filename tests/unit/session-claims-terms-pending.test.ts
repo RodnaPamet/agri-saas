@@ -60,7 +60,7 @@ jest.mock('next-auth/jwt', () => ({
 import { buildSessionClaims } from '@/auth';
 import { hashForLookup } from '@/lib/security/encryption';
 import prisma from '@/lib/prisma';
-import { ACCEPTED_TERMS_VERSIONS, FIRST_TERMS_VERSION, TERMS_VERSION, termsPendingWhere } from '@/lib/legal/terms';
+import { FIRST_TERMS_VERSION, RETIRED_TERMS_VERSIONS, TERMS_VERSION, isTermsPending, termsPendingWhere } from '@/lib/legal/terms';
 import middleware from '../../src/middleware';
 
 const ENV_SNAPSHOT: Record<string, string | undefined> = {
@@ -209,43 +209,46 @@ describe('§2 and the gate actually holds the resulting session', () => {
     });
 });
 
-describe('§3 a CHANGED version holds again, once (#3846)', () => {
+describe('§3 a RETIRED version holds again, once (#3846)', () => {
     const claimsFor = (userId: string) =>
         buildSessionClaims({ userId, tenantId: null, mfa: 'inherit-satisfied', userSessionId: 'sess-v' });
 
-    it('an acceptance of a version no longer current is pending again', async () => {
-        const userId = await makeUser(new Date('2026-01-01T00:00:00Z'), '2025-01-01-retired');
-        expect((await claimsFor(userId))?.termsPending).toBe(true);
-    });
-
-    it('today\'s accounts are NOT asked: every version ever served still counts', async () => {
-        // The next version names «Агрент ООД». Holding the 2026-10-07 people
-        // now would ask them twice.
-        for (const v of ['2026-10-07-draft', TERMS_VERSION]) {
+    it('today nothing is retired: every acceptance on record passes', async () => {
+        // Every production acceptance is 2026-10-07-draft (2026-12-23). The
+        // next version names «Агрент ООД»; holding anybody now would ask them
+        // twice.
+        for (const v of ['2026-10-07-draft', TERMS_VERSION, '2099-01-01-unknown']) {
             const userId = await makeUser(new Date('2026-01-01T00:00:00Z'), v);
             expect((await claimsFor(userId))?.termsPending).toBe(false);
         }
-        // A stored acceptance without a version reads as the first version.
         const unversioned = await makeUser(new Date('2026-01-01T00:00:00Z'), undefined);
         expect((await claimsFor(unversioned))?.termsPending).toBe(
-            !ACCEPTED_TERMS_VERSIONS.includes(FIRST_TERMS_VERSION),
+            RETIRED_TERMS_VERSIONS.includes(FIRST_TERMS_VERSION),
         );
     });
 
-    it('the acceptance write matches exactly the rows the claim holds', async () => {
-        const held = await makeUser(new Date('2026-01-01T00:00:00Z'), '2025-01-01-retired');
-        const never = await makeUser(null);
-        const current = await makeUser(new Date('2026-01-01T00:00:00Z'), TERMS_VERSION);
-        const unversioned = await makeUser(new Date('2026-01-01T00:00:00Z'), undefined);
+    it('the acceptance write matches exactly the rows the rule holds, with versions retired', async () => {
+        // The launch move, simulated: the two drafts retired. Run against the
+        // real database, so the SQL `in` / NULL arms are what is tested.
+        const RETIRED = ['2026-10-07-draft', '2026-12-21-draft'];
+        const rows = {
+            retired: await makeUser(new Date('2026-01-01T00:00:00Z'), '2026-10-07-draft'),
+            never: await makeUser(null),
+            current: await makeUser(new Date('2026-01-01T00:00:00Z'), '2027-01-15-agrent'),
+            unknown: await makeUser(new Date('2026-01-01T00:00:00Z'), '2099-01-01-unknown'),
+            unversioned: await makeUser(new Date('2026-01-01T00:00:00Z'), undefined),
+        };
+        const ids = Object.values(rows);
         const matched = await prisma.user.findMany({
-            where: { id: { in: [held, never, current, unversioned] }, ...termsPendingWhere() },
+            where: { id: { in: ids }, ...termsPendingWhere(RETIRED) },
             select: { id: true },
         });
-        const expected: string[] = [];
-        for (const id of [held, never, current, unversioned]) {
-            if ((await claimsFor(id))?.termsPending) expected.push(id);
-        }
-        expect(matched.map((r) => r.id).sort()).toEqual(expected.sort());
-        expect(expected).toEqual(expect.arrayContaining([held, never]));
+        const stored = await prisma.user.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, acceptedTermsAt: true, acceptedTermsVersion: true },
+        });
+        const expected = stored.filter((r) => isTermsPending(r, RETIRED)).map((r) => r.id).sort();
+        expect(matched.map((r) => r.id).sort()).toEqual(expected);
+        expect(expected).toEqual([rows.retired, rows.never, rows.unversioned].sort());
     });
 });

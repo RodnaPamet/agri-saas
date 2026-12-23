@@ -43,6 +43,20 @@ describe('launch compliance gate (OD39, OD40, OD45)', () => {
         expect(runbook).not.toMatch(/ONLY compliance precondition/);
     });
 
+    it('step 0 and after-registration require the Terms version to move with the name (#3846)', () => {
+        const checklist = runbook.slice(runbook.indexOf('## Launch-day checklist'));
+        const step0 = checklist.slice(0, checklist.indexOf('\n1. '));
+        expect(step0).toContain('TERMS_VERSION');
+        expect(step0).toContain('RETIRED_TERMS_VERSIONS');
+        const after = read('docs/compliance/after-registration.md');
+        expect(after).toContain('TERMS_VERSION');
+        expect(after).toContain('RETIRED_TERMS_VERSIONS');
+        // The names must be real, or the item points at nothing.
+        const terms = read('src/lib/legal/terms.ts');
+        expect(terms).toMatch(/export const TERMS_VERSION = /);
+        expect(terms).toMatch(/export const RETIRED_TERMS_VERSIONS/);
+    });
+
     it('the bot-protection check comes before the launch is opened', () => {
         const checklist = runbook.slice(runbook.indexOf('## Launch-day checklist'));
         const turnstile = checklist.indexOf('TURNSTILE_SECRET_KEY');

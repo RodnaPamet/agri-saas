@@ -38,46 +38,50 @@
  * `/accept-terms` (nothing compared the stored version); existing accounts
  * were asked about the new clause by the age declaration's own hold,
  * `auth.age-confirmation`. Since #3846 a bump DOES re-hold, through
- * `ACCEPTED_TERMS_VERSIONS` below.
+ * `RETIRED_TERMS_VERSIONS` below.
  */
 export const TERMS_VERSION = '2026-12-21-draft';
 
 /**
- * The versions an earlier acceptance still satisfies (#3846).
+ * The versions whose acceptance no longer counts (#3846).
  *
- * A person whose `acceptedTermsVersion` is not in this list is held at
+ * A person whose `acceptedTermsVersion` is in this list is held at
  * `/accept-terms` exactly like one who never accepted, and the screen says the
  * terms changed. That is what the Terms promise («ще Ви попитаме»), and it
  * was not true until #3846: nothing compared the stored version.
  *
- * ── why a list and not `=== TERMS_VERSION` ──
+ * ── why a list of RETIRED versions, and why it is empty today ──
  *
- * Today's accounts accepted `2026-10-07-draft` or `2026-12-21-draft`, and the
- * next version is the one naming «Агрент ООД», due at the national launch.
- * Comparing with `TERMS_VERSION` alone would ask the `2026-10-07-draft`
- * people now and again at that launch. The 12-21 change (18+) is asked by the
- * age declaration's own hold, so it needs no second acceptance; both stay
- * listed until the launch version, and then each person is asked ONCE.
+ * Every acceptance in production today is `2026-10-07-draft` (counted
+ * 2026-12-23), and the next version is the one naming «Агрент ООД», due at
+ * the national launch. Retiring nothing now means nobody is asked twice.
+ *
+ * It names what is retired rather than what is accepted so that a ROLLBACK is
+ * harmless. After a move, people hold the new version; if the code is then
+ * reverted to a build whose list does not know that version, an unknown
+ * version PASSES, so nobody is held again, and the acceptance write
+ * (`termsPendingWhere`) cannot replace the newer acceptance with an older
+ * draft. A list of accepted versions fails in both of those ways.
  *
  * ── changing it ──
  *
- * When `TERMS_VERSION` moves for a MEANING change, this becomes
- * `[TERMS_VERSION]` in the same diff: every earlier acceptance is then
- * re-asked. Keep an old version here only by a decision that its acceptance
- * covers the new text. `TERMS_VERSION` itself is always a member;
- * `tests/unit/terms-version-pending.test.ts` holds that, because a list
- * without it would hold everybody for ever, including the person who just
- * accepted.
+ * When `TERMS_VERSION` moves for a MEANING change, add every earlier version
+ * here in the same diff: everybody on one is then asked once.
+ * `TERMS_VERSION` itself must never be listed —
+ * `tests/unit/terms-version-pending.test.ts` holds that, because listing it
+ * would hold everybody for ever, including the person who just accepted.
+ * The move is a launch precondition (`docs/runbooks/launch.md` step 0), made
+ * together with the switch to «Агрент ООД».
  */
-export const ACCEPTED_TERMS_VERSIONS: readonly string[] = ['2026-10-07-draft', TERMS_VERSION];
+export const RETIRED_TERMS_VERSIONS: readonly string[] = [];
 
 /**
  * The first version ever served. An acceptance stored with NO version is read
  * as this one: no writer leaves that shape (registration, `/accept-terms` and
  * the staging seed all write both columns), but a row that has it accepted
  * SOMETHING, and the first version is the oldest it could have been. So it is
- * asked again exactly when that version leaves `ACCEPTED_TERMS_VERSIONS`,
- * once, like everybody else on it, rather than now and again at the next bump.
+ * asked again exactly when that version is retired, once, like everybody else
+ * on it.
  */
 export const FIRST_TERMS_VERSION = '2026-10-07-draft';
 
@@ -89,32 +93,39 @@ export interface StoredTermsAcceptance {
 
 /**
  * Whether a person must accept the terms before going on: never accepted, or
- * accepted a version no longer in `ACCEPTED_TERMS_VERSIONS` (a missing version
- * reads as `FIRST_TERMS_VERSION`).
+ * accepted a version in `RETIRED_TERMS_VERSIONS` (a missing version reads as
+ * `FIRST_TERMS_VERSION`). A version this build does not know PASSES.
  */
-export function isTermsPending(row: StoredTermsAcceptance | null | undefined): boolean {
+export function isTermsPending(
+    row: StoredTermsAcceptance | null | undefined,
+    // A parameter only so a test can exercise a list with entries; every
+    // caller uses the constant.
+    retired: readonly string[] = RETIRED_TERMS_VERSIONS,
+): boolean {
     if (row?.acceptedTermsAt == null) return true;
-    return !ACCEPTED_TERMS_VERSIONS.includes(row.acceptedTermsVersion ?? FIRST_TERMS_VERSION);
+    return retired.includes(row.acceptedTermsVersion ?? FIRST_TERMS_VERSION);
 }
 
 /**
  * The same rule as a Prisma `where` on `User`, for the write that records an
  * acceptance: it may replace only a row `isTermsPending` would hold. One
  * spelling beside the function, so the two cannot disagree; the NULL-version
- * arm is explicit because `notIn` never matches NULL in SQL.
+ * arm is explicit because `in` never matches NULL in SQL. A version this build
+ * does not know matches no arm, so a rolled-back build cannot overwrite a
+ * newer acceptance with its own older draft.
  */
-export function termsPendingWhere(): {
+export function termsPendingWhere(retired: readonly string[] = RETIRED_TERMS_VERSIONS): {
     OR: Array<
         | { acceptedTermsAt: null }
-        | { acceptedTermsVersion: { notIn: string[] } }
+        | { acceptedTermsVersion: { in: string[] } }
         | { acceptedTermsVersion: null }
     >;
 } {
-    const or: ReturnType<typeof termsPendingWhere>['OR'] = [
-        { acceptedTermsAt: null },
-        { acceptedTermsVersion: { notIn: [...ACCEPTED_TERMS_VERSIONS] } },
-    ];
-    if (!ACCEPTED_TERMS_VERSIONS.includes(FIRST_TERMS_VERSION)) {
+    const or: ReturnType<typeof termsPendingWhere>['OR'] = [{ acceptedTermsAt: null }];
+    if (retired.length > 0) {
+        or.push({ acceptedTermsVersion: { in: [...retired] } });
+    }
+    if (retired.includes(FIRST_TERMS_VERSION)) {
         or.push({ acceptedTermsVersion: null });
     }
     return { OR: or };
@@ -125,8 +136,11 @@ export function termsPendingWhere(): {
  * The screen reads this to say «условията са променени» rather than asking as
  * if for the first time.
  */
-export function isTermsChange(row: StoredTermsAcceptance | null | undefined): boolean {
-    return row?.acceptedTermsAt != null && isTermsPending(row);
+export function isTermsChange(
+    row: StoredTermsAcceptance | null | undefined,
+    retired: readonly string[] = RETIRED_TERMS_VERSIONS,
+): boolean {
+    return row?.acceptedTermsAt != null && isTermsPending(row, retired);
 }
 
 /**

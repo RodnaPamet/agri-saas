@@ -41,7 +41,14 @@ registration:
    there is nothing to set for them — only to check. If the section still
    reads «организацията, която стопанисва тази инсталация», the container
    did not pick the variables up (step 2).
-5. Replace the placeholders above in this folder in one PR.
+5. **Move the Terms version in the same deploy** (#3846): a build with a new
+   `TERMS_VERSION` and every earlier version in `RETIRED_TERMS_VERSIONS`
+   (`src/lib/legal/terms.ts`). The provider's name on `/terms` comes from the
+   variables in step 1, so it changes with no new version unless this step
+   is done; with it, every existing account is asked once to accept the
+   Terms that name Агрент ООД. A hard precondition of the launch
+   (`docs/runbooks/launch.md` step 0).
+6. Replace the placeholders above in this folder in one PR.
 
 ## Why this blocks the launch
 

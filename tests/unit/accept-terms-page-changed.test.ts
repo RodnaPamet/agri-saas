@@ -30,6 +30,15 @@ jest.mock('next/navigation', () => ({
     },
 }));
 jest.mock('@/app/account/security/HeldAccountExits', () => ({ HeldAccountExits: () => null }));
+// Nothing is retired today (`RETIRED_TERMS_VERSIONS` is empty), so the page
+// is exercised as it will be after the launch move: the first draft retired.
+jest.mock('@/lib/legal/terms', () => {
+    const actual = jest.requireActual('@/lib/legal/terms');
+    return {
+        ...actual,
+        isTermsChange: (row: unknown) => actual.isTermsChange(row, ['2026-10-07-draft']),
+    };
+});
 jest.mock('@/app/accept-terms/AcceptTermsForm', () => ({ AcceptTermsForm: () => null }));
 
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -48,7 +57,7 @@ describe('/accept-terms', () => {
     it('says the terms changed to somebody who accepted a retired version', async () => {
         mockFindUnique.mockResolvedValue({
             acceptedTermsAt: new Date('2026-01-01T00:00:00Z'),
-            acceptedTermsVersion: 'retired-version',
+            acceptedTermsVersion: '2026-10-07-draft',
         });
         const html = await render();
         expect(html).toContain(en.acceptTerms.changedTitle);

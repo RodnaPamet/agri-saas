@@ -56,6 +56,12 @@ api() {  # api METHOD PATH [JSON]
      «С кого се договаряте» (the Terms read the same `PRIVACY_CONTROLLER_*`
      vars since #3845, so this follows from the line above once the
      container is recreated);
+   - **the Terms version moved with the name** (#3846): the build carries a
+     new `TERMS_VERSION` and every earlier version in
+     `RETIRED_TERMS_VERSIONS` (`src/lib/legal/terms.ts`), deployed together
+     with the switch of `PRIVACY_CONTROLLER_*` to Агрент ООД. `/terms` shows
+     the new version under its title. Without it, everybody stays recorded as
+     having accepted a version that named no provider, and nobody is asked;
    - the privacy notice describes the social features (OD45): PR #3757 is
      merged and deployed — it is merged only once the owner and the lawyer
      approve its text — and `https://app.agrent.bg/privacy` shows the
