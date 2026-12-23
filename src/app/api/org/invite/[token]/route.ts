@@ -12,6 +12,7 @@
  * the tenant-invite redemption endpoint.
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { accountEmailOf } from '@/lib/auth/account-email';
 import { authRefusingSuspended, authWithSuspension } from '@/lib/auth/session-gate';
 import {
     previewOrgInviteByToken,
@@ -31,7 +32,7 @@ export const GET = withApiErrorHandling(
         // Preview — proceeds for a suspended account, for the reason given on
         // the tenant invite route next door (#1652).
         const { session } = await authWithSuspension();
-        const sessionEmail = session?.user?.email ?? null;
+        const sessionEmail = session?.user?.id ? await accountEmailOf(session.user) : null;
 
         const preview = await previewOrgInviteByToken(token, sessionEmail);
         if (!preview) {
@@ -66,14 +67,16 @@ export const POST = withApiErrorHandling(
             surface: 'ORG',
             token,
         });
-        if (!session?.user?.id || !session.user.email) {
+        // The phone's session carries no address; its own row does.
+        const userEmail = session?.user?.id ? await accountEmailOf(session.user) : null;
+        if (!session?.user?.id || !userEmail) {
             throw unauthorized('You must be signed in to accept an invite.');
         }
 
         const result = await redeemOrgInvite({
             token,
             userId: session.user.id,
-            userEmail: session.user.email,
+            userEmail,
             requestId: req.headers.get('x-request-id') ?? undefined,
         });
 
