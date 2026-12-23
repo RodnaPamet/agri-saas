@@ -102,7 +102,7 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
     it('shows the server\'s localised refusal and does NOT count it as shown', async () => {
         (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue({
             ok: false,
-            json: async () => ({ error: { code: 'AI_BUDGET_REQUIRES_VERIFIED_FARM', message: 'Verify your farm first.' } }),
+            json: async () => ({ error: { code: 'AI_BUDGET_EXCEEDED', message: 'Verify your farm first.' } }),
         });
         render(<PhotoHintDialog tenantSlug="acme" available />);
         fireEvent.click(screen.getByRole('button', { name: /photo hint/i }));

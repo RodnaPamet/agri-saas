@@ -19,20 +19,20 @@
  *
  * ## The order is the cost argument
  *
- *   cheap shape checks → backend configured? → budget (OD11) → AV scan
+ *   cheap shape checks → backend configured? → budget → AV scan
  *     → strip metadata + downscale → model → ledger → dose filter
  *
- * The budget runs BEFORE the scan so an unverified farm costs neither a scan
+ * The budget runs BEFORE the scan so a farm with none left costs neither a scan
  * nor a decode. The scan runs BEFORE the strip, because the strip decodes the
  * caller's bytes with libvips and the decoder is the attack surface
  * (`direct-message-photos.ts` has the long version). The strip runs before
  * the model because a field photo carries GPS, and the parcel's location must
  * not travel to a third party with it.
  *
- * ## Budget: the TENANT's, which is where OD11 lives
+ * ## Budget: the TENANT's
  *
- * `assertAiBudget` carries P3.5f's rule — a SaaS farm that is not verified has
- * NO budget, whatever its plan — so OD11 is not re-implemented here, it is
+ * `assertAiBudget` gives a farm that is not verified a smaller monthly
+ * allowance (OD72), so that rule is not re-implemented here, it is
  * inherited. The ledger write follows EVERY model call, including one whose
  * answer could not be parsed, because those tokens were spent too.
  *
@@ -196,7 +196,7 @@ export async function requestPhotoHint(
 
     if (!photoHintReaderAvailable()) unavailable();
 
-    // OD11 rides inside this: an unverified SaaS farm has no budget at all.
+    // The smaller allowance of an unverified farm rides inside this (OD72).
     // The ledger row is written inside too, before the reservation is released.
     const { read, locale } = await withAiBudget(ctx, PHOTO_HINT_TOKENS, async () => {
         await scanOrRefuse(input.bytes, {

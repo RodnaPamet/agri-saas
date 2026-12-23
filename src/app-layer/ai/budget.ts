@@ -3,7 +3,8 @@
  *
  * A MONTHLY (current-UTC-month) cap on total AI tokens, layered on top of
  * the existing entitlement machinery (`src/lib/billing/entitlements.ts`):
- *   • the limit comes from `PLAN_LIMITS[plan].ai_tokens`,
+ *   • the limit comes from `getLimit(plan, 'ai_tokens')`, or the smaller
+ *     allowance of a farm that is not verified (`farmLimit` below),
  *   • the used amount is the SUM of `AiUsageEvent.totalTokens` this month,
  *   • self-hosted / ENTERPRISE (null limit) never blocks.
  *
@@ -33,25 +34,14 @@
  * through `withAiBudget` (`budget-reservation.ts`), which also counts the ones
  * still running.
  *
- * ── what this gate does NOT cover (measured, see #1345) ──
- *
- * `assertAiBudget` is called from exactly one place, `ai/routing.ts`, and so
- * covers COMPLETIONS only. Embedding paths reach a provider directly and
- * bypass it entirely:
- *
- *   src/app-layer/jobs/embed-chunks.ts   getEmbeddingProvider().embed()
- *   src/app-layer/ai/rag/retrieve.ts     getAiProvider() — embeds the query
- *   src/app-layer/usecases/rag.ts        getAiProvider()
- *
- * That matters most for the P3.5f verification gate below: an unverified farm
- * cannot use the assistant, but RAG ingestion and query embedding still run, and
- * that is the cost which scales with how much a speculative signup uploads.
- * Stated here rather than left implied, because "zero AI budget until
- * verified" reads as a guarantee and this is not yet one. #1345 proposes the
- * shared choke point.
+ * Embedding paths reach a provider without going through routing; they call
+ * `assertAiSpendAllowed` below, which applies the same limits (#1345).
  */
 import type { RequestContext } from '@/app-layer/types';
-import { codedForbidden, forbidden } from '@/lib/errors/types';
+import { env } from '@/env';
+import { isPlatformTenant, isPlatformTenantConfigured } from '@/lib/auth/platform-support';
+import { codedForbidden } from '@/lib/errors/types';
+import { prisma } from '@/lib/prisma';
 import { isFarmVerified } from '@/lib/farm-identity/verification-status';
 import {
     getEffectivePlan,
@@ -97,14 +87,8 @@ export interface AiBudgetStatus {
  * tenant at its hard stop could still drive embedding spend, and RAG
  * ingestion embeds per CHUNK.
  *
- * ## The part that is not a future problem
- *
- * `assertAiBudget` now carries P3.5f's unverified-farm gate — a SaaS tenant
- * whose farm is not verified has NO budget whatever its plan. That gate has
- * shipped, so "an unverified farm cannot spend" is a guarantee the product
- * makes TODAY, and the three bypasses above are exactly the cost that scales
- * with how much a speculative signup uploads. #1345 filed this as "becomes
- * material when P3.5f starts relying on the gate"; it already does.
+ * The unverified-farm allowance rides inside the same check, so it bounds what
+ * a new signup can embed as well as what it can ask.
  *
  * ## Why not gate inside the provider
  *
@@ -132,63 +116,57 @@ export async function assertAiSpendAllowed(ctx: RequestContext): Promise<AiBudge
     return assertAiBudget(ctx);
 }
 
+/**
+ * What an UNVERIFIED farm may use in a UTC month when
+ * `AI_UNVERIFIED_MONTHLY_TOKEN_CAP` is unset (OD72, owner ruling 2026-12-23).
+ */
+const DEFAULT_UNVERIFIED_AI_TOKEN_CAP = 100_000;
+
+/** The `reason` param of `AI_BUDGET_EXCEEDED` when the smaller allowance is the one spent. */
+export const UNVERIFIED_FARM_REASON = 'unverified_farm';
+
+/** The platform farm is never held to the unverified allowance. */
+async function isPlatformFarm(ctx: RequestContext): Promise<boolean> {
+    if (ctx.tenantSlug) return isPlatformTenant(ctx.tenantSlug);
+    // A job builds its context from a tenant id alone.
+    const farm = await prisma.tenant.findUnique({
+        where: { id: ctx.tenantId },
+        select: { slug: true },
+    });
+    return isPlatformTenant(farm?.slug);
+}
+
+/**
+ * The farm's own monthly limit: the plan's, or the smaller unverified-farm
+ * allowance when that is what binds (OD72, replacing OD11's "no budget").
+ *
+ * Applied only where somebody can verify a farm: SaaS, or a deployment whose
+ * platform farm is configured (`PLATFORM_TENANT_SLUG`), which is where the
+ * review console lives. A self-hosted install without one keeps its full
+ * allowance, because its farms could never leave the smaller one.
+ *
+ * It is a `min`, never a raise: a plan already below the allowance keeps its
+ * own limit and its own refusal, since verifying would not give it more.
+ */
+async function farmLimit(
+    ctx: RequestContext,
+    mode: BillingMode,
+    planLimit: number | null,
+): Promise<{ limit: number | null; cappedAsUnverified: boolean }> {
+    const full = { limit: planLimit, cappedAsUnverified: false };
+    if (mode !== 'SAAS' && !isPlatformTenantConfigured()) return full;
+
+    const cap = env.AI_UNVERIFIED_MONTHLY_TOKEN_CAP ?? DEFAULT_UNVERIFIED_AI_TOKEN_CAP;
+    if (planLimit !== null && planLimit <= cap) return full;
+    if (await isFarmVerified(ctx)) return full;
+    if (await isPlatformFarm(ctx)) return full;
+    return { limit: cap, cappedAsUnverified: true };
+}
+
 export async function assertAiBudget(ctx: RequestContext): Promise<AiBudgetStatus> {
     const mode = getBillingMode();
     const plan = await getEffectivePlan(ctx);
-    const limit = getLimit(plan, 'ai_tokens');
-
-    // ── P3.5f: an unverified farm has NO budget, whatever its plan ──
-    //
-    // Placed BEFORE the `limit === null` early return on purpose. An
-    // ENTERPRISE SaaS tenant resolves to an unlimited budget, and an
-    // unverified ENTERPRISE tenant is precisely the expensive case this is
-    // for — gating after the early return would exempt it.
-    //
-    // And scoped to SAAS on purpose, which is the half that is easy to get
-    // wrong: `getBillingMode()` returns SELFHOSTED whenever there is no
-    // STRIPE_SECRET_KEY, and a self-hosted deployment resolves to ENTERPRISE.
-    // Those installs have no staff verification console to verify a farm WITH,
-    // so an unscoped gate would not tighten anything — it would brick AI
-    // outright on every self-hosted install, permanently, with no action the
-    // operator could take.
-    //
-    // The error is deliberately distinct from `AI_BUDGET_EXCEEDED`: the remedy
-    // is "get your farm verified", not "upgrade", and a client that showed an
-    // upgrade prompt here would send a farmer to buy capacity they already
-    // have.
-    if (mode === 'SAAS' && !(await isFarmVerified(ctx))) {
-        // The code is the contract and the Bulgarian wording belongs to the
-        // client, keyed on it. The remedy here is "get your farm verified",
-        // which is NOT what `AI_BUDGET_EXCEEDED` means — a client that showed
-        // an upgrade prompt would send a farmer to buy capacity they already
-        // have, so the two must be separately keyable.
-        //
-        // This paragraph used to justify ALL-CAPS by CONTRAST: "rather than
-        // matching the neighbouring lowercase `ai_budget_exceeded`, which
-        // carries prose and is one of the 502 the ratchet is draining".
-        //
-        // That argument is spent, because the neighbour was drained. The hard
-        // stop below now throws `codedForbidden('AI_BUDGET_EXCEEDED', …)`, so
-        // the two refusals on this path are CONSISTENT rather than one being
-        // an exception to the other — and the reason for the shape is now
-        // simply that a code is what a client switches on. Kept rather than
-        // deleted because the history is the lesson: a justification by
-        // contrast goes false when the thing it contrasts with changes, and
-        // nothing fails when it does.
-        //
-        // This was `forbidden('AI_BUDGET_REQUIRES_VERIFIED_FARM')` until #1645,
-        // under a comment that opened "a bare ALL-CAPS CODE, with no English
-        // sentence beside it" and justified the omission by the copy ratchet.
-        // `forbidden` takes a MESSAGE, so what that achieved was a code in the
-        // message field and a generic `error.code` — nothing to switch on, and
-        // a farmer who could be shown the token itself. `codedForbidden` puts
-        // the code where a client reads it and the ratchet exempts the coded
-        // throw, so the English fallback costs nothing it was avoiding.
-        throw codedForbidden(
-            'AI_BUDGET_REQUIRES_VERIFIED_FARM',
-            'This farm must be verified before it can use AI features.',
-        );
-    }
+    const { limit, cappedAsUnverified } = await farmLimit(ctx, mode, getLimit(plan, 'ai_tokens'));
 
     // Unlimited (self-hosted / ENTERPRISE) — never block on the farm's own
     // usage, never query it. The deployment's shared ceiling still applies.
@@ -204,7 +182,14 @@ export async function assertAiBudget(ctx: RequestContext): Promise<AiBudgetStatu
             'AI_BUDGET_EXCEEDED',
             `${plan} plan allows ${limit} AI tokens per month; ` +
                 `tenant has used ${used} this month.`,
-            { plan, limit: String(limit), used: String(used) },
+            {
+                plan,
+                limit: String(limit),
+                used: String(used),
+                // Selects the sentence that also says a verified farm gets
+                // more. Same code, because the month IS spent and it renews.
+                ...(cappedAsUnverified ? { reason: UNVERIFIED_FARM_REASON } : {}),
+            },
         );
     }
 
