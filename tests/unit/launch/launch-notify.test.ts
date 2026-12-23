@@ -68,11 +68,11 @@ describe('moderation_backlog: a request to a person, in plain words', () => {
 
     it('says how many wait, for how long and where to open them, in each language', async () => {
         const [bg, en] = await mails('launch', evidence);
-        expect(bg.subject).toBe('Agrent: сигнал от потребител чака повече от 26 часа');
-        expect(en.subject).toBe('Agrent: a report has been waiting for more than 26 hours');
+        expect(bg.subject).toBe('Agrent: сигнал за съдържание чака повече от 26 часа');
+        expect(en.subject).toBe('Agrent: a notice has been waiting for more than 26 hours');
         expect(bg.text).toContain('Чакащи сигнали: 3');
-        expect(bg.text).toContain('Най-старият чака повече от 26 часа.');
-        expect(en.text).toContain('Reports waiting: 3');
+        expect(bg.text).toContain('Най-дълго чакане: повече от 26 часа');
+        expect(en.text).toContain('Notices waiting: 3');
         expect(bg.text).toContain('Регистрацията остава отворена.');
         for (const m of [bg, en]) {
             expect(m.text).toMatch(/https?:\/\/\S+\/t\/platforma\/admin\/moderation(\s|$)/);
@@ -87,10 +87,12 @@ describe('moderation_backlog: a request to a person, in plain words', () => {
         }
     });
 
-    it('says so when it is a rehearsal', async () => {
+    it('a rehearsal is named last, and still asks for the review', async () => {
         const [bg, en] = await mails('rehearsal', evidence);
-        expect(bg.text).toMatch(/^Това е проба\./);
-        expect(en.text).toMatch(/^This is a rehearsal\./);
+        // Not first: read as "ignore this", it would lose a real report.
+        expect(bg.text).toMatch(/^Някой е подал сигнал/);
+        expect(bg.text).toMatch(/проба на пускането.*Сигналът може да е истински, затова го прегледайте\.$/);
+        expect(en.text).toMatch(/rehearsal of the launch.*please review it\.$/);
         // Registration was never opened, so the mail must not say it stays open.
         expect(bg.text).not.toContain('остава отворена');
         expect(en.text).not.toContain('stays open');

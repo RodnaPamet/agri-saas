@@ -771,7 +771,7 @@ Expected the next day, with no human action:
 | around | signal |
 |---|---|
 | T_notice + 24 h + 1 min | `moderationQueue.state: "breached"` in readyz; guard reading 1 → `launch-guard.breach_pending` (`sudo docker logs agrent-worker \| grep launch-guard`) |
-| + 2 min | reading 2 → `launch-guard.moderation_backlog` in the same log, reason `moderationQueue`; platform owners and admins mailed "a report has been waiting for more than 24 hours", with the count and a link to «Сигнали» |
+| + 2 min | reading 2 → `launch-guard.moderation_backlog` in the same log, reason `moderationQueue`; platform owners and admins mailed "a notice has been waiting for more than 24 hours", with the count and a link to «Сигнали» |
 | after that | **no second mail** while the breach lasts, and **no** `LAUNCH_ROLLED_BACK` in the `launch` chain |
 | + 5–20 min | the live alert **`agrent DSA notice waiting over 24h (OD10, #1202)`** emails the alert inbox |
 

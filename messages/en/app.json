@@ -13,14 +13,14 @@
             "intro": "The launch was closed through the console. Reason: {reason}. New farmers need an access key again; everyone who joined while it was open keeps access."
         },
         "moderation_backlog": {
-            "subject": "Agrent: a report has been waiting for more than {hours} hours",
+            "subject": "Agrent: a notice has been waiting for more than {hours} hours",
             "intro": "Somebody reported content in Agrent and there is no decision yet.",
-            "waiting": "Reports waiting: {count}",
-            "oldest": "The oldest has waited for more than {hours} hours.",
-            "open": "Open them here: {url}",
-            "hint": "Read each report and record a decision. Nothing else needs to change.",
+            "waiting": "Notices waiting: {count}",
+            "oldest": "Longest wait: more than {hours} hours",
+            "open": "Open the Notices screen: {url}",
+            "hint": "Read what is waiting and record a decision. Nothing else needs to change.",
             "stillOpen": "Registration stays open.",
-            "rehearsal": "This is a rehearsal. Registration is not open to everybody."
+            "rehearsal": "Only a rehearsal of the launch is running, and registration is not open to everybody. The notice may be real, so please review it."
         },
         "reopenHint": "Re-opening is manual: POST /api/admin/launch with the platform key, once the figures above are healthy again. The runbook is docs/runbooks/launch-rollback.md."
     },

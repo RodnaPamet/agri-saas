@@ -52,7 +52,6 @@ async function backlogMail(
     const count = evidence.waitingNotices;
     const url = `${getAppBaseUrl()}/t/${slug}/admin/moderation`;
     const lines = [
-        ...(mode === 'rehearsal' ? [await translateFor(locale, `${BACKLOG}.rehearsal`), ''] : []),
         await translateFor(locale, `${BACKLOG}.intro`),
         '',
         // Left out when it could not be counted: the mail matters more.
@@ -62,8 +61,13 @@ async function backlogMail(
         await translateFor(locale, `${BACKLOG}.open`, { url }),
         '',
         await translateFor(locale, `${BACKLOG}.hint`),
-        // Only for the real launch: a rehearsal opens registration to nobody.
-        ...(mode === 'rehearsal' ? [] : [await translateFor(locale, `${BACKLOG}.stillOpen`)]),
+        // A rehearsal opens registration to nobody, but the reports in it are
+        // the real queue. So that line comes LAST and asks for the review too:
+        // a mail that opened with "this is a rehearsal" would get a real report
+        // ignored, and it is sent once per streak.
+        ...(mode === 'rehearsal'
+            ? ['', await translateFor(locale, `${BACKLOG}.rehearsal`)]
+            : [await translateFor(locale, `${BACKLOG}.stillOpen`)]),
     ];
     return { subject: await translateFor(locale, `${BACKLOG}.subject`, { hours }), text: lines.join('\n') };
 }
