@@ -6,6 +6,7 @@ import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 import { sanitizeRedirectPath } from '@/lib/auth/guard';
 import { Heading } from '@/components/ui/typography';
 import { Card } from '@/components/ui/card';
+import { HeldAccountExits } from '@/app/account/security/HeldAccountExits';
 import { ConfirmAgeForm } from './ConfirmAgeForm';
 
 /**
@@ -52,6 +53,7 @@ export default async function ConfirmAgePage({ searchParams }: PageProps) {
             <Card className="p-6 space-y-default">
                 <ConfirmAgeForm next={destination} />
             </Card>
+            <HeldAccountExits userId={session.user.id} />
         </main>
     );
 }

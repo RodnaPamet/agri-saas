@@ -5962,6 +5962,10 @@
         }
     },
     "account": {
+        "held": {
+            "title": "Not going ahead?",
+            "why": "You can download your data or ask for your account to be deleted without answering the question above first."
+        },
         "profile": {
             "deleteAccountLink": "Delete your account",
             "pageTitle": "Your profile",

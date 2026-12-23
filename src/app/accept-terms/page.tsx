@@ -7,6 +7,7 @@ import { TERMS_VERSION } from '@/lib/legal/terms';
 import { sanitizeRedirectPath } from '@/lib/auth/guard';
 import { Heading } from '@/components/ui/typography';
 import { Card } from '@/components/ui/card';
+import { HeldAccountExits } from '@/app/account/security/HeldAccountExits';
 import { AcceptTermsForm } from './AcceptTermsForm';
 
 /**
@@ -81,6 +82,7 @@ export default async function AcceptTermsPage({ searchParams }: PageProps) {
                     next={sanitizeRedirectPath(next)}
                 />
             </Card>
+            <HeldAccountExits userId={session.user.id} />
         </main>
     );
 }
