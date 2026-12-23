@@ -99,15 +99,20 @@ const DONE_FROM_STATUSES = ['OPEN', 'TRIAGED', 'IN_PROGRESS', 'PENDING_REVIEW'];
 const BULK_STATUS_VALUES = ['OPEN', 'TRIAGED', 'IN_PROGRESS', 'BLOCKED'];
 
 const TYPE_BY_VALUE = new Map(FARM_TASK_TYPES.map((t) => [t.key, t]));
-const TYPE_OPTIONS: ComboboxOption[] = FARM_TASK_CATEGORIES.flatMap((cat) =>
-    FARM_TASK_TYPES.filter((t) => t.category === cat).map((t) => ({ value: t.key, label: t.name })),
+// Keys in catalogue order; the visible names are `taskEnums.farmTaskType.*`.
+const TYPE_KEYS = FARM_TASK_CATEGORIES.flatMap((cat) =>
+    FARM_TASK_TYPES.filter((t) => t.category === cat).map((t) => t.key),
 );
 
-function resolveTaskTypeName(row: FarmTaskRow, typeLabel: (type: string) => string): string {
+function resolveTaskTypeName(
+    row: FarmTaskRow,
+    typeLabel: (type: string) => string,
+    farmTypeLabel: (key: string) => string,
+): string {
     const key = row.metadataJson?.farmTaskType;
     if (key) {
         const def = getFarmTaskType(key);
-        if (def) return def.name;
+        if (def) return farmTypeLabel(def.key);
     }
     return typeLabel(row.type);
 }
@@ -142,6 +147,8 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const te = useTranslations('taskEnums');
     const statusLabel = (s: string) => (te.has(`status.${s}`) ? te(`status.${s}`) : s);
     const typeLabel = (ty: string) => (te.has(`type.${ty}`) ? te(`type.${ty}`) : ty.replace(/_/g, ' '));
+    const farmTypeLabel = (key: string) => te(`farmTaskType.${key}`);
+    const typeOptions: ComboboxOption[] = TYPE_KEYS.map((key) => ({ value: key, label: farmTypeLabel(key) }));
     const categoryLabel = (c: string) => (te.has(`category.${c}`) ? te(`category.${c}`) : c);
 
     // Manager view — the whole tenant's field work, so the assignee filter is
@@ -178,7 +185,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 if (!((due.includes('overdue') && overdue) || (due.includes('next7d') && next7))) return false;
             }
             if (q) {
-                const hay = `${row.title} ${resolveTaskTypeName(row, typeLabel)} ${row.assignee?.name ?? ''} ${row.assignee?.email ?? ''}`.toLowerCase();
+                const hay = `${row.title} ${resolveTaskTypeName(row, typeLabel, farmTypeLabel)} ${row.assignee?.name ?? ''} ${row.assignee?.email ?? ''}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
@@ -405,7 +412,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 {
                     id: 'taskType',
                     header: t('colTaskType'),
-                    accessorFn: (r) => resolveTaskTypeName(r, typeLabel),
+                    accessorFn: (r) => resolveTaskTypeName(r, typeLabel, farmTypeLabel),
                     cell: ({ getValue }) => (<span className="text-content-muted">{getValue() as string}</span>),
                     meta: { mobileCard: { slot: 'subtitle' } },
                 },
@@ -672,8 +679,8 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                             <FormField label={t('fieldTaskType')} required>
                                 <Combobox
                                     id="farm-task-type"
-                                    options={TYPE_OPTIONS}
-                                    selected={TYPE_OPTIONS.find((o) => o.value === farmTaskType) ?? null}
+                                    options={typeOptions}
+                                    selected={typeOptions.find((o) => o.value === farmTaskType) ?? null}
                                     setSelected={(o) => setFarmTaskType(o?.value ?? '')}
                                     optionDescription={(o) => { const def = TYPE_BY_VALUE.get(o.value); return def ? categoryLabel(def.category) : null; }}
                                     placeholder={t('taskTypePlaceholder')}

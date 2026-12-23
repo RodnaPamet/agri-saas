@@ -83,7 +83,7 @@ export default async function AdminPage({
         <div className="space-y-section animate-fadeIn">
             <PageHeader
                 breadcrumbs={[
-                    { label: 'Dashboard', href: tenantHref('/dashboard') },
+                    { label: t('breadcrumbDashboard'), href: tenantHref('/dashboard') },
                     { label: t('title') },
                 ]}
                 title={t('title')}
