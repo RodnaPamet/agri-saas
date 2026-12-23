@@ -207,14 +207,14 @@ jobs:
       # bound the page the product actually serves.
       #
       # Until #1812 /f/{handle} was text, and both budgets were measured on
-      # text. A page that can now carry a logo and six photographs, measured
-      # without any, produces a green gate that is indistinguishable from a
-      # green gate over a fast page — the shape #2009 tracks.
+      # text. A page that can carry a logo, measured without one, produces a
+      # green gate that is indistinguishable from a green gate over a fast
+      # page — the shape #2009 tracks.
       #
-      # It seeds the CEILING (FARM_BRAND_MAX_PHOTOS), with synthetic images
-      # sized like photographs rather than flat colour: a flat fixture is 11 KB
-      # and would sail through any budget. The script's own docblock carries
-      # the measurements.
+      # A LOGO and no photographs since #3802: that is what a public profile
+      # can show (owner ruling 2026-12-22, "Only the logo, no photos for
+      # now"), so a gallery here would measure a page nobody is served. The
+      # script's own docblock carries the reasoning.
       - name: Seed the public profile's images
         run: node scripts/seed-lighthouse-media.mjs
 
@@ -228,8 +228,14 @@ jobs:
             "SELECT coalesce(\"logoMediaHash\",'none'), coalesce(array_length(\"photoMediaHashes\",1),0)
                FROM \"PublicFarmProfile\" WHERE handle = 'lighthouse';" | tr '|' ' ')"
           echo "logo hash: ${LOGO:0:12}…  photos: ${PHOTOS}"
-          if [ "$LOGO" = "none" ] || [ "${PHOTOS:-0}" -lt 1 ]; then
-            echo "::error::/f/lighthouse has no published media, so the LCP and CLS budgets would measure a text-only page."
+          if [ "$LOGO" = "none" ]; then
+            echo "::error::/f/lighthouse has no published logo, so the LCP and CLS budgets would measure a text-only page."
+            exit 1
+          fi
+          # And no gallery: the product publishes none (#3802), so one here
+          # would measure a page nobody can be served.
+          if [ "${PHOTOS:-0}" -ne 0 ]; then
+            echo "::error::/f/lighthouse publishes ${PHOTOS} photographs; a public profile shows none."
             exit 1
           fi
           # The FileRecord rows the media route resolves, and the bytes on disk
@@ -244,8 +250,9 @@ jobs:
           # wrong reason.
           ON_DISK=$(find "$FILE_STORAGE_ROOT" -type f -name '*.jpg' 2>/dev/null | wc -l)
           echo "FileRecord rows: $FILES   files on disk: $ON_DISK"
-          if [ "$FILES" -lt 7 ] || [ "$ON_DISK" -lt 7 ]; then
-            echo "::error::expected 7 farm-media files in the database and on disk; the media route resolves both."
+          # The logo's original and its published thumbnail.
+          if [ "$FILES" -lt 2 ] || [ "$ON_DISK" -lt 2 ]; then
+            echo "::error::expected 2 farm-media files in the database and on disk; the media route resolves both."
             exit 1
           fi
 

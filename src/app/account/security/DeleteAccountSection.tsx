@@ -275,6 +275,10 @@ export function DeleteAccountSection({
                         {t('pendingTitle', { date: formatDate(deletion.erasesAt) })}
                     </p>
                     <p className="text-xs text-content-muted">{t('pendingBody')}</p>
+                    {/* Asking to leave took down the page of any farm this
+                        person was the last accountable owner of; cancelling
+                        does not republish it (#3802). */}
+                    <p className="text-xs text-content-muted">{t('pendingPublicPage')}</p>
                     {deletion.cancellable !== false ? (
                         <div className="space-y-compact">
                             <Button variant="primary" onClick={cancel} disabled={busy} id="cancel-account-deletion">

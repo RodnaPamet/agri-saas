@@ -4247,6 +4247,81 @@ The dashboard card links to `/admin/public-profile` rather than publishing.
 because every publish write is `assertCanAdmin`, and for a flag that is off,
 because a prompt toward a dark surface advertises it. Funnel counters:
 `profile_prompt_shown`, `profile_published` — no ids.
+
+### The public-profile logo — and no photographs, by one constant
+
+The editor at `/admin/public-profile` uploads a LOGO (`PublicProfileLogoField`)
+and nothing else. **OD53** (2026-12-21, `docs/adr/0002`) ruled that farm images
+ship with consent v3. Asked afterwards whether that text should name the logo
+and photographs, the owner answered on 2026-12-22: **"Only the logo, no photos
+for now".** The
+upload is the existing `POST /farm-brand/media` (scanned, EXIF/GPS stripped,
+raster only), then `PUT /farm-brand` with `logoMediaHash` alone. Removal goes
+through the undo toast. Logo writes run one at a time, and the removal's
+commit re-reads the current logo when it runs, so a logo saved during the
+window survives its predecessor's removal. A new logo whose save FAILS does
+not cancel that removal, because the old logo is still public.
+
+**The upload refuses what it could not publish safely**, before anything is
+written: multi-page/animated images (`IMAGE_ANIMATED_NOT_ALLOWED` — the
+stripper passes those through unstripped), `INFECTED` (`UPLOAD_INFECTED`), an
+unservable verdict (`UPLOAD_SCANNER_UNAVAILABLE`) and `SKIPPED`, which means
+nothing scanned the bytes (`UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE`, the rule
+`scanOrRefuse` applies to a public surface). Production runs
+`AV_SCAN_MODE=strict` with ClamAV. Both readers select only servable scan
+statuses. The logo is published as its 440px thumbnail.
+
+**`images.unoptimized` is load-bearing.** With the optimiser on,
+`/_next/image?url=/api/public/media/{hash}` cached a copy for up to a year
+that outlived the logo's withdrawal. Both media routes answer `no-cache` with
+the hash ETag, and the 304 comes only after the authorising read.
+`next-image-optimizer-disabled` holds the setting.
+
+**Photographs are off by ONE constant, `FIRST_CONSENT_VERSION_NAMING_PHOTOS`
+(`null`) in `src/lib/public-profile/consent.ts`.** While it is `null`:
+- `projectionPayload` publishes `photoMediaHashes: []` under EVERY consent
+  version, so `/api/public/media` serves no photograph;
+- `PUT /farm-brand` REFUSES a non-empty `photoMediaHashes` with
+  `FARM_BRAND_PHOTOS_UNAVAILABLE`. It refuses rather than stores-and-withholds,
+  because a 200 would tell a client its photograph is on the page. `[]` is
+  accepted and clears stored ones;
+- rows that already hold photo hashes keep them, unpublished, and the draft
+  reports them with no URL.
+
+Turning photographs on means setting that constant to the version of a NEW
+consent text that names them, in the same change that writes the text and bumps
+`CONSENT_TEXT_VERSION`. Never set it on its own. The gallery mechanism (thumbnails,
+order, the eager first row) is intact and pinned by tests that switch the
+constant on locally. `scripts/seed-lighthouse-media.mjs` seeds the logo and
+no photographs, the page the product serves; the ceiling comes back with them.
+
+A consent `textVersion` NEWER than `CONSENT_TEXT_VERSION` is refused
+(`FARM_BRAND_CONSENT_VERSION_UNKNOWN`): it would pre-approve whatever a future
+text names. An OLDER one is still recorded, truthfully, and withholds the logo.
+
+**`CONSENT_TEXT_VERSION` is `v3`, and the logo crosses only under v3 or later.**
+v1 and v2 never named it. `projectionPayload` withholds it unless
+`consentCoversLogo(consentTextVersion)` holds. The check runs in the one
+projection writer, so no client can publish a logo under an older agreement. A
+v2 farm stays PUBLISHED with its text and without its logo. Nobody is
+unpublished by the bump. The draft reports `logoWithheld`, and the editor offers
+the consent panel. Recording consent on a published farm REPROJECTS at once, so
+v3 brings the logo back with no publish call. Re-consenting to an older text
+takes it down again.
+
+**The editor previews through `GET /farm-brand/media/{hash}`, not the public
+route.** `/api/public/media/{hash}` answers only for a hash a PUBLISHED
+projection references. Through it, a just-uploaded logo, an unpublished page and
+a withheld logo would all show as broken boxes. The owner route authorises by
+OWNERSHIP (tenant RLS plus an explicit `tenantId`, `domain: farm-media`,
+`STORED`). It is scan-gated and raster-only, and it answers `private, no-cache`.
+Another farm's hash and a made-up one get the same 404.
+
+**Rollback:** the code before #3802 publishes both columns whatever the consent
+says, so before a revert clear every stored `photoMediaHashes` and the
+`logoMediaHash` of every farm whose `consentTextVersion` is below `v3`. The SQL
+is in `docs/implementation-notes/2026-12-22-public-profile-logo.md`.
+
 ### #2772 — the share kit, and why a listing shares its FARM's page
 
 Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver; do not
@@ -4545,9 +4620,20 @@ farm's public name to other farms.
 
 **Automatic withdrawal is `unpublish: true`** (`withdrawFarmPublicationOnTx`, on
 the caller's transaction): a farm soft-deleted (`deleteTenantUnderOrg`), and a
-farm left with NO unsuspended ACTIVE OWNER when one is suspended or terminated
-(`suspendAccountOnTx`). A co-owner in good standing keeps the page up; lifting a
-suspension does not republish.
+farm left with no ACTIVE OWNER who is neither suspended nor leaving. That second
+case is `withdrawPagesWithoutAccountableOwnerOnTx`, called by `suspendAccountOnTx`
+and, since 2026-12-22, by `requestAccountDeletionOnTx`, so #1655's "stops being
+visible straight away" covers the farm page too. A co-owner in good standing
+keeps the page up (one rule, `farmsLeftWithoutAccountableOwnerOnTx`, shared
+with the erasure: a co-owner who is suspended, leaving or erased does not
+count). Each such takedown writes `FARM_PUBLIC_PAGE_WITHDRAWN` to the FARM's
+trail with its `reason` and no person, in a savepoint on the caller's
+transaction. Lifting a suspension or cancelling a deletion does not republish,
+and the cancel route's spec says so. The logo goes with the page in every case,
+because `/api/public/media` serves a hash only while a projection references
+it. `withdrawFarmPublicationOnTx` takes the `FarmBrand` row lock
+`projectFarmBrand` takes before it reads `projectedHandle`, so a publish under
+a new address cannot slip past it.
 
 **A notice names a HANDLE; a decision acts on the FARM.** The handle is the
 owner's to change and, once freed, another farm's to claim, so capture pins the
@@ -6949,18 +7035,15 @@ happens. The pending state lives at module scope (NOT in component
 state) so commits survive client-side navigation, mirroring Gmail's
 "undo send" UX.
 
-**16 files call `useToastWithUndo()`; the ratchet grades 5 of them.** The
-guard iterates a hand-written `SITE_CONTRACTS` and never derives its
-population, so it answers "are these five still wired" rather than "is every
-destructive flow wired" — its own docblock says as much. The five under
-contract are farm-task link removal (task detail), exchange-listing withdraw
-(My Listings), lease removal (Rent), asset delete (asset detail) and the
-journal row swipe-to-withdraw (#2175). The other eleven — grain yield, costs,
-contracts, deliveries, journal photos, journal detail, admin members, the two
-integration cards, Entra group mappings, `AttachedEvidencePanel` — are wired
-and UNGRADED. (The four GRC sites this list used to name —
-`TraceabilityPanel`, practice-evidence and practice-requirement unlink,
-vendor document removal — went with the teardown.)
+**35 files call `useToastWithUndo()`; the ratchet grades 8 of them** (measured
+2026-12-22 — this line said 16 and 5 until then). The guard iterates a
+hand-written `SITE_CONTRACTS` and never derives its population, so it answers
+"are these still wired" rather than "is every destructive flow wired" — its
+own docblock says as much. The eight under contract are farm-task link removal
+(task detail), exchange-listing withdraw (My Listings), lease removal (Rent),
+asset delete (asset detail), cost-entry delete, the journal row
+swipe-to-withdraw (#2175), the events console's delete (#3078) and the
+public-profile logo removal (#3802). The rest are wired and UNGRADED.
 
 **#2193 proposes deriving that population.** Until it lands this list is
 MEASURED (2026-10-23) rather than complete by construction, so the COUNT is

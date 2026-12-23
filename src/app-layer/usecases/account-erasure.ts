@@ -77,6 +77,10 @@ import type { DeletionInitiator } from '@prisma/client';
 import { codedForbidden, internal } from '@/lib/errors/types';
 import { getStorageProvider } from '@/lib/storage';
 import { avatarStorageKey } from '@/lib/account/avatar';
+import {
+    farmsLeftWithoutAccountableOwnerOnTx,
+    withdrawPagesWithoutAccountableOwnerOnTx,
+} from './public-farm-profile';
 import { DELETION_GRACE_DAYS } from '@/lib/privacy/deletion-grace';
 import { GOOGLE_PROVIDER } from '@/app-layer/integrations/providers/google/token';
 import { SHAREPOINT_PROVIDER } from '@/app-layer/integrations/providers/sharepoint/service';
@@ -314,25 +318,14 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
             f.certificatesCleared = Boolean(m.applicatorCertNo || m.agronomistName || m.agronomistCertNo);
         }
 
-        // A farm this person owned with NO other usable owner — none ACTIVE,
-        // or every other one suspended or erased — has nobody left to answer
-        // for its public page: take it down now. The same rule as a
-        // suspension's takedown (#3759, `withdrawSoleOwnerFarmPagesOnTx`).
+        // A farm this person owned with NO other accountable owner — none
+        // ACTIVE, or every other one suspended, leaving or erased — has nobody
+        // left to answer for its public page: take it down now. ONE rule for
+        // the suspension, the deletion request and the erasure
+        // (`farmsLeftWithoutAccountableOwnerOnTx`), so the three cannot
+        // disagree about which farm keeps its page.
         const owned = before.filter((m) => m.role === 'OWNER' && m.status === 'ACTIVE').map((m) => m.tenantId);
-        const covered = new Set(
-            owned.length === 0 ? [] : (await tx.tenantMembership.findMany({
-                where: {
-                    tenantId: { in: owned },
-                    role: 'OWNER',
-                    status: 'ACTIVE',
-                    userId: { not: userId },
-                    user: { suspendedAt: null, pseudonymisedAt: null },
-                },
-                select: { tenantId: true },
-                take: 1000,
-            })).map((o) => o.tenantId),
-        );
-        const withoutOwner = owned.filter((t) => !covered.has(t));
+        const withoutOwner = await farmsLeftWithoutAccountableOwnerOnTx(tx, userId, owned);
         for (const t of await unpublishFarmPages(tx, withoutOwner)) farm(t).pageUnpublished = true;
 
         // Google / SharePoint connections this person authorised. The token
@@ -1327,6 +1320,10 @@ export async function requestAccountDeletionOnTx(
     // In the SAME transaction as the request, so a rolled-back request cannot
     // leave listings hidden with nothing recording why.
     const listingsSuppressed = await suppressListingsForDeletion(tx, userId, now);
+    // The other half of "stops being visible to other farms straight away"
+    // (2026-12-22): a farm page this person alone answers for — its text, its
+    // logo and its photos — leaves public view in the same transaction.
+    await withdrawPagesWithoutAccountableOwnerOnTx(tx, userId, 'owner_deletion_requested');
 
     return {
         applied: true,

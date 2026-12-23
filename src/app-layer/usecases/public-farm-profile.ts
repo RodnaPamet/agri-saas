@@ -54,6 +54,7 @@ import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { canonicaliseRegionName } from '@/lib/geo/bulgaria-regions';
 import { assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
+import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText, stripInvisibleControls } from '@/lib/security/sanitize';
 import { projectionPayload, HIDEABLE_FIELDS } from '../projections/public-farm-profile.allowlist';
@@ -73,6 +74,7 @@ import {
     suggestHandles,
 } from '@/lib/public-profile/handle';
 import { publicProfileUrl } from '@/lib/public-profile/share-links';
+import { consentCoversLogo, consentVersionIsFromTheFuture, photosAvailable } from '@/lib/public-profile/consent';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 
 export interface ProjectionResult {
@@ -259,7 +261,13 @@ async function writeProjectionOnTx(
     // runs privileged. A hash is not unique across tenants, so an unscoped
     // lookup could pair one farm's projection with another farm's thumbnail,
     // and that thumbnail would then be publicly servable under this handle.
-    const thumbFor = await thumbnailsForOriginals(db, brand.photoMediaHashes, brand.tenantId);
+    // The LOGO is looked up as well (#3802): an upload is fitted inside
+    // 1600 px, and the page shows the logo in a 96 px box.
+    const thumbFor = await thumbnailsForOriginals(
+        db,
+        [...(brand.logoMediaHash ? [brand.logoMediaHash] : []), ...brand.photoMediaHashes],
+        brand.tenantId,
+    );
     const payload = projectionPayload(brand, { thumbFor });
     await db.publicFarmProfile.upsert({
         where: { handle: payload.handle },
@@ -311,6 +319,130 @@ export async function findFarmBrandByPublicHandle(
 }
 
 /**
+ * A farm page with nobody left to answer for it stops being public — owner
+ * rulings 2026-12-21 (suspension) and 2026-12-22 (a deletion request).
+ *
+ * Every farm where this person is an ACTIVE OWNER and NO OTHER active owner
+ * remains who is neither suspended nor leaving (`deletionRequestedAt`). That
+ * second clause is the decision: a page is the FARM's, so a co-owner in good
+ * standing keeps it up — one person's suspension or departure must not take
+ * down the public face of a business somebody else still answers for.
+ *
+ * Called by `suspendAccountOnTx` (which `ACCOUNT_TERMINATED` reaches) and by
+ * `requestAccountDeletionOnTx`. The page's logo and photos go with it: the
+ * public media route serves a hash only while a published projection
+ * references it, so withdrawing the projection is what stops them answering.
+ *
+ * `unpublish: true`: lifting a suspension or cancelling a deletion does NOT
+ * bring the page back. An owner who returns publishes again deliberately.
+ */
+export async function withdrawPagesWithoutAccountableOwnerOnTx(
+    tx: PrismaTx,
+    userId: string,
+    reason: PageWithdrawalReason,
+): Promise<void> {
+    const owned = await tx.tenantMembership.findMany({
+        where: { userId, role: 'OWNER', status: 'ACTIVE' },
+        select: { tenantId: true },
+        // A person owns a handful of farms; bounded like any other read.
+        take: 100,
+    });
+    const orphaned = await farmsLeftWithoutAccountableOwnerOnTx(
+        tx,
+        userId,
+        owned.map((m) => m.tenantId),
+    );
+    for (const tenantId of orphaned) {
+        // guardrail-allow: n+1 — bounded by the farms ONE person owns, and
+        // each is a write that must land in this transaction.
+        const { changed } = await withdrawFarmPublicationOnTx(tx, tenantId, { unpublish: true });
+        if (changed) await auditPageWithdrawnOnTx(tx, tenantId, reason);
+    }
+}
+
+/** Why a farm's page went down with nobody left to answer for it. */
+export type PageWithdrawalReason = 'owner_suspended' | 'owner_deletion_requested';
+
+/**
+ * One audit row in the FARM's trail when its page goes down because its last
+ * accountable owner was suspended or asked to be deleted. Without it the page
+ * simply vanished from the farm's record, and the erasure row 30 days later
+ * says `publicPageUnpublished: false` — true of that run, and the only trace.
+ *
+ * No personal detail: the row says what happened to the farm's page and why,
+ * not who. The person is named in their own account's records; a co-owner
+ * reading this farm's trail is not told that a colleague was suspended.
+ *
+ * On the caller's transaction (no second connection, #1191), inside a
+ * SAVEPOINT (`isolateFailure`): an audit failure must not undo a suspension
+ * or a deletion request, and the takedown itself still commits.
+ */
+async function auditPageWithdrawnOnTx(
+    tx: PrismaTx,
+    tenantId: string,
+    reason: PageWithdrawalReason,
+): Promise<void> {
+    const brand = await tx.farmBrand.findUnique({ where: { tenantId }, select: { id: true } });
+    await appendAuditEntry(
+        {
+            tenantId,
+            userId: null,
+            actorType: 'SYSTEM',
+            entity: 'FarmBrand',
+            entityId: brand?.id ?? tenantId,
+            action: 'FARM_PUBLIC_PAGE_WITHDRAWN',
+            details: 'The farm\'s public page was withdrawn: no owner is left to answer for it.',
+            detailsJson: {
+                category: 'custom',
+                summary: 'Public page withdrawn',
+                reason,
+                unpublished: true,
+            },
+        },
+        tx as unknown as Parameters<typeof appendAuditEntry>[1],
+        { onCallerTransaction: true, isolateFailure: true },
+    );
+}
+
+/**
+ * Of the farms `userId` owns (`ownedTenantIds`), the ones with NO OTHER
+ * ACTIVE owner who can still answer for the page — THE rule for "nobody is
+ * accountable for this farm's page", in one place for every caller: a
+ * suspension, a deletion request and the erasure itself. A second spelling is
+ * how one of them comes to keep a page up that another takes down.
+ *
+ * The owned list is passed in rather than read here because the erasure ends
+ * the person's memberships before it asks, so only its own snapshot still
+ * says which farms they owned.
+ */
+export async function farmsLeftWithoutAccountableOwnerOnTx(
+    tx: PrismaTx,
+    userId: string,
+    ownedTenantIds: readonly string[],
+): Promise<string[]> {
+    if (ownedTenantIds.length === 0) return [];
+    // ONE read for the co-owners of every farm, not one per farm (D1).
+    const others = await tx.tenantMembership.findMany({
+        where: {
+            tenantId: { in: [...ownedTenantIds] },
+            role: 'OWNER',
+            status: 'ACTIVE',
+            userId: { not: userId },
+            // Accountable = can still answer for the page. A suspended or
+            // leaving owner cannot, and nor can an ERASED one: erasure keeps
+            // the User row (Art 17(3)(b)) and may leave its membership, so
+            // without `pseudonymisedAt` a farm whose other owner was erased
+            // last year would count as covered and keep its page up.
+            user: { suspendedAt: null, deletionRequestedAt: null, pseudonymisedAt: null },
+        },
+        select: { tenantId: true },
+        take: 1000,
+    });
+    const covered = new Set(others.map((o) => o.tenantId));
+    return ownedTenantIds.filter((t) => !covered.has(t));
+}
+
+/**
  * Take a farm's page out of public view, on a PRIVILEGED transaction —
  * owner ruling 2026-12-21.
  *
@@ -336,18 +468,26 @@ export async function withdrawFarmPublicationOnTx(
     tx: PrismaTx,
     tenantId: string,
     opts: { unpublish: boolean },
-): Promise<{ withdrawnHandle: string | null }> {
+): Promise<{ withdrawnHandle: string | null; changed: boolean }> {
+    // LOCK THE ROW before reading it — the lock `projectFarmBrand` takes.
+    // Without it an owner's publish or rename committing at the same moment
+    // writes a `projectedHandle` this read never saw, and the page it projects
+    // survives the withdrawal with nothing pointing at it for the next one to
+    // find. With it the two serialise, and whichever runs second sees the
+    // other's result.
+    await tx.$queryRaw`SELECT 1 FROM "FarmBrand" WHERE "tenantId" = ${tenantId} FOR UPDATE`;
     const brand = await tx.farmBrand.findUnique({
         where: { tenantId },
         select: { id: true, published: true, projectedHandle: true },
     });
-    if (!brand) return { withdrawnHandle: null };
+    if (!brand) return { withdrawnHandle: null, changed: false };
 
     const removed = brand.projectedHandle;
     if (removed) {
         await tx.publicFarmProfile.deleteMany({ where: { handle: removed } });
     }
-    if (removed || (opts.unpublish && brand.published)) {
+    const changed = Boolean(removed) || (opts.unpublish && brand.published);
+    if (changed) {
         await tx.farmBrand.update({
             where: { id: brand.id },
             data: {
@@ -356,7 +496,7 @@ export async function withdrawFarmPublicationOnTx(
             },
         });
     }
-    return { withdrawnHandle: removed };
+    return { withdrawnHandle: removed, changed };
 }
 
 /**
@@ -1017,6 +1157,19 @@ export async function updateFarmBrand(
     // Media hashes — P6.3 (#1812). Not a `!== undefined` passthrough like the
     // fields above, because which hashes a tenant may publish is a database
     // question: see `assertPublishableMediaHashes`, and the cap below.
+    // Photographs are not offered while no consent text names them (owner
+    // ruling 2026-12-22, see `FIRST_CONSENT_VERSION_NAMING_PHOTOS`). REFUSED
+    // rather than stored and withheld: a client that saved a gallery and got
+    // a 200 would believe it was on the page. An empty list is accepted —
+    // it clears photographs stored before the ruling, which is a removal.
+    if (input.photoMediaHashes !== undefined
+        && input.photoMediaHashes.length > 0
+        && !photosAvailable()) {
+        throw codedBadRequest(
+            'FARM_BRAND_PHOTOS_UNAVAILABLE',
+            'A public profile cannot show photographs yet.',
+        );
+    }
     if (input.photoMediaHashes !== undefined
         && input.photoMediaHashes.length > FARM_BRAND_MAX_PHOTOS) {
         throw codedBadRequest(
@@ -1126,11 +1279,17 @@ export async function recordFarmBrandConsent(
     input: RecordFarmBrandConsentInput,
 ): Promise<{ consentedAt: Date; textVersion: string }> {
     assertCanAdmin(ctx);
+    if (consentVersionIsFromTheFuture(input.textVersion)) {
+        throw codedBadRequest(
+            'FARM_BRAND_CONSENT_VERSION_UNKNOWN',
+            'That consent text version does not exist yet.',
+        );
+    }
 
-    return runInTenantContext(ctx, async (db) => {
+    const recorded = await runInTenantContext(ctx, async (db) => {
         const brand = await db.farmBrand.findFirst({
             where: { tenantId: ctx.tenantId },
-            select: { id: true },
+            select: { id: true, published: true },
         });
         if (!brand) {
             throw codedNotFound(
@@ -1168,10 +1327,20 @@ export async function recordFarmBrandConsent(
         });
 
         return {
+            published: brand.published,
             consentedAt: row.consentedAt as Date,
             textVersion: row.consentTextVersion as string,
         };
     });
+
+    // The consent text decides WHAT crosses — since v3 it is what lets the
+    // logo onto the page (OD53, and the logo-only ruling of 2026-12-22) — so a
+    // published farm's page must follow a new agreement at once rather than
+    // on its next edit. Separate transaction, for the reason
+    // `setFarmBrandPublication` gives; `projectFarmBrand` itself withdraws
+    // rather than projects under a moderator's hold.
+    if (recorded.published) await projectFarmBrand(ctx);
+    return { consentedAt: recorded.consentedAt, textVersion: recorded.textVersion };
 }
 
 /**
@@ -1227,6 +1396,21 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
     logoUrl: string | null;
     photoUrls: string[];
     /**
+     * The media HASHES the draft holds, in order — what the editor sends back
+     * on save to replace or remove the logo (2026-12-22). Photographs are not
+     * offered yet; stored ones are reported so a client can clear them. A hash is an identity to assign, not a credential: the
+     * public URL above already carries it, and the owner's preview route
+     * serves only this farm's own uploads.
+     */
+    logoMediaHash: string | null;
+    photoMediaHashes: string[];
+    /**
+     * The page is live and holds a logo that is NOT on it, because the
+     * recorded consent predates the text that names the logo (v3). The editor
+     * asks the owner to accept the current text; nothing else is withheld.
+     */
+    logoWithheld: boolean;
+    /**
      * A moderator has taken the page down (owner ruling 2026-12-21). A
      * boolean, not the timestamp: the editor needs to say why «Публикувай»
      * is refused, and the Art 17 statement already told the owner when.
@@ -1238,8 +1422,8 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
     // member see a draft they cannot edit.
     assertCanAdmin(ctx);
 
-    const row = await runInTenantContext(ctx, (db) =>
-        db.farmBrand.findFirst({
+    const found = await runInTenantContext(ctx, async (db) => {
+        const brand = await db.farmBrand.findFirst({
             where: { tenantId: ctx.tenantId },
             select: {
                 handle: true,
@@ -1272,21 +1456,42 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
                 // nothing to an editor; the second is the coupling the
                 // handle ruling exists to avoid putting in front of anyone.
             },
-        }),
-    );
-    if (!row) return null;
+        });
+        // `logoUrl` names the hash the PUBLIC page serves, and the projection
+        // publishes the logo's THUMBNAIL (falling back to the original for an
+        // upload that has none). The original's URL would 404 on a live page,
+        // because the public route answers only for a projected hash.
+        const thumbFor = brand?.logoMediaHash
+            ? await thumbnailsForOriginals(db, [brand.logoMediaHash], ctx.tenantId)
+            : new Map<string, string>();
+        return brand ? { brand, thumbFor } : null;
+    });
+    if (!found) return null;
+    const { brand: row, thumbFor } = found;
 
-    // Mapped rather than returned raw, which the hashes are the reason for.
-    // `logoMediaHash` never crosses to a client: the preview renders the
-    // SHARED `PublicFarmBody`, so what it receives must be what the page
-    // receives, or the preview could drift from the page it claims to show —
-    // the one failure that component exists to prevent.
+    // The URLs are mapped for the preview, which renders the SHARED
+    // `PublicFarmBody` and so receives what the page receives. The hashes
+    // cross as well since the editor gained its logo field (2026-12-22): a
+    // save sends the logo hash back, and the editor has to know the hash of a
+    // logo uploaded in an earlier session to replace or remove it.
+    //
+    // Stored photograph hashes are reported (they are the owner's data, and
+    // `photoMediaHashes: []` is how a client clears them) but get no URL while
+    // photographs are unavailable: the public route would not serve them, so
+    // a URL there would be a broken image in the preview.
     const { logoMediaHash, photoMediaHashes, removedByModerationAt, ...rest } = row;
     return {
         ...rest,
+        logoMediaHash,
+        photoMediaHashes,
+        logoWithheld:
+            row.published
+            && removedByModerationAt === null
+            && logoMediaHash !== null
+            && !consentCoversLogo(row.consentTextVersion),
         removedByModeration: removedByModerationAt !== null,
-        logoUrl: logoMediaHash ? publicMediaUrl(logoMediaHash) : null,
-        photoUrls: photoMediaHashes.map(publicMediaUrl),
+        logoUrl: logoMediaHash ? publicMediaUrl(thumbFor.get(logoMediaHash) ?? logoMediaHash) : null,
+        photoUrls: photosAvailable() ? photoMediaHashes.map(publicMediaUrl) : [],
     };
 }
 
