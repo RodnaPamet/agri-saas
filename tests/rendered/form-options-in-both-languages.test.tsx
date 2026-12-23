@@ -65,8 +65,8 @@ async function optionsOf(id: string): Promise<string[]> {
     return found;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function form(fields: Record<string, unknown>, over: Record<string, unknown> = {}): any {
+/** One double for three form hooks, so it is typed to fit whichever prop asks. */
+function form(fields: Record<string, unknown>, over: Record<string, unknown> = {}): never {
     return {
         fields,
         setField: jest.fn(),
@@ -86,7 +86,7 @@ function form(fields: Record<string, unknown>, over: Record<string, unknown> = {
         submit: jest.fn(),
         isDirty: false,
         ...over,
-    };
+    } as never;
 }
 
 const TASK = {
