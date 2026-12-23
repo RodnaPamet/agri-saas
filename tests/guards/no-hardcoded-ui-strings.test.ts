@@ -186,7 +186,7 @@ const USER_FACING_PROPS = new Set([
  *  `src/components` only. So "moved a string into the catalogue" and
  *  "lowered this number" are independent, and a lib-level literal is
  *  invisible here. */
-const CURRENT_BASELINE = 13;
+const CURRENT_BASELINE = 11;
 
 /**
  * Separate floor for the `.ts` CONFIG-PROPERTY class (2026-07-25).
@@ -238,7 +238,10 @@ const CURRENT_BASELINE = 13;
 // allowed to go. Taken from the failure message with the baseline forced to
 // 0, which is what this file's docblock demands — the drift check asserts
 // BASELINE <= count + 15, so a projected figure can carry slack and pass.
-const CONFIG_PROP_BASELINE = 262;
+//
+// 262 → 235 with #3855: the task form, the machine forms and the farm-task
+// types took their option names from the catalogues.
+const CONFIG_PROP_BASELINE = 235;
 
 /**
  * A string counts as user-facing copy if — after stripping HTML entities — it

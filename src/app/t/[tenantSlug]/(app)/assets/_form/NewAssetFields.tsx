@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { UserCombobox } from '@/components/ui/user-combobox';
 import { DatePicker } from '@/components/ui/date-picker/date-picker';
 import { parseYMD, toYMD } from '@/components/ui/date-picker/date-utils';
-import { ASSET_CRITICALITY_OPTIONS, ASSET_STATUS_OPTIONS } from './asset-options';
+import { buildAssetCriticalityOptions, buildAssetStatusOptions } from './asset-options';
 import { buildAssetTypeLabels } from '../filter-defs';
 import type { NewAssetFormFields, NewAssetFormReturn } from './useNewAssetForm';
 
@@ -39,6 +39,8 @@ export function NewAssetFields({
     tenantSlug: string;
 }) {
     const t = useTranslations('assets');
+    const criticalityOptions = buildAssetCriticalityOptions(t);
+    const statusOptions = buildAssetStatusOptions(t);
     const numeric = (value: string): number | undefined =>
         value.trim() === '' ? undefined : Number(value);
 
@@ -82,9 +84,9 @@ export function NewAssetFields({
                     <Combobox
                         id="asset-criticality-select"
                         name="criticality"
-                        options={ASSET_CRITICALITY_OPTIONS}
+                        options={criticalityOptions}
                         selected={
-                            ASSET_CRITICALITY_OPTIONS.find(
+                            criticalityOptions.find(
                                 (o) => o.value === form.fields.criticality,
                             ) ?? null
                         }
@@ -196,9 +198,9 @@ export function NewAssetFields({
                     <Combobox
                         id="asset-status-select"
                         name="status"
-                        options={ASSET_STATUS_OPTIONS}
+                        options={statusOptions}
                         selected={
-                            ASSET_STATUS_OPTIONS.find(
+                            statusOptions.find(
                                 (o) => o.value === form.fields.status,
                             ) ?? null
                         }

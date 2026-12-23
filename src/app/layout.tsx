@@ -9,7 +9,7 @@ import {
     prePaintThemeScript,
 } from '@/lib/theme/theme-cookie';
 import { NextIntlClientProvider } from 'next-intl';
-import { getLocale, getMessages } from 'next-intl/server';
+import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import { preloadFaces } from '@/lib/fonts/preload';
 import { Providers } from './providers';
 import { isFeatureEnabled } from '@/lib/feature-flags';
@@ -23,19 +23,23 @@ import { WebVitalsReporter } from '@/components/pwa/WebVitalsReporter';
 import { CSP_NONCE_HEADER } from '@/lib/security/csp';
 import './globals.css';
 
-export const metadata: Metadata = {
-    title: 'Agrent — The agriculture agent',
-    description: 'Agrent — the agriculture agent: spray prescriptions, parcel maps, and field operations for the farm.',
-    // Operator PWA — installable field-ops client (queue-and-sync).
-    manifest: '/manifest.webmanifest',
-    appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'Agrent' },
-    // iOS ignores SVG manifest icons — it needs a PNG apple-touch-icon for the
-    // home-screen. Rendered from the Agrent seedling mark (public/icon.svg).
-    icons: {
-        icon: '/icon.svg',
-        apple: '/apple-touch-icon.png',
-    },
-};
+/** The tab title follows the page's own language, like everything under it. */
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations('appMeta');
+    return {
+        title: t('title'),
+        description: t('description'),
+        // Operator PWA — installable field-ops client (queue-and-sync).
+        manifest: '/manifest.webmanifest',
+        appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'Agrent' },
+        // iOS ignores SVG manifest icons — it needs a PNG apple-touch-icon for the
+        // home-screen. Rendered from the Agrent seedling mark (public/icon.svg).
+        icons: {
+            icon: '/icon.svg',
+            apple: '/apple-touch-icon.png',
+        },
+    };
+}
 
 /**
  * R11-PR9 — explicit viewport metadata. Next.js no longer emits a

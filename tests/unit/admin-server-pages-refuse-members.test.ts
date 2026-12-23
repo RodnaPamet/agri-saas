@@ -12,6 +12,7 @@ jest.mock('next/navigation', () => ({
     },
 }));
 jest.mock('next-intl/server', () => ({
+    getLocale: async () => 'bg',
     getTranslations: async () => Object.assign((k: string) => k, { rich: (k: string) => k }),
 }));
 

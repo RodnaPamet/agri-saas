@@ -55,7 +55,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { apiDelete, ApiClientError } from '@/lib/api-client';
 import { useDebounce, useToastWithUndo } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { buildCostFilters, COST_FILTER_KEYS } from './filter-defs';
 import { CostEntryFormModal } from './CostEntryFormModal';
 
@@ -138,6 +138,7 @@ function CostsPageInner({
 }: CostsClientProps) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('grain.costs');
+    const { formatDecimal } = useNumberFormat();
     const tEnums = useTranslations('grainEnums');
     const apiUrl = useCallback((path: string) => `/api/t/${tenantSlug}${path}`, [tenantSlug]);
     const queryClient = useQueryClient();
@@ -412,7 +413,7 @@ function CostsPageInner({
                         ) : null,
                 },
             ]),
-        [t, tEnums, permissions.canWrite, handleDelete, attributionOf, formatDate],
+        [t, tEnums, permissions.canWrite, handleDelete, attributionOf, formatDate, formatDecimal],
     );
 
     return (

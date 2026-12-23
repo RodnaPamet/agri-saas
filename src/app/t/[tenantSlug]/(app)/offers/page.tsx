@@ -3,7 +3,7 @@ import { getTenantCtx } from '@/app-layer/context';
 import { listActivePromotions } from '@/app-layer/usecases/promotions';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
-import { formatDate } from '@/lib/format-date';
+import { getDateFormat } from '@/lib/i18n/get-date-format';
 import { AskForOfferModal } from './AskForOfferModal';
 
 /**
@@ -14,9 +14,10 @@ import { AskForOfferModal } from './AskForOfferModal';
 export default async function OffersPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
     const { tenantSlug } = await params;
     const ctx = await getTenantCtx({ tenantSlug });
-    const [promotions, t] = await Promise.all([
+    const [promotions, t, { formatDate }] = await Promise.all([
         listActivePromotions(ctx),
         getTranslations('ag.offers'),
+        getDateFormat(),
     ]);
 
     const categoryLabel = (c: string): string => {

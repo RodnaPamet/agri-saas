@@ -13,7 +13,7 @@ import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { UserCombobox } from '@/components/ui/user-combobox';
 import { DatePicker } from '@/components/ui/date-picker/date-picker';
 import { parseYMD, toYMD } from '@/components/ui/date-picker/date-utils';
-import { ASSET_CRITICALITY_OPTIONS, ASSET_STATUS_OPTIONS } from './asset-options';
+import { buildAssetCriticalityOptions, buildAssetStatusOptions } from './asset-options';
 import { buildAssetTypeLabels } from '../filter-defs';
 import type { EditAssetFormReturn } from './useEditAssetForm';
 
@@ -32,6 +32,8 @@ export function EditAssetFields({
     tenantSlug: string;
 }) {
     const t = useTranslations('assets');
+    const criticalityOptions = buildAssetCriticalityOptions(t);
+    const statusOptions = buildAssetStatusOptions(t);
     return (
         <>
         <div className="grid grid-cols-2 gap-default">
@@ -65,14 +67,14 @@ export function EditAssetFields({
                 <Combobox
                     hideSearch
                     selected={
-                        ASSET_STATUS_OPTIONS.find(
+                        statusOptions.find(
                             (o) => o.value === form.fields.status,
                         ) ?? null
                     }
                     setSelected={(opt) =>
                         form.setField('status', opt?.value ?? 'ACTIVE')
                     }
-                    options={ASSET_STATUS_OPTIONS}
+                    options={statusOptions}
                     matchTriggerWidth
                     buttonProps={{ className: 'w-full' }}
                     caret
@@ -83,14 +85,14 @@ export function EditAssetFields({
                 <Combobox
                     hideSearch
                     selected={
-                        ASSET_CRITICALITY_OPTIONS.find(
+                        criticalityOptions.find(
                             (o) => o.value === form.fields.criticality,
                         ) ?? null
                     }
                     setSelected={(opt) =>
                         form.setField('criticality', opt?.value ?? '')
                     }
-                    options={ASSET_CRITICALITY_OPTIONS}
+                    options={criticalityOptions}
                     placeholder={t('selectCriticality')}
                     matchTriggerWidth
                     buttonProps={{ className: 'w-full' }}

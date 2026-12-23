@@ -140,6 +140,16 @@ export function evidenceOf(v: SocialSloVerdict): Record<string, unknown> {
     };
 }
 
+/** How many reports wait for a decision; `null` when that could not be read. */
+async function countWaitingNotices(): Promise<number | null> {
+    try {
+        return await prisma.contentReport.count({ where: { status: { in: ['RECEIVED', 'TRIAGED'] } } });
+    } catch {
+        // The mail goes out without the count rather than not at all.
+        return null;
+    }
+}
+
 /**
  * What the console shows beside the launch state: whether the guard would act
  * (dry run or enforce), how far into a breach streak it is, and the verdict it
@@ -216,7 +226,7 @@ export async function evaluateLaunchGuard(): Promise<{
                 kind: 'moderation_backlog',
                 reason,
                 mode: launch.mode,
-                evidence: evidenceOf(verdict),
+                evidence: { ...evidenceOf(verdict), waitingNotices: await countWaitingNotices() },
             });
         }
         return { outcome: 'backlog_alerted', verdict, streak };

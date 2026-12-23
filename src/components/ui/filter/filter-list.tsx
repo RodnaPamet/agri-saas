@@ -12,7 +12,7 @@ import { AnimatedSizeContainer } from "../animated-size-container";
 import { useKeyboardShortcut } from "../hooks";
 import { Check } from "../icons";
 import { Popover } from "../popover";
-import { formatDate } from "@/lib/format-date";
+import { useDateFormat } from "@/lib/i18n/use-date-format";
 import { parseYMD } from "../date-picker/date-utils";
 import { FilterDateRangePanel } from "./filter-date-range-panel";
 import { rangeTokenBounds } from "./filter-range-utils";
@@ -297,6 +297,7 @@ function OperatorFilterPill({
   isAdvancedFilter?: boolean;
 }) {
   const t = useTranslations("ui.filter");
+  const { formatDate } = useDateFormat();
   const [operatorDropdownOpen, setOperatorDropdownOpen] = useState(false);
   const [valueDropdownOpen, setValueDropdownOpen] = useState(false);
   const [search, setSearch] = useState("");

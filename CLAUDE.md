@@ -1413,7 +1413,7 @@ the reader out. A new read of an organization's farms does the same;
 
 **Compat shim.** `auth()` returns `Session | null`, which keeps the 15+ server-component import sites stable across the v5→v4 migration. The `signOut` shim is gone: a server cannot clear a device.
 
-**`auth()` stopped being a bare alias for `getServerSession(authOptions)` in #601.** It tries the COOKIE first and returns that session unchanged when one resolves — the web path is bit-for-bit as before — and only with no cookie falls back to `resolveBearerSession()` from `@/lib/auth/native/bearer-principal`. That fallback exists because native clients hold a NON-COOKIE session: `getToken()` accepts an `Authorization: Bearer` header, so middleware authorises a bearer unchanged, but `getServerSession()` reads `sessionStore.value` — cookies ONLY — so without it a bearer clears the Edge and then 401s at `requirePermission → getTenantCtx → getSessionOrThrow → auth()`, the chain every `/api/t/**` route runs. `resolveBearerSession` reuses the same `getToken` locator and the same `authOptions.callbacks.session` shaper, so the two paths cannot disagree on claims; a bearer principal deliberately carries no `email`.
+**`auth()` stopped being a bare alias for `getServerSession(authOptions)` in #601.** It tries the COOKIE first and returns that session unchanged when one resolves — the web path is bit-for-bit as before — and only with no cookie falls back to `resolveBearerSession()` from `@/lib/auth/native/bearer-principal`. That fallback exists because native clients hold a NON-COOKIE session: `getToken()` accepts an `Authorization: Bearer` header, so middleware authorises a bearer unchanged, but `getServerSession()` reads `sessionStore.value` — cookies ONLY — so without it a bearer clears the Edge and then 401s at `requirePermission → getTenantCtx → getSessionOrThrow → auth()`, the chain every `/api/t/**` route runs. `resolveBearerSession` reuses the same `getToken` locator and the same `authOptions.callbacks.session` shaper, so the two paths cannot disagree on claims; a bearer principal deliberately carries no `email`. A route the phone calls that needs the person's own address reads it with `accountEmailOf` (`@/lib/auth/account-email`), never `session.user.email` alone (#3842).
 
 The token surface is `POST /api/auth/token` (exchanges the current session for an access + refresh pair bound to the SAME `UserSession` row, refusing `session_not_tracked` when the session has no lineage — no unkillable credential is ever minted), `/api/auth/token/refresh`, and `/api/auth/native/{start,complete,exchange,adopt}` for the system-browser PKCE handoff. Hand-minted sessions rebuild their claims through `buildSessionClaims` in `src/auth.ts` (SSO, native exchange/adopt, refresh); `POST /api/auth/token` deliberately RE-ENCODES the existing claims instead, because `applyMembershipClaims` is the only producer of `memberships` / `membershipsTruncated` and a second producer that missed its ACTIVE filter or 50-item slice would be silently more permissive than the cookie.
 
@@ -6118,13 +6118,20 @@ mechanism.
   and `MAX_SUM_INSURED_CENTS` is capped at 1e11 precisely so `cents * bp` stays
   inside `Number.MAX_SAFE_INTEGER`. Instalments are split so the parts sum back
   to the total EXACTLY, with the leftover cents on the FIRST one.
-  Render with `formatCents(cents, symbol)`, never `useExactMoneyFormatter` —
+  Render with `formatCents(cents, symbol, locale)`, never `useExactMoneyFormatter` —
   that goes through `formatDecimal`, which sets `maximumFractionDigits` only and
   renders "€10,000" and "€3,333.3", and a premium schedule must show its cents.
   The client may PREVIEW a price but never states one: the request body carries
   only the inputs, the server recomputes, and the stored snapshot is what the
   operator is shown. `tests/unit/insurance/client-server-agreement.test.ts` pins
   that the two sides agree.
+- **A number on a screen is written in the VIEWER's language (#3854).** The
+  comma is the decimal sign in Bulgarian, so an en-US «12,500 t» reads as twelve
+  and a half. A client component takes `formatDecimal` / `formatFixed` /
+  `formatTonnes` from `useNumberFormat()` (`@/lib/i18n/use-number-format`), as
+  dates come from `useDateFormat()`; anything else passes the locale, which
+  `@/lib/number-format` REQUIRES. An input's value, an export and an API body
+  stay machine-readable and never go through these.
 - **A URL field in a payload schema uses `httpsUrl()`** from
   `@/lib/schemas/url`, never a bare `z.string().url()`. Under the installed zod
   (4.4.3) the loose form accepts `http://`, `ftp://`, `file://`, `data:`,

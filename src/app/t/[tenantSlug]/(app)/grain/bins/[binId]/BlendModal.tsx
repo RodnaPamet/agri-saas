@@ -13,7 +13,7 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiPost } from '@/lib/api-client';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 
 interface BlendLot {
     id: string;
@@ -87,6 +87,7 @@ export function BlendModal({
     onBlended,
 }: Props) {
     const t = useTranslations('grain.bins.blend');
+    const { formatDecimal } = useNumberFormat();
     const buildUrl = useTenantApiUrl();
     const writeKey = useWriteKey();
 

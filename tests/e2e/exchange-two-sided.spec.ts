@@ -67,9 +67,11 @@ test.describe('Exchange — two-sided inquiry', () => {
             await pageB.reload({ waitUntil: 'domcontentloaded' });
 
             // A's listing is visible cross-tenant — open its detail Sheet.
+            // The row groups its thousands («3,271» or «3 271»).
+            const shownTonnes = uniqueTonnes.replace(/\B(?=(\d{3})+$)/g, '[\\s,]');
             const row = pageB
                 .getByRole('main')
-                .getByRole('button', { name: new RegExp(uniqueTonnes) });
+                .getByRole('button', { name: new RegExp(shownTonnes) });
             await row.first().waitFor({ state: 'visible', timeout: 30_000 });
             await row.first().click();
 

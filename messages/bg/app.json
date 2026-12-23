@@ -13,9 +13,14 @@
             "intro": "Пускането беше затворено през конзолата. Причина: {reason}. Новите земеделци отново се нуждаят от ключ за достъп; всички, които се присъединиха, докато беше отворено, запазват достъпа си."
         },
         "moderation_backlog": {
-            "subject": "Agrent — сигнали по DSA чакат преглед ({mode} остава отворено)",
-            "intro": "Най-старият необработен сигнал по DSA е по-стар от прага за пускането. Пускането НЕ беше затворено: опашката със сигнали сама по себе си никога не го връща. Сигнал: {reason}.",
-            "hint": "Отворете конзолата за модерация и прегледайте чакащите сигнали. Нищо друго не трябва да се променя; пускането остава отворено."
+            "subject": "Agrent: сигнал за съдържание чака повече от {hours} часа",
+            "intro": "Някой е подал сигнал за съдържание в Agrent и още няма решение.",
+            "waiting": "Чакащи сигнали: {count}",
+            "oldest": "Най-дълго чакане: повече от {hours} часа",
+            "open": "Отворете екрана «Сигнали»: {url}",
+            "hint": "Прочетете какво чака и запишете решение. Не е нужно да променяте нищо друго.",
+            "stillOpen": "Регистрацията остава отворена.",
+            "rehearsal": "В момента тече само проба на пускането и регистрацията не е отворена за всички. Сигналът може да е истински, затова го прегледайте."
         },
         "reopenHint": "Повторното отваряне е ръчно: POST /api/admin/launch с платформения ключ, след като стойностите по-горе отново са в норма. Наръчникът е docs/runbooks/launch-rollback.md."
     },
@@ -756,6 +761,7 @@
             "dsaNone": "Все още няма записан месец.",
             "dsaMonthRow": "{month}: {count}"
         },
+        "breadcrumbDashboard": "Табло",
         "title": "Администрация",
         "auditLog": "Одитна пътека",
         "policyTemplates": "Шаблони за политики",
@@ -845,6 +851,20 @@
             "unavailableNotice": "В момента API ключовете не могат да удостоверяват заявки, затова не могат да се създават нови. Съществуващите ключове са изброени по-долу и все още могат да бъдат анулирани."
         },
         "billing": {
+            "events": {
+                "colEvent": "Събитие",
+                "colTime": "Дата и час",
+                "colStripeId": "Номер в Stripe",
+                "empty": "Все още няма събития по плащанията.",
+                "plural": "събития",
+                "singular": "събитие",
+                "checkoutCompleted": "Завършена поръчка",
+                "subscriptionCreated": "Създаден абонамент",
+                "subscriptionUpdated": "Променен абонамент",
+                "subscriptionCanceled": "Прекратен абонамент",
+                "paymentFailed": "Неуспешно плащане",
+                "paymentSucceeded": "Успешно плащане"
+            },
             "breadcrumbDashboard": "Табло",
             "breadcrumbAdmin": "Администрация",
             "breadcrumbBilling": "Плащания",
@@ -4336,7 +4356,7 @@
             "anonymousFarm": "Анонимна ферма",
             "expressInterest": "Заяви интерес",
             "tickerLive": "На живо",
-            "tickerSummary": "{tonnes} т · {offers} оферти · {provinces} области · ср. {price} {cur}/т",
+            "tickerSummary": "{tonnes} · {offers} оферти · {provinces} области · ср. {price} {cur}/т",
             "tickerEmpty": "Все още няма активни оферти",
             "unitTonne": "т",
             "tickerOtherCurrencies": "· {count} с цена в друга валута, извън средната",
@@ -4529,6 +4549,9 @@
     },
     "grain": {
         "portfolio": {
+            "unitTonne": "т",
+            "compactMillions": "{value} млн.",
+            "compactThousands": "{value} хил.",
             "title": "Портфейл зърно",
             "subtitle": "Договорен обем, прибран добив, разходи за дейности и съхранение, обобщени за {count, plural, one {# ферма} other {# ферми}}{withGrain}.",
             "withGrainData": " ({count} с данни за зърно)",
@@ -6370,11 +6393,46 @@
             "MITIGATED_BY": "Смекчена от",
             "EVIDENCE_FOR": "Доказателство за"
         },
+        "farmTaskType": {
+            "TILLAGE": "Обработка на почвата",
+            "BED_PREPARATION": "Подготовка на лехи",
+            "SOIL_AMENDMENT": "Подобряване на почвата",
+            "COVER_CROP": "Покривна култура",
+            "SEEDING": "Сеитба",
+            "TRANSPLANTING": "Разсаждане",
+            "PLANTING": "Засаждане",
+            "FERTILIZING": "Торене",
+            "WEEDING": "Плевене",
+            "PRUNING": "Резитба",
+            "THINNING": "Прореждане",
+            "MULCHING": "Мулчиране",
+            "SCOUTING": "Обход на посевите",
+            "PEST_CONTROL": "Борба с неприятели",
+            "DISEASE_CONTROL": "Борба с болести",
+            "IRRIGATION": "Напояване",
+            "IRRIGATION_REPAIR": "Ремонт на напоителната система",
+            "HARVESTING": "Прибиране на реколтата",
+            "WASH_AND_PACK": "Миене и опаковане",
+            "STORAGE": "Съхранение",
+            "LIVESTOCK_CARE": "Грижа за животните",
+            "GRAZING_MOVE": "Преместване на пашата",
+            "CLEANING": "Почистване",
+            "EQUIPMENT_MAINTENANCE": "Поддръжка на техниката",
+            "INFRASTRUCTURE": "Инфраструктура",
+            "SOIL_SAMPLE": "Почвена проба",
+            "RECORD_KEEPING": "Водене на записи",
+            "OTHER": "Друго"
+        },
         "entityType": {
             "CONTROL": "Практика",
             "RISK": "Риск",
             "ASSET": "Актив",
             "EVIDENCE": "Доказателство",
+            "FILE": "Файл",
+            "LOCATION": "Блок",
+            "PARCEL": "Парцел",
+            "EQUIPMENT": "Техника",
+            "PLANTING": "Насаждение",
             "FRAMEWORK_REQUIREMENT": "Изискване на рамка"
         },
         "category": {

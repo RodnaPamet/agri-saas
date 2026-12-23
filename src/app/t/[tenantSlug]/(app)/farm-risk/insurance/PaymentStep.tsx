@@ -12,7 +12,7 @@ import { FormField } from '@/components/ui/form-field';
 import { KPIStat } from '@/components/ui/metric';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup } from '@/components/ui/toggle-group';
-import { trimNumber } from '@/lib/agro/rate-calc';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { formatCents, INSTALMENT_COUNTS, type InstalmentCount } from '@/lib/insurance';
 
 export function PaymentStep({
@@ -43,14 +43,16 @@ export function PaymentStep({
     onNote: (note: string) => void;
 }) {
     const t = useTranslations('ag.risk.quote');
-    const perDca = formatCents(premiumPerDcaCents, symbol);
+    const locale = useAppLocale();
+    const { formatDecimal } = useNumberFormat();
+    const perDca = formatCents(premiumPerDcaCents, symbol, locale);
 
     return (
         <div className="space-y-default">
             {/* KPIStat, not a raw text-2xl figure — the metric typography guard. */}
             <KPIStat
                 id="insurance-quote-premium"
-                value={formatCents(premiumCents, symbol)}
+                value={formatCents(premiumCents, symbol, locale)}
                 label={t('premiumLabel')}
                 description={t('perDca', { amount: perDca })}
             />
@@ -78,7 +80,7 @@ export function PaymentStep({
                         <li key={i} className="flex justify-between border-b border-border-subtle py-1">
                             <span className="text-content-muted">{t('instalmentRow', { n: i + 1 })}</span>
                             <span className="font-medium tabular-nums text-content-emphasis">
-                                {formatCents(cents, symbol)}
+                                {formatCents(cents, symbol, locale)}
                             </span>
                         </li>
                     ))}
@@ -88,15 +90,15 @@ export function PaymentStep({
             <div className="space-y-tight text-xs text-content-muted">
                 <p className="tabular-nums">
                     {t('formulaPremium', {
-                        sum: formatCents(sumInsuredCents, symbol),
-                        tariff: t('tariffPercent', { percent: trimNumber(tariffBp / 100) }),
-                        premium: formatCents(premiumCents, symbol),
+                        sum: formatCents(sumInsuredCents, symbol, locale),
+                        tariff: t('tariffPercent', { percent: formatDecimal(tariffBp / 100) }),
+                        premium: formatCents(premiumCents, symbol, locale),
                     })}
                 </p>
                 <p className="tabular-nums">
                     {t('formulaPerDca', {
-                        premium: formatCents(premiumCents, symbol),
-                        dca: trimNumber(areaDca),
+                        premium: formatCents(premiumCents, symbol, locale),
+                        dca: formatDecimal(areaDca),
                         perDca: perDca,
                     })}
                 </p>
