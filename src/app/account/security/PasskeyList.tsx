@@ -13,6 +13,7 @@ import { useTranslations } from 'next-intl';
 import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
 
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Heading } from '@/components/ui/typography';
@@ -39,11 +40,13 @@ function guessName(): string | null {
 
 export function PasskeyList() {
     const t = useTranslations('account.security.passkeys');
+    const ts = useTranslations('account.security.signInMethods');
     const { formatDateTime } = useDateFormat();
 
     const [passkeys, setPasskeys] = useState<Passkey[] | null>(null);
     const [failure, setFailure] = useState<'load' | 'add' | 'remove' | null>(null);
     const [refusal, setRefusal] = useState<string | null>(null);
+    const [mustSignIn, setMustSignIn] = useState(false);
     const [pending, setPending] = useState<Passkey | null>(null);
     const [busy, setBusy] = useState(false);
     const [supported, setSupported] = useState(false);
@@ -64,16 +67,26 @@ export function PasskeyList() {
         load();
     }, [load]);
 
-    const add = async () => {
+    // A coded refusal says what to do instead, already localised.
+    const readRefusal = async (res: Response) => {
+        const body = await res.json().catch(() => null);
+        if (typeof body?.error?.message === 'string') setRefusal(body.error.message);
+        setMustSignIn(body?.error?.code === 'RECENT_SIGN_IN_REQUIRED');
+    };
+
+    const begin = () => {
         setBusy(true);
         setFailure(null);
         setRefusal(null);
+        setMustSignIn(false);
+    };
+
+    const add = async () => {
+        begin();
         try {
             const optionsRes = await fetch('/api/account/passkeys/options', { method: 'POST' });
             if (!optionsRes.ok) {
-                // A coded refusal says what to do instead, already localised.
-                const body = await optionsRes.json().catch(() => null);
-                if (typeof body?.error?.message === 'string') setRefusal(body.error.message);
+                await readRefusal(optionsRes);
                 throw new Error('options');
             }
             const { challengeId, options } = await optionsRes.json();
@@ -83,7 +96,10 @@ export function PasskeyList() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ challengeId, response, name: guessName() }),
             });
-            if (!saved.ok) throw new Error('save');
+            if (!saved.ok) {
+                await readRefusal(saved);
+                throw new Error('save');
+            }
             await load();
         } catch (err) {
             // Closing the system sheet is the person changing their mind,
@@ -95,10 +111,13 @@ export function PasskeyList() {
     };
 
     const remove = async (passkey: Passkey) => {
-        setBusy(true);
+        begin();
         try {
             const res = await fetch(`/api/account/passkeys/${encodeURIComponent(passkey.id)}`, { method: 'DELETE' });
-            if (!res.ok) throw new Error('remove');
+            if (!res.ok) {
+                await readRefusal(res);
+                throw new Error('remove');
+            }
             await load();
         } catch {
             setFailure('remove');
@@ -107,7 +126,7 @@ export function PasskeyList() {
         }
     };
 
-    const failureText = failure === 'load' ? t('loadFailed') : failure === 'add' ? (refusal ?? t('addFailed')) : t('removeFailed');
+    const failureText = failure === 'load' ? t('loadFailed') : (refusal ?? t(failure === 'add' ? 'addFailed' : 'removeFailed'));
 
     return (
         <section className="space-y-default" aria-labelledby="account-passkeys">
@@ -120,6 +139,11 @@ export function PasskeyList() {
                 <p role="status" aria-live="polite" className="text-xs text-content-error">
                     {failureText}
                 </p>
+            ) : null}
+            {mustSignIn ? (
+                <a href="/login?next=/account/security" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
+                    {ts('signInAgain')}
+                </a>
             ) : null}
 
             {passkeys === null ? (

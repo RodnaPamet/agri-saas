@@ -1,6 +1,8 @@
 import type { NextRequest } from 'next/server';
 import NextAuth from 'next-auth';
 import { authOptions } from '@/auth';
+import { handleConnectCallback } from '@/lib/auth/connect/browser';
+import { isConnectState } from '@/lib/auth/connect/provider-answer';
 import {
     enforceRateLimit,
     isRateLimitBypassed,
@@ -31,6 +33,15 @@ type RouteContext = { params: Promise<{ nextauth: string[] }> };
 // brute-forceable surface, so no rate limit.
 export async function GET(req: NextRequest, ctx: RouteContext) {
     const params = await ctx.params;
+    // Adding Google or Apple to an account that is already signed in (#3741)
+    // comes back to this same address, the only one registered with them. Our
+    // state is prefixed, NextAuth's is an encrypted JWT, so neither reads the
+    // other's answer, and ours never signs anybody in.
+    const [action, provider] = params.nextauth;
+    const state = req.nextUrl?.searchParams.get('state') ?? null;
+    if (action === 'callback' && provider && isConnectState(state)) {
+        return handleConnectCallback(req, provider, state);
+    }
     return handler(req, { params });
 }
 

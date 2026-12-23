@@ -70,3 +70,14 @@ export async function shareLockUserRows(tx: RawTx, userIds: readonly string[]): 
     const ids = [...userIds];
     return tx.$queryRaw<LockedUser[]>`SELECT "id", "pseudonymisedAt" FROM "User" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR SHARE`;
 }
+
+/**
+ * Both accounts of a person moving a sign-in from one to the other (#3741),
+ * locked `FOR UPDATE` in id order so two such moves cannot deadlock. The
+ * erasure's strength, for the erasure's reason: a farm, post or session being
+ * written for the account about to close waits, or is seen.
+ */
+export async function lockUserRows(tx: RawTx, userIds: readonly string[]): Promise<void> {
+    const ids = [...userIds];
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR UPDATE`;
+}

@@ -41,6 +41,7 @@ jest.mock('@/lib/legal/terms', () => {
 });
 jest.mock('@/app/accept-terms/AcceptTermsForm', () => ({ AcceptTermsForm: () => 'ACCEPT_FORM' }));
 // Stubs that leave a marker, so the test can say which ones the page mounted.
+jest.mock('@/components/auth/RelayAccountNotice', () => ({ RelayAccountNotice: () => 'RELAY_NOTICE' }));
 jest.mock('@/app/invite/accepted/OpenAccepted', () => ({ OpenAccepted: () => 'OPEN_ACCEPTED' }));
 
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -65,6 +66,8 @@ describe('/accept-terms', () => {
         expect(html).toContain(en.acceptTerms.changedTitle);
         expect(html).toContain(en.acceptTerms.changedWhy);
         expect(html).not.toContain(en.acceptTerms.why);
+        // The held case keeps #3872's relay-address notice and the form.
+        expect(html).toContain('RELAY_NOTICE');
         expect(html).toContain('ACCEPT_FORM');
     });
 

@@ -739,6 +739,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // like `AccessKey`: a sign-in happens before any farm. Classified in
         // rls-coverage; every read is keyed on the person or the credential id.
         'passkeys.ts',
+        // #3741 — `Account`, `UserSession` and `SignInLinkAttempt` are a
+        // person's, not a farm's. Every read is keyed on the session's own user
+        // or on a hash only that session or browser holds.
+        'sign-in-methods.ts',
         // P10.5 (#1201) — `ReferralCode` / `ReferralAttribution` are tenantless
         // and bypass-only (rls-coverage, PLATFORM_ONLY_RLS_MODELS): a referral
         // is a PERSON's, and the beacon that counts an open runs before its

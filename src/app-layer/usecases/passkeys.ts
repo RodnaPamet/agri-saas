@@ -31,6 +31,8 @@ import {
     type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 
+import { assertWayInRemains } from '@/app-layer/usecases/sign-in-methods';
+import { lockUserRow } from '@/lib/db/user-row-lock';
 import { prisma } from '@/lib/prisma';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 import { sendPasskeyChangeEmail } from '@/lib/auth/passkey-change-email';
@@ -83,10 +85,19 @@ export async function listPasskeys(userId: string): Promise<PasskeyView[]> {
     });
 }
 
-/** Removing one I do not own answers exactly as one that does not exist. */
+/**
+ * Removing one I do not own answers exactly as one that does not exist. The
+ * last way to sign in is refused (#3741).
+ */
 export async function removePasskey(userId: string, passkeyId: string): Promise<void> {
-    const { count } = await prisma.passkeyCredential.deleteMany({ where: { id: passkeyId, userId } });
-    if (count === 0) throw codedNotFound('PASSKEY_NOT_FOUND', 'That passkey does not exist.');
+    await prisma.$transaction(async (tx) => {
+        // The lock `disconnectProvider` takes, so removing the last passkey and
+        // the last provider in two tabs cannot both succeed.
+        await lockUserRow(tx, userId);
+        const { count } = await tx.passkeyCredential.deleteMany({ where: { id: passkeyId, userId } });
+        if (count === 0) throw codedNotFound('PASSKEY_NOT_FOUND', 'That passkey does not exist.');
+        await assertWayInRemains(tx, userId);
+    });
     logger.info('passkey.removed', { component: 'passkeys', userId });
     await sendPasskeyChangeEmail(userId, 'removed');
 }

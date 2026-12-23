@@ -146,6 +146,31 @@
       "documented": true
     },
     {
+      "path": "/api/account/sign-in-methods",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/sign-in-methods/connect",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/sign-in-methods/connect/apple",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/sign-in-methods/connect/complete",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/sign-in-methods/{provider}",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/admin/agri-events",
       "status": "live",
       "documented": true
@@ -337,6 +362,11 @@
     },
     {
       "path": "/api/auth/confirm-age",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/auth/connect/launch",
       "status": "live",
       "documented": true
     },

@@ -86,7 +86,7 @@ them) or for ever.
 |---|---|
 | Subjects | users |
 | Categories | name, email (+ blind-index hash), password hash, UI language, OAuth linkage, passkeys, sessions (`UserSession`, including IP address and user agent), suspension and deletion timestamps |
-| Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `PasswordResetToken`, `OrgMembership`, `UserSession`, `NativeRefreshToken`, `NativeAuthCode`, `UserMfaEnrollment`, `UserIdentityLink` |
+| Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `SignInLinkAttempt`, `PasswordResetToken`, `OrgMembership`, `UserSession`, `NativeRefreshToken`, `NativeAuthCode`, `UserMfaEnrollment`, `UserIdentityLink` |
 | Basis | Art 6(1)(b) — **lawyer** |
 | Recipients | X1, X3/X4 (verification and reset mail), X6/X7/X8 (sign-in) |
 | Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). Expired and revoked `UserSession` rows (IP, user agent) are deleted 90 days after they ended by `personal-data-retention` (OD67), except an unrevoked one while a phone still receives notifications through it (`privacy.retention-sessions`, on since 2026-12-23). At erasure every session is revoked and its IP and user agent cleared, but the row is kept: the session check reads a missing row as not revoked |
