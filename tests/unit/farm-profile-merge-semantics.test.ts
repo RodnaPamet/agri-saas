@@ -295,7 +295,7 @@ describe('eik is refused only when it would CHANGE (#1352)', () => {
             upsertFarmProfile(makeCtx(), { eik: '175074752' }),
         ).rejects.toMatchObject({
             code: 'FARM_PROFILE_EIK_NOT_EDITABLE',
-            message: 'The EIK of a verified farm cannot be changed.',
+            message: 'The ЕИК is not changed on this form.',
         });
     });
 

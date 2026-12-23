@@ -1018,6 +1018,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/admin/farm-profile/eik",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/admin/feature-flags",
       "status": "live",
       "documented": true

@@ -128,6 +128,10 @@ const REGISTERED: Readonly<Record<string, Registration>> = {
         kind: 'write',
         note: 'Owner bootstrap: the candidate read runs first, and this hash keys the upsert that follows it.',
     },
+    'src/app-layer/usecases/farm-identity-claim.ts': {
+        kind: 'write',
+        note: 'The same `eik`-kind blind index, for a farm that submits its number after creation (#3844). It matches no row by hash.',
+    },
     'src/app-layer/usecases/farm-creation.ts': {
         kind: 'write',
         note:

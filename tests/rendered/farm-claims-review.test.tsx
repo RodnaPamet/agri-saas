@@ -27,10 +27,10 @@ import * as React from 'react';
 
 import { restoreViewport, setViewport } from './viewport';
 
-jest.mock('next-intl', () => ({
-    useTranslations: () => (key: string) => key,
-    useLocale: () => 'bg',
-}));
+jest.mock('next-intl', () => {
+    const t = Object.assign((key: string) => key, { has: () => false });
+    return { useTranslations: () => t, useLocale: () => 'bg' };
+});
 
 jest.mock('next/navigation', () => ({
     usePathname: () => '/t/platform/admin/farm-claims',
@@ -46,16 +46,22 @@ jest.mock('@/lib/api-client', () => ({
     apiDelete: jest.fn(),
 }));
 
-jest.mock('@/lib/tenant-context-provider', () => ({
-    useTenantApiUrl: () => (p: string) => `/api/t/platform${p}`,
-    useTenantHref: () => (p: string) => `/t/platform${p}`,
-}));
+// The builder is ONE function, as in the app: a page that loads on `[apiUrl]`
+// would otherwise reload on every render.
+jest.mock('@/lib/tenant-context-provider', () => {
+    const apiUrl = (p: string) => `/api/t/platform${p}`;
+    return {
+        useTenantApiUrl: () => apiUrl,
+        useTenantHref: () => (p: string) => `/t/platform${p}`,
+    };
+});
 
 const tenantSwr = jest.fn();
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     useTenantSWR: (...a: unknown[]) => tenantSwr(...a),
 }));
 
+import AdminFarmProfilePage from '@/app/t/[tenantSlug]/(app)/admin/farm-profile/page';
 import { FarmClaimsReviewClient } from '@/app/t/[tenantSlug]/(app)/admin/farm-claims/FarmClaimsReviewClient';
 
 function claim(over: Partial<Record<string, unknown>> = {}) {
@@ -262,5 +268,74 @@ describe('the review console', () => {
         await waitFor(() =>
             expect(tenantSwr).toHaveBeenCalledWith('/admin/farm-claims?status=DISPUTED'),
         );
+    });
+});
+
+/** The other end of the review: where a farm submits its number (#3844). */
+describe('the ЕИК on the farm profile page', () => {
+    const PROFILE = { producerName: 'ЗК Победа', eik: null, eikVerification: 'NONE', sizeHa: null, grainProduced: [] };
+    let requests: { url: string; method: string; body: Record<string, unknown> | null }[];
+
+    async function open(profile: object, answers: Record<string, { status: number; body: object }> = {}) {
+        requests = [];
+        global.fetch = jest.fn(async (url: unknown, init?: { method?: string; body?: string }) => {
+            const method = init?.method ?? 'GET';
+            requests.push({ url: String(url), method, body: init?.body ? JSON.parse(init.body) : null });
+            const answer = answers[method] ?? { status: 200, body: { ...PROFILE, ...profile } };
+            return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
+        }) as unknown as typeof fetch;
+        render(<AdminFarmProfilePage />);
+        return screen.findByLabelText('fields.eik');
+    }
+    const sent = (method: string) => requests.filter((r) => r.method === method);
+
+    it('a farm with none submits it, on its own, and is told it is waiting', async () => {
+        const field = await open({}, { POST: { status: 201, body: { identityVerification: 'pending_review' } } });
+        const button = screen.getByRole('button', { name: 'eikField.submit' });
+        expect(button).toBeDisabled();
+
+        await userEvent.type(screen.getByLabelText('fields.address'), 'Плевен');
+        await userEvent.type(field, '831641791');
+        await userEvent.click(button);
+
+        expect(await screen.findByText('eikField.state.PENDING')).toBeInTheDocument();
+        expect(sent('POST')).toEqual([
+            { url: '/api/t/platform/admin/farm-profile/eik', method: 'POST', body: { eik: '831641791' } },
+        ]);
+        // What was typed elsewhere on the form is still there.
+        expect(screen.getByLabelText('fields.address')).toHaveValue('Плевен');
+        expect(screen.getByLabelText('fields.eik')).toHaveAttribute('readonly');
+    });
+
+    it('a refusal is shown in words, and the number stays to be corrected', async () => {
+        const field = await open({}, { POST: { status: 400, body: { error: { code: 'EIK_INVALID', message: 'Невалиден ЕИК' } } } });
+        await userEvent.type(field, '123');
+        await userEvent.click(screen.getByRole('button', { name: 'eikField.submit' }));
+        expect(await screen.findByText('Невалиден ЕИК')).toBeInTheDocument();
+        expect(field).toHaveValue('123');
+    });
+
+    it.each([
+        ['VERIFIED', '831641791'],
+        ['PENDING', null],
+        ['DISPUTED', null],
+        ['NONE', '831641791'],
+    ])('is read-only once there is one (%s, stored: %s)', async (eikVerification, eik) => {
+        const field = await open({ eik, eikVerification });
+        expect(field).toHaveAttribute('readonly');
+        expect(field).toHaveValue(eik ?? '');
+        expect(screen.getByText(`eikField.state.${eikVerification}`)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'eikField.submit' })).not.toBeInTheDocument();
+    });
+
+    it('is no part of the form\'s own save, whose refusal is shown in words', async () => {
+        await open({}, { PUT: { status: 400, body: { error: { code: 'X', message: 'Причината' } } } });
+        await userEvent.type(screen.getByLabelText('fields.address'), 'Плевен');
+        await userEvent.click(screen.getByRole('button', { name: 'save' }));
+
+        expect(await screen.findByText('Причината')).toBeInTheDocument();
+        expect(sent('PUT')[0].body).toMatchObject({ address: 'Плевен' });
+        expect(sent('PUT')[0].body).not.toHaveProperty('eik');
+        expect(screen.getByLabelText('fields.address')).toHaveValue('Плевен');
     });
 });

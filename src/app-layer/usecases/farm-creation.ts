@@ -24,8 +24,8 @@
 import { randomBytes } from 'node:crypto';
 
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
-import { isValidEik, looksLikeEgn } from '@/lib/bg-identifiers';
 import { toSlug } from '@/lib/bg-transliterate';
+import { assertUsableEik } from '@/lib/farm-identity/eik-input';
 import { hashForLookup } from '@/lib/security/encryption';
 import { runInTenantContext } from '@/lib/db-context';
 import { codedBadRequest } from '@/lib/errors/types';
@@ -157,29 +157,9 @@ export async function createFarmForUser(
         });
     }
 
-    // ── the ЕИК is validated BEFORE it is hashed or stored ───────────
-    //
-    // So a number that cannot exist never creates a row, never creates an
-    // index entry, and never becomes a collision candidate — which keeps
-    // DISPUTED meaning "two farms claim this" rather than "someone typed it
-    // wrong". This rejection is NOT uniformity-constrained: "this number
-    // cannot exist" is a statement about the checksum, and leaks nothing
-    // about who holds it.
+    // Validated BEFORE it is hashed or stored; `assertUsableEik` says why.
     const eik = input.eik?.trim() || null;
-    if (eik !== null) {
-        // ЕГН first. It is a personal identifier, and the point of the check is
-        // to refuse it rather than to store it — so this must precede any
-        // handling that could persist the value, including the hash.
-        if (looksLikeEgn(eik)) {
-            throw codedBadRequest(
-                'EIK_LOOKS_LIKE_EGN',
-                'That looks like a personal identity number (ЕГН) rather than a company number (ЕИК).',
-            );
-        }
-        if (!isValidEik(eik)) {
-            throw codedBadRequest('EIK_INVALID', 'That is not a valid ЕИК — the checksum does not match.');
-        }
-    }
+    if (eik !== null) assertUsableEik(eik);
 
     const base = toSlug(name);
     // `toSlug` returns null when nothing survives transliteration — a name of

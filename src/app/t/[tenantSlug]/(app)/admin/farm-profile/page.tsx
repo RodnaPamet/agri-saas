@@ -17,6 +17,7 @@ import { SkeletonInput } from '@/components/ui/skeleton';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { cn } from '@/lib/cn';
 
+import { FarmEikField, type EikVerification } from './FarmEikField';
 import { FarmLogoField } from './FarmLogoField';
 
 // БАБХ ДНЕВНИК — the one-per-tenant farm identity block. Every field is
@@ -24,9 +25,10 @@ import { FarmLogoField } from './FarmLogoField';
 // (Epic B manifest) — this page only ever sees plaintext.
 //
 // No ЕГН field: the column was dropped in #2257 (owner ruling 2026-10-24).
+// `eik` is not among them: it is submitted once and checked by staff, so
+// it has its own field (`FarmEikField`) and is never part of this form's save.
 const PROFILE_FIELDS = [
     'producerName',
-    'eik',
     'urn',
     'address',
     'municipality',
@@ -51,7 +53,6 @@ type Profile = Record<ProfileKey, string>;
  */
 const TEXT_FIELDS: { key: ProfileKey; encrypted?: boolean }[] = [
     { key: 'producerName' },
-    { key: 'eik', encrypted: true },
     { key: 'urn', encrypted: true },
     { key: 'address' },
     { key: 'municipality' },
@@ -76,6 +77,7 @@ export default function AdminFarmProfilePage() {
     // values are built at the API boundary, not carried through the form —
     // a half-typed "12." is a valid thing to be looking at and not a number.
     const [sizeHa, setSizeHa] = useState('');
+    const [eik, setEik] = useState<{ value: string; verification: EikVerification }>({ value: '', verification: 'NONE' });
     const [grainProduced, setGrainProduced] = useState('');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -94,6 +96,7 @@ export default function AdminFarmProfilePage() {
                         {} as Profile,
                     ),
                 );
+                setEik({ value: data?.eik ?? '', verification: data?.eikVerification ?? 'NONE' });
                 setSizeHa(data?.sizeHa == null ? '' : String(data.sizeHa));
                 setGrainProduced((data?.grainProduced ?? []).join(', '));
             }
@@ -140,8 +143,10 @@ export default function AdminFarmProfilePage() {
                 }),
             });
             if (!res.ok) {
-                const data = await res.json().catch(() => ({}));
-                throw new Error(data.error || t('saveFailed'));
+                // `error` is `{ code, message }`, with the message already in
+                // the reader's language.
+                const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+                throw new Error(data?.error?.message ?? t('saveFailed'));
             }
             const updated = await res.json();
             setProfile(
@@ -221,6 +226,11 @@ export default function AdminFarmProfilePage() {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-default">
+                    <FarmEikField
+                        eik={eik.value}
+                        verification={eik.verification}
+                        onSubmitted={() => setEik({ value: '', verification: 'PENDING' })}
+                    />
                     {TEXT_FIELDS.map((f) => (
                         <FormField
                             key={f.key}

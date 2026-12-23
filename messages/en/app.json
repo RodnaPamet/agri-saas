@@ -942,6 +942,18 @@
             "addMapping": "Add mapping"
         },
         "farmProfile": {
+            "eikField": {
+                "hint": "You enter it once. We check it in the commercial register, and then it is printed in the diary.",
+                "submit": "Submit for review",
+                "submitting": "Submitting…",
+                "failed": "The ЕИК was not sent. Try again.",
+                "state": {
+                    "NONE": "To change it, contact the Agrent team.",
+                    "PENDING": "Submitted for review. It will appear here once we confirm it.",
+                    "VERIFIED": "Confirmed. To change it, contact the Agrent team.",
+                    "DISPUTED": "It does not match an existing record. Contact the Agrent team."
+                }
+            },
             "logoHeading": "Farm logo",
             "logoAbout": "Shown in the gold «Дом» button in the phone app, to everyone on the farm. Until you upload one, the Agrent icon is shown there.",
             "logoUpload": "Upload logo",
@@ -8106,10 +8118,11 @@
         "ORG_WIDGET_LIMIT_REACHED": "This dashboard already has the maximum number of widgets ({max}). Remove one to add another.",
         "FARM_LIMIT_REACHED": "You already own the maximum number of farms ({max}). If you need another, contact us.",
         "FARM_NAME_NOT_SLUGGABLE": "That farm name cannot be turned into a web address. Try one with Latin or Cyrillic letters in it.",
+        "FARM_EIK_ALREADY_SUBMITTED": "This farm has already submitted its ЕИК. To change it, contact the Agrent team.",
         "FARM_NAME_REQUIRED": "A farm name is required.",
         "FARM_NAME_TOO_LONG": "That farm name is too long — at most {max} characters.",
         "FARM_PROFILE_EGN_NOT_COLLECTED": "ЕГН is no longer collected or stored. The ДНЕВНИК prints ЕИК and УРН instead.",
-        "FARM_PROFILE_EIK_NOT_EDITABLE": "The EIK of a verified farm cannot be changed.",
+        "FARM_PROFILE_EIK_NOT_EDITABLE": "The ЕИК is not changed on this form.",
         "FARM_SLUG_UNAVAILABLE": "A web address could not be allocated for that farm. Try a slightly different name.",
         "FERTILIZER_DOSE_REQUIRED": "A fertiliser dose and unit are required.",
         "FERTILIZER_EXPECTED": "That item is not a fertiliser. Use the product field for it, or choose a fertiliser.",

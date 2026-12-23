@@ -5853,6 +5853,13 @@ the #2844 shape, not the Edge-severance shape, and the two are worth telling
 apart: ask whether the mechanism is REACHABLE and separately whether anything
 OFFERS it.
 
+**A claim is filed at TWO doors, and neither stores the number**: creating the
+farm, and `POST /admin/farm-profile/eik` for a farm that has none (#3844). Both
+refuse through `assertUsableEik` and answer `pending_review` whoever holds the
+number. The second takes ONE submission, under a per-farm lock; the profile's
+own save never carries `eik`, and `FarmProfile.eik` is still written only by
+staff verification.
+
 **A PLATFORM-KEY ROUTE CANNOT BACK A PAGE, and the answer is a second door —
 never a key in the browser.** `route-permissions.ts` says it for the flag
 console: a browser holds no key, and shipping one inlines a platform credential

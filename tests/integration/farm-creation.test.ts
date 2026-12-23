@@ -28,9 +28,13 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 
 import { createFarmForUser } from '@/app-layer/usecases/farm-creation';
+import { submitFarmEik } from '@/app-layer/usecases/farm-identity-claim';
+import { verifyFarmClaim } from '@/app-layer/usecases/farm-identity-review';
+import { getFarmProfile } from '@/app-layer/usecases/farm-profile';
 import { isValidEik, looksLikeEgn } from '@/lib/bg-identifiers';
 import { hashForLookup } from '@/lib/security/encryption';
 import { createTenantWithDek } from '@/lib/security/tenant-key-manager';
+import { makeRequestContext } from '../helpers/make-context';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
 const APP_DB_URL = process.env.DATABASE_URL ?? DB_URL;
@@ -346,5 +350,103 @@ describeFn('P3.6 createFarmForUser', () => {
 
     it('a name that cannot be slugged is refused', async () => {
         await expect(createFarmForUser(creator(), { name: '!!! ???' })).rejects.toThrow();
+    });
+
+    // ── the number submitted afterwards (#3844) ──────────────────────
+
+    describe('a farm adds its ЕИК later', () => {
+        // Its own person each time: one person may own ten farms at most.
+        const farmWithout = async (label: string) =>
+            (await createFarmForUser(
+                { ...creator(), userEmail: `fc6-${randomUUID()}@example.test` },
+                { name: `${label} ${RUN}` },
+            )).farm.id;
+        const as = (role: 'OWNER' | 'ADMIN' | 'EDITOR', tenantId: string) =>
+            makeRequestContext(role, { tenantId, userId: CREATOR_ID });
+        const claimsOf = (tenantId: string) =>
+            verifier.farmIdentityClaim.findMany({
+                where: { tenantId },
+                select: { status: true, eikHash: true, claimedByUserId: true },
+            });
+
+        it('once, and it waits for review exactly as at creation', async () => {
+            const farm = await farmWithout('По-късно');
+            const eik = validEik(41);
+            expect((await getFarmProfile(as('ADMIN', farm))).eikVerification).toBe('NONE');
+
+            expect(await submitFarmEik(as('ADMIN', farm), { eik: ` ${eik} ` })).toEqual({
+                identityVerification: 'pending_review',
+            });
+            expect(await claimsOf(farm)).toEqual([
+                { status: 'PENDING', eikHash: hashForLookup(eik, 'eik'), claimedByUserId: CREATOR_ID },
+            ]);
+            // Not stored on the profile: only the staff check does that.
+            expect(await getFarmProfile(as('ADMIN', farm))).toMatchObject({ eik: null, eikVerification: 'PENDING' });
+
+            await expect(submitFarmEik(as('ADMIN', farm), { eik: validEik(42) })).rejects.toMatchObject({
+                code: 'FARM_EIK_ALREADY_SUBMITTED', status: 409,
+            });
+            expect(await claimsOf(farm)).toHaveLength(1);
+        });
+
+        it('and staff can then confirm it, which is what stores the number', async () => {
+            const farm = await farmWithout('Потвърдено');
+            const eik = validEik(43);
+            await submitFarmEik(as('OWNER', farm), { eik });
+            const { id } = await verifier.farmIdentityClaim.findFirstOrThrow({ where: { tenantId: farm } });
+
+            expect(await verifyFarmClaim({ claimId: id, eik, reviewedBy: 'user:test' })).toEqual({ result: 'VERIFIED' });
+            expect(await getFarmProfile(as('OWNER', farm))).toMatchObject({ eik, eikVerification: 'VERIFIED' });
+        });
+
+        it('with the same answer and the same row when another farm holds the number', async () => {
+            const eik = validEik(44);
+            const holder = await farmWithout('Притежател');
+            await verifier.farmIdentityClaim.create({
+                data: {
+                    tenantId: holder, eikHash: hashForLookup(eik, 'eik'), status: 'VERIFIED',
+                    verifiedAt: new Date(), claimedByUserId: CREATOR_ID,
+                },
+            });
+            const [free, taken] = [await farmWithout('Свободен'), await farmWithout('Зает')];
+            const a = await submitFarmEik(as('OWNER', free), { eik: validEik(45) });
+            const b = await submitFarmEik(as('OWNER', taken), { eik });
+            expect(b).toEqual(a);
+            expect((await claimsOf(taken)).map((c) => c.status)).toEqual(['PENDING']);
+            expect((await claimsOf(holder)).map((c) => c.status)).toEqual(['VERIFIED']);
+        });
+
+        it('one claim when two people press at once', async () => {
+            const farm = await farmWithout('Едновременно');
+            const results = await Promise.allSettled(
+                [46, 47, 48].map((n) => submitFarmEik(as('OWNER', farm), { eik: validEik(n) })),
+            );
+            expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+            expect(await claimsOf(farm)).toHaveLength(1);
+        });
+
+        it.each([
+            ['an ЕГН', anEgn, 'EIK_LOOKS_LIKE_EGN'],
+            ['a wrong checksum', () => '123456789', 'EIK_INVALID'],
+        ])('but not %s, and nothing is written', async (_label, value, code) => {
+            const farm = await farmWithout('Отказ');
+            await expect(submitFarmEik(as('OWNER', farm), { eik: value() })).rejects.toMatchObject({ code, status: 400 });
+            expect(await claimsOf(farm)).toEqual([]);
+        });
+
+        it('not by somebody who does not administer the farm', async () => {
+            const farm = await farmWithout('Редактор');
+            await expect(submitFarmEik(as('EDITOR', farm), { eik: validEik(49) })).rejects.toMatchObject({ status: 403 });
+            expect(await claimsOf(farm)).toEqual([]);
+        });
+
+        it('not over a number already stored', async () => {
+            const farm = await farmWithout('Записан');
+            await verifier.farmProfile.create({ data: { tenantId: farm, eik: validEik(50) } });
+            await expect(submitFarmEik(as('OWNER', farm), { eik: validEik(51) })).rejects.toMatchObject({
+                code: 'FARM_EIK_ALREADY_SUBMITTED',
+            });
+            expect(await claimsOf(farm)).toEqual([]);
+        });
     });
 });
