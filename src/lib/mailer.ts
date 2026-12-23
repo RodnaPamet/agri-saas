@@ -61,7 +61,12 @@ export type OutboundPurpose =
      * two want different reading and different urgency, and one purpose for
      * both would make them indistinguishable in the outbound log.
      */
-    | 'mzh-watch';
+    | 'mzh-watch'
+    /**
+     * A farm's new owner, told that its sole owner handed it over before
+     * deleting their account (owner decision 2026-12-22).
+     */
+    | 'ownership-handover';
 
 export interface EmailMessage {
     to: string;

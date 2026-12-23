@@ -77,11 +77,12 @@ import type { DeletionInitiator } from '@prisma/client';
 import { codedForbidden, internal } from '@/lib/errors/types';
 import { getStorageProvider } from '@/lib/storage';
 import { avatarStorageKey } from '@/lib/account/avatar';
+import { DELETION_GRACE_DAYS } from '@/lib/privacy/deletion-grace';
 import { GOOGLE_PROVIDER } from '@/app-layer/integrations/providers/google/token';
 import { SHAREPOINT_PROVIDER } from '@/app-layer/integrations/providers/sharepoint/service';
 
 /** How long a person has to change their mind. Owner ruling: 30 days. */
-export const DELETION_GRACE_DAYS = 30;
+export { DELETION_GRACE_DAYS };
 
 /** The columns that decide whether a pending erasure is the subject's to stop. */
 export interface ErasureCancellability {
@@ -1333,6 +1334,34 @@ export async function requestAccountDeletionOnTx(
         erasesAt: new Date(now.getTime() + DELETION_GRACE_DAYS * DAY_MS).toISOString(),
         sessionsRevoked: revoked.count,
         listingsSuppressed,
+    };
+}
+
+/**
+ * Whether the person has a deletion pending, when it runs, and whether they may
+ * cancel it — for the web deletion screen and `/suspended`. The date is the
+ * same arithmetic `/api/auth/me` returns as `deletion`, from the same
+ * constant, so the two cannot name different dates; `cancellable` is
+ * {@link subjectMayCancelErasure}, the rule `cancelAccountDeletion` enforces,
+ * so a screen never offers a cancel the server refuses (a moderation closure).
+ */
+export async function getAccountDeletionState(
+    userId: string,
+): Promise<{ requestedAt: string; erasesAt: string; cancellable: boolean } | null> {
+    const row = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+            deletionRequestedAt: true,
+            pseudonymisedAt: true,
+            terminatedAt: true,
+            deletionRequestedBy: true,
+        },
+    });
+    if (!row?.deletionRequestedAt) return null;
+    return {
+        requestedAt: row.deletionRequestedAt.toISOString(),
+        erasesAt: new Date(row.deletionRequestedAt.getTime() + DELETION_GRACE_DAYS * DAY_MS).toISOString(),
+        cancellable: subjectMayCancelErasure(row),
     };
 }
 

@@ -83,6 +83,13 @@ export async function resolveBearerSession(): Promise<Session | null> {
     const pending = await pendingFarmsForClaims(token, resolved.factors);
     if (pending === 'refuse') return null;
     token.mfaPendingTenantIds = pending;
+    // The farm a `MFA_REQUIRED` names (#3792) follows the list just resolved,
+    // not the one minted into the token: the first owed farm the memberships
+    // claim can name, else the minted slug while something is still owed.
+    token.mfaOwingSlug = pending.length === 0
+        ? null
+        : (token.memberships ?? []).find((m) => pending.includes(m.tenantId))?.slug
+            ?? (typeof token.mfaOwingSlug === 'string' ? token.mfaOwingSlug : null);
 
     const userId = token.userId ?? token.sub;
 

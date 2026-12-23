@@ -1071,9 +1071,13 @@ export type ForbiddenCode =
  * there is nothing to switch on. If a second cause ever appears it wants this
  * treatment too.
  */
-export function forbiddenJson(code: ForbiddenCode, message: string): NextResponse {
+export function forbiddenJson(
+    code: ForbiddenCode,
+    message: string,
+    params?: Readonly<Record<string, string>>,
+): NextResponse {
     return NextResponse.json(
-        { error: { code, message } },
+        { error: params ? { code, message, params } : { code, message } },
         { status: 403 }
     );
 }

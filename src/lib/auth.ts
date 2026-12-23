@@ -80,6 +80,8 @@ export interface JwtPayload {
      * per-tenant precision, not the gate.
      */
     mfaPendingTenantIds?: string[];
+    /** Slug of the first farm in `mfaPendingTenantIds`; null when unknown. */
+    mfaOwingSlug?: string | null;
     /**
      * True when `memberships` hit `MAX_JWT_MEMBERSHIPS`, so the list above is
      * INCOMPLETE and a missing tenant cannot be read as "nothing owed".
@@ -119,6 +121,7 @@ export async function getSession(): Promise<JwtPayload | null> {
             userSessionId: session.user.userSessionId,
             mfaPending: session.user.mfaPending,
             mfaPendingTenantIds: session.user.mfaPendingTenantIds,
+            mfaOwingSlug: session.user.mfaOwingSlug ?? null,
             membershipsTruncated: session.user.membershipsTruncated,
             accessPending: session.user.accessPending,
             termsPending: session.user.termsPending,
