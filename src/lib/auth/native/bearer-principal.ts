@@ -101,8 +101,9 @@ export async function resolveBearerSession(): Promise<Session | null> {
             id: userId as string,
             // The session callback overwrites every field it cares about; these
             // are only here to satisfy the shell's type. `email` is NOT copied
-            // by the callback, and a bearer principal deliberately carries none
-            // — nothing downstream reads it, and inventing one would be worse.
+            // by the callback, and a bearer principal deliberately carries none.
+            // A route that needs the person's own address reads it from their
+            // row with `accountEmailOf` (`@/lib/auth/account-email`).
             email: '',
             tenantId: null,
             role: 'READER',
