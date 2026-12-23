@@ -246,10 +246,10 @@ export function registerKnowledgePaths(registry: OpenAPIRegistry): void {
             400: 'Missing, empty-after-trim, or over-500-character `query`; or a body that '
                 + 'is not parseable JSON. Uncoded — the message is the schema\'s own.',
             403: 'The `knowledge.view` permission is required, and unlike the article '
-                + 'routes the refusal here is audited. Also `AI_BUDGET_REQUIRES_VERIFIED_FARM` '
-                + 'when the hosted deployment requires the farm to be verified before it '
-                + 'spends any AI tokens on an answer: the remedy is getting the farm '
-                + 'verified, not a higher plan, so it must not be shown as an upgrade prompt.',
+                + 'routes the refusal here is audited. Also `AI_BUDGET_EXCEEDED` when the '
+                + 'farm\'s monthly AI budget is spent; with `reason: unverified_farm` the '
+                + 'remedy is getting the farm verified, not a higher plan, so it must not be '
+                + 'shown as an upgrade prompt.',
             429: 'Over 10 requests per minute for this IP and user.',
         }),
     });
