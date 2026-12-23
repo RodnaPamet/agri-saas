@@ -177,7 +177,7 @@ export async function suspendAccountOnTx(
 
 /**
  * Take the person's ACTIVE listings off the market, restorably (#3851, owner
- * ruling 2026-12-23, OD72): all of them, whatever farm they were posted for.
+ * ruling 2026-12-23, OD73): all of them, whatever farm they were posted for.
  *
  * Marks only ACTIVE rows, and never touches `status`, so the lift gives back
  * exactly these and cannot resurrect one the seller had withdrawn.

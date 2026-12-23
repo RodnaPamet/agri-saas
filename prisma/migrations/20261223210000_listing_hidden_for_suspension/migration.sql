@@ -1,4 +1,4 @@
--- A suspended person's listings leave the marketplace (#3851, OD72).
+-- A suspended person's listings leave the marketplace (#3851, OD73).
 --
 -- Suspending an account locked the seller out and left every other listing of
 -- theirs live, so buyers kept writing to somebody who could not answer.

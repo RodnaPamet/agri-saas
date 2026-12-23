@@ -229,7 +229,7 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
     const counterpartyUserId = isInquirer ? thread.listing.sellerUserId : thread.inquirerUserId;
     const counterparty = await db.user.findUnique({
         where: { id: counterpartyUserId },
-        // `suspendedAt` since #3851 (OD72): a suspended person cannot answer
+        // `suspendedAt` since #3851 (OD73): a suspended person cannot answer
         // either, and lifting it re-opens the thread on the next read.
         select: { deletionRequestedAt: true, suspendedAt: true },
     });

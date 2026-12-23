@@ -3171,7 +3171,7 @@ Found by the native client reading this section against the route, not by a
 test. The lesson is `count-the-routes-a-gate-covers`: a gate named correctly,
 with a population nobody printed.
 
-**A suspension also hides the person's ACTIVE listings (OD72, #3851)**, all of
+**A suspension also hides the person's ACTIVE listings (OD73, #3851)**, all of
 them, in its own transaction, under `ExchangeListing.hiddenForSuspensionAt` — a
 third marker beside `suppressedForDeletionAt` and `removedByModerationAt`,
 because each restore clears only its own. `liftSuspension` clears it, and when
