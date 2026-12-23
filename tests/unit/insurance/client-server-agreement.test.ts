@@ -165,9 +165,9 @@ describe('the browser preview and the stored figure agree', () => {
 
         // 2. The client's own figures are the reference figures — as STRINGS,
         //    because a farmer reads the rendered amount, not the integer.
-        expect(formatCents(client.quote.premiumCents)).toBe(c.premium);
-        expect(formatCents(client.quote.premiumPerDcaCents)).toBe(c.perDca);
-        expect(client.quote.instalmentsCents.map((n) => formatCents(n))).toEqual(c.schedule);
+        expect(formatCents(client.quote.premiumCents, '€', 'en')).toBe(c.premium);
+        expect(formatCents(client.quote.premiumPerDcaCents, '€', 'en')).toBe(c.perDca);
+        expect(client.quote.instalmentsCents.map((n) => formatCents(n, '€', 'en'))).toEqual(c.schedule);
 
         // 3. The server, given the same parsed inputs, records the same thing.
         const stored = await serverPath(c, client.areaDca, client.sumInsuredCents);
@@ -179,8 +179,8 @@ describe('the browser preview and the stored figure agree', () => {
         expect(stored.sumInsuredCents).toBe(client.sumInsuredCents);
 
         // …and the strings the operator reads match the farmer's screen.
-        expect(formatCents(stored.premiumCents as number)).toBe(c.premium);
-        expect((stored.instalmentsCents as number[]).map((n) => formatCents(n))).toEqual(c.schedule);
+        expect(formatCents(stored.premiumCents as number, '€', 'en')).toBe(c.premium);
+        expect((stored.instalmentsCents as number[]).map((n) => formatCents(n, '€', 'en'))).toEqual(c.schedule);
     });
 
     it('the instalments always sum back to the premium exactly', () => {

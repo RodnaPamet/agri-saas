@@ -1,4 +1,5 @@
-import { NUMBER_LOCALE } from '@/lib/number-format';
+import type { Locale } from '@/lib/i18n/locales';
+import { formatFixed, withCurrencySymbol } from '@/lib/number-format';
 
 /**
  * Format integer cents with the cents ALWAYS shown.
@@ -12,11 +13,9 @@ import { NUMBER_LOCALE } from '@/lib/number-format';
  *
  * `formatDecimal` is deliberately NOT changed: other screens depend on its
  * current output.
+ *
+ * `locale` is required: the viewer's on a screen, the RECIPIENT's in an email.
  */
-export function formatCents(cents: number, symbol = '€'): string {
-    const formatted = new Intl.NumberFormat(NUMBER_LOCALE, {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    }).format(cents / 100);
-    return `${symbol}${formatted}`;
+export function formatCents(cents: number, symbol: string, locale: Locale): string {
+    return withCurrencySymbol(formatFixed(cents / 100, locale, 2), symbol, locale);
 }

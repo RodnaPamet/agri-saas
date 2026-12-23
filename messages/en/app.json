@@ -13,9 +13,14 @@
             "intro": "The launch was closed through the console. Reason: {reason}. New farmers need an access key again; everyone who joined while it was open keeps access."
         },
         "moderation_backlog": {
-            "subject": "Agrent — DSA notices are waiting for triage ({mode} still open)",
-            "intro": "The oldest unhandled DSA notice is older than the launch threshold. The launch was NOT closed: the notice queue alone never rolls it back. Signal: {reason}.",
-            "hint": "Open the moderation console and triage the waiting notices. Nothing else needs to change; the launch stays open."
+            "subject": "Agrent: a notice has been waiting for more than {hours} hours",
+            "intro": "Somebody reported content in Agrent and there is no decision yet.",
+            "waiting": "Notices waiting: {count}",
+            "oldest": "Longest wait: more than {hours} hours",
+            "open": "Open the Notices screen: {url}",
+            "hint": "Read what is waiting and record a decision. Nothing else needs to change.",
+            "stillOpen": "Registration stays open.",
+            "rehearsal": "Only a rehearsal of the launch is running, and registration is not open to everybody. The notice may be real, so please review it."
         },
         "reopenHint": "Re-opening is manual: POST /api/admin/launch with the platform key, once the figures above are healthy again. The runbook is docs/runbooks/launch-rollback.md."
     },
@@ -756,6 +761,7 @@
             "dsaNone": "No month has been recorded yet.",
             "dsaMonthRow": "{month}: {count}"
         },
+        "breadcrumbDashboard": "Dashboard",
         "title": "Administration",
         "auditLog": "Audit Log",
         "policyTemplates": "Policy Templates",
@@ -845,6 +851,20 @@
             "unavailableNotice": "API keys cannot currently authenticate requests, so new keys can't be created. Existing keys are listed below and can still be revoked."
         },
         "billing": {
+            "events": {
+                "colEvent": "Event",
+                "colTime": "Time",
+                "colStripeId": "Stripe ID",
+                "empty": "No billing events yet.",
+                "plural": "events",
+                "singular": "event",
+                "checkoutCompleted": "Checkout completed",
+                "subscriptionCreated": "Subscription created",
+                "subscriptionUpdated": "Subscription updated",
+                "subscriptionCanceled": "Subscription canceled",
+                "paymentFailed": "Payment failed",
+                "paymentSucceeded": "Payment succeeded"
+            },
             "breadcrumbDashboard": "Dashboard",
             "breadcrumbAdmin": "Admin",
             "breadcrumbBilling": "Billing",
@@ -4336,7 +4356,7 @@
             "anonymousFarm": "Anonymous farm",
             "expressInterest": "Express interest",
             "tickerLive": "Live",
-            "tickerSummary": "{tonnes} t offered · {offers} offers · {provinces} provinces · avg {price} {cur}/t",
+            "tickerSummary": "{tonnes} offered · {offers} offers · {provinces} provinces · avg {price} {cur}/t",
             "tickerEmpty": "No live offers yet",
             "unitTonne": "t",
             "tickerOtherCurrencies": "· {count} priced in another currency, not averaged",
@@ -4529,6 +4549,9 @@
     },
     "grain": {
         "portfolio": {
+            "unitTonne": "t",
+            "compactMillions": "{value}M",
+            "compactThousands": "{value}K",
             "title": "Grain Portfolio",
             "subtitle": "Contracted volume, harvested yield, activity cost and storage aggregated across {count, plural, one {# farm} other {# farms}}{withGrain}.",
             "withGrainData": " ({count} with grain data)",
@@ -6344,11 +6367,46 @@
             "MITIGATED_BY": "Mitigated by",
             "EVIDENCE_FOR": "Evidence for"
         },
+        "farmTaskType": {
+            "TILLAGE": "Tillage",
+            "BED_PREPARATION": "Bed preparation",
+            "SOIL_AMENDMENT": "Soil amendment",
+            "COVER_CROP": "Cover crop",
+            "SEEDING": "Seeding",
+            "TRANSPLANTING": "Transplanting",
+            "PLANTING": "Planting",
+            "FERTILIZING": "Fertilizing",
+            "WEEDING": "Weeding",
+            "PRUNING": "Pruning",
+            "THINNING": "Thinning",
+            "MULCHING": "Mulching",
+            "SCOUTING": "Scouting",
+            "PEST_CONTROL": "Pest control",
+            "DISEASE_CONTROL": "Disease control",
+            "IRRIGATION": "Irrigation",
+            "IRRIGATION_REPAIR": "Irrigation repair",
+            "HARVESTING": "Harvesting",
+            "WASH_AND_PACK": "Wash and pack",
+            "STORAGE": "Storage",
+            "LIVESTOCK_CARE": "Livestock care",
+            "GRAZING_MOVE": "Move grazing",
+            "CLEANING": "Cleaning",
+            "EQUIPMENT_MAINTENANCE": "Equipment maintenance",
+            "INFRASTRUCTURE": "Infrastructure",
+            "SOIL_SAMPLE": "Soil sample",
+            "RECORD_KEEPING": "Record keeping",
+            "OTHER": "Other"
+        },
         "entityType": {
             "CONTROL": "Practice",
             "RISK": "Risk",
             "ASSET": "Asset",
             "EVIDENCE": "Evidence",
+            "FILE": "File",
+            "LOCATION": "Location",
+            "PARCEL": "Parcel",
+            "EQUIPMENT": "Equipment",
+            "PLANTING": "Planting",
             "FRAMEWORK_REQUIREMENT": "Framework Requirement"
         },
         "category": {

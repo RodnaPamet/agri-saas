@@ -29,7 +29,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { fmtTonnes } from './ContractFulfilmentCell';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import type { ContractFulfilmentDto, ContractRow } from './ContractsClient';
 
 interface DeliveryRow {
@@ -65,6 +65,7 @@ export function DeliveriesSheet({
 }: DeliveriesSheetProps) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('grain.contracts.deliveries');
+    const { formatTonnes } = useNumberFormat();
     const queryClient = useQueryClient();
     const triggerUndoToast = useToastWithUndo();
     const writeKey = useWriteKey();
@@ -159,7 +160,7 @@ export function DeliveriesSheet({
                 old ? { ...old, rows: old.rows.filter((r) => r.id !== row.id) } : old,
             );
             triggerUndoToast({
-                message: t('deletedToast', { tonnes: fmtTonnes(row.tonnes) }),
+                message: t('deletedToast', { tonnes: formatTonnes(row.tonnes) }),
                 undoMessage: t('undo'),
                 action: async () => {
                     const res = await fetch(
@@ -180,7 +181,7 @@ export function DeliveriesSheet({
                 },
             });
         },
-        [queryClient, listKey, t, tenantSlug, triggerUndoToast, onChanged],
+        [queryClient, listKey, t, tenantSlug, triggerUndoToast, onChanged, formatTonnes],
     );
 
     if (!contract) return null;
@@ -206,9 +207,9 @@ export function DeliveriesSheet({
                                 {t('deliveredLabel')}
                             </span>
                             <span className="text-sm font-semibold tabular-nums text-content-emphasis">
-                                {fmtTonnes(fulfilment.deliveredTonnes)}
+                                {formatTonnes(fulfilment.deliveredTonnes)}
                                 {contract.volumeTonnes
-                                    ? ` / ${fmtTonnes(contract.volumeTonnes)}`
+                                    ? ` / ${formatTonnes(contract.volumeTonnes)}`
                                     : ''}
                             </span>
                         </div>
@@ -226,7 +227,7 @@ export function DeliveriesSheet({
                         {fulfilment.remainingTonnes != null && (
                             <p className="text-xs text-content-muted">
                                 {t('remainingLabel', {
-                                    remaining: fmtTonnes(fulfilment.remainingTonnes),
+                                    remaining: formatTonnes(fulfilment.remainingTonnes),
                                 })}
                             </p>
                         )}
@@ -315,7 +316,7 @@ export function DeliveriesSheet({
                                     <div className="min-w-0">
                                         <p className="text-sm tabular-nums text-content-emphasis">
                                             {t('tonnesValue', {
-                                                tonnes: fmtTonnes(row.tonnes),
+                                                tonnes: formatTonnes(row.tonnes),
                                             })}
                                         </p>
                                         <p className="truncate text-xs text-content-muted">

@@ -152,6 +152,7 @@ export function useTenantApiUrl() {
 // configured currencySymbol (default €).
 
 import { formatCompactCurrency, formatExactCurrency } from '@/lib/format-currency';
+import { useAppLocale } from '@/lib/i18n/use-number-format';
 
 /**
  * The tenant's configured display currency SYMBOL (default €).
@@ -171,7 +172,7 @@ export function useMoneyFormatter(): (v: number | null | undefined) => string {
 }
 
 /**
- * The tenant-bound EXACT money formatter (€18,750 / €900.25) — use this on any
+ * The tenant-bound EXACT money formatter (€18,750 / «18 750 €») — use this on any
  * surface a farmer reconciles against an invoice, a lease or a grain
  * ticket. `useMoneyFormatter` above is compact and rounds; that is the
  * right answer for a dashboard tile and the wrong one here.
@@ -183,5 +184,9 @@ export function useMoneyFormatter(): (v: number | null | undefined) => string {
 export function useExactMoneyFormatter(): (v: number | null | undefined) => string {
     const ctx = useTenantContext();
     const symbol = ctx.currencySymbol ?? '€';
-    return useCallback((v: number | null | undefined) => formatExactCurrency(v, symbol), [symbol]);
+    const locale = useAppLocale();
+    return useCallback(
+        (v: number | null | undefined) => formatExactCurrency(v, symbol, locale),
+        [symbol, locale],
+    );
 }
