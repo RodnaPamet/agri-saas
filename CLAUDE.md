@@ -3486,7 +3486,10 @@ ADMIN. Four things hold that are easy to get wrong:
 - **The promotion clears `customRoleId`.** A custom role would replace the
   OWNER role's rights. #3795 is the same gap in the two older promote paths.
 - **Both membership rows are locked FOR UPDATE in id order** before the checks,
-  so two handovers at once leave one owner.
+  so two handovers at once leave one owner. The caller's and the candidate's
+  `User` rows are share-locked BEFORE them (#3815): `User` first, then
+  memberships, is the erasure's order, and any transaction locking both takes
+  it (`src/lib/db/user-row-lock.ts`). An audit insert locks the actor's row too.
 - **The farm's second factor is checked per farm** against the context's
   `mfaPendingTenantIds`, because a native bearer passes `getUserCtx` while still owing a farm's code
   (#3199).
