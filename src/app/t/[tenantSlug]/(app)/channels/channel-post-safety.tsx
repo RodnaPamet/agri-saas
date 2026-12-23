@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * «Сигнализирай» and «Блокирай потребителя» on channel posts — the feed and
- * the permalink/thread page (pre-launch ruling 2026-12-21).
+ * «Сигнализирай», «Блокирай потребителя» and «Изтрий» on channel posts — the
+ * feed and the permalink/thread page (pre-launch ruling 2026-12-21; #3853).
  *
  * ONE hook for both surfaces, because the rules are disclosure and safety
  * rules rather than layout, and a second spelling of them is how one view
@@ -20,6 +20,10 @@
  *                   is the system user — blocking it would hide every card
  *                   from you and is not a decision about a person), and only
  *                   while `social.person-blocks` is on, resolved on the server.
+ *
+ *   «Изтрий»        your own posts and replies only (#3853), behind the Epic 67
+ *                   undo window. Joining is not required and a ban does not
+ *                   remove it: it takes words down, it does not add any.
  *
  * ## The block is P5.2b's, unchanged
  *
@@ -40,7 +44,9 @@ import { useTranslations } from 'next-intl';
 import * as React from 'react';
 
 import { BlockPersonDialog } from '@/components/trust-safety/BlockPersonButton';
+import { useToast, useToastWithUndo } from '@/components/ui/hooks';
 import { ReportDialog } from '@/components/trust-safety/ReportDialog';
+import { apiDelete } from '@/lib/api-client';
 
 export interface SafetyPost {
     id: string;
@@ -55,20 +61,55 @@ export function useChannelPostSafety({
     myUserId,
     personBlocksEnabled,
     onBlocked,
+    onDeleted,
 }: {
     posts: readonly SafetyPost[];
     myUserId: string;
     personBlocksEnabled: boolean;
     onBlocked: () => void;
+    /** One of the reader's own posts is gone from the server: refetch. */
+    onDeleted: () => void;
 }) {
     const tReport = useTranslations('trustSafety.report');
     const tChat = useTranslations('chat');
+    const t = useTranslations('channels');
+    const toast = useToast();
+    const triggerUndoToast = useToastWithUndo();
     const [reportingId, setReportingId] = React.useState<string | null>(null);
     const [blockingId, setBlockingId] = React.useState<string | null>(null);
 
     // Stable identities: the timeline holds the first one it is given.
     const requestReport = React.useCallback((id: string) => setReportingId(id), []);
     const requestBlock = React.useCallback((id: string) => setBlockingId(id), []);
+
+    // Posts deleted here, shown as deleted at once. An id STAYS after the
+    // commit: an older page the caller loaded earlier is not refetched and
+    // would otherwise bring the words back on this screen.
+    const [deletedIds, setDeletedIds] = React.useState<ReadonlySet<string>>(() => new Set());
+    const isDeletedHere = React.useCallback((id: string) => deletedIds.has(id), [deletedIds]);
+
+    const removePost = React.useCallback(
+        (id: string) => {
+            const restore = () => setDeletedIds((prev) => {
+                const next = new Set(prev);
+                next.delete(id);
+                return next;
+            });
+            setDeletedIds((prev) => new Set(prev).add(id));
+            triggerUndoToast({
+                message: t('postDeleted'),
+                undoMessage: t('undo'),
+                action: () => apiDelete(`/api/social/channel-posts/${encodeURIComponent(id)}`),
+                undoAction: restore,
+                onCommit: onDeleted,
+                onError: () => {
+                    restore();
+                    toast.error(t('postDeleteFailed'));
+                },
+            });
+        },
+        [t, toast, triggerUndoToast, onDeleted],
+    );
 
     const blockTarget = blockingId
         ? posts.find((p) => p.id === blockingId && !p.deleted && p.authorUserId !== myUserId)
@@ -109,6 +150,7 @@ export function useChannelPostSafety({
     return {
         dialogs,
         isBlockable,
+        isDeletedHere,
         timelineProps: {
             onRequestReport: requestReport,
             reportLabel: tReport('triggerAria'),
@@ -116,6 +158,8 @@ export function useChannelPostSafety({
             // not a disabled one, which would advertise a feature that is dark.
             onRequestBlock: personBlocksEnabled ? requestBlock : undefined,
             blockLabel: tChat('blockSender'),
+            onRequestDelete: removePost,
+            deleteLabel: tChat('deleteMessage'),
         },
     };
 }

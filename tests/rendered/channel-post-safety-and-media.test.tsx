@@ -14,7 +14,7 @@
  * probe, which is the branch where `group-hover` never fires — the reason the
  * report and block controls carry `pointer-coarse:opacity-100`.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as React from 'react';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -48,6 +48,14 @@ jest.mock('@/lib/api-client', () => ({
     apiPut: jest.fn(),
     apiDelete: (...a: unknown[]) => apiDelete(...a),
     apiPatch: jest.fn(),
+}));
+
+const triggerUndo = jest.fn();
+const toastError = jest.fn();
+jest.mock('@/components/ui/hooks', () => ({
+    ...jest.requireActual('@/components/ui/hooks'),
+    useToastWithUndo: () => (...a: unknown[]) => triggerUndo(...a),
+    useToast: () => ({ error: (...a: unknown[]) => toastError(...a) }),
 }));
 
 const plainSwr = jest.fn();
@@ -132,6 +140,8 @@ beforeEach(() => {
     apiGet.mockReset();
     apiPost.mockReset();
     apiDelete.mockReset();
+    triggerUndo.mockReset();
+    toastError.mockReset();
     // The display-name prompt above the composer probes this; a profile WITH
     // a name keeps it out of the DOM.
     apiGet.mockResolvedValue({ displayName: 'Иван Петров', published: true });
@@ -225,6 +235,53 @@ describe('report and block on channel posts', () => {
         fireEvent.click(screen.getByRole('button', { name: 'trustSafety.blockPerson.confirm' }));
         expect(await screen.findByRole('alert')).toHaveTextContent('trustSafety.blockPerson.failed');
         expect(mutate).not.toHaveBeenCalled();
+    });
+});
+
+describe('«Изтрий» on your own posts (#3853)', () => {
+    const DELETE = 'chat.deleteMessage';
+    const undo = () => triggerUndo.mock.calls[0][0];
+
+    for (const viewport of ['mobile', 'desktop'] as const) {
+        it(`${viewport}: offered on my post only — not on another person's, not on a deleted one`, () => {
+            setViewport(viewport);
+            mountFeed([
+                post({ id: 'mine', authorUserId: 'u-me', body: 'моя' }),
+                post({ id: 'theirs', body: 'чужда' }),
+                post({ id: 'gone', authorUserId: 'u-me', deleted: true, body: '', author: null }),
+            ]);
+            const button = within(rowOf('моя')).getByRole('button', { name: DELETE });
+            // Touch has no hover, so the control must be visible there.
+            expect(button.className).toContain('pointer-coarse:opacity-100');
+            expect(screen.getAllByRole('button', { name: DELETE })).toHaveLength(1);
+        });
+    }
+
+    it('hides the words at once, sends nothing until the undo window passes, then refetches', async () => {
+        const { mutate } = mountFeed([post({ id: 'mine', authorUserId: 'u-me', body: 'моя' })]);
+        fireEvent.click(screen.getByRole('button', { name: DELETE }));
+        expect(screen.queryByText('моя')).toBeNull();
+        expect(screen.getByText('chat.messageDeleted')).toBeInTheDocument();
+        expect(apiDelete).not.toHaveBeenCalled();
+
+        await undo().action();
+        expect(apiDelete).toHaveBeenCalledWith('/api/social/channel-posts/mine');
+        undo().onCommit();
+        expect(mutate).toHaveBeenCalled();
+    });
+
+    it('«Отмени» and a failed delete both bring the post back; only the failure says so', () => {
+        mountFeed([post({ id: 'mine', authorUserId: 'u-me', body: 'моя' })]);
+        fireEvent.click(screen.getByRole('button', { name: DELETE }));
+        act(() => undo().undoAction());
+        expect(screen.getByText('моя')).toBeInTheDocument();
+        expect(toastError).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: DELETE }));
+        expect(screen.queryByText('моя')).toBeNull();
+        act(() => triggerUndo.mock.calls[1][0].onError(new Error('boom')));
+        expect(screen.getByText('моя')).toBeInTheDocument();
+        expect(toastError).toHaveBeenCalledWith('channels.postDeleteFailed');
     });
 });
 
@@ -324,6 +381,7 @@ describe('the permalink and thread view', () => {
             expect(within(rowOf('въпрос')).getByRole('button', { name: REPORT })).toBeInTheDocument();
             expect(within(rowOf('отговор')).getByRole('button', { name: BLOCK })).toBeInTheDocument();
             expect(within(rowOf('моят отговор')).queryByRole('button', { name: REPORT })).toBeNull();
+            expect(within(rowOf('моят отговор')).getByRole('button', { name: 'chat.deleteMessage' })).toBeInTheDocument();
             expect(screen.getByRole('img', { name: 'chat.photoAttachment' }).getAttribute('src'))
                 .toBe('/api/social/channel-posts/r1/attachment');
         });

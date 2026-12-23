@@ -88,6 +88,7 @@ import { translateFor } from '@/lib/i18n/server-messages';
 import { blockedAmong, blockedByMe } from '@/app-layer/usecases/person-blocks';
 import { logger } from '@/lib/observability/logger';
 import { sanitizePlainText } from '@/lib/security/sanitize';
+import { getStorageProvider } from '@/lib/storage';
 import {
     composeListingCardBody,
     unavailableListingCardBody,
@@ -2329,6 +2330,77 @@ export async function setQuestionResolved(
         });
         return { resolvedAt: updated.resolvedAt };
     });
+}
+
+/**
+ * Delete your own post or reply — SOFT, and for good (#3853).
+ *
+ * `deletedAt` is the author's own retraction, one of the three removal columns.
+ * The words are overwritten and the attachment columns cleared in the SAME
+ * statement, so a deleted post holds nothing and `readChannelAttachment` has no
+ * key left to serve. The row stays: replies still have their parent, and a
+ * notice still resolves its author.
+ *
+ * What a moderator already holds is untouched. `ReportSnapshot` is a separate
+ * copy taken when the notice was filed, so deleting a reported post does not
+ * erase the evidence — of its TEXT. A photograph or recording was never copied
+ * into a snapshot (only its type, size and sha256 are), so its bytes go here.
+ *
+ * Deliberately NOT refused for a banned member, an archived channel or a post
+ * already hidden by moderation: taking your own words down is not speaking in
+ * the channel. `deletedAt` also wins over a later restore, which clears
+ * `removedByModerationAt` only.
+ *
+ * Deleting twice is a success, because the caller's wish already holds.
+ */
+export async function deleteOwnChannelPost(ctx: UserContext, postId: string): Promise<void> {
+    const attachmentKey = await runInUserContext(ctx, async (tx) => {
+        const post = await tx.channelPost.findUnique({
+            where: { id: postId },
+            select: { authorUserId: true, deletedAt: true, attachmentKey: true },
+        });
+        if (!post) {
+            throw codedNotFound('CHANNEL_POST_NOT_FOUND', 'That post does not exist.');
+        }
+        if (post.authorUserId !== ctx.userId) {
+            // 403 and not the not-found: a channel is public, so the caller is
+            // looking at the post. `setQuestionResolved` answers the same way.
+            throw codedForbidden(
+                'CHANNEL_NOT_THE_AUTHOR',
+                'Only the person who wrote a post can delete it.',
+            );
+        }
+        if (post.deletedAt) return null;
+
+        await tx.channelPost.updateMany({
+            where: { id: postId, authorUserId: ctx.userId, deletedAt: null },
+            data: {
+                deletedAt: new Date(),
+                body: '',
+                attachmentKey: null,
+                attachmentMime: null,
+                attachmentBytes: null,
+                attachmentSha256: null,
+                attachmentDurationMs: null,
+            },
+        });
+        return post.attachmentKey;
+    });
+
+    // The stored object goes AFTER the commit and best-effort, as a deleted
+    // direct message's does: the row no longer names a key, so the bytes have
+    // already stopped being servable. A failure here leaves unreachable
+    // garbage; throwing would report a deletion that DID happen as failed.
+    if (attachmentKey) {
+        try {
+            await getStorageProvider().delete(attachmentKey);
+        } catch (err) {
+            logger.warn('channel.attachment_object_delete_failed', {
+                component: 'channels',
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+    }
 }
 
 /**

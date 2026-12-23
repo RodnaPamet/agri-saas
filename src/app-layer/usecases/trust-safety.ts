@@ -160,6 +160,7 @@ async function captureSnapshot(
                         body: true,
                         authorUserId: true,
                         kind: true,
+                        deletedAt: true,
                         channel: { select: { key: true, nameBg: true } },
                         attachmentMime: true,
                         attachmentBytes: true,
@@ -167,6 +168,13 @@ async function captureSnapshot(
                         attachmentDurationMs: true,
                     },
                 });
+                if (row?.deletedAt) {
+                    // Retracted by its author (#3853): the words are already
+                    // overwritten, so a copy would be an empty body that reads
+                    // as captured.
+                    captureError = 'SUBJECT_DELETED';
+                    break;
+                }
                 // The attachment is RECORDED, the DIRECT_MESSAGE arm's rule
                 // carried one step further. A photo-only or voice-only post has
                 // an empty body, so without this line the moderator received

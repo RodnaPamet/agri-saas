@@ -5285,6 +5285,13 @@ its parent — and that collapse is the only place they look alike. Do not merge
 the columns: a statement of reasons would then claim a moderator looked when
 none did.
 
+**The author's own delete is `DELETE /api/social/channel-posts/{postId}`
+(#3853)** — `deletedAt` had readers and no writer until then. It overwrites the
+body, clears the attachment columns in the same statement and deletes the bytes
+after commit. A copy already in `ReportSnapshot` is kept, but that copy is TEXT:
+a reported photograph is destroyed with its post (#3758, part 2). Banned
+members, archived channels and already-hidden posts are allowed on purpose.
+
 `Channel.archivedAt` is a FOURTH state and not a fourth removal: it drops the
 channel from the directory and refuses joins, posts and replies, while
 everything already written stays readable. Retiring a channel is not a

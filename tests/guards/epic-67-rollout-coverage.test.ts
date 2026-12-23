@@ -95,6 +95,14 @@ const SITE_CONTRACTS: ReadonlyArray<SiteContract> = [
         name: 'Public-profile logo removal (profile editor)',
         handlers: ['remove'],
     },
+    {
+        // #3853 — an author's own channel post or reply, on the feed and the
+        // permalink page alike. The words are overwritten and the photograph
+        // destroyed, with no restore, so the window is the whole recovery.
+        file: 'src/app/t/[tenantSlug]/(app)/channels/channel-post-safety.tsx',
+        name: 'Own channel post delete (feed and permalink)',
+        handlers: ['removePost'],
+    },
 ];
 
 function loadFile(file: string): string {
