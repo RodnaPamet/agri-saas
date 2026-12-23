@@ -1357,7 +1357,8 @@ NextAuth v4.24.15 (stable) is configured in `src/auth.ts`. Providers: Google OAu
 provider's answer alone never attaches anything.** `usecases/sign-in-methods.ts`
 joins two proofs in a `SignInLinkAttempt`: a session opened within 15 minutes
 (`RECENT_SIGN_IN_REQUIRED`, read from `UserSession.createdAt`, which a refresh
-does not move) and the provider's answer, which yields a one-time code only that
+does not move; adding or removing a passkey asks the same) and the provider's
+answer, which yields a one-time code only that
 session can spend. It returns to NextAuth's own callback address, and
 `[...nextauth]/route.ts` tells ours apart by the state's prefix. An identity on
 another account moves only if that account is EMPTY (`empty-account.ts`, derived

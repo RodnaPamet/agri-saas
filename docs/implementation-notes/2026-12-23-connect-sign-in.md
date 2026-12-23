@@ -62,6 +62,13 @@ all    POST connect/complete {code, move?}
   sanction.
 - **A refusal does not spend the code**, because it throws inside the
   transaction that spends it. That is what lets «move it?» reuse the code.
+- **Passkey changes ask for a recent sign-in**, like the other sign-in methods.
+  Saving one is allowed for the life of its challenge on top, because the device
+  has already made it. Released iPhone builds show their usual «Passkey не беше
+  добавен» for this refusal, without the reason.
+- **A pending invitation to the other account's address refuses the move**, with
+  its own code. Accepting it for the surviving account was the alternative, but
+  the inviter chose an address, and only they can say the other one is as good.
 - **`removePasskey` now refuses the last way in** as well, under the same lock.
 - **Microsoft does not count as a way in**, since its button is hidden. It can
   still be removed.

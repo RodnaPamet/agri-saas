@@ -72,3 +72,19 @@ export async function isAccountEmpty(tx: PrismaTx, userId: string): Promise<bool
     const [row] = await tx.$queryRaw<Array<{ has: boolean }>>`SELECT (${Prisma.join(probes, ' OR ')}) AS "has"`;
     return row?.has === false;
 }
+
+/**
+ * Is a farm or an organization waiting for this account's address? Asked apart
+ * from `isAccountEmpty`: an invitation names an address, not a person.
+ */
+export async function hasPendingInvitation(tx: PrismaTx, userId: string): Promise<boolean> {
+    const user = await tx.user.findUnique({ where: { id: userId }, select: { email: true } });
+    if (!user?.email) return false;
+    const pending = (table: 'TenantInvite' | 'OrgInvite') => Prisma.sql`EXISTS (
+        SELECT 1 FROM ${Prisma.raw(`"${table}"`)}
+        WHERE lower("email") = lower(${user.email})
+          AND "acceptedAt" IS NULL AND "revokedAt" IS NULL AND "expiresAt" > ${new Date()})`;
+    const [row] = await tx.$queryRaw<Array<{ waiting: boolean }>>`
+        SELECT (${pending('TenantInvite')} OR ${pending('OrgInvite')}) AS "waiting"`;
+    return row?.waiting !== false;
+}

@@ -1898,7 +1898,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'sign-in counts as two (owner ruling 2026-12-10).'
             + '\n\nRefusal codes: `MFA_REQUIRED` (403) — one of the caller\'s farms still wants its '
             + 'second factor from this session; `SSO_SESSION_NOT_ALLOWED` (403) — the session was opened '
-            + 'through a farm\'s own single sign-on, sign in with your own method first; `PASSKEY_LIMIT` (400) — the account holds 20 already; '
+            + 'through a farm\'s own single sign-on, sign in with your own method first; '
+            + '`RECENT_SIGN_IN_REQUIRED` (403) — the session was opened more than 15 minutes ago: sign in again (a token refresh does not count) and start over; `PASSKEY_LIMIT` (400) — the account holds 20 already; '
             + '`PASSKEYS_UNAVAILABLE` (400) — the server has no base URL to name its relying party; '
             + '`USER_NOT_FOUND` (404) — the session\'s account no longer exists.',
         tags: ['Account'],
@@ -1941,8 +1942,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + '\n\nRefusal codes (400): `PASSKEY_RESPONSE_INVALID` — the body is not a WebAuthn '
             + 'response; `PASSKEY_CHALLENGE_INVALID` — the challenge is unknown, spent, expired or '
             + 'not this person\'s; `PASSKEY_NOT_VERIFIED` — the response failed verification; '
-            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account. `MFA_REQUIRED` and '
-            + '`SSO_SESSION_NOT_ALLOWED` (403) as on '
+            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account. `MFA_REQUIRED`, '
+            + '`SSO_SESSION_NOT_ALLOWED` and `RECENT_SIGN_IN_REQUIRED` (403) as on '
             + '`POST /api/account/passkeys/options`.',
         tags: ['Account'],
         body: FinishPasskeyRegistrationSchema,
@@ -1962,7 +1963,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             'Removes one of the caller\'s passkeys (#3478); that device can no longer sign in with '
             + 'it. Sessions it already opened are untouched — «Моите устройства» signs a device out.'
             + '\n\nRefusal code: `PASSKEY_NOT_FOUND` (404) — no such passkey, or not the caller\'s; '
-            + 'the two answer alike. `LAST_SIGN_IN_METHOD` (409) — it is the only way to sign in (#3741).',
+            + 'the two answer alike. `LAST_SIGN_IN_METHOD` (409) — it is the only way to sign in (#3741). '
+            + '`RECENT_SIGN_IN_REQUIRED` (403) — the session was opened more than 15 minutes ago: sign in again (a token refresh does not count) and start over.',
         tags: ['Account'],
         extraResponses: codedErrorResponses({
             409: '`LAST_SIGN_IN_METHOD` — add another way to sign in first.',
@@ -2101,7 +2103,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         body: CompleteSignInConnectSchema,
         extraResponses: codedErrorResponses({
             409:
-                '`IDENTITY_ON_EMPTY_ACCOUNT` — ask, then retry with `move: true`; `IDENTITY_ON_ACTIVE_ACCOUNT` — '
+                '`IDENTITY_ON_EMPTY_ACCOUNT` — ask, then retry with `move: true`; `IDENTITY_HAS_INVITATION` — a farm or '
+                + 'organization is waiting for that account\'s address, refuse and explain; `IDENTITY_ON_ACTIVE_ACCOUNT` — '
                 + 'refuse and explain; `PROVIDER_ALREADY_CONNECTED`; `CONNECT_CONFLICT` — start again.',
         }),
         success: {

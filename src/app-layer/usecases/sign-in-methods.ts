@@ -20,7 +20,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { requestAccountDeletionOnTx } from '@/app-layer/usecases/account-erasure';
-import { isAccountEmpty } from '@/app-layer/usecases/empty-account';
+import { hasPendingInvitation, isAccountEmpty } from '@/app-layer/usecases/empty-account';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
 import { appleSignInConfigured, verifyAppleIdentityToken } from '@/lib/auth/apple';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
@@ -66,22 +66,25 @@ function sameHash(a: string, b: string): boolean {
 
 // ─── Proof of the session ──────────────────────────────────────────────────
 
-async function signedInRecently(actor: Actor): Promise<boolean> {
+async function signedInRecently(actor: Actor, withinMs = RECENT_SIGN_IN_MS): Promise<boolean> {
     if (!actor.userSessionId) return false;
     const row = await prisma.userSession.findFirst({
         where: { sessionId: actor.userSessionId, userId: actor.userId, revokedAt: null },
         select: { createdAt: true },
     });
-    return row !== null && Date.now() - row.createdAt.getTime() <= RECENT_SIGN_IN_MS;
+    return row !== null && Date.now() - row.createdAt.getTime() <= withinMs;
 }
 
 /**
  * The step-up. A session row is written at a sign-in and kept through every
  * refresh, so its age is the time since the person last proved who they are.
  * A session with no row cannot show it and is refused.
+ *
+ * Every change to how a person signs in asks it, passkeys included.
+ * `finishingWithinMs` is the time allowed to finish a step that passed it.
  */
-async function assertRecentSignIn(actor: Actor): Promise<string> {
-    if (!(await signedInRecently(actor))) {
+export async function assertRecentSignIn(actor: Actor, finishingWithinMs = 0): Promise<string> {
+    if (!(await signedInRecently(actor, RECENT_SIGN_IN_MS + finishingWithinMs))) {
         throw codedForbidden('RECENT_SIGN_IN_REQUIRED', 'Sign in again to change how you sign in.');
     }
     return actor.userSessionId as string;
@@ -458,6 +461,11 @@ async function assertMovable(tx: PrismaTx, otherUserId: string, move: boolean): 
     }
     if (!(await isAccountEmpty(tx, otherUserId))) {
         throw codedConflict('IDENTITY_ON_ACTIVE_ACCOUNT', 'This sign-in belongs to another account that is in use.');
+    }
+    // Whoever sent it is still waiting for that address, and closing the account
+    // would leave the invitation with nobody to accept it.
+    if (await hasPendingInvitation(tx, otherUserId)) {
+        throw codedConflict('IDENTITY_HAS_INVITATION', 'An invitation is waiting for that account’s address.');
     }
     if (!move) {
         throw codedConflict('IDENTITY_ON_EMPTY_ACCOUNT', 'This sign-in belongs to another, empty account. Move it here?');

@@ -7916,6 +7916,7 @@
         "PROVIDER_ALREADY_CONNECTED": "Your account already has this way to sign in. Remove it first.",
         "CONNECT_CONFLICT": "Something changed while you were connecting. Start again.",
         "IDENTITY_NOT_MOVABLE": "This sign-in belongs to an account that cannot be changed. Contact support.",
+        "IDENTITY_HAS_INVITATION": "An invitation from a farm or an organization is waiting for that account’s address. Ask the person who sent it to withdraw it and invite this account’s email instead. Then try again.",
         "IDENTITY_ON_ACTIVE_ACCOUNT": "This sign-in already opens another account that has data in it, and we cannot combine them. If that is your real account, sign in to it and connect your other sign-in from there.",
         "IDENTITY_ON_EMPTY_ACCOUNT": "This sign-in opens another, empty account. Confirm that you want to move it here.",
         "LAST_SIGN_IN_METHOD": "This is your only way to sign in. Add another one first.",

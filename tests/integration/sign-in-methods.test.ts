@@ -423,6 +423,48 @@ describeFn('sign-in methods (#3741)', () => {
             });
         }
 
+        it.each(['tenantInvite', 'orgInvite'] as const)(
+            'refuses while an invitation waits for the other address (%s), and not once it is over',
+            async (kind) => {
+                const me = await person();
+                const stray = await person();
+                const sub = randomUUID();
+                await link(stray.userId, 'apple', sub);
+                const slug = `t-3741-${randomUUID()}`;
+                const base = {
+                    // As typed by the inviter: the case differs from the account's.
+                    email: `${stray.userId}@example.test`.toUpperCase(),
+                    token: randomUUID(), invitedById: me.userId, expiresAt: new Date(Date.now() + 86_400_000),
+                };
+                const over = { expired: { expiresAt: new Date(0) }, withdrawn: { revokedAt: new Date() } };
+                let end: (data: object) => Promise<unknown>;
+                let clean: () => Promise<unknown>;
+                if (kind === 'tenantInvite') {
+                    const farm = await prisma.tenant.create({ data: { name: slug, slug } });
+                    const row = await prisma.tenantInvite.create({ data: { ...base, tenantId: farm.id } });
+                    end = (data) => prisma.tenantInvite.update({ where: { id: row.id }, data });
+                    clean = () => prisma.tenantInvite.delete({ where: { id: row.id } });
+                } else {
+                    const org = await prisma.organization.create({ data: { name: slug, slug } });
+                    const row = await prisma.orgInvite.create({ data: { ...base, organizationId: org.id } });
+                    end = (data) => prisma.orgInvite.update({ where: { id: row.id }, data });
+                    clean = () => prisma.organization.delete({ where: { id: org.id } });
+                }
+
+                const code = await appleCode(me, sub);
+                for (const move of [false, true]) {
+                    await expect(completeConnect(me, { code, move })).rejects.toEqual(refusal('IDENTITY_HAS_INVITATION'));
+                }
+                expect(await ownerOf('apple', sub)).toBe(stray.userId);
+
+                await end(over.expired);
+                await expect(completeConnect(me, { code, move: false })).rejects.toEqual(refusal('IDENTITY_ON_EMPTY_ACCOUNT'));
+                await end({ ...over.withdrawn, expiresAt: base.expiresAt });
+                await expect(completeConnect(me, { code, move: true })).resolves.toMatchObject({ outcome: 'moved' });
+                await clean();
+            },
+        );
+
         it.each([
             ['suspended', { suspendedAt: new Date() }],
             ['closed by moderation', { deletionRequestedAt: new Date(), deletionRequestedBy: 'MODERATION' }],
