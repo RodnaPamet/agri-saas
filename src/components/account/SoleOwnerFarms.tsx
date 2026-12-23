@@ -34,6 +34,7 @@ import { Button } from '@/components/ui/button';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { FormField } from '@/components/ui/form-field';
+import { codePageHref, currentPagePath, secondFactorOwedBy } from '@/components/account/SecondFactorOwed';
 
 interface Candidate {
     userId: string;
@@ -59,6 +60,8 @@ export type FarmsState =
     | { status: 'failed' }
     /** The check answered 401: this session is over. */
     | { status: 'signedOut' }
+    /** A farm's code is owed first (`MFA_REQUIRED`); the farm when the refusal named one. */
+    | { status: 'secondFactor'; farm: string | null }
     /** The person chose to go on after a failed check. */
     | { status: 'skipped' };
 
@@ -76,6 +79,10 @@ export async function fetchSoleOwnerFarms(): Promise<FarmsState> {
     try {
         const res = await fetch('/api/account/deletion/farms', { cache: 'no-store' });
         if (res.status === 401) return { status: 'signedOut' };
+        if (res.status === 403) {
+            const owedBy = await secondFactorOwedBy(res);
+            if (owedBy !== undefined) return { status: 'secondFactor', farm: owedBy };
+        }
         if (!res.ok) return { status: 'failed' };
         const data = (await res.json()) as { farms: FarmLeftWithoutOwner[] };
         return { status: 'ready', farms: data.farms };
@@ -92,15 +99,6 @@ async function errorCodeOf(res: Response): Promise<string | null> {
     } catch {
         return null;
     }
-}
-
-/**
- * The farm's code page, coming back to the deletion section afterwards. `next`
- * goes through `sanitizeRedirectPath` on that page, and a same-site path with a
- * fragment survives it.
- */
-function codePageHref(tenantSlug: string): string {
-    return `/t/${encodeURIComponent(tenantSlug)}/auth/mfa?next=${encodeURIComponent('/account/security#delete-account')}`;
 }
 
 /** How a candidate is named: by name, or with the email when the name is missing or shared. */
@@ -345,7 +343,7 @@ function FarmRow({
                         // MFA_REQUIRED. Skipping stays possible below.
                         <p className="text-xs text-content-muted">
                             {t('needsSecondFactor', { farm: farm.farmName })}{' '}
-                            <Link href={codePageHref(farm.tenantSlug)} className="text-content-link underline">
+                            <Link href={codePageHref(farm.tenantSlug, currentPagePath('#delete-account'))} className="text-content-link underline">
                                 {t('enterCode')}
                             </Link>
                         </p>

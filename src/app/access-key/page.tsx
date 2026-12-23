@@ -6,6 +6,7 @@ import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 import { sanitizeRedirectPath } from '@/lib/auth/guard';
 import { Heading } from '@/components/ui/typography';
 import { Card } from '@/components/ui/card';
+import { HeldAccountExits } from '@/app/account/security/HeldAccountExits';
 import { AccessKeyForm } from './AccessKeyForm';
 
 /**
@@ -47,6 +48,7 @@ export default async function AccessKeyPage({ searchParams }: PageProps) {
             <Card className="p-6 space-y-default">
                 <AccessKeyForm next={safeNext === '/' ? '/tenants' : safeNext} />
             </Card>
+            <HeldAccountExits userId={session.user.id} />
         </main>
     );
 }

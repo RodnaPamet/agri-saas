@@ -4,9 +4,11 @@ import { getTranslations } from 'next-intl/server';
 
 import { auth } from '@/auth';
 import { TERMS_VERSION } from '@/lib/legal/terms';
+import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 import { sanitizeRedirectPath } from '@/lib/auth/guard';
 import { Heading } from '@/components/ui/typography';
 import { Card } from '@/components/ui/card';
+import { HeldAccountExits } from '@/app/account/security/HeldAccountExits';
 import { AcceptTermsForm } from './AcceptTermsForm';
 
 /**
@@ -59,6 +61,8 @@ export default async function AcceptTermsPage({ searchParams }: PageProps) {
     if (!session?.user?.id) {
         redirect('/login');
     }
+    // A suspended account is told so, not asked to agree to terms it could not use.
+    await redirectIfSuspended(session.user.id);
 
     // Already accepted — do not show a consent page to somebody who has
     // consented. Reachable by a back button after accepting, and by anyone
@@ -81,6 +85,7 @@ export default async function AcceptTermsPage({ searchParams }: PageProps) {
                     next={sanitizeRedirectPath(next)}
                 />
             </Card>
+            <HeldAccountExits userId={session.user.id} />
         </main>
     );
 }

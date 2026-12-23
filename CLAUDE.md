@@ -1322,7 +1322,10 @@ person, tenant access needs an explicit grant.
   pending, and its flag lookup fails OPEN — the population is accounts already
   consented and let in. `isAgeConfirmationAllowedPath` is DERIVED from the
   terms allowlist plus `/confirm-age` and `/access-key`, so sign-out, deletion
-  cancel/export, the policy pages and `/api/auth/*` stay reachable. The Terms
+  cancel/export, the policy pages and `/api/auth/*` stay reachable. All three
+  hold pages mount `HeldAccountExits` — the account page's own export and
+  deletion sections — and the allowlists carry `/api/account/deletion/farms`
+  and `/deletion/handover` with them, so a held person can leave from the web. The Terms
   clause carries its own «awaiting legal review» notice (OD10), and
   `TERMS_VERSION` moved to `2026-12-21-draft`.
 

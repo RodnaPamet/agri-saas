@@ -483,7 +483,10 @@ export function registerIdentityAdminPaths(registry: OpenAPIRegistry): void {
                 'Either `{ "error": "No tenant context" }` — the farm slug resolves to '
                 + 'no tenant this user belongs to — or `{ "error": "Invalid request" }` '
                 + 'for a malformed body. Both are the raw shape with no `code`, and the '
-                + 'two causes are not distinguishable by a client.',
+                + 'two causes are not distinguishable by a client. A third 400 IS coded: '
+                + '`MFA_NOT_CONFIGURED` in `error.code` (the standard envelope) when the caller '
+                + 'has no verified authenticator for this farm — set one up first; no code can '
+                + 'succeed until then.',
             401:
                 'No session, body `{ "error": "Not authenticated" }`; or a session that '
                 + 'cannot record a factor, body `{ "success": false, "error": '

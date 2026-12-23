@@ -77,6 +77,8 @@ beforeEach(() => {
     signOut.mockReset();
     signOut.mockResolvedValue(undefined);
     global.fetch = fetchMock as unknown as typeof fetch;
+    // Where a code page's `next` comes back to: the page the section is on.
+    window.history.replaceState({}, '', '/account/security');
 });
 afterEach(restoreViewport);
 
@@ -269,7 +271,9 @@ describe('DeleteAccountSection', () => {
         await user.click(screen.getByRole('button', { name: `${D}.start` }));
         expect(await screen.findByText(`${FARMS}.alone:Сам`)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: `${FARMS}.skip` })).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled();
+        // The rows report "all decided" from an effect after they mount, so
+        // wait for that state rather than for the microtask it happens to land in.
+        await waitFor(() => expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled());
     });
 
     it('shows the machine-operator note only when that is why somebody cannot be chosen', async () => {
@@ -750,6 +754,69 @@ describe('DeleteAccountSection', () => {
     });
 });
 
+describe('a farm owes its code first: MFA_REQUIRED on the account routes', () => {
+    const OWED = 'account.security.secondFactorOwed';
+    const owed = (tenantSlug?: string) => () =>
+        respond(403, {
+            error: { code: 'MFA_REQUIRED', message: 'MFA verification required', ...(tenantSlug ? { params: { tenantSlug } } : {}) },
+        });
+
+    it('the farms check on a hold page links to that farm’s code page and comes back to the same page', async () => {
+        const user = userEvent.setup();
+        window.history.replaceState({}, '', '/accept-terms?next=%2Ft%2Fkod%2Fdashboard');
+        serve([], { 'GET /api/account/deletion/farms': owed('kod') });
+        renderIdle();
+        await user.click(screen.getByRole('button', { name: `${D}.start` }));
+
+        const link = await screen.findByRole('link', { name: `${OWED}.link` });
+        expect(link).toHaveAttribute(
+            'href',
+            `/t/kod/auth/mfa?next=${encodeURIComponent('/accept-terms?next=%2Ft%2Fkod%2Fdashboard#delete-account')}`,
+        );
+        expect(link.closest('p')).toHaveTextContent(`${OWED}.body`);
+        // Not a failure to retry: retrying cannot succeed until the code is in.
+        expect(screen.queryByText(`${D}.failed.load`)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: `${D}.retry` })).not.toBeInTheDocument();
+    });
+
+    it('a request refused for a code says so, records nothing and does not sign out', async () => {
+        const user = userEvent.setup();
+        serve([], { 'POST /api/account/deletion': owed('kod') });
+        renderIdle();
+        await toConfirm(user);
+        await user.type(screen.getByRole('textbox'), WORD);
+        await user.click(screen.getByRole('button', { name: `${D}.confirmAction` }));
+
+        const link = await screen.findByRole('link', { name: `${OWED}.link` });
+        expect(link).toHaveAttribute('href', `/t/kod/auth/mfa?next=${encodeURIComponent('/account/security#delete-account')}`);
+        expect(screen.queryByText(`${D}.requestOutcome.failed`, { exact: false })).not.toBeInTheDocument();
+        expect(signOut).not.toHaveBeenCalled();
+    });
+
+    it('a cancel refused for a code says so instead of «try again»; with no farm named there is no link', async () => {
+        const user = userEvent.setup();
+        serve([IZGREV], { 'DELETE /api/account/deletion': owed() });
+        render(<DeleteAccountSection graceDays={30} initialDeletion={PENDING} />);
+        await user.click(screen.getByRole('button', { name: `${D}.cancel` }));
+
+        expect(await screen.findByText(`${OWED}.body`, { exact: false })).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: `${OWED}.link` })).not.toBeInTheDocument();
+        expect(screen.queryByText(`${D}.failed.cancel`)).not.toBeInTheDocument();
+        // Still pending: nothing was cancelled.
+        expect(screen.getByText(new RegExp(`^${D}.pendingTitle:`))).toBeInTheDocument();
+    });
+
+    it('control: another 403 is still a failure, not a code to enter', async () => {
+        const user = userEvent.setup();
+        serve([IZGREV], { 'DELETE /api/account/deletion': () => respond(403, { error: { code: 'FORBIDDEN' } }) });
+        render(<DeleteAccountSection graceDays={30} initialDeletion={PENDING} />);
+        await user.click(screen.getByRole('button', { name: `${D}.cancel` }));
+
+        expect(await screen.findByText(`${D}.failed.cancel`)).toBeInTheDocument();
+        expect(screen.queryByText(`${OWED}.body`, { exact: false })).not.toBeInTheDocument();
+    });
+});
+
 describe('CancelErasure on /suspended', () => {
     const STRICT = { tenantId: 't-strict', slug: 'strict', name: 'Строго', canPresent: true };
     const OTHER = { tenantId: 't-other', slug: 'other', name: 'Друго', canPresent: true };
@@ -809,6 +876,59 @@ describe('CancelErasure on /suspended', () => {
         await user.type(screen.getByLabelText('suspended.erasure.codeLabel'), '000000');
         await user.click(screen.getByRole('button', { name: 'suspended.erasure.codeSubmit' }));
         expect(await screen.findByText('suspended.erasure.codeWrong')).toBeInTheDocument();
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(0);
+    });
+
+    it('the code step takes focus, announces itself, submits on Enter, and moves focus to the next farm', async () => {
+        const user = userEvent.setup();
+        let owed = ['t-other'];
+        serve([], {
+            [VERIFY('strict')]: () => respond(200, { success: true }),
+            [VERIFY('other')]: () => respond(200, { success: true }),
+            'POST /api/auth/session': () => {
+                const answer = respond(200, { user: { mfaPendingTenantIds: owed } });
+                owed = [];
+                return answer;
+            },
+        });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[STRICT, OTHER]} contactEmail={null} />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        const field = screen.getByLabelText('suspended.erasure.codeLabel');
+        await waitFor(() => expect(field).toHaveFocus());
+        expect(screen.getByText('suspended.erasure.codeNeeded:Строго')).toHaveAttribute('role', 'status');
+        // Enter, not a click.
+        await user.keyboard('111111{Enter}');
+        expect(await screen.findByText('suspended.erasure.codeNeeded:Друго')).toHaveAttribute('role', 'status');
+        await waitFor(() => expect(screen.getByLabelText('suspended.erasure.codeLabel')).toHaveFocus());
+        await user.keyboard('222222{Enter}');
+        expect(await screen.findByText('suspended.erasure.cancelled')).toBeInTheDocument();
+        expect(calls('POST', '/api/t/strict/security/mfa/challenge/verify')).toHaveLength(1);
+        expect(calls('POST', '/api/t/other/security/mfa/challenge/verify')).toHaveLength(1);
+    });
+
+    it('a farm with no code set up after all names the contact rather than "wrong code"', async () => {
+        const user = userEvent.setup();
+        serve([], {
+            [VERIFY('strict')]: () => respond(400, { error: { code: 'MFA_NOT_CONFIGURED', message: 'MFA not configured.' } }),
+        });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[STRICT]} contactEmail="privacy@example.test" />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        await user.type(screen.getByLabelText('suspended.erasure.codeLabel'), '123456');
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.codeSubmit' }));
+        expect(await screen.findByText(/suspended\.erasure\.codeNotSetUp:Строго/)).toBeInTheDocument();
+        expect(screen.queryByText('suspended.erasure.codeWrong')).not.toBeInTheDocument();
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(0);
+    });
+
+    it('too many attempts says how long to wait, not to try again', async () => {
+        const user = userEvent.setup();
+        serve([], { [VERIFY('strict')]: () => respond(429, { success: false, retryAfterMs: 42_500 }) });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[STRICT]} contactEmail={null} />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        await user.type(screen.getByLabelText('suspended.erasure.codeLabel'), '123456');
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.codeSubmit' }));
+        expect(await screen.findByText('suspended.erasure.codeWait:43')).toBeInTheDocument();
+        expect(screen.queryByText('suspended.erasure.codeWrong')).not.toBeInTheDocument();
         expect(calls('DELETE', '/api/account/deletion')).toHaveLength(0);
     });
 

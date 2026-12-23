@@ -79,11 +79,6 @@ const ALLOWLIST: Readonly<Record<string, string>> = {
         'A router, not a surface: it resolves the session to pick a tenant and ' +
         'redirects into `/t/{slug}`, where the gate runs. Renders no data of its ' +
         'own, so gating it would only move the same redirect one hop earlier.',
-    'src/app/accept-terms/page.tsx':
-        'Consent capture, which an unconsented session is HELD at by the Edge. ' +
-        'Renders no farm or person data, and `POST /api/auth/accept-terms` is ' +
-        'checked since #1652 — so a suspended account can read the terms and ' +
-        'cannot record acceptance.',
     'src/app/invite/[token]/page.tsx':
         'An invite PREVIEW, which proceeds for a suspended account by the same ' +
         'owner ruling that covers the API preview halves (#1652): the ruling was ' +

@@ -321,3 +321,13 @@ describe('MFA_REQUIRED names the farm to send the code to (#3792)', () => {
         expect(body.error && 'params' in body.error).toBe(false);
     });
 });
+
+describe('MFA_REQUIRED never names a farm the caller is not in (#3792)', () => {
+    it('a typed slug that is no membership names the owing farm instead', async () => {
+        getToken.mockResolvedValue(twoFarmToken({ mfaOwingSlug: 'globex' }));
+        const res = await middleware(req('/api/t/someone-elses-farm/tasks'), NO_EVENT);
+        expect(res.status).toBe(403);
+        const body = (await res.json()) as { error?: { params?: unknown } };
+        expect(body.error?.params).toEqual({ tenantSlug: 'globex' });
+    });
+});

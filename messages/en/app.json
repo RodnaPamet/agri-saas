@@ -5976,6 +5976,11 @@
         }
     },
     "account": {
+        "held": {
+            "title": "Not going ahead?",
+            "why": "You can download your data or ask for your account to be deleted without going any further.",
+            "whyPending": "Your account is set to be deleted. You can cancel the deletion or download your data without going any further."
+        },
         "profile": {
             "deleteAccountLink": "Delete your account",
             "pageTitle": "Your profile",
@@ -6038,6 +6043,10 @@
             "deleteAllConfirm": "Delete all"
         },
         "security": {
+                "secondFactorOwed": {
+                    "body": "First enter the code from your authenticator app for your farm.",
+                    "link": "Enter the code"
+                },
                 "dataExport": {
                     "action": "Download your data",
                     "busy": "Downloading…",
@@ -7591,8 +7600,9 @@
             "codeLabel": "Code from the app",
             "codeSubmit": "Confirm the code",
             "codeWrong": "That code is not right. Please try again.",
-            "codeNotSetUp": "“{farm}” asks for a code and you have not set up an authenticator app, so the deletion cannot be cancelled from here. Write to us and we will cancel it:",
-            "codeNotSetUpNoAddress": "“{farm}” asks for a code and you have not set up an authenticator app, so the deletion cannot be cancelled from here. Contact us and we will cancel it:",
+            "codeWait": "Too many attempts. Wait {seconds} seconds, then enter a new code.",
+            "codeNotSetUp": "“{farm}” asks for a code and you have not set up an authenticator app, so the deletion cannot be cancelled from here. Write to us and we will help you cancel it:",
+            "codeNotSetUpNoAddress": "“{farm}” asks for a code and you have not set up an authenticator app, so the deletion cannot be cancelled from here. Contact us and we will help you cancel it:",
             "privacyLink": "contact details"
         },
         "title": "Your account is suspended",
@@ -8270,6 +8280,7 @@
         "MFA_CODE_MALFORMED": "A six-digit code is required.",
         "MFA_ENROLLMENT_REQUIRED": "This farm requires a second factor and this account has none set up yet. Set up an authenticator app from the web, then sign in again.",
         "MFA_ENROLLMENT_NOT_FOUND": "There is no two-factor enrolment to remove.",
+        "MFA_NOT_CONFIGURED": "You have not set up an authenticator app for this farm. Set one up before entering a code.",
         "MFA_REQUIRED": "This farm requires a second factor. Confirm with a code from your authenticator app.",
         "MFA_TICKET_INVALID": "This sign-in attempt is no longer valid. Start again from the beginning.",
         "SSO_SESSION_NOT_ALLOWED": "You are signed in through the farm's single sign-on. Sign in with your own method to do this.",

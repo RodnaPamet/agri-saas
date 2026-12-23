@@ -446,9 +446,12 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
             if (isApiRoute(pathname)) {
                 // Names the farm owed, so a client on a person route (no slug
                 // in the path) knows where to send the code (#3792): the
-                // path's own farm, else the first owing farm. The caller's own
-                // farm, and absent when unknown.
-                const owed = tIndex >= 0 ? segments[tIndex + 1] ?? null : owingSlug;
+                // path's farm when it is one of the caller's own (a listed
+                // membership, or the owing farm a capped claim names), else the
+                // first owing farm. Never a slug the caller merely typed: the
+                // spec promises the caller's own farm. Absent when unknown.
+                const ownPathSlug = pathSlug && (pathTenantId || pathSlug === token.mfaOwingSlug) ? pathSlug : null;
+                const owed = ownPathSlug ?? owingSlug;
                 return forbiddenJson(
                     'MFA_REQUIRED',
                     'MFA verification required',
