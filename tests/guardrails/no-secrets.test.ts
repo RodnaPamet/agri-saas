@@ -127,10 +127,6 @@ const REPO_BASELINE: readonly KnownHit[] = [
     // scanner no longer flags them and the baseline entries became
     // stale. The carve-out comments are the durable record of why
     // those test fixtures are safe.
-    // backfill-token-encryption.test.ts entry removed: same
-    // reason as integration-regression above — inline carve-out
-    // comment added during the quality-roadmap sweep, baseline
-    // entry now stale.
     { file: 'tests/unit/password-check.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'Password-check test fixtures.' },
     { file: 'tests/unit/totp-crypto.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'TOTP crypto test fixtures.' },
 ];

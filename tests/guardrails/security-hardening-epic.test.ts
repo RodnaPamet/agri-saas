@@ -107,20 +107,14 @@ describe('OAuth Token Encryption', () => {
         expect(piiMiddleware).toContain('updateMany');
     });
 
-    test('backfill script exists', () => {
-        expect(fs.existsSync(path.join(ROOT, 'scripts/backfill-token-encryption.ts'))).toBe(true);
-    });
-
-    test('backfill script supports dry-run', () => {
-        const script = read('scripts/backfill-token-encryption.ts');
-        expect(script).toContain('--execute');
-        expect(script).toContain('DRY RUN');
-    });
-
-    test('backfill script supports roundtrip verification', () => {
-        const script = read('scripts/backfill-token-encryption.ts');
-        expect(script).toContain('Roundtrip verification');
-        expect(script).toContain('decryptField');
+    test('rows written before the tokens stopped being stored are cleared on deploy', () => {
+        const sql = read('prisma/migrations/20261223090000_clear_account_provider_tokens/migration.sql');
+        for (const column of [
+            'access_token', 'refresh_token', 'id_token',
+            'accessTokenEncrypted', 'refreshTokenEncrypted',
+        ]) {
+            expect(sql).toContain(`"${column}" = NULL`);
+        }
     });
 });
 
