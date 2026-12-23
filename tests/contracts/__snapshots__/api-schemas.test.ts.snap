@@ -2842,7 +2842,7 @@ exports[`API contract — per-schema snapshots schema: AppleSignInResponse 1`] =
       "properties": {
         "termsPending": {
           "type": "boolean",
-          "description": "True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until \`POST /api/auth/accept-terms\` succeeds."
+          "description": "True when this account has no acceptance of the CURRENT terms: none recorded, or one of a version no longer current (#3846). Every tenant and person route answers 403 until \`POST /api/auth/accept-terms\` succeeds."
         },
         "accessPending": {
           "type": "boolean",
@@ -21760,7 +21760,7 @@ exports[`API contract — per-schema snapshots schema: NativeMfaResponse 1`] = `
       "properties": {
         "termsPending": {
           "type": "boolean",
-          "description": "True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until \`POST /api/auth/accept-terms\` succeeds."
+          "description": "True when this account has no acceptance of the CURRENT terms: none recorded, or one of a version no longer current (#3846). Every tenant and person route answers 403 until \`POST /api/auth/accept-terms\` succeeds."
         },
         "accessPending": {
           "type": "boolean",
