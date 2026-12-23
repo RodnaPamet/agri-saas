@@ -57,24 +57,50 @@ it('never throws: no platform tenant configured, or the staff read failing', asy
     expect(send).not.toHaveBeenCalled();
 });
 
-it('moderation_backlog: resolved copy in both languages, asking for a moderator and NOT to re-open', async () => {
-    staff.mockResolvedValue({ slug: 'p', staff: [person('bg@x.test', 'bg'), person('en@x.test', 'en')] });
-    const res = await notifyLaunchRollback({
-        kind: 'moderation_backlog',
-        reason: 'moderationQueue',
-        mode: 'launch',
-        evidence: { oldestNoticeAgeMinutes: 1500 },
+describe('moderation_backlog: a request to a person, in plain words', () => {
+    const mails = async (mode: 'launch' | 'rehearsal', evidence: Record<string, unknown>) => {
+        staff.mockResolvedValue({ slug: 'platforma', staff: [person('bg@x.test', 'bg'), person('en@x.test', 'en')] });
+        const res = await notifyLaunchRollback({ kind: 'moderation_backlog', reason: 'moderationQueue', mode, evidence });
+        expect(res.sent).toBe(2);
+        return send.mock.calls.map((c) => c[0] as { subject: string; text: string });
+    };
+    const evidence = { breached: ['moderationQueue'], deliveryP95Ms: null, oldestNoticeAgeMinutes: 1610, waitingNotices: 3 };
+
+    it('says how many wait, for how long and where to open them, in each language', async () => {
+        const [bg, en] = await mails('launch', evidence);
+        expect(bg.subject).toBe('Agrent: сигнал за съдържание чака повече от 26 часа');
+        expect(en.subject).toBe('Agrent: a notice has been waiting for more than 26 hours');
+        expect(bg.text).toContain('Чакащи сигнали: 3');
+        expect(bg.text).toContain('Най-дълго чакане: повече от 26 часа');
+        expect(en.text).toContain('Notices waiting: 3');
+        expect(bg.text).toContain('Регистрацията остава отворена.');
+        for (const m of [bg, en]) {
+            expect(m.text).toMatch(/https?:\/\/\S+\/t\/platforma\/admin\/moderation(\s|$)/);
+            expect(m.subject + m.text).not.toMatch(/launchRollbackAlert\.|[{}]/);
+        }
     });
-    expect(res.sent).toBe(2);
-    const [bg, en] = send.mock.calls.map((c) => c[0]);
-    for (const m of [bg, en]) {
-        expect(m.subject).not.toMatch(/launchRollbackAlert\./);
-        expect(m.text).not.toMatch(/launchRollbackAlert\./);
-        expect(m.text).toContain('moderationQueue');
-        expect(m.text).toContain('oldestNoticeAgeMinutes: 1500');
-        // The launch is still open, so the re-open instruction would be wrong.
-        expect(m.text).not.toContain('POST /api/admin/launch');
-    }
-    expect(bg.subject).toMatch(/[А-Яа-я]/);
-    expect(en.subject).not.toMatch(/[А-Яа-я]/);
+
+    it('carries no internal names, no empty figures and no instruction to re-open', async () => {
+        for (const m of await mails('launch', evidence)) {
+            expect(m.text).not.toMatch(/moderationQueue|P95|null|undefined|breached|api\/admin|DSA/);
+            expect(m.text).not.toMatch(/проба|rehearsal/i);
+        }
+    });
+
+    it('a rehearsal is named last, and still asks for the review', async () => {
+        const [bg, en] = await mails('rehearsal', evidence);
+        // Not first: read as "ignore this", it would lose a real report.
+        expect(bg.text).toMatch(/^Някой е подал сигнал/);
+        expect(bg.text).toMatch(/проба на пускането.*Сигналът може да е истински, затова го прегледайте\.$/);
+        expect(en.text).toMatch(/rehearsal of the launch.*please review it\.$/);
+        // Registration was never opened, so the mail must not say it stays open.
+        expect(bg.text).not.toContain('остава отворена');
+        expect(en.text).not.toContain('stays open');
+    });
+
+    it('still goes out, without the count, when the reports could not be counted', async () => {
+        const [bg] = await mails('launch', { ...evidence, waitingNotices: null });
+        expect(bg.text).not.toContain('Чакащи сигнали');
+        expect(bg.text).toContain('повече от 26 часа');
+    });
 });
