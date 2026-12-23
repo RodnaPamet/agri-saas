@@ -138,6 +138,12 @@ export async function listRememberedPointsForPrompt(ctx: RequestContext): Promis
  * «Изтрий» one point. Idempotent, and a point that is not this person's is
  * reported as NOT FOUND rather than as forbidden — a 403 would confirm the id
  * exists, which is the posture P5.2b uses for the same reason.
+ *
+ * What it does not prevent: a conversation not yet read by the extraction
+ * sweep — a LATER one, or an EARLIER one still waiting — in which the person
+ * said the same thing can teach the point again. Unlike «Изтрий всичко», this
+ * does not stamp waiting conversations: that would throw away everything else
+ * they hold, to forget one sentence.
  */
 export async function forgetRememberedPoint(userId: string, id: string): Promise<void> {
     const { count } = await prisma.assistantMemoryFact.deleteMany({
@@ -157,9 +163,24 @@ export async function forgetRememberedPoint(userId: string, id: string): Promise
  * leave it behind. The count is the VISIBLE rows only, so it matches what the
  * person was looking at — «Изтрих 7» to somebody who could see four would be
  * a worse answer than the smaller number.
+ *
+ * In the same transaction, every conversation of the person's that the
+ * extraction sweep has not read yet is stamped as read: otherwise a
+ * conversation that ended before the press would bring points back although
+ * the person said nothing new. Only conversations AFTER the press can teach
+ * the assistant again. A conversation still going on is stamped too, so the
+ * rest of it is not read either: the queue never reads a conversation twice.
  */
 export async function forgetAllRememberedPoints(userId: string): Promise<number> {
     return prisma.$transaction(async (tx) => {
+        // The conversations FIRST: a sweep committing between the two steps
+        // would otherwise leave the point it just wrote behind. Once they are
+        // marked, its conditional stamp matches nothing and its points roll
+        // back (`memory-extract`).
+        await tx.assistantConversation.updateMany({
+            where: { userId, extractedAt: null },
+            data: { extractedAt: new Date() },
+        });
         const visible = await tx.assistantMemoryFact.deleteMany({
             where: { userId, deletedAt: null, supersededAt: null },
         });

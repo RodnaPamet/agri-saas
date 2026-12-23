@@ -595,7 +595,9 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
  * - `REVOKE_SESSION` — `UserSession` alone: the row is KEPT, revoked, and
  *   stripped of its IP address and user agent. Deleting it would weaken
  *   revocation, because the session check treats a MISSING row as not
- *   revoked. Nothing deletes the row yet; a session retention sweep is planned.
+ *   revoked. No job deletes it while that could matter: `personal-data-
+ *   retention` deletes an ended session only 90 days later, past every token
+ *   window, and only once `privacy.retention-sessions` is on.
  * - `END_MEMBERSHIP` — `TenantMembership` alone: done beside the loop by
  *   `eraseAccount`, because it needs the diary copy first and the last-OWNER
  *   exception (owner ruling 2026-12-22).
@@ -651,7 +653,8 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
             + 'deleting it would let a token for an already-revoked session work '
             + 'again. ssoTenantId stays: it names the farm a single-sign-on session '
             + 'was opened for, not the person, and ending the session already '
-            + 'stops it. No job deletes it yet (a session retention sweep is planned). Not exported: '
+            + 'stops it. No job deletes it while a token could still name it: personal-data-retention '
+            + 'deletes an ended session 90 days later, once privacy.retention-sessions is on. Not exported: '
             + 'it is session state, shown on «Моите устройства», and the export '
             + 'names the category.',
     },
