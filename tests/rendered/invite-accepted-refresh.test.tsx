@@ -1,5 +1,5 @@
 /** The accepted-invitation step refreshes the session first, then opens the farm. */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const getCsrfToken = jest.fn();
 jest.mock('next-auth/react', () => ({ getCsrfToken: () => getCsrfToken() }));
@@ -27,8 +27,6 @@ it('opens the farm only once the refresh has finished', async () => {
     expect(url).toBe('/api/auth/session');
     expect(init).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'application/json' } });
     expect(JSON.parse(init.body)).toEqual({ csrfToken: 'csrf', data: {} });
-    // A connection that never answers must end in the retry, not in «opening».
-    expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(navigate).not.toHaveBeenCalled();
 
     finish({ ok: true });
@@ -49,4 +47,39 @@ it.each([
     fetchMock.mockResolvedValue({ ok: true });
     fireEvent.click(screen.getByRole('button', { name: 'retry' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/t/farm/dashboard'));
+});
+
+it.each([
+    ['the first request', () => getCsrfToken.mockReturnValue(new Promise(() => {})), 0],
+    ['the refresh itself', () => fetchMock.mockReturnValue(new Promise(() => {})), 1],
+])('%s never answering ends in another try', async (_name, stall, posts) => {
+    jest.useFakeTimers();
+    try {
+        stall();
+        show();
+        await act(async () => { await jest.advanceTimersByTimeAsync(19_000); });
+        expect(screen.getByText('opening')).toBeInTheDocument();
+
+        await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+        expect(screen.getByRole('button', { name: 'retry' })).toBeInTheDocument();
+        expect(navigate).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledTimes(posts);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+it('a first request that answers after the limit starts nothing', async () => {
+    jest.useFakeTimers();
+    try {
+        let answer!: (token: string) => void;
+        getCsrfToken.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+        show();
+        await act(async () => { await jest.advanceTimersByTimeAsync(21_000); });
+        await act(async () => { answer('csrf'); });
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(navigate).not.toHaveBeenCalled();
+    } finally {
+        jest.useRealTimers();
+    }
 });

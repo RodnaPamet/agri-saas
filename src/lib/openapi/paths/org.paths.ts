@@ -590,9 +590,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             + 'The counts are the whole member and farm inventory — there is no '
             + '`GET /members`, so `counts.members` is as close as a client gets to a '
             + 'member list.\n\n'
-            + '`counts.tenants` counts EVERY linked farm including soft-deleted ones, '
-            + 'while `GET /tenants` filters those out — so the two can disagree, and the '
-            + 'list being shorter than the count is the expected state after a removal.',
+            + '`counts.tenants` is the number of farms `GET /tenants` lists for the same '
+            + 'caller.',
         tags: TAGS,
         params: OrgParams,
         success: {
@@ -1109,8 +1108,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
         description:
             'Any member may read this, whatever their role — and note that reading the '
             + 'LIST is not access to the farms on it. Oldest first, unpaginated.\n\n'
-            + 'Soft-deleted farms are excluded, which is why this can be shorter than '
-            + '`counts.tenants` on `GET /api/org/{orgSlug}`. A farm whose own access rules '
+            + 'Soft-deleted farms are excluded. `counts.tenants` on '
+            + '`GET /api/org/{orgSlug}` is the length of this list. A farm whose own access rules '
             + 'currently hold the caller out is left out too, so the list is per person.',
         tags: TAGS,
         params: OrgParams,

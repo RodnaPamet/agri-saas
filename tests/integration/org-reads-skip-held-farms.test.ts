@@ -19,6 +19,7 @@ jest.mock('@/app-layer/context', () => ({
     getOrgCtx: (...a: unknown[]) => getOrgCtx(...a),
 }));
 
+import { GET as orgGET } from '@/app/api/org/[orgSlug]/route';
 import { GET as tenantsGET } from '@/app/api/org/[orgSlug]/tenants/route';
 import { GET as exportGET } from '@/app/api/org/[orgSlug]/portfolio/export/route';
 import type { OrgContext } from '@/app-layer/types';
@@ -167,6 +168,22 @@ describeFn('organization reads and a farm that holds the reader out', () => {
     it('the totals count the same farms as the lists', async () => {
         expect((await getPortfolioSummary(ctx(ana))).tenants.total).toBe(FARMS.length - 1);
         expect((await getPortfolioSummary(ctx(boris))).tenants.total).toBe(FARMS.length);
+
+        const count = async (userId: string) => {
+            getOrgCtx.mockResolvedValue(ctx(userId));
+            const res = await orgGET(request(`/api/org/ohf-${run}`), params);
+            return ((await res.json()) as { counts: { tenants: number } }).counts.tenants;
+        };
+        expect(await count(ana)).toBe(FARMS.length - 1);
+        expect(await count(boris)).toBe(FARMS.length);
+        // A removed farm leaves the count as it leaves the list.
+        await prisma.tenant.update({ where: { id: id.joined }, data: { deletedAt: new Date() } });
+        try {
+            expect(await count(boris)).toBe((await READS['GET /tenants'](boris)).length);
+            expect(await count(boris)).toBe(FARMS.length - 1);
+        } finally {
+            await prisma.tenant.update({ where: { id: id.joined }, data: { deletedAt: null } });
+        }
 
         const trends = jest.spyOn(PortfolioRepository, 'getSnapshotTrends');
         try {

@@ -135433,7 +135433,7 @@
       "get": {
         "operationId": "getOrganization",
         "summary": "One organization, with counts and the caller's permissions",
-        "description": "Any member may read this, whatever their role. It is the only endpoint that reports the caller's six permission flags, so it is what a client calls to decide which of the operations below to offer.\n\nThe counts are the whole member and farm inventory — there is no `GET /members`, so `counts.members` is as close as a client gets to a member list.\n\n`counts.tenants` counts EVERY linked farm including soft-deleted ones, while `GET /tenants` filters those out — so the two can disagree, and the list being shorter than the count is the expected state after a removal.",
+        "description": "Any member may read this, whatever their role. It is the only endpoint that reports the caller's six permission flags, so it is what a client calls to decide which of the operations below to offer.\n\nThe counts are the whole member and farm inventory — there is no `GET /members`, so `counts.members` is as close as a client gets to a member list.\n\n`counts.tenants` is the number of farms `GET /tenants` lists for the same caller.",
         "tags": [
           "Organizations"
         ],
@@ -137393,7 +137393,7 @@
       "get": {
         "operationId": "listOrgTenants",
         "summary": "Farms under the organization",
-        "description": "Any member may read this, whatever their role — and note that reading the LIST is not access to the farms on it. Oldest first, unpaginated.\n\nSoft-deleted farms are excluded, which is why this can be shorter than `counts.tenants` on `GET /api/org/{orgSlug}`. A farm whose own access rules currently hold the caller out is left out too, so the list is per person.",
+        "description": "Any member may read this, whatever their role — and note that reading the LIST is not access to the farms on it. Oldest first, unpaginated.\n\nSoft-deleted farms are excluded. `counts.tenants` on `GET /api/org/{orgSlug}` is the length of this list. A farm whose own access rules currently hold the caller out is left out too, so the list is per person.",
         "tags": [
           "Organizations"
         ],
