@@ -61,13 +61,6 @@ export const REFUSAL_CODES = [
     'ASSISTANT_EGRESS_BLOCKED',
     /** The question failed the untrusted-input guard. */
     'ASSISTANT_INPUT_REJECTED',
-    /**
-     * An unverified farm has no AI budget (`AI_BUDGET_REQUIRES_VERIFIED_FARM`).
-     * A refusal and not a halt: the check comes before the first model call, so
-     * there is never an answer above it, and asking again changes nothing until
-     * the farm is verified.
-     */
-    'ASSISTANT_FARM_NOT_VERIFIED',
 ] as const;
 
 /** The answer above is real and INCOMPLETE. */
@@ -180,7 +173,6 @@ const ENDING_FOR_BUDGET_REFUSAL: Readonly<Record<string, HaltCode | RefusalCode>
     AI_BUDGET_EXCEEDED: 'ASSISTANT_SPEND_CEILING',
     AI_BUDGET_IN_USE: 'ASSISTANT_BUDGET_IN_USE',
     AI_DEPLOYMENT_LIMIT_REACHED: 'ASSISTANT_PAUSED',
-    AI_BUDGET_REQUIRES_VERIFIED_FARM: 'ASSISTANT_FARM_NOT_VERIFIED',
 };
 
 export function endingForBudgetRefusal(err: unknown): HaltCode | RefusalCode | undefined {
@@ -235,8 +227,6 @@ export const ENDING_FALLBACK_EN: Record<string, string> = {
     ASSISTANT_EGRESS_BLOCKED:
         'I stopped that answer because it looked like it contained a credential. Nothing was sent.',
     ASSISTANT_INPUT_REJECTED: 'I could not read that question safely. Try putting it another way.',
-    ASSISTANT_FARM_NOT_VERIFIED:
-        'I can answer once this farm is verified. Until then AI features are not available for it.',
     ASSISTANT_TOOL_BUDGET:
         'The answer above is real but incomplete — I reached the limit on how much I may look up for one question.',
     ASSISTANT_SPEND_CEILING:

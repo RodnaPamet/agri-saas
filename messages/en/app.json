@@ -8000,9 +8000,11 @@
             "MECHANISATOR": "As Machine operator, you cannot perform administrative actions in this farm. Ask an administrator of this farm to change your role."
         },
         "ADMIN_REQUIRED": "Admin access required",
-        "AI_BUDGET_EXCEEDED": "The farm’s monthly AI budget is spent. It renews at the start of next month.",
+        "AI_BUDGET_EXCEEDED": {
+            "default": "The farm’s monthly AI budget is spent. It renews at the start of next month.",
+            "unverified_farm": "The farm’s monthly AI budget is spent. It renews at the start of next month. A verified farm gets a larger monthly budget."
+        },
         "AI_BUDGET_IN_USE": "Other AI requests from this farm are still running. Try again in a moment.",
-        "AI_BUDGET_REQUIRES_VERIFIED_FARM": "This farm must be verified before it can use AI features.",
         "AI_CONSENT_REQUIRED": "Agree to AI processing first. Your request would be sent to our AI provider, {provider}.",
         "AI_EXTRA_DATA_CONSENT_REQUIRED": "First turn on “Let the assistant see the farm's data” under “Profile” → “Artificial intelligence features”. This feature sends the farm's data to our AI provider, {provider}.",
         "AI_CONSENT_NOT_GIVEN": "Consent was not given.",
@@ -8019,7 +8021,6 @@
         "ASSISTANT_BUDGET_IN_USE": "Other questions from this farm are still being answered, so I stopped here and nothing was created. Try again in a moment.",
         "ASSISTANT_CONTEXT_INVALID": "The app sent a screen reference this server does not serve. Try again from the screen you want to ask about.",
         "ASSISTANT_EGRESS_BLOCKED": "I stopped that answer because it looked like it contained a credential. Nothing was sent.",
-        "ASSISTANT_FARM_NOT_VERIFIED": "I can answer once this farm is verified. Until then AI features are not available for it.",
         "ASSISTANT_HIGH_STAKES_NEEDS_SOURCE": "That needs an exact figure from a registered product label, and I do not have one. Check the label or ask an agronomist.",
         "ASSISTANT_INPUT_REJECTED": "I could not read that question safely. Try putting it another way.",
         "ASSISTANT_NO_GROUNDING": "I could not find anything in this farm's records to answer that, so I will not guess.",
@@ -8029,7 +8030,10 @@
         "ASSISTANT_PROVIDER_UNAVAILABLE": "I could not reach the model. This farm's records were not read and nothing was created.",
         "ASSISTANT_QUESTION_INVALID": "The question was empty, too long, or not text. Try shortening it.",
         "ASSISTANT_REQUEST_REJECTED": "The model refused the request, so there is no answer and nothing was created. This is a fault on our side, not something you did — please report it.",
-        "ASSISTANT_SPEND_CEILING": "The answer above is incomplete because this farm has reached its monthly limit for Agrent.",
+        "ASSISTANT_SPEND_CEILING": {
+            "default": "The answer above is incomplete because this farm has reached its monthly limit for Agrent.",
+            "unverified_farm": "I stopped here because this farm has reached its monthly limit for Agrent, so an answer above may be incomplete. A verified farm gets a larger monthly limit."
+        },
         "ASSISTANT_TIME_BUDGET": "The answer above is incomplete — it was taking too long, so I stopped rather than leave you waiting.",
         "ASSISTANT_TOOL_BUDGET": "The answer above is real but incomplete — I reached the limit on how much I may look up for one question.",
         "ASSISTANT_TRUNCATED_RESULT": "The answer above uses part of the data — one of the lists I read was too long to use whole.",

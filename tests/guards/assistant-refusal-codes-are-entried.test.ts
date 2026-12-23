@@ -47,15 +47,32 @@ const PARTIAL_EN = /incomplete|part of the data|partial/;
 const PARTIAL_BG = /непълен|част от данните|частич/;
 
 type Dict = Record<string, unknown>;
+/**
+ * Every sentence a code can say, keyed `CODE`, or `CODE.<variant>` where the
+ * entry is a table picked by a param. Each variant is held to the same rules.
+ */
 const errorsFor = (locale: string): Record<string, string> => {
     const cat = readCatalogue(locale) as Dict;
-    const errors = cat.errors as Record<string, string> | undefined;
+    const entries = cat.errors as Record<string, string | Record<string, string>> | undefined;
+    const errors = Object.fromEntries(
+        Object.entries(entries ?? {}).flatMap(([code, said]) =>
+            typeof said === 'string'
+                ? [[code, said]]
+                : Object.entries(said).map(([variant, v]) => [`${code}.${variant}`, v]),
+        ),
+    ) as Record<string, string>;
     if (!errors || Object.keys(errors).length === 0) {
         // An empty section would make every assertion below pass for free.
         throw new Error(`no errors section in the ${locale} catalogue`);
     }
     return errors;
 };
+
+/** The keys of one code's sentences, `CODE.default` included when it is a table. */
+const keysOf = (errors: Record<string, string>, code: string): string[] =>
+    Object.keys(errors).filter((k) => k === code || k.startsWith(`${code}.`));
+const spread = (errors: Record<string, string>, codes: readonly string[]): string[] =>
+    codes.flatMap((c) => keysOf(errors, c));
 
 describe('assistant refusal and halt codes (#2578)', () => {
     it('ranges over a real population, and the two sets are disjoint', () => {
@@ -78,7 +95,9 @@ describe('assistant refusal and halt codes (#2578)', () => {
         for (const locale of locales()) {
             const errors = errorsFor(locale);
             for (const code of ASSISTANT_END_CODES) {
-                if (typeof errors[code] !== 'string' || errors[code].trim() === '') {
+                const said = keysOf(errors, code);
+                const plain = said.includes(code) || said.includes(`${code}.default`);
+                if (!plain || said.some((k) => errors[k].trim() === '')) {
                     missing.push(`${locale}:${code}`);
                 }
             }
@@ -93,7 +112,7 @@ describe('assistant refusal and halt codes (#2578)', () => {
         // Bulgarian here at all.
         const en = errorsFor('en');
         const bg = errorsFor('bg');
-        for (const code of ASSISTANT_END_CODES) {
+        for (const code of spread(en, ASSISTANT_END_CODES)) {
             expect(bg[code]).not.toBe(en[code]);
             expect(bg[code]).toMatch(/[Ѐ-ӿ]/);
             expect(en[code]).not.toMatch(/[Ѐ-ӿ]/);
@@ -107,7 +126,7 @@ describe('assistant refusal and halt codes (#2578)', () => {
         // spends again and teaches them the feature is unreliable.
         const en = errorsFor('en');
         const bg = errorsFor('bg');
-        for (const code of HALT_CODES) {
+        for (const code of spread(en, HALT_CODES)) {
             if (HALT_WITHOUT_PARTIAL_ANSWER.includes(code)) {
                 // The documented exception: a provider failure can land before
                 // the first token, so there is no answer for "incomplete" to
@@ -120,7 +139,7 @@ describe('assistant refusal and halt codes (#2578)', () => {
             expect(en[code].toLowerCase()).toMatch(PARTIAL_EN);
             expect(bg[code]).toMatch(PARTIAL_BG);
         }
-        for (const code of REFUSAL_CODES) {
+        for (const code of spread(en, REFUSAL_CODES)) {
             expect(en[code].toLowerCase()).not.toMatch(PARTIAL_EN);
             expect(bg[code]).not.toMatch(PARTIAL_BG);
         }
@@ -144,7 +163,7 @@ describe('assistant refusal and halt codes (#2578)', () => {
         // sentences deliberately take no parameters, so any brace is a bug.
         for (const locale of locales()) {
             const errors = errorsFor(locale);
-            for (const code of ASSISTANT_END_CODES) {
+            for (const code of spread(errors, ASSISTANT_END_CODES)) {
                 expect(errors[code]).not.toBe(code);
                 expect(errors[code]).not.toMatch(/[{}]/);
             }

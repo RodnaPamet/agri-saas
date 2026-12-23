@@ -267,6 +267,20 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
         expect(payload(events).type).toBe('halt');
     });
 
+    it('tells an unverified farm that a verified one gets more, and only that farm', async () => {
+        const { codedForbidden } = await import('@/lib/errors/types');
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const saidFor = async (params: Record<string, string>) => {
+            completeWithRouting.mockRejectedValue(codedForbidden('AI_BUDGET_EXCEEDED', 'spent', params));
+            const { events } = await drain(await POST(...ask({ question: 'нещо' })));
+            expect(payload(events).code).toBe('ASSISTANT_SPEND_CEILING');
+            return String(payload(events).message);
+        };
+        const verified = /Потвърдено стопанство|verified farm/;
+        expect(await saidFor({ reason: 'unverified_farm' })).toMatch(verified);
+        expect(await saidFor({})).not.toMatch(verified);
+    });
+
     /**
      * #2655 — "the model was unreachable" was asserted for every non-budget
      * failure, and during the #2654 outage both halves of that sentence were
@@ -332,7 +346,6 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
         it.each([
             ['AI_BUDGET_IN_USE', 409, 'ASSISTANT_BUDGET_IN_USE'],
             ['AI_DEPLOYMENT_LIMIT_REACHED', 503, 'ASSISTANT_PAUSED'],
-            ['AI_BUDGET_REQUIRES_VERIFIED_FARM', 403, 'ASSISTANT_FARM_NOT_VERIFIED'],
         ])('%s has an ending of its own', async (code, status, expected) => {
             // The spend-ceiling sentence says the farm used its month and the
             // unavailable one says the model was not reached; both are false

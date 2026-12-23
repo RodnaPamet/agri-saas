@@ -1530,6 +1530,16 @@ The codebase has two billing modes, decided by a single env var:
     `plan_limit_exceeded` —
     and returns a non-blocking `softWarn` at 80% of the cap. No call
     site passes `'ai_tokens'` to `assertWithinLimit`.
+    **A farm that is not verified gets a smaller allowance (OD72, owner
+    ruling 2026-12-23, replacing OD11's "no budget until verified"):**
+    `AI_UNVERIFIED_MONTHLY_TOKEN_CAP`, default 100,000, applied in
+    `farmLimit` (`ai/budget.ts`) as a `min` with the plan's limit. It binds in
+    SaaS mode and, in self-hosted mode, only when `PLATFORM_TENANT_SLUG` is
+    set, because without a platform farm nobody could verify one. The platform
+    farm is exempt. When it is spent the code is still `AI_BUDGET_EXCEEDED`,
+    with `reason: 'unverified_farm'` selecting the sentence that says a
+    verified farm gets more; the assistant's `ASSISTANT_SPEND_CEILING` halt
+    carries the same reason.
     SaaS tenants without a
     `BillingAccount` row resolve to `FREE`.
 
@@ -4481,8 +4491,8 @@ refuses the role too.
 `POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from
 ONE crop photo; `GET` answers `{ available }`. Behind `ai.photo-hint` (default
 OFF), `knowledge.view`, `PHOTO_HINT_LIMIT` (10/hour per caller) and the farm's AI
-budget — `withAiBudget`, whose gate already carries OD11, so an unverified farm gets
-`AI_BUDGET_REQUIRES_VERIFIED_FARM` before any scan or model call. Entry point: the
+budget — `withAiBudget`, whose gate already carries the smaller allowance of an
+unverified farm (OD72) and refuses before any scan or model call. Entry point: the
 journal list header. Note: `docs/implementation-notes/2026-12-20-p10-8-ai-photo-hint.md`.
 
 **Nothing is stored.** The photo is sniffed, `scanOrRefuse`d (the record-less

@@ -51,6 +51,11 @@ import { notFound } from '@/lib/errors/types';
 import { assertCanAdmin } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
 
+/** Does this deployment have a platform farm, i.e. staff consoles at all? */
+export function isPlatformTenantConfigured(): boolean {
+    return Boolean(env.PLATFORM_TENANT_SLUG?.trim());
+}
+
 /**
  * Is this slug the designated platform tenant?
  *
