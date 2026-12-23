@@ -834,7 +834,7 @@ interface DiaryCopyOutcome {
     /** Diary entries that received this person's certificates. */
     readonly entriesFilled: number;
     /**
-     * This person's DONE register lines with NO journal entry, which received
+     * This person's register lines with NO journal entry, in any status, which received
      * the certificates on the line itself (`OperationParcel.certificatesJson`).
      * Creating an entry to hold them was measured and has visible effects
      * elsewhere (a recap, a briefing count), so the line carries them instead.
@@ -866,8 +866,10 @@ interface DiaryCopyOutcome {
  *   - Entries: the line's `INPUT_APPLICATION` entries holding a snapshot
  *     object, each against its own snapshot; when the line has none, every
  *     entry (the diary then prints the membership alone).
- *   - A DONE line with NO entry has nowhere to hold the copy and prints
- *     blank afterwards: counted, never hidden.
+ *   - A line with NO entry, in any status, holds the copy on the line
+ *     itself (`OperationParcel.certificatesJson`), which the diary reads
+ *     after an entry's snapshot and before the membership. Completing the
+ *     line later with another applicator removes it (`markOperationParcel`).
  *
  * The copy is frozen: re-completing or correcting the line later keeps it
  * (`markOperationParcel` keeps an erased applicator's prior snapshot).
@@ -933,7 +935,9 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
     const isSnapshot = (v: unknown): v is Record<string, unknown> =>
         v != null && typeof v === 'object' && !Array.isArray(v);
     const withEntry = new Set(entries.map((e) => e.operationParcelId));
-    const withoutEntry = lines.filter((l) => l.status === 'DONE' && !withEntry.has(l.id));
+    // Any status: a line still pending or reopened at the erasure, completed
+    // later with this person still its applicator, prints what is saved here.
+    const withoutEntry = lines.filter((l) => !withEntry.has(l.id));
     // The diary reads a snapshot object when the line has one; an entry
     // without one is then never read, so it is left alone.
     const snapshotted = new Set(
@@ -967,8 +971,8 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
         filledByTenant.set(e.tenantId, (filledByTenant.get(e.tenantId) ?? 0) + 1);
     }
 
-    // A done line with no entry: the ДНЕВНИК printed it from the membership,
-    // which is about to be cleared. Save what it printed on the line itself,
+    // A line with no entry: the ДНЕВНИК prints it (or will, once it is done)
+    // from the membership, which is about to be cleared. Save what it printed on the line itself,
     // read by the diary after an entry's snapshot and before the membership.
     let linesFilled = 0;
     for (const l of withoutEntry) {

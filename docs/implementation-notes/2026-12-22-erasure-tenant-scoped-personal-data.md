@@ -111,12 +111,17 @@ an ordering and an exception:
   sibling entry's on the same task) instead of writing nulls over them.
 - **A line with no journal entry keeps the copy on the line** (follow-up,
   2026-12-22). `OperationParcel.certificatesJson`, a nullable column written by
-  erasure only, holds what the diary printed for a done line with no entry (a
-  farm with the journal off). The diary reads it after the entry's snapshot
-  and before the membership, and a re-completion of an erased person's line
-  takes it when the line has no entry of its own. Counted as
-  `diary.linesFilled` and per farm as `diaryLinesFilled`. The earlier text here
-  said such a line printed blank; it no longer does.
+  erasure only, holds what the diary prints for a line of the person's with no
+  entry (a farm with the journal off), in any status, so a line still pending
+  at the erasure prints the same once it is done. The diary reads it after the
+  entry's snapshot and before the membership, and a re-completion of an erased
+  person's line takes it when the line has no entry of its own. Completing the
+  line with anybody else as applicator removes it in the same write, so their
+  work prints their certificates; a revert to PENDING keeps it. The job read
+  (`getFieldOperation`, which a mechanisator and the offline snapshot receive)
+  omits the column. Counted as `diary.linesFilled` and per farm as
+  `diaryLinesFilled`. The earlier text here said such a line printed blank; it
+  no longer does.
 - **Measured in production 2026-12-22 (read only, by the coordinator):** 17
   DONE treatment lines, 1 of them with no `INPUT_APPLICATION` entry, and 0
   memberships carrying any certificate number or agronomist name. So an
@@ -246,8 +251,8 @@ No migration.
   grant's owner. The grant at Google or Microsoft is the person's to revoke.
 - **Attachment keys.** A storage delete that fails after COMMIT logs the keys,
   so an operator can remove the bytes by hand.
-- **Not done: an entry for a line that has none.** A DONE line with no journal
-  entry prints the membership, and blank after erasure. Creating an
+- **Not done: an entry for a line that has none.** A line with no journal
+  entry keeps the copy on the line instead (above). Creating an
   `INPUT_APPLICATION` entry to hold the copy was measured and is NOT
   invisible: the season recap's activity count, the satellite briefing's
   journal count and possibly the journaling streak move; a later
