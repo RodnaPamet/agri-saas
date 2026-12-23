@@ -4521,9 +4521,12 @@ everybody again. `memory-extract` gates in its queue SQL instead.
 imports reaching `@anthropic-ai/sdk` / `openai` — NOT from
 `completeWithRouting`, which three of the five gated routes never call. An
 exemption needs a reason saying the route sends no person's data. On the web,
-call `ensure()` from `useAiConsentGate()` before the request, so the refusal
-arrives as a question. Platform jobs over public text are out of scope; the
-list is in `docs/implementation-notes/2026-12-21-ai-consent.md`.
+call `ensure()` from `useAiConsentGate()` before EVERY request, not only when a
+dialog opens, so the refusal arrives as a question. The page remembers an
+agreement, and `parseApiError` (`@/lib/api-client`) is the one place a refusal
+clears that memo (#3819): a bare `fetch` reads its errors through it. Platform
+jobs over public text are out of scope; the list is in
+`docs/implementation-notes/2026-12-21-ai-consent.md`.
 
 **The SECOND switch, «Асистентът да вижда данните на стопанството» (2026-12-22),
 is enforced on the server.** `User.aiExtraDataConsentAt` + `…Version`, counted

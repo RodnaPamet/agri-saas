@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Heading } from '@/components/ui/typography';
 import { NucleoPhoto, ImageIcon } from '@/components/ui/icons/nucleo';
+import { parseApiError } from '@/lib/api-client';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { recordUsageEvent } from '@/lib/telemetry/usage-client';
@@ -58,14 +59,13 @@ export async function sendPhotoHint(
     fd.append('photo', file);
     try {
         const res = await fetch(url, { method: 'POST', body: fd });
-        const body = (await res.json().catch(() => null)) as
-            | (PhotoHintView & { error?: { message?: string } })
-            | null;
-        if (!res.ok || !body || !('verdict' in body)) {
+        if (!res.ok) {
             // The server localises a coded refusal (budget, unverified
             // farm, not configured) into the reader's language.
-            return { kind: 'error', message: body?.error?.message ?? null };
+            return { kind: 'error', message: (await parseApiError(res)).message };
         }
+        const body = (await res.json().catch(() => null)) as PhotoHintView | null;
+        if (!body || !('verdict' in body)) return { kind: 'error', message: null };
         recordUsageEvent(tenantSlug, 'photo_hint_shown');
         return { kind: 'shown', hint: body };
     } catch {
@@ -99,6 +99,10 @@ export function PhotoHintDialog({
     const reset = () => setState({ kind: 'idle' });
 
     async function send(file: File) {
+        // Again here: the server may have refused since the dialog opened.
+        // After the photo is chosen, because a browser opens the camera only
+        // straight from a tap.
+        if (!(await ensure())) return;
         setState({ kind: 'loading' });
         const outcome = await sendPhotoHint(tenantSlug, apiUrl('/photo-hint'), file);
         setState(
