@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 /**
  * Integration — handing a farm over before deleting the account
  * (owner decision 2026-12-22). Real database; only the mailer is mocked.
@@ -236,8 +237,25 @@ describeFn('sole-owner handover before account deletion', () => {
         expect((notOwner as Error).message).toBe((nothing as Error).message);
     });
 
-    it('a member the farm\'s Entra gate refused is not a candidate, in the list or under the lock', async () => {
+    /** Turn the farm's Entra group gate on (a provider with the gate set, plus a mapping) or off. */
+    async function entraGate(tenantId: string, on: boolean) {
+        const configJson = {
+            aadTenantId: randomUUID(), clientId: randomUUID(), groupClaimMode: 'securityGroup',
+            enforceGroupGate: on, allowedDomains: [],
+        };
+        await prisma.tenantIdentityProvider.upsert({
+            where: { tenantId_name: { tenantId, name: 'Entra' } },
+            update: { configJson },
+            create: { tenantId, type: 'ENTRA_ID', name: 'Entra', isEnabled: true, configJson },
+        });
+        if (on && (await prisma.tenantEntraGroupMapping.count({ where: { tenantId } })) === 0) {
+            await prisma.tenantEntraGroupMapping.create({ data: { tenantId, aadGroupId: randomUUID(), role: 'READER' } });
+        }
+    }
+
+    it('a member the farm\'s Entra gate refuses is not a candidate, in the list or under the lock', async () => {
         const f = await farm();
+        await entraGate(f.tenantId, true);
         const passed = await member(f.tenantId, 'EDITOR');
         const refused = await member(f.tenantId, 'EDITOR');
         await prisma.tenantMembership.updateMany({
@@ -250,6 +268,22 @@ describeFn('sole-owner handover before account deletion', () => {
         await expect(
             handOverFarm(ctx(f.ownerId), { tenantSlug: f.slug, newOwnerUserId: refused.id }),
         ).rejects.toMatchObject({ code: 'HANDOVER_CANDIDATE_INELIGIBLE' });
+    });
+
+    it('once the farm switches its gate off, an old stamp excludes nobody', async () => {
+        const f = await farm();
+        await entraGate(f.tenantId, true);
+        const stamped = await member(f.tenantId, 'EDITOR');
+        await prisma.tenantMembership.updateMany({
+            where: { tenantId: f.tenantId, userId: stamped.id },
+            data: { entraGateDeniedAt: new Date() },
+        });
+        await entraGate(f.tenantId, false);
+        const row = (await listFarmsLeftWithoutOwner({ userId: f.ownerId })).find((x) => x.tenantSlug === f.slug);
+        expect(row?.candidates.map((c) => c.userId)).toEqual([stamped.id]);
+        await handOverFarm(ctx(f.ownerId), { tenantSlug: f.slug, newOwnerUserId: stamped.id });
+        const now = await prisma.tenantMembership.findFirstOrThrow({ where: { tenantId: f.tenantId, userId: stamped.id } });
+        expect(now.role).toBe('OWNER');
     });
 
     it('a candidate suspended after the list was read cannot become owner', async () => {

@@ -29,6 +29,7 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/typography';
 import { SIGN_IN_AGAIN_HREF } from '@/components/account/SoleOwnerFarms';
+import { SecondFactorOwedNotice, secondFactorOwedBy } from '@/components/account/SecondFactorOwed';
 import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
 
 /** The path the export lives at; a person-scoped account route. */
@@ -39,6 +40,8 @@ type Outcome =
     | { kind: 'done' }
     | { kind: 'failed' }
     | { kind: 'signedOut' }
+    /** A farm's code is owed first (`MFA_REQUIRED`). */
+    | { kind: 'secondFactor'; farm: string | null }
     | { kind: 'rateLimited'; minutes: number };
 
 function minutesFrom(retryAfter: string | null): number {
@@ -66,6 +69,11 @@ export function DataExportSection() {
             }
             if (res.status === 429) {
                 setOutcome({ kind: 'rateLimited', minutes: minutesFrom(res.headers.get('Retry-After')) });
+                return;
+            }
+            const owedBy = await secondFactorOwedBy(res);
+            if (owedBy !== undefined) {
+                setOutcome({ kind: 'secondFactor', farm: owedBy });
                 return;
             }
             if (!res.ok) {
@@ -101,7 +109,8 @@ export function DataExportSection() {
                     {busy ? t('busy') : t('action')}
                 </Button>
             </div>
-            {outcome ? (
+            {outcome?.kind === 'secondFactor' ? <SecondFactorOwedNotice farm={outcome.farm} anchor="#download-data" /> : null}
+            {outcome && outcome.kind !== 'secondFactor' ? (
                 <p
                     role="status"
                     aria-live="polite"

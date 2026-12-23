@@ -69,6 +69,7 @@ import { logger } from '@/lib/observability/logger';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { sendEmail } from '@/lib/mailer';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 
 import type { UserContext } from '../types';
 
@@ -162,6 +163,17 @@ export async function listFarmsLeftWithoutOwner(
         take: MAX_FARMS * (MAX_CANDIDATES + 1),
     });
 
+    // The gate's verdict counts only while that farm still has the gate on
+    // (`farmsHeldByEntraGate`), so a stamp left behind after a farm switched
+    // it off excludes nobody. Keyed per membership: farm + person.
+    // One read for every stamped member: the farms whose gate is still on.
+    const gatedFarms = await farmsHeldByEntraGate(others);
+    const held = new Set(
+        others
+            .filter((m) => m.entraGateDeniedAt && gatedFarms.has(m.tenantId))
+            .map((m) => `${m.tenantId}:${m.userId}`),
+    );
+
     const out: FarmLeftWithoutOwner[] = [];
     for (const farm of owned) {
         // An erased account is nobody: not a colleague, not an owner.
@@ -180,7 +192,7 @@ export async function listFarmsLeftWithoutOwner(
                       // A member the farm's Entra group gate refused is not
                       // offered: making them owner would lift that lock
                       // without anybody deciding to.
-                      .filter((m) => m.role !== 'MECHANISATOR' && m.entraGateDeniedAt == null && usable(m.user))
+                      .filter((m) => m.role !== 'MECHANISATOR' && !held.has(`${m.tenantId}:${m.userId}`) && usable(m.user))
                       .slice(0, MAX_CANDIDATES)
                       .map((m) => ({
                           userId: m.userId,
@@ -268,12 +280,12 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
                       id: theirRow.id,
                       status: 'ACTIVE',
                       role: { not: 'MECHANISATOR' },
-                      entraGateDeniedAt: null,
                       user: { suspendedAt: null, deletionRequestedAt: null, pseudonymisedAt: null },
                   },
                   select: {
                       id: true,
                       role: true,
+                      entraGateDeniedAt: true,
                       customRoleId: true,
                       user: { select: { email: true, uiLanguage: true } },
                   },
@@ -281,6 +293,14 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
             : null;
         if (!theirs) candidateIneligible();
         const candidate = theirs!;
+        // Held out by the farm's Entra gate, read on this transaction: the
+        // stamp counts only while the gate is still on.
+        if (
+            candidate.entraGateDeniedAt &&
+            (await farmsHeldByEntraGate([{ tenantId, role: candidate.role, entraGateDeniedAt: candidate.entraGateDeniedAt }], tx)).has(tenantId)
+        ) {
+            candidateIneligible();
+        }
 
         // Promote first, then demote: the last-OWNER trigger holds throughout.
         // `customRoleId: null` — an OWNER with a custom role has none of an
