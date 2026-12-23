@@ -314,15 +314,22 @@ describe('a source the browser has given up on', () => {
         expect(constructed).toHaveLength(11);
     });
 
-    it.each([401, 403])('stops asking once the answer is %i', async (refused) => {
+    it.each([401, 403])('asks only every few minutes once the answer is %i, and recovers', async (refused) => {
         renderHook(() => useRealtime('notification', jest.fn()));
         status = refused;
         fail(constructed[0]);
         await pass(2_000);
         fail(constructed[1]);
-        await pass(600_000);
+        await pass(150_000);
         expect(asked).toHaveBeenCalledTimes(1);
+        await pass(3_600_000);
+        expect(asked.mock.calls.length).toBeGreaterThan(10);
+        expect(asked.mock.calls.length).toBeLessThan(28);
         expect(constructed).toHaveLength(2);
+
+        status = 200;
+        await pass(300_000);
+        expect(constructed).toHaveLength(3);
     });
 
     it.each([502, 204, null])('keeps asking through %p, and reopens when the answer is 200', async (down) => {

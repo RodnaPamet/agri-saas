@@ -93,12 +93,21 @@ async function withinBudget(work: Promise<unknown>): Promise<void> {
     }
 }
 
+/**
+ * Did next-auth end the session? It answers a missing or stale CSRF token with
+ * 200 and the address of its own confirmation page (`…/signout?csrf=true`),
+ * having signed nobody out.
+ */
+function signedOut(url: string | undefined): boolean {
+    return !!url && !/\/signout\?(?:.*&)?csrf=true/.test(url);
+}
+
 export async function signOutAndPurge(options: SignOutOptions = {}): Promise<void> {
     const { callbackUrl = '/login' } = options;
     await purgeCaches();
     // Not redirected by next-auth, so the subscription can be dropped between
     // the answer and the navigation. Offline this throws and nothing changes.
     const done = await signOut({ callbackUrl, redirect: false });
-    if (done?.url) await withinBudget(unsubscribeWebPush());
+    if (signedOut(done?.url)) await withinBudget(unsubscribeWebPush());
     window.location.href = done?.url ?? callbackUrl;
 }

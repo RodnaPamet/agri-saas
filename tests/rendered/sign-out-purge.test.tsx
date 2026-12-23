@@ -110,6 +110,8 @@ describe('push alerts on sign-out', () => {
         await expect(signOutAndPurge()).rejects.toThrow('offline');
         signOutMock.mockResolvedValueOnce(undefined);
         await signOutAndPurge();
+        signOutMock.mockResolvedValueOnce({ url: 'https://app.example.test/api/auth/signout?csrf=true' });
+        await signOutAndPurge();
         expect(unsubscribe).not.toHaveBeenCalled();
     });
 

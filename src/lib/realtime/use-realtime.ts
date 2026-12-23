@@ -49,9 +49,11 @@
  * CLOSED, and `EventSource` does not say which it was. That is what the minute
  * is for: a refused tab asks once a minute, not in a storm.
  *
- * A session that has ENDED is the one refusal no pause can cure. So from the
- * second attempt on, the status is read first with a plain request, and a 401
- * or 403 ends the asking until something subscribes afresh.
+ * A session that has ENDED is not cured by asking again soon. So from the
+ * second attempt on, the status is read first with a plain request, and after
+ * a 401 or 403 the next question waits minutes rather than seconds. It is not
+ * the last one: the bell keeps this object alive for the life of the tab, and
+ * a 403 can also mean a database that was unreadable for a moment.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -80,6 +82,8 @@ interface Shared {
 
 const RETRY_BASE_MS = 2_000;
 const RETRY_MAX_MS = 60_000;
+/** The pause after a 401 or 403. */
+const REFUSED_RETRY_MS = 5 * 60_000;
 
 let shared: Shared | null = null;
 
@@ -115,9 +119,9 @@ function open(): Shared {
 }
 
 /** Replace a source the browser has given up on, after a jittered pause. */
-function scheduleReopen(s: Shared): void {
+function scheduleReopen(s: Shared, refused = false): void {
     if (s.retry || shared !== s) return;
-    const ceiling = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** s.attempts);
+    const ceiling = refused ? REFUSED_RETRY_MS : Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** s.attempts);
     s.attempts += 1;
     // Half fixed, half random: a deploy closes every tab at the same moment.
     s.retry = setTimeout(
@@ -125,9 +129,9 @@ function scheduleReopen(s: Shared): void {
             s.retry = null;
             if (s.attempts === 1) return reopen(s);
             void askStatus().then((status) => {
-                if (shared !== s || status === 401 || status === 403) return;
+                if (shared !== s) return;
                 if (status === 200) reopen(s);
-                else scheduleReopen(s);
+                else scheduleReopen(s, status === 401 || status === 403);
             });
         },
         ceiling / 2 + Math.random() * (ceiling / 2),

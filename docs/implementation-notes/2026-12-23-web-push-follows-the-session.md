@@ -50,4 +50,5 @@ when somebody is signed in and the browser holds a subscription, it calls
 - **The stream's retry pause is capped at a minute, not fifteen seconds.** The
   server refuses with 204 when the channel is off or a person is at the stream
   cap, and `EventSource` cannot tell that from a failed deploy. From the second attempt
-  the status is read first, and a 401 or 403 stops it: that session is over.
+  the status is read first, and after a 401 or 403 it asks every few minutes:
+  that session is probably over.
