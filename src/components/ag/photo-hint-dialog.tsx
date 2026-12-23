@@ -96,15 +96,43 @@ export function PhotoHintDialog({
     // asked BEFORE the dialog opens (owner ruling 2026-12-21).
     const { ensure, dialog } = useAiConsentGate();
 
+    // The one photo under way, from the pick to the answer. A ref, not the
+    // state: two picks in one frame both read the old state.
+    const underWay = useRef<{ sent: boolean } | null>(null);
+
     const reset = () => setState({ kind: 'idle' });
 
+    function close() {
+        setOpen(false);
+        // Closed before the photo went out: it does not go. One already sent
+        // stays under way, and its answer is there when the dialog reopens.
+        if (underWay.current && !underWay.current.sent) {
+            underWay.current = null;
+            reset();
+        }
+    }
+
     async function send(file: File) {
-        // Again here: the server may have refused since the dialog opened.
-        // After the photo is chosen, because a browser opens the camera only
-        // straight from a tap.
-        if (!(await ensure())) return;
+        // Busy BEFORE the consent check, which may wait on the network: a
+        // second pick meanwhile would send, and pay for, a second photo.
+        if (underWay.current) return;
+        const mine = { sent: false };
+        underWay.current = mine;
+        const before = state;
         setState({ kind: 'loading' });
+        // Asked again here: the server may have refused since the dialog
+        // opened. After the photo is chosen, because a browser opens the
+        // camera only straight from a tap.
+        const agreed = await ensure();
+        if (underWay.current !== mine) return; // closed while waiting
+        if (!agreed) {
+            underWay.current = null;
+            setState(before);
+            return;
+        }
+        mine.sent = true;
         const outcome = await sendPhotoHint(tenantSlug, apiUrl('/photo-hint'), file);
+        underWay.current = null;
         setState(
             outcome.kind === 'shown'
                 ? outcome
@@ -126,7 +154,7 @@ export function PhotoHintDialog({
                 icon={<NucleoPhoto className="size-4" />}
                 onClick={async () => {
                     if (available && !(await ensure())) return;
-                    reset();
+                    if (!underWay.current) reset();
                     setOpen(true);
                 }}
                 id="photo-hint-btn"
@@ -136,7 +164,7 @@ export function PhotoHintDialog({
             {dialog}
             <Modal
                 showModal={open}
-                setShowModal={(o) => setOpen(typeof o === 'function' ? o(open) : o)}
+                setShowModal={(o) => ((typeof o === 'function' ? o(open) : o) ? setOpen(true) : close())}
             >
                 <Modal.Header title={t('title')} />
                 <Modal.Body>
@@ -186,7 +214,7 @@ export function PhotoHintDialog({
                 </Modal.Body>
                 <Modal.Footer>
                     <Modal.Actions>
-                        <Button variant="ghost" onClick={() => setOpen(false)}>
+                        <Button variant="ghost" onClick={close}>
                             {t('close')}
                         </Button>
                         {available && state.kind === 'shown' && (
