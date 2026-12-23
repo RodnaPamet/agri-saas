@@ -434,29 +434,23 @@ executorRegistry.register('person-push-send', async (payload) => {
     const startedAt = new Date().toISOString();
     const startMs = performance.now();
     const { runPersonPushSend } = await import('../jobs/person-push-send');
-    // Destructured like its sibling, and the ABSENCE of a `tenantId` here is
-    // the deliberate part — `tests/unit/job-scope-audit.test.ts` looks for the
-    // tenant axis at the executor, so this job is recorded there as
-    // person-scoped rather than appearing to have forgotten one.
-    const r = await runPersonPushSend({
-        recipientUserId: payload.recipientUserId,
-        title: payload.title,
-        body: payload.body,
-        // The PATH, renamed from `link` when the field turned out to
-        // collide: `notifications/assignment.ts` has a `linkPath` meaning the
-        // opposite. Its sibling `push-send` above keeps `link` and keeps it
-        // tenant-prefixed, because that payload carries a `tenantId`.
-        farmRelativePath: payload.farmRelativePath,
-        collapseKey: payload.collapseKey,
-        // What the push is ABOUT (#3020), so quiet hours can hold it with a
-        // destination the 06:00 summary can rebuild. Absent on a payload
-        // enqueued by the previous image.
-        subject: payload.subject,
-        // A channel event the 30 s throttle held: recorded if quiet hours
-        // apply, otherwise not sent (owner ruling 2026-12-21).
-        throttled: payload.throttled,
-        trailing: payload.trailing,
-    });
+    // The WHOLE payload, never a field-by-field copy. This executor used to
+    // list the fields one by one, and the list silently lacked `occurredAt`
+    // (P11.2): every push left without its commit time, so the push half of
+    // the social delivery SLO never had a single sample. A copy like that
+    // drops whatever field is added next with nothing failing.
+    //
+    // Passing the payload through is what makes that impossible, and
+    // `tests/unit/jobs/person-push-send-executor.test.ts` holds the two types
+    // to the same keys so a field cannot exist on one and not the other.
+    //
+    // Two names from the old copy are worth keeping. The payload carries a
+    // PATH, `farmRelativePath`, and not a link: a channel and a DM have no
+    // farm, so the job resolves one for the recipient (`push-send` above keeps
+    // `link` because its payload carries a `tenantId`). And the ABSENCE of a
+    // `tenantId` is deliberate: `tests/unit/job-scope-audit.test.ts` records
+    // this job as person-scoped rather than as one that forgot its tenant.
+    const r = await runPersonPushSend(payload);
     // Same arithmetic as `push-send`: scanned = transports attempted,
     // actioned = transports that reached at least one device, skipped = the
     // difference. #2171's correction is inherited rather than re-derived.

@@ -5678,6 +5678,16 @@ separately:**
 - `push`: `person-push-send` delivered something. Held (quiet-hours) pushes are
   never sampled.
 
+**The `push` path had NO samples until it was found on 2026-12-22.** The
+`person-push-send` executor copied its payload field by field and the copy
+lacked `occurredAt`, so `runPersonPushSend` never recorded one, and readyz
+reported `push` as `insufficient` from P11.2 onward. The executor now passes the
+payload WHOLE, and `tests/unit/jobs/person-push-send-executor.test.ts` holds the
+payload and input types to the same keys at compile time. **Read real push
+timings before trusting the limit**: a push crosses Apple's and the browser
+vendors' services, and the 2 s p95 was set without one push sample, so check
+the measured distribution before a national rollback can trip on it.
+
 The bus payload gains `at` for `person:` and `channel-activity:` channels
 ONLY. A farm `notif:` payload stays exactly `{ id }`, and subscribers still
 receive `{ id }`. A new social publisher passes the row's `createdAt` as the

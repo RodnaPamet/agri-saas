@@ -374,8 +374,10 @@ export async function runPersonPushSend(
     // P11.2 — commit → sent, for the delivery SLO. Only a push that actually
     // left: a HELD push returned above (quiet hours is a deliberate delay, not
     // latency) and a push nobody received is a failure, which the transport
-    // log line reports, not a slow success.
-    if (delivered > 0 && input.occurredAt) {
+    // log line reports, not a slow success. Nor a TRAILING push: it waits out
+    // the 30 s throttle on purpose, so one sampled would read as a breach of
+    // the 2 s limit the launch rollback acts on.
+    if (delivered > 0 && input.occurredAt && !input.trailing) {
         recordDeliveryLatency(getRedis(), {
             path: 'push',
             kind: input.subject?.kind === 'DIRECT_MESSAGE' ? 'dm' : 'channel',
