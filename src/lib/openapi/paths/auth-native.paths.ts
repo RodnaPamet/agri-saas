@@ -287,8 +287,34 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
                     description:
                         'True when this account predates the 18+ declaration, has not made it, and the `auth.age-confirmation` flag is on for it (OD33). Every tenant and person route answers 403 `AGE_CONFIRMATION_REQUIRED` until `POST /api/auth/confirm-age` records it. Asked after the terms. A NEW account is never `agePending`: it declares with the terms.',
                 }),
+                newRelayAccount: z.boolean().openapi({
+                    description:
+                        'True only when THIS sign-in created a new account on an Apple relay address («Hide My Email»). Somebody who already has an account is now in a second, empty one: before the key and the terms, say so and offer the way out — sign out, sign in to the first account, connect Apple from its security screen (`startSignInConnect`, #3741).',
+                }),
             }).openapi('AppleSignInResponse'),
         },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/auth/connect/launch',
+        operationId: 'launchSignInConnect',
+        summary: 'Open Google in the system browser, to add it to an account',
+        description:
+            'Do not build this URL: it is the `launchUrl` of `startSignInConnect`, opened as it is in '
+            + '`ASWebAuthenticationSession` (#3741). The browser has no session, so the `ticket` is the credential: '
+            + 'random, ten minutes, and good for ONE opening. It ties the attempt to this browser with an HttpOnly '
+            + 'cookie and redirects to Google.\n\n'
+            + 'Google returns to this server, which redirects to the `redirectUri` the attempt was started with, '
+            + 'carrying `connect_provider` and either `connect_code` (for `completeSignInConnect`) or '
+            + '`connect_error`: `cancelled`, `expired` or `failed`. A spent, unknown or expired ticket ends on the '
+            + 'web security page instead, because nothing then says which app to return to.',
+        tags: ['Auth'],
+        security: NO_AUTH,
+        query: z.object({
+            ticket: z.string().openapi({ description: 'From `launchUrl`. Never logged or reused.' }),
+        }),
+        success: { status: 303, description: 'To Google, with the attempt tied to this browser.' },
     });
 
     op(registry, {

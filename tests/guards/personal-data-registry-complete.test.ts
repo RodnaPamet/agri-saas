@@ -297,6 +297,8 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             // would be a working sign-in attached to nobody.
             'PasskeyChallenge', 'PasskeyCredential',
             'PasswordResetToken',
+            // #3741 — a ten-minute attempt to add a provider. The person's own.
+            'SignInLinkAttempt',
             // P6.1 — a person's own public identity. It passes this test's own
             // criterion exactly: nobody else owns it, so deleting it destroys
             // no one else's record. The alternative is worse than useless here

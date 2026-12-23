@@ -157,6 +157,10 @@ function classifyEndpoint(pathname: string): EndpointTier {
     // zero and is the control that actually bounds code guessing; it is
     // per-ticket, so it cannot be consumed by somebody else's phone.
     // Owner ruling 2026-12-07.
+    // #3741: opening the link that takes the phone's browser to Google. One
+    // tap per attempt, like the handoff legs above.
+    if (pathname.startsWith('/api/auth/connect/')) return 'high';
+
     if (NATIVE_HANDOFF_LEGS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
         return 'high';
     }

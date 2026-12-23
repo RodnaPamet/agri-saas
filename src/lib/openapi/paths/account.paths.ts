@@ -30,7 +30,15 @@ import {
     AccountSessionsResponseSchema,
     RevokeOwnSessionResponseSchema,
 } from '@/lib/dto/account-sessions.dto';
-import { FinishPasskeyRegistrationSchema, HandOverFarmSchema, RevokeOwnSessionSchema } from '@/lib/schemas';
+import {
+    AnswerNativeAppleConnectSchema,
+    CompleteSignInConnectSchema,
+    DisconnectableProviderSchema,
+    FinishPasskeyRegistrationSchema,
+    HandOverFarmSchema,
+    RevokeOwnSessionSchema,
+    StartSignInConnectSchema,
+} from '@/lib/schemas';
 import {
     ChangePasswordSchema,
     EditRememberedPointSchema,
@@ -1954,8 +1962,11 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             'Removes one of the caller\'s passkeys (#3478); that device can no longer sign in with '
             + 'it. Sessions it already opened are untouched — «Моите устройства» signs a device out.'
             + '\n\nRefusal code: `PASSKEY_NOT_FOUND` (404) — no such passkey, or not the caller\'s; '
-            + 'the two answer alike.',
+            + 'the two answer alike. `LAST_SIGN_IN_METHOD` (409) — it is the only way to sign in (#3741).',
         tags: ['Account'],
+        extraResponses: codedErrorResponses({
+            409: '`LAST_SIGN_IN_METHOD` — add another way to sign in first.',
+        }),
         params: z.object({
             passkeyId: z.string().openapi({ param: { name: 'passkeyId', in: 'path' }, description: 'From `GET /api/account/passkeys`.' }),
         }),
@@ -1963,6 +1974,173 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             status: 200,
             description: 'Removed.',
             schema: z.object({ removed: z.literal(true) }).openapi('PasskeyRemoved'),
+        },
+    });
+
+    // ── Google and Apple on an existing account (#3741) ───────────────
+    const connectGate =
+        '`MFA_REQUIRED` (403) — a farm still wants its second factor from this session; '
+        + '`SSO_SESSION_NOT_ALLOWED` (403) — the session was opened through a farm\'s own single sign-on; '
+        + '`ACCOUNT_DELETION_PENDING` (403) — the account is leaving; `RATE_LIMITED` (429) — ten tries in '
+        + 'fifteen minutes';
+    const recentSignIn =
+        '`RECENT_SIGN_IN_REQUIRED` (403) — the session was opened more than 15 minutes ago. Run the normal '
+        + 'sign-in again, use the new session, and start over. Refreshing a token does not count: it is the same '
+        + 'session';
+
+    op(registry, {
+        method: 'get',
+        path: '/api/account/sign-in-methods',
+        operationId: 'listSignInMethods',
+        summary: 'How the caller signs in',
+        description:
+            'Google and Apple, whether each is connected to this account, and whether it can be connected or '
+            + 'removed (#3741). Microsoft appears only when an older account still has it. Person-scoped. '
+            + '`no-store`.',
+        tags: ['Account'],
+        success: {
+            status: 200,
+            description: 'The ways in.',
+            schema: z
+                .object({
+                    methods: z.array(z.object({
+                        provider: DisconnectableProviderSchema,
+                        connected: z.boolean(),
+                        canDisconnect: z.boolean().openapi({ description: 'False for the last way to sign in, and for one not connected.' }),
+                        connectableOnWeb: z.boolean(),
+                        connectableInApp: z.boolean().openapi({ description: 'Offer «connect» on the phone only when true.' }),
+                    })),
+                    passkeys: z.number().int().openapi({ description: 'How many passkeys the account has.' }),
+                    signedInRecently: z.boolean().openapi({
+                        description: 'False means every change below answers `RECENT_SIGN_IN_REQUIRED`: ask the person to sign in again first.',
+                    }),
+                })
+                .openapi('SignInMethods'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/sign-in-methods/connect',
+        operationId: 'startSignInConnect',
+        summary: 'Start adding Google or Apple to this account',
+        description:
+            'Starts one attempt, ten minutes long and tied to THIS session (#3741). Nothing is attached yet. '
+            + 'Switch on `kind`:\n\n'
+            + '- `app_apple` — `provider: apple, client: app`. Pass the lower-case hex SHA-256 of `nonce` to '
+            + '`ASAuthorizationAppleIDRequest.nonce`, then send the raw `nonce`, `attemptId` and Apple\'s token to '
+            + '`answerSignInConnectApple`. The nonce is the server\'s: do not generate one. No scopes are needed.\n'
+            + '- `app_browser` — `provider: google, client: app`, with `redirectUri` from the same allowlist as '
+            + 'native sign-in. Open `launchUrl` in `ASWebAuthenticationSession`; it returns to `redirectUri` with '
+            + '`connect_code` or `connect_error`.\n'
+            + '- `web` — `client: web`. Go to `authorizeUrl`. The answer sets the HttpOnly cookie that must come '
+            + 'back with the provider\'s reply, so it works only in this browser.\n\n'
+            + 'All three end at `completeSignInConnect`.\n\n'
+            + `Refusal codes: ${connectGate}; ${recentSignIn}; \`ADDRESS_NOT_PROVEN\` (403) — the account's own `
+            + 'address was never confirmed; `PROVIDER_ALREADY_CONNECTED` (409) — remove the present one first; '
+            + '`SIGN_IN_METHOD_UNAVAILABLE` (400) — not configured for this client; `REDIRECT_URI_NOT_ALLOWED` '
+            + '(400); `CONNECT_REQUEST_INVALID` (400).',
+        tags: ['Account'],
+        body: StartSignInConnectSchema,
+        extraResponses: codedErrorResponses({
+            409: '`PROVIDER_ALREADY_CONNECTED` — the account already has another identity of this provider.',
+        }),
+        success: {
+            status: 200,
+            description: 'What this client does next.',
+            schema: z
+                .discriminatedUnion('kind', [
+                    z.object({ kind: z.literal('app_apple'), attemptId: z.string(), nonce: z.string(), expiresAt: z.string().datetime({ offset: true }) }),
+                    z.object({ kind: z.literal('app_browser'), launchUrl: z.string(), expiresAt: z.string().datetime({ offset: true }) }),
+                    z.object({ kind: z.literal('web'), authorizeUrl: z.string(), expiresAt: z.string().datetime({ offset: true }) }),
+                ])
+                .openapi('SignInConnectStarted'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/sign-in-methods/connect/apple',
+        operationId: 'answerSignInConnectApple',
+        summary: 'Send the phone\'s Apple answer',
+        description:
+            'Verifies Apple\'s token against the attempt\'s own nonce and returns the one-time `code` for '
+            + '`completeSignInConnect` (#3741). Attaches nothing. Must be the session that started the attempt.\n\n'
+            + `Refusal codes: ${connectGate}; \`CONNECT_ATTEMPT_INVALID\` (400) — unknown, expired, already `
+            + 'answered, or another session\'s; `PROVIDER_ANSWER_INVALID` (400) — the token does not verify or was '
+            + 'used before; `CONNECT_REQUEST_INVALID` (400). For all three start again.',
+        tags: ['Account'],
+        body: AnswerNativeAppleConnectSchema,
+        success: {
+            status: 200,
+            description: 'The one-time code.',
+            schema: z.object({ code: z.string() }).openapi('SignInConnectAnswered'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/sign-in-methods/connect/complete',
+        operationId: 'completeSignInConnect',
+        summary: 'Attach the provider to this account',
+        description:
+            'Spends the one-time code from the session that started the attempt (#3741).\n\n'
+            + '**An identity that already opens another account.** If that account is EMPTY this answers 409 '
+            + '`IDENTITY_ON_EMPTY_ACCOUNT` and the code stays good: ask the person, then send the SAME code with '
+            + '`move: true`. The identity moves here and the empty account is closed, signed out, and erased on '
+            + '`otherAccountErasesAt`. If it holds anything at all it answers 409 `IDENTITY_ON_ACTIVE_ACCOUNT`: '
+            + 'nothing is ever merged. If that account is the real one, the person signs in to it and connects the '
+            + 'other provider from there.\n\n'
+            + 'Sending the code again after a success answers `already_connected`, so a lost response is safe to '
+            + 'retry.\n\n'
+            + `Refusal codes: ${connectGate}; \`CONNECT_ATTEMPT_INVALID\` (400) — unknown, expired, spent, or `
+            + 'another session\'s; `ADDRESS_NOT_PROVEN` (403); `IDENTITY_NOT_MOVABLE` (403) — it belongs to a '
+            + 'suspended or closed account; `PROVIDER_ALREADY_CONNECTED` (409); `CONNECT_CONFLICT` (409) — '
+            + 'something else changed it meanwhile, start again.',
+        tags: ['Account'],
+        body: CompleteSignInConnectSchema,
+        extraResponses: codedErrorResponses({
+            409:
+                '`IDENTITY_ON_EMPTY_ACCOUNT` — ask, then retry with `move: true`; `IDENTITY_ON_ACTIVE_ACCOUNT` — '
+                + 'refuse and explain; `PROVIDER_ALREADY_CONNECTED`; `CONNECT_CONFLICT` — start again.',
+        }),
+        success: {
+            status: 200,
+            description: 'Attached.',
+            schema: z
+                .object({
+                    provider: z.enum(['google', 'apple']),
+                    outcome: z.enum(['connected', 'moved', 'already_connected']),
+                    otherAccountErasesAt: z.string().datetime({ offset: true }).nullable().openapi({
+                        description: 'With `moved`: when the emptied account is erased. Otherwise null.',
+                    }),
+                })
+                .openapi('SignInConnected'),
+        },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/account/sign-in-methods/{provider}',
+        operationId: 'removeSignInMethod',
+        summary: 'Stop signing in with a provider',
+        description:
+            'Removes it from the account and signs out every OTHER session; the caller\'s stays (#3741). A '
+            + 'provider whose verified address equals the account\'s is attached again by the next sign-in with it, '
+            + 'so say so.\n\n'
+            + `Refusal codes: ${connectGate}; ${recentSignIn}; \`LAST_SIGN_IN_METHOD\` (409) — it is the only way `
+            + 'in; `SIGN_IN_METHOD_NOT_FOUND` (404) — not connected.',
+        tags: ['Account'],
+        params: z.object({
+            provider: DisconnectableProviderSchema.openapi({ param: { name: 'provider', in: 'path' } }),
+        }),
+        extraResponses: codedErrorResponses({
+            409: '`LAST_SIGN_IN_METHOD` — add another way to sign in first.',
+        }),
+        success: {
+            status: 200,
+            description: 'Removed.',
+            schema: z.object({ sessionsRevoked: z.number().int() }).openapi('SignInMethodRemoved'),
         },
     });
 }

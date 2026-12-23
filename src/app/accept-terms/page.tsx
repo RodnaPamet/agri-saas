@@ -6,6 +6,7 @@ import { auth } from '@/auth';
 import { TERMS_VERSION } from '@/lib/legal/terms';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 import { sanitizeRedirectPath } from '@/lib/auth/guard';
+import { RelayAccountNotice } from '@/components/auth/RelayAccountNotice';
 import { Heading } from '@/components/ui/typography';
 import { Card } from '@/components/ui/card';
 import { HeldAccountExits } from '@/app/account/security/HeldAccountExits';
@@ -78,6 +79,7 @@ export default async function AcceptTermsPage({ searchParams }: PageProps) {
         <main className="mx-auto w-full max-w-xl px-4 py-12 space-y-default">
             <Heading level={1}>{t('title')}</Heading>
             <p className="text-content-muted">{t('why')}</p>
+            <RelayAccountNotice userId={session.user.id} />
 
             <Card className="p-6 space-y-default">
                 <AcceptTermsForm

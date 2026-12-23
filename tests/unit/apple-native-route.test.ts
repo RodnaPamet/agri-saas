@@ -382,3 +382,45 @@ describe('§6 the token pair', () => {
         );
     });
 });
+
+describe('§6 an Apple identity connected to an existing account (#3741)', () => {
+    it('looks for invitations to the ACCOUNT’s address, which Apple may not know', async () => {
+        const email = `first-${randomUUID()}@example.test`;
+        const existing = await prisma.user.create({
+            data: { email, emailHash: hashForLookup(email), emailVerified: new Date(), acceptedTermsAt: new Date() },
+            select: { id: true },
+        });
+        madeUsers.push(existing.id);
+        const id = identity();
+        await prisma.account.create({
+            data: { userId: existing.id, type: 'oauth', provider: 'apple', providerAccountId: id.appleUserId },
+        });
+        verifyAppleIdentityToken.mockResolvedValue({ ok: true, identity: id });
+        const res = await post(VALID_BODY);
+        expect(res.status).toBe(200);
+        expect(encode.mock.calls[0][0].token.userId).toBe(existing.id);
+        expect(redeemPendingInvites).toHaveBeenCalledWith(
+            expect.objectContaining({ userEmail: email, emailVerifiedByIdp: true }),
+        );
+        expect((await res.json()).newRelayAccount).toBe(false);
+
+        // Apple vouched for ITS address, not for one nobody has proved.
+        redeemPendingInvites.mockClear();
+        await prisma.user.update({ where: { id: existing.id }, data: { emailVerified: null } });
+        await post(VALID_BODY);
+        expect(redeemPendingInvites).toHaveBeenCalledWith(expect.objectContaining({ emailVerifiedByIdp: false }));
+    });
+
+    it('says so once, when it has just created an account on a relay address', async () => {
+        const id = identity();
+        verifyAppleIdentityToken.mockResolvedValue({ ok: true, identity: id });
+        expect((await (await post(VALID_BODY)).json()).newRelayAccount).toBe(true);
+        await trackBySub(id.appleUserId);
+        expect((await (await post(VALID_BODY)).json()).newRelayAccount).toBe(false);
+
+        const open = identity({ isPrivateRelay: false });
+        verifyAppleIdentityToken.mockResolvedValue({ ok: true, identity: open });
+        expect((await (await post(VALID_BODY)).json()).newRelayAccount).toBe(false);
+        await trackBySub(open.appleUserId);
+    });
+});

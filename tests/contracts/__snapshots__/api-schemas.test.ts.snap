@@ -2851,12 +2851,17 @@ exports[`API contract — per-schema snapshots schema: AppleSignInResponse 1`] =
         "agePending": {
           "type": "boolean",
           "description": "True when this account predates the 18+ declaration, has not made it, and the \`auth.age-confirmation\` flag is on for it (OD33). Every tenant and person route answers 403 \`AGE_CONFIRMATION_REQUIRED\` until \`POST /api/auth/confirm-age\` records it. Asked after the terms. A NEW account is never \`agePending\`: it declares with the terms."
+        },
+        "newRelayAccount": {
+          "type": "boolean",
+          "description": "True only when THIS sign-in created a new account on an Apple relay address («Hide My Email»). Somebody who already has an account is now in a second, empty one: before the key and the terms, say so and offer the way out — sign out, sign in to the first account, connect Apple from its security screen (\`startSignInConnect\`, #3741)."
         }
       },
       "required": [
         "termsPending",
         "accessPending",
-        "agePending"
+        "agePending",
+        "newRelayAccount"
       ]
     }
   ],
@@ -32658,6 +32663,208 @@ exports[`API contract — per-schema snapshots schema: SharePointTestResult 1`] 
   "required": [
     "ok",
     "message"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SignInConnectAnswered 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "code"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SignInConnectStarted 1`] = `
+"{
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "app_apple"
+          ]
+        },
+        "attemptId": {
+          "type": "string"
+        },
+        "nonce": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "kind",
+        "attemptId",
+        "nonce",
+        "expiresAt"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "app_browser"
+          ]
+        },
+        "launchUrl": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "kind",
+        "launchUrl",
+        "expiresAt"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "web"
+          ]
+        },
+        "authorizeUrl": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "kind",
+        "authorizeUrl",
+        "expiresAt"
+      ]
+    }
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SignInConnected 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "provider": {
+      "type": "string",
+      "enum": [
+        "google",
+        "apple"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "connected",
+        "moved",
+        "already_connected"
+      ]
+    },
+    "otherAccountErasesAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "With \`moved\`: when the emptied account is erased. Otherwise null."
+    }
+  },
+  "required": [
+    "provider",
+    "outcome",
+    "otherAccountErasesAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SignInMethodRemoved 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "sessionsRevoked": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "sessionsRevoked"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SignInMethods 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "methods": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "google",
+              "apple",
+              "microsoft-entra-id"
+            ]
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "canDisconnect": {
+            "type": "boolean",
+            "description": "False for the last way to sign in, and for one not connected."
+          },
+          "connectableOnWeb": {
+            "type": "boolean"
+          },
+          "connectableInApp": {
+            "type": "boolean",
+            "description": "Offer «connect» on the phone only when true."
+          }
+        },
+        "required": [
+          "provider",
+          "connected",
+          "canDisconnect",
+          "connectableOnWeb",
+          "connectableInApp"
+        ]
+      }
+    },
+    "passkeys": {
+      "type": "integer",
+      "description": "How many passkeys the account has."
+    },
+    "signedInRecently": {
+      "type": "boolean",
+      "description": "False means every change below answers \`RECENT_SIGN_IN_REQUIRED\`: ask the person to sign in again first."
+    }
+  },
+  "required": [
+    "methods",
+    "passkeys",
+    "signedInRecently"
   ]
 }"
 `;

@@ -17,6 +17,7 @@
 import { NextResponse } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { isFeatureEnabled } from '@/lib/feature-flags';
+import { credentialsFormHidden } from '@/lib/auth/credentials-form';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,7 @@ export const GET = withApiErrorHandling(async () => {
         // side. Keeps prod OAuth-only at the UI layer while leaving
         // the backend available for API / tests / future admin tooling.
         credentialsFormHidden:
-            process.env.AUTH_CREDENTIALS_UI_HIDDEN === '1',
+            credentialsFormHidden(),
         /**
          * Cloudflare Turnstile sitekey, or null when bot screening is not
          * configured (P3.5c).

@@ -156,7 +156,8 @@ export default async function NoTenantPage() {
                 {/* The commonest way to arrive here by mistake: Sign in with
                     Apple's «Hide My Email» mints a private-relay address that
                     matches no existing account, so the person is signed into a
-                    NEW empty account rather than theirs. Measured 2026-12-20. */}
+                    NEW empty account rather than theirs. Measured 2026-12-20.
+                    Since #3741 it can be moved: the hint says how. */}
                 {!sessionIsStale && !heldByEntraGate && (
                     <p className="text-sm text-content-muted mb-3" id="no-tenant-other-account">
                         {t('otherAccountHint')}

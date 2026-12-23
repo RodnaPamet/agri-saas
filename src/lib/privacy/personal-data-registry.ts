@@ -469,6 +469,17 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'the account; never exported — it is a transient credential artefact.',
     },
     {
+        model: 'SignInLinkAttempt',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'A ten-minute attempt to add Google or Apple to the account (#3741), '
+            + 'holding hashes and the provider subject. Deleted so no half-finished '
+            + 'attempt outlives the account. Not exported: it is credential '
+            + 'material, and gone within minutes of being made.',
+    },
+    {
         model: 'PlatformAuditLog',
         columns: ['actorUserId'],
         disposition: 'RETAIN_ONLY',

@@ -58,7 +58,9 @@
  * Google. **Apple's private-relay addresses never match**, by construction:
  * the relay address is unique per app, so a user who hid their email gets a
  * NEW account rather than being linked to the row they created with Google.
- * That is Apple's design and not something this route can see through.
+ * That is Apple's design and not something this route can see through. The
+ * person undoes it from their first account: `usecases/sign-in-methods.ts`
+ * (#3741).
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { encode } from 'next-auth/jwt';
@@ -102,7 +104,7 @@ function refused(): NextResponse {
  */
 async function resolveAppleUser(
     identity: AppleIdentity,
-): Promise<{ userId: string } | { error: 'email_required' | 'invalid_grant' }> {
+): Promise<{ userId: string; created?: true } | { error: 'email_required' | 'invalid_grant' }> {
     const existing = await prisma.account.findUnique({
         where: {
             provider_providerAccountId: {
@@ -194,7 +196,7 @@ async function resolveAppleUser(
             component: 'apple-signin',
             userId: created.id,
         });
-        return { userId: created.id };
+        return { userId: created.id, created: true };
     } catch (err) {
         // P2002 on either unique index — `Account(provider, providerAccountId)`
         // or `User.emailHash` — means a concurrent request got there first.
@@ -273,15 +275,25 @@ async function handleAppleSignIn(req: NextRequest): Promise<NextResponse> {
     // claim rather than a bare `true`: the gate that flag opens is "this
     // address is PROVIDER-VERIFIED", and asserting it on Apple's behalf is
     // what `invite-redemption`'s docblock warns against.
-    if (verified.identity.email) {
+    //
+    // The ACCOUNT's address, which is not always Apple's: an Apple identity
+    // connected to an existing account (#3741) may carry another one or a
+    // relay. Apple vouches for the account's address only when it is the same;
+    // otherwise the account's own earlier proof has to stand.
+    const account = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, emailVerified: true, isPrivateRelay: true },
+    });
+    if (account?.email) {
+        const sameAddress = account.email.toLowerCase() === verified.identity.email?.toLowerCase();
         await redeemPendingInvites({
-            userEmail: verified.identity.email,
+            userEmail: account.email,
             // No cookies in this flow, so there is no emailed link to honour —
             // only the address. Spelled out rather than omitted: the fields are
             // required precisely so a caller states that it has none.
             tenantToken: null,
             orgToken: null,
-            emailVerifiedByIdp: verified.identity.emailVerified,
+            emailVerifiedByIdp: sameAddress ? verified.identity.emailVerified : account.emailVerified !== null,
         });
     }
 
@@ -409,6 +421,10 @@ async function handleAppleSignIn(req: NextRequest): Promise<NextResponse> {
         // OD33: an existing account the age-declaration flag asks; answered
         // by `POST /api/auth/confirm-age`. Asked after the terms.
         agePending: claims.agePending === true,
+        // #3741: this sign-in just created an account on an Apple relay
+        // address. A person who already has one should connect Apple there
+        // instead, and only the app can say so at this moment.
+        newRelayAccount: resolved.created === true && account?.isPrivateRelay === true,
     });
 }
 

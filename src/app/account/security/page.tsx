@@ -10,6 +10,7 @@ import { DataExportSection } from './DataExportSection';
 import { DeleteAccountSection } from './DeleteAccountSection';
 import { DeviceList } from './DeviceList';
 import { PasskeyList } from './PasskeyList';
+import { SignInMethodList } from './SignInMethodList';
 
 export default async function AccountSecurityPage() {
     const session = await auth();
@@ -32,6 +33,10 @@ export default async function AccountSecurityPage() {
 
             <div className="space-y-section">
                 <ChangePasswordForm />
+                {/* Google and Apple on this account (#3741): the way out of a
+                    second, empty account. First of the ways in, because it is
+                    what a person is sent here for. */}
+                <SignInMethodList graceDays={DELETION_GRACE_DAYS} />
                 {/* «Моите устройства» (#3271). Mounted here rather than left to
                     the native client: the only remedy a person had was «sign
                     out everywhere», and a capability nothing mounts is

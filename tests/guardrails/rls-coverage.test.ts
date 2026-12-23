@@ -411,6 +411,9 @@ const PLATFORM_ONLY_RLS_MODELS: ReadonlyMap<string, readonly string[]> = new Map
     // on `ReferralAttribution` a SELECT arm keyed on the inviter would be the
     // way to learn WHO registered, which the inviter is deliberately never told.
     ['ReferralCode', ['superuser_bypass']],
+    // #3741 — ten-minute attempts to add a sign-in provider: hashes and a
+    // provider subject. Read only by the privileged path that made them.
+    ['SignInLinkAttempt', ['superuser_bypass']],
     ['ReferralAttribution', ['superuser_bypass']],
     // §1b — a would-be farm owner's contact details. Written by the anonymous
     // form on the privileged path; read only by the platform console.

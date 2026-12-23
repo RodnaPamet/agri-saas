@@ -56,8 +56,10 @@
  * - The email-matching case our own `signIn` callback handles: it writes the
  *   `Account` row directly through Prisma, so `getUserByAccount` finds it and
  *   this never runs.
- * - Deliberate provider linking: there is no such feature in this codebase,
- *   and `allowDangerousEmailAccountLinking` is set on no provider.
+ * - Deliberate provider linking (#3741): `usecases/sign-in-methods.ts` asks the
+ *   provider itself and never enters NextAuth's callback, so this still refuses
+ *   every link NextAuth would make on its own.
+ *   `allowDangerousEmailAccountLinking` is set on no provider.
  *
  * ## The refusal carries a specific code, but still no copy (#2135)
  *

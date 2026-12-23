@@ -141,6 +141,12 @@ enum PlatformAuditAction {
   // chain is both the record and the source of truth for "what was before".
   LAUNCH_OPENED
   LAUNCH_ROLLED_BACK
+  // #3741 — the ways a person signs in, in the `account` scope: a provider
+  // connected, moved from an empty second account (which is then closed), or
+  // removed. The provider's name only, never its subject or an address.
+  SIGN_IN_METHOD_CONNECTED
+  SIGN_IN_METHOD_MOVED
+  SIGN_IN_METHOD_DISCONNECTED
 }
 
 model PlatformAuditLog {

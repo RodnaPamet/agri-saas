@@ -2395,6 +2395,32 @@ export const FinishPasskeyRegistrationSchema = z.object({
     name: z.string().max(60).nullish(),
 });
 
+/** `POST /api/account/sign-in-methods/connect` (#3741). */
+export const StartSignInConnectSchema = z.object({
+    provider: z.enum(['google', 'apple']),
+    /** `web` answers with the provider's address, `app` with what the phone needs. */
+    client: z.enum(['web', 'app']),
+    /** Google from the app: where the browser sheet returns to. */
+    redirectUri: z.string().max(500).nullish(),
+});
+
+/** `POST /api/account/sign-in-methods/connect/apple` — the phone's Apple sheet (#3741). */
+export const AnswerNativeAppleConnectSchema = z.object({
+    attemptId: z.string().min(1).max(100),
+    nonce: z.string().min(1).max(200),
+    identityToken: z.string().min(1).max(10_000),
+});
+
+/** `POST /api/account/sign-in-methods/connect/complete` (#3741). */
+export const CompleteSignInConnectSchema = z.object({
+    code: z.string().min(1).max(200),
+    /** The person agreed to move the sign-in from their empty other account. */
+    move: z.boolean().optional(),
+});
+
+/** What `DELETE /api/account/sign-in-methods/{provider}` accepts (#3741). */
+export const DisconnectableProviderSchema = z.enum(['google', 'apple', 'microsoft-entra-id']);
+
 /** «Решено» — P9.3b (#2937). Asker only; the usecase enforces that. */
 export const SetChannelQuestionResolvedSchema = z.object({
     resolved: z.boolean(),
