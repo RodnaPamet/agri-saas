@@ -23,7 +23,7 @@ const findFirstOrThrow = jest.fn<Promise<unknown>, unknown[]>();
 const deleteMany = jest.fn<Promise<{ count: number }>, unknown[]>();
 const deleteOne = jest.fn<Promise<unknown>, unknown[]>();
 
-const convStamp = jest.fn(async () => ({ count: 0 }));
+const convStamp = jest.fn<Promise<{ count: number }>, unknown[]>(async () => ({ count: 0 }));
 jest.mock('@/lib/prisma', () => ({
     prisma: {
         assistantMemoryFact: {
