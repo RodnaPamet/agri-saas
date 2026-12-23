@@ -3,6 +3,8 @@ import { getTranslations } from 'next-intl/server';
 
 import { auth } from '@/auth';
 import { DELETION_GRACE_DAYS, getAccountDeletionState } from '@/app-layer/usecases/account-erasure';
+import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
+import { accountHasPassword } from '@/lib/auth/password-management';
 import { Heading } from '@/components/ui/typography';
 
 import { ChangePasswordForm } from './ChangePasswordForm';
@@ -21,6 +23,9 @@ export default async function AccountSecurityPage() {
     // paint rather than the start button for a moment.
     const deletion = await getAccountDeletionState(session.user.id);
 
+    // Where passwords are closed (OD71), only somebody who has one may change it.
+    const offersPassword = !passwordAccountsClosed() || (await accountHasPassword(session.user.id));
+
     return (
         <div className="w-full max-w-xl">
             {/* P2.7: wrapper, background effects and the standalone shield
@@ -31,7 +36,7 @@ export default async function AccountSecurityPage() {
             </div>
 
             <div className="space-y-section">
-                <ChangePasswordForm />
+                {offersPassword && <ChangePasswordForm />}
                 {/* «Моите устройства» (#3271). Mounted here rather than left to
                     the native client: the only remedy a person had was «sign
                     out everywhere», and a capability nothing mounts is

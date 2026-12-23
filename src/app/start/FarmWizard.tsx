@@ -46,7 +46,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
-import { signIn } from 'next-auth/react';
+import { getProviders, signIn } from 'next-auth/react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -55,6 +55,7 @@ import { TermsConsentCheckbox } from '@/components/auth/TermsConsentCheckbox';
 import { AgeDeclarationCheckbox } from '@/components/auth/AgeDeclarationCheckbox';
 import { Heading } from '@/components/ui/typography';
 import { Checkbox } from '@/components/ui/checkbox';
+import { holdPageFor } from './hold-pages';
 import { remintSession } from '@/lib/auth/remint-session';
 import { proposedHandle, publishFarmProfile } from '@/lib/public-profile/publish-client';
 import { recordUsageEvent, setUsageTelemetryEnabled } from '@/lib/telemetry/usage-client';
@@ -77,6 +78,11 @@ type IdentityResult = 'pending_review' | 'not_requested' | 'deferred';
 export interface FarmWizardProps {
     /** A signed-in visitor is adding a farm; registration is behind them. */
     startAtFarmType: boolean;
+    /**
+     * Passwords are closed (OD71): step 1 offers Google and Apple instead of
+     * the form, and there is no code step.
+     */
+    providersOnly?: boolean;
     /**
      * The terms version the page is serving (P3.1), passed down rather than
      * imported here so the client cannot disagree with the server about what
@@ -105,6 +111,7 @@ async function refusalOf(res: Response): Promise<Refusal> {
 
 export function FarmWizard({
     startAtFarmType,
+    providersOnly = false,
     termsVersion,
     publicProfileEnabled = false,
     usageEventsEnabled = false,
@@ -130,6 +137,22 @@ export function FarmWizard({
     const [turnstileSitekey, setTurnstileSitekey] = useState<string | null>(null);
     const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
     const [turnstileReset, setTurnstileReset] = useState(0);
+
+    // Step 1 where passwords are closed. Apple only where the server has it.
+    const [appleAvailable, setAppleAvailable] = useState(false);
+    const askProviders = providersOnly && !startAtFarmType;
+    useEffect(() => {
+        if (!askProviders) return;
+        let cancelled = false;
+        getProviders()
+            .then((providers) => {
+                if (!cancelled) setAppleAvailable(Boolean(providers?.apple));
+            })
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [askProviders]);
 
     // Step 2
     const [code, setCode] = useState('');
@@ -161,7 +184,9 @@ export function FarmWizard({
      * so a fixed "of 6" would promise one that never arrives.
      */
     const ending: Step[] = publicProfileEnabled ? ['publish', 'done'] : ['done'];
-    const walk: Step[] = startAtFarmType
+    // Signing in with a provider is not counted: the person comes back to a
+    // new page, where a count that had included it would start again.
+    const walk: Step[] = startAtFarmType || providersOnly
         ? kind === 'individual'
             ? ['type', 'name', ...ending]
             : ['type', 'eik', 'name', ...ending]
@@ -254,6 +279,17 @@ export function FarmWizard({
         },
         [turnstileSitekey],
     );
+
+    /** Leaves the page; the provider brings the person back to `/start`. */
+    async function continueWith(provider: 'google' | 'apple') {
+        setBusy(true);
+        setError(null);
+        try {
+            await signIn(provider, { callbackUrl: '/start' });
+        } catch {
+            fail(t('failed'));
+        }
+    }
 
     async function submitAccount() {
         setBusy(true);
@@ -357,20 +393,21 @@ export function FarmWizard({
                 }),
             });
             let res = await create();
-            // The hold is a claim in the cookie, and it can be older than the
-            // decision to let the person in. Refresh and ask once more before
+            // A hold is a claim in the cookie, and it can be older than the
+            // answer that ended it. Refresh and ask once more before
             // sending them away from a form they have filled in. Nothing was
             // created by the first request: the Edge refused it.
             let err = await refusalOf(res);
-            if (res.status === 403 && err?.error?.code === 'ACCESS_KEY_REQUIRED' && (await remintSession())) {
+            if (res.status === 403 && holdPageFor(err?.error?.code) && (await remintSession())) {
                 res = await create();
                 err = await refusalOf(res);
             }
             if (!res.ok) {
-                // A new account owes an access key before it can make a farm
-                // (#3463). The key page brings them back here afterwards.
-                if (res.status === 403 && err?.error?.code === 'ACCESS_KEY_REQUIRED') {
-                    window.location.assign('/access-key?next=%2Fstart');
+                // Still owed: an access key (#3463), the terms or the age
+                // declaration. That page brings them back here afterwards.
+                const holdPage = res.status === 403 ? holdPageFor(err?.error?.code) : null;
+                if (holdPage) {
+                    window.location.assign(holdPage);
                     return;
                 }
                 // The server's sentence is already in the person's language and
@@ -507,7 +544,8 @@ export function FarmWizard({
      * supplies what they say and do.
      */
     const chrome: Record<Step, { title: string; primary?: { label: string; onClick: () => void; disabled?: boolean } }> = {
-        account: {
+        // Two equal ways to continue, so neither is the primary.
+        account: providersOnly ? { title: t('accountTitle') } : {
             title: t('accountTitle'),
             primary: {
                 label: busy ? t('working') : t('accountSubmit'),
@@ -567,15 +605,31 @@ export function FarmWizard({
     return (
         <main className="mx-auto w-full max-w-md px-4 py-8">
             <Card className="p-6 space-y-default">
-                <p className="text-sm text-muted" aria-live="polite">
-                    {t('stepOf', { current: position, total: walk.length })}
-                </p>
+                {position > 0 && (
+                    <p className="text-sm text-muted" aria-live="polite">
+                        {t('stepOf', { current: position, total: walk.length })}
+                    </p>
+                )}
 
                 {error && <InlineNotice variant="error">{error}</InlineNotice>}
 
                 <Heading level={1}>{current.title}</Heading>
 
-                {step === 'account' && (
+                {step === 'account' && providersOnly && (
+                    <>
+                        <p className="text-sm text-muted">{t('providerHelp')}</p>
+                        <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void continueWith('google')}>
+                            {t('continueWithGoogle')}
+                        </Button>
+                        {appleAvailable && (
+                            <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void continueWith('apple')}>
+                                {t('continueWithApple')}
+                            </Button>
+                        )}
+                    </>
+                )}
+
+                {step === 'account' && !providersOnly && (
                     <>
                         <p className="text-sm text-muted">{t('accountHelp')}</p>
                         <div>

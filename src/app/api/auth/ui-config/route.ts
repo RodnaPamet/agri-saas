@@ -16,6 +16,7 @@
 
 import { NextResponse } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 
 export const dynamic = 'force-dynamic';
@@ -31,12 +32,10 @@ export const GET = withApiErrorHandling(async () => {
     const registrationOpen = await isFeatureEnabled('social.farm-registration', null);
 
     return NextResponse.json({
-        // When set, the public login page hides the email/password
-        // form even if the Credentials provider is registered server-
-        // side. Keeps prod OAuth-only at the UI layer while leaving
-        // the backend available for API / tests / future admin tooling.
-        credentialsFormHidden:
-            process.env.AUTH_CREDENTIALS_UI_HIDDEN === '1',
+        // When set, the login page hides the email/password form although the
+        // Credentials provider stays registered. The routes that would give
+        // an account a password refuse on the same answer (OD71).
+        credentialsFormHidden: passwordAccountsClosed(),
         /**
          * Cloudflare Turnstile sitekey, or null when bot screening is not
          * configured (P3.5c).

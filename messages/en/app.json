@@ -6207,6 +6207,7 @@
             "passkeyAddedBody": "A passkey was added to your Agrent account. Whoever holds the device it is on can sign in to your farms with it.",
             "passkeyAddedSubject": "A passkey was added to your account",
             "passkeyChangeCta": "Review your passkeys",
+            "passkeyChangeIgnoreNoPassword": "If you did this, there is nothing to do. If you did not, remove the passkeys you do not recognise and sign out the devices that are not yours.",
             "passkeyChangeIgnore": "If you did this, there is nothing to do. If you did not, remove the passkeys you do not recognise, change your password and sign out the devices that are not yours.",
             "passkeyRemovedBody": "A passkey was removed from your Agrent account. It can no longer be used to sign in.",
             "passkeyRemovedSubject": "A passkey was removed from your account",
@@ -7337,6 +7338,9 @@
         }
     },
     "farmWizard": {
+        "providerHelp": "Sign in with Google or Apple. After that you accept the terms, confirm that you are at least 18, and add your farm.",
+        "continueWithGoogle": "Continue with Google",
+        "continueWithApple": "Continue with Apple",
         "publishTitle": "Publish your farm",
         "publishHelp": "Optional. Your farm is visible only to its members until you decide otherwise. A public page lets buyers and partners find you through a link.",
         "publishName": "Public name",
@@ -8119,6 +8123,7 @@
         "FARM_LIMIT_REACHED": "You already own the maximum number of farms ({max}). If you need another, contact us.",
         "FARM_NAME_NOT_SLUGGABLE": "That farm name cannot be turned into a web address. Try one with Latin or Cyrillic letters in it.",
         "FARM_EIK_ALREADY_SUBMITTED": "This farm has already submitted its ЕИК. To change it, contact the Agrent team.",
+        "PASSWORD_ACCOUNTS_CLOSED": "You sign in with Google or Apple. We do not use passwords here.",
         "FARM_NAME_REQUIRED": "A farm name is required.",
         "FARM_NAME_TOO_LONG": "That farm name is too long — at most {max} characters.",
         "FARM_PROFILE_EGN_NOT_COLLECTED": "ЕГН is no longer collected or stored. The ДНЕВНИК prints ЕИК and УРН instead.",

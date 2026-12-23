@@ -3,7 +3,9 @@ import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { TERMS_VERSION } from '@/lib/legal/terms';
+import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
 import { FarmWizard } from './FarmWizard';
+import { HOLD_PAGES } from './hold-pages';
 
 /**
  * `/start` — the six-step front door (P3.8).
@@ -19,6 +21,12 @@ import { FarmWizard } from './FarmWizard';
  * person just supplied. That is not a shortcut around the login screen: the
  * email has been proven by a code at that point, which is strictly more than
  * a login establishes.
+ *
+ * Where passwords are closed (OD71) steps 1–2 are one: Google or Apple, which
+ * returns to this page signed in. The terms and the 18+ declaration are then
+ * taken at `/accept-terms`, as for every provider sign-in: there is no account
+ * to record them against before it. The invitation and referral cookies and the
+ * way back all outlive the trip, so the person returns here at step 3.
  *
  * An already-signed-in visitor skips straight to step 3. A person may hold
  * SEVERAL farms (owner ruling, relayed on P3.6), so "add another farm" is this
@@ -50,11 +58,15 @@ export default async function StartPage() {
 
     const session = await auth();
     const signedIn = Boolean(session?.user?.id);
-    // #3463: a signed-in account still owing its key gets it first, then
-    // comes back to add its farm.
-    if (session?.user?.accessPending === true) {
-        redirect('/access-key?next=%2Fstart');
-    }
+    // A signed-in account settles what it owes first, then comes back to add
+    // its farm. The Edge holds only farm and person paths and this page is
+    // neither, so without this somebody who has just registered with Google
+    // fills in the whole wizard and is refused at the end. Same order as the
+    // Edge: the key (#3463), the terms with the 18+ declaration, the
+    // declaration alone.
+    if (session?.user?.accessPending === true) redirect(HOLD_PAGES.ACCESS_KEY_REQUIRED);
+    if (session?.user?.termsPending === true) redirect(HOLD_PAGES.TERMS_ACCEPTANCE_REQUIRED);
+    if (session?.user?.agePending === true) redirect(HOLD_PAGES.AGE_CONFIRMATION_REQUIRED);
 
     // #2782 — the «Публикувайте стопанството си» step. Resolved for the
     // signed-in person when there is one, else globally: a cohort-gated row
@@ -72,6 +84,9 @@ export default async function StartPage() {
             // A signed-in visitor is adding a farm, not registering: the first
             // two steps have nothing left to ask them.
             startAtFarmType={signedIn}
+            // OD71: with passwords closed, step 1 is Google or Apple, which
+            // comes back to this page signed in.
+            providersOnly={passwordAccountsClosed()}
             // Passed down rather than imported in the client component, so
             // what the browser sends back as "the version I displayed" is the
             // version this render actually served. `register/start` refuses
