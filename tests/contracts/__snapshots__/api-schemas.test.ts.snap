@@ -27856,6 +27856,100 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
       ],
       "description": "Organisations this person belongs to."
     },
+    "farmMemberships": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "farmName": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "invitedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "deactivatedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "applicatorCertNo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "agronomistCertNo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "agronomistName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "entraGateDeniedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "farmName",
+              "role",
+              "status",
+              "createdAt",
+              "invitedAt",
+              "deactivatedAt",
+              "applicatorCertNo",
+              "agronomistCertNo",
+              "agronomistName",
+              "entraGateDeniedAt"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "Farms this person is or was a member of, with the certificate numbers and agronomist they recorded there, and when the farm's Entra group gate last refused them."
+    },
     "featureCohorts": {
       "type": "object",
       "properties": {
@@ -27912,6 +28006,7 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
     "insuranceLeads",
     "promotionLeads",
     "organisationMemberships",
+    "farmMemberships",
     "featureCohorts"
   ],
   "description": "Every collection is \`{ rows, truncated }\` and bounded at 1000. The collections present here are derived from one registry the ERASURE also reads, so a column exported but not erased — or erased but never shown — is not reachable."

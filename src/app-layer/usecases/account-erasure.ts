@@ -62,7 +62,7 @@ import type { Prisma } from '@prisma/client';
 import { PLATFORM_AUDIENCE_TYPES } from '@/app-layer/notifications/audience';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { withdrawFarmPublicationOnTx } from './public-farm-profile';
-import { hashForLookupCandidates } from '@/lib/security/encryption';
+import { hashForLookupCandidates, isEncryptedValue } from '@/lib/security/encryption';
 import { normaliseEmail } from '@/lib/auth/email-verification-code';
 import { resolveOperationType } from '@/app-layer/usecases/field-operation';
 import { lineCertificates } from '@/app-layer/reports/pdf/farm-record-diary';
@@ -74,7 +74,7 @@ import { invalidateDeletionPendingCache } from '@/lib/auth/deletion-pending';
 import { logger } from '@/lib/observability/logger';
 import { PERSONAL_DATA_REGISTRY, TENANT_SCOPED_PERSONAL_DATA } from '@/lib/privacy/personal-data-registry';
 import type { DeletionInitiator } from '@prisma/client';
-import { codedForbidden } from '@/lib/errors/types';
+import { codedForbidden, internal } from '@/lib/errors/types';
 import { getStorageProvider } from '@/lib/storage';
 import { avatarStorageKey } from '@/lib/account/avatar';
 import { GOOGLE_PROVIDER } from '@/app-layer/integrations/providers/google/token';
@@ -210,7 +210,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     // The storage keys of this person's channel and DM attachments, collected
     // inside the transaction and deleted after COMMIT — see `clearAuthoredMedia`.
     let attachmentKeys: string[] = [];
-    let diary: DiaryCopyOutcome = { entriesFilled: 0, linesWithoutEntry: 0 };
+    let diary: DiaryCopyOutcome = { entriesFilled: 0, linesFilled: 0 };
     let memberships: MembershipOutcome = { cleared: 0, ended: 0, soleOwnerKept: 0 };
     let apiKeysRevoked = 0;
     let farmsAudited = 0;
@@ -236,6 +236,15 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // Still requested, and still past the grace period.
         const cutoff = new Date(Date.now() - DELETION_GRACE_DAYS * DAY_MS);
         if (!existing.deletionRequestedAt || existing.deletionRequestedAt >= cutoff) return false;
+        // The address is the only key for the outbox, invitation and code rows
+        // below. The PII middleware reads an address it cannot decrypt as NULL
+        // (the column is required, so NULL means exactly that), and the field
+        // extension would hand back the ciphertext; either matches none of
+        // those rows, so the erasure would finish with them left behind.
+        // Throwing rolls it back; the sweep records the attempt and retries.
+        if (!existing.email || isEncryptedValue(existing.email)) {
+            throw internal('account-erasure: the stored address could not be decrypted');
+        }
 
         // BEFORE the registry loop, which overwrites the very authorship
         // columns these reads select by.
@@ -266,7 +275,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
             if (!perFarm.has(t)) {
                 perFarm.set(t, {
                     membershipEnded: false, certificatesCleared: false, apiKeysRevoked: 0,
-                    diaryEntriesFilled: 0, connectionsDisabled: 0,
+                    diaryEntriesFilled: 0, diaryLinesFilled: 0, connectionsDisabled: 0,
                 });
             }
             return perFarm.get(t)!;
@@ -278,8 +287,9 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // copy of their own, so the copy is written first (owner ruling
         // 2026-12-22). Then the membership is cleared and ended.
         const copied = await copyCertificatesIntoDiary(tx, userId);
-        diary = { entriesFilled: copied.entriesFilled, linesWithoutEntry: copied.linesWithoutEntry };
+        diary = { entriesFilled: copied.entriesFilled, linesFilled: copied.linesFilled };
         for (const [t, n] of copied.filledByTenant) farm(t).diaryEntriesFilled = n;
+        for (const [t, n] of copied.linesByTenant) farm(t).diaryLinesFilled = n;
         // Organisations this person is the only ORG_ADMIN of. Nothing stops
         // the deletion below from leaving them without one (no trigger exists
         // for organisations); the count goes in the log so it is seen.
@@ -487,6 +497,11 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // the same order.
         farmsAudited = await auditErasurePerFarm(tx, userId, perFarm);
 
+        // The two JSON preferences. Raw because a JSON NULL needs
+        // `Prisma.DbNull`, a value import this module avoids.
+        await tx.$executeRaw`
+            UPDATE "User" SET "bottomTabOrder" = NULL, "newsTagPreferences" = NULL
+            WHERE "id" = ${userId}`;
         await tx.user.update({
             where: { id: userId },
             data: {
@@ -501,6 +516,17 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 // records nothing about anyone (screening, 2026-12-22).
                 aiConsentAt: null,
                 aiConsentVersion: null,
+                // The person's preferences, back to their schema defaults: the
+                // privacy notice says preferences are deleted. Nothing after
+                // this point composes text in `uiLanguage`, and an erased
+                // account is sent nothing.
+                uiLanguage: 'bg',
+                channelDigestOptIn: false,
+                channelDigestSentOn: null,
+                epordReminderEnabled: true,
+                navTrialLayout: null,
+                // A fact about the address the tombstone replaces.
+                isPrivateRelay: null,
                 aiExtraDataConsentAt: null,
                 aiExtraDataConsentVersion: null,
                 deletionRequestedAt: null,
@@ -682,13 +708,14 @@ interface FarmChange {
     certificatesCleared: boolean;
     apiKeysRevoked: number;
     diaryEntriesFilled: number;
+    diaryLinesFilled: number;
     connectionsDisabled: number;
     pageUnpublished?: boolean;
 }
 
 function farmChanged(f: FarmChange): boolean {
     return f.membershipEnded || f.certificatesCleared || f.apiKeysRevoked > 0
-        || f.diaryEntriesFilled > 0 || f.connectionsDisabled > 0
+        || f.diaryEntriesFilled > 0 || f.diaryLinesFilled > 0 || f.connectionsDisabled > 0
         || f.pageUnpublished === true;
 }
 
@@ -728,6 +755,7 @@ async function auditErasurePerFarm(
                         certificatesCleared: f.certificatesCleared,
                         apiKeysRevoked: f.apiKeysRevoked,
                         diaryEntriesFilled: f.diaryEntriesFilled,
+                        diaryLinesFilled: f.diaryLinesFilled,
                         connectionsDisabled: f.connectionsDisabled,
                         publicPageUnpublished: f.pageUnpublished === true,
                     },
@@ -798,19 +826,20 @@ export const ERASURE_TX_MAX_WAIT_MS = 10_000;
 interface DiaryCopyResult extends DiaryCopyOutcome {
     /** Entries filled, per farm — for the per-farm audit row. */
     readonly filledByTenant: Map<string, number>;
+    /** Per farm, the lines that received the certificates on the line. */
+    readonly linesByTenant: Map<string, number>;
 }
 
 interface DiaryCopyOutcome {
     /** Diary entries that received this person's certificates. */
     readonly entriesFilled: number;
     /**
-     * This person's DONE register lines with NO journal entry to write into.
-     * The ДНЕВНИК fell back to the live membership for these, and after
-     * erasure it prints a blank. Counted, never hidden. Creating an entry to
-     * hold the copy was measured and has visible effects elsewhere, so it is
-     * an owner decision (screening, 2026-12-22).
+     * This person's register lines with NO journal entry, in any status, which received
+     * the certificates on the line itself (`OperationParcel.certificatesJson`).
+     * Creating an entry to hold them was measured and has visible effects
+     * elsewhere (a recap, a briefing count), so the line carries them instead.
      */
-    readonly linesWithoutEntry: number;
+    readonly linesFilled: number;
 }
 
 /**
@@ -837,8 +866,10 @@ interface DiaryCopyOutcome {
  *   - Entries: the line's `INPUT_APPLICATION` entries holding a snapshot
  *     object, each against its own snapshot; when the line has none, every
  *     entry (the diary then prints the membership alone).
- *   - A DONE line with NO entry has nowhere to hold the copy and prints
- *     blank afterwards: counted, never hidden.
+ *   - A line with NO entry, in any status, holds the copy on the line
+ *     itself (`OperationParcel.certificatesJson`), which the diary reads
+ *     after an entry's snapshot and before the membership. Completing the
+ *     line later with another applicator removes it (`markOperationParcel`).
  *
  * The copy is frozen: re-completing or correcting the line later keeps it
  * (`markOperationParcel` keeps an erased applicator's prior snapshot).
@@ -848,6 +879,7 @@ interface DiaryCopyOutcome {
  */
 async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<DiaryCopyResult> {
     const filledByTenant = new Map<string, number>();
+    const linesByTenant = new Map<string, number>();
     const members = await tx.tenantMembership.findMany({
         where: { userId },
         select: { tenantId: true, applicatorCertNo: true, agronomistName: true, agronomistCertNo: true },
@@ -859,7 +891,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
             .map((m) => [m.tenantId, m] as const),
     );
     if (memberByTenant.size === 0) {
-        return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
+        return { entriesFilled: 0, linesFilled: 0, filledByTenant, linesByTenant };
     }
     const tenantIds = [...memberByTenant.keys()];
 
@@ -874,7 +906,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
     // next person to complete it snapshots their own certificates.
     const lineWhere = { tenantId: { in: tenantIds } };
     const lineSelect = {
-        id: true, tenantId: true, status: true,
+        id: true, tenantId: true, status: true, certificatesJson: true,
         task: { select: { operationType: true, title: true } },
     } as const;
     const assigned = await tx.operationParcel.findMany({
@@ -891,7 +923,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
     for (const l of [...assigned, ...completed]) byId.set(l.id, l);
     const lines = [...byId.values()].filter((l) => isInBabhRegister(resolveOperationType(l.task)));
     if (lines.length === 0) {
-        return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
+        return { entriesFilled: 0, linesFilled: 0, filledByTenant, linesByTenant };
     }
     const tenantByLine = new Map(lines.map((l) => [l.id, l.tenantId]));
 
@@ -903,7 +935,9 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
     const isSnapshot = (v: unknown): v is Record<string, unknown> =>
         v != null && typeof v === 'object' && !Array.isArray(v);
     const withEntry = new Set(entries.map((e) => e.operationParcelId));
-    const linesWithoutEntry = lines.filter((l) => l.status === 'DONE' && !withEntry.has(l.id)).length;
+    // Any status: a line still pending or reopened at the erasure, completed
+    // later with this person still its applicator, prints what is saved here.
+    const withoutEntry = lines.filter((l) => !withEntry.has(l.id));
     // The diary reads a snapshot object when the line has one; an entry
     // without one is then never read, so it is left alone.
     const snapshotted = new Set(
@@ -937,7 +971,31 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
         filledByTenant.set(e.tenantId, (filledByTenant.get(e.tenantId) ?? 0) + 1);
     }
 
-    return { entriesFilled, linesWithoutEntry, filledByTenant };
+    // A line with no entry: the ДНЕВНИК prints it (or will, once it is done)
+    // from the membership, which is about to be cleared. Save what it printed on the line itself,
+    // read by the diary after an entry's snapshot and before the membership.
+    let linesFilled = 0;
+    for (const l of withoutEntry) {
+        const member = memberByTenant.get(l.tenantId);
+        if (!member) continue;
+        const saved = isSnapshot(l.certificatesJson) ? l.certificatesJson : null;
+        const printed = lineCertificates(saved ?? undefined, member);
+        if (
+            saved
+            && saved.operatorCertNo === printed.operatorCertNo
+            && saved.agronomistName === printed.agronomistName
+            && saved.agronomistCertNo === printed.agronomistCertNo
+        ) continue;
+        await tx.operationParcel.update({
+            where: { id: l.id },
+            data: { certificatesJson: printed as Prisma.InputJsonObject },
+            select: { id: true },
+        });
+        linesFilled += 1;
+        linesByTenant.set(l.tenantId, (linesByTenant.get(l.tenantId) ?? 0) + 1);
+    }
+
+    return { entriesFilled, linesFilled, filledByTenant, linesByTenant };
 }
 
 interface MembershipOutcome {
