@@ -661,6 +661,19 @@ export async function actOnNotice(input: {
         // compliance artefact about an event that did not happen.
         if (input.actionKind === 'CONTENT_REMOVED') {
             await removeSubjectOnTx(tx, report.subjectKind, subjectId);
+        } else if (report.subjectKind === 'CHANNEL_POST') {
+            // A person decided about this post and did NOT remove it, so the
+            // AUTOMATIC hide ends here, in the same transaction (#3878). The
+            // Terms say a post reported by several verified farms is hidden
+            // "until a person reviews it"; nothing cleared `autoHiddenAt`
+            // before this, so that sentence was false. The job does not hide
+            // it again on the notices this review covered: it counts only
+            // notices filed AFTER the newest human decision on the post
+            // (`channel-auto-hide.ts`).
+            await tx.channelPost.updateMany({
+                where: { id: subjectId, autoHiddenAt: { not: null } },
+                data: { autoHiddenAt: null },
+            });
         }
 
         // ACCOUNT_TERMINATED withholds access too, so it suspends here as
@@ -1505,14 +1518,21 @@ async function clearRemovalOnTx(
         // nothing and says so, rather than reporting a reversal that reversed
         // nothing.
         //
-        // It clears `removedByModerationAt` ONLY. `autoHiddenAt` (P9.3d) is a
-        // different act reversed by a different decision, and `deletedAt` is
-        // the AUTHOR's retraction — a moderator undoing that would republish
-        // something its writer took down.
-        await tx.channelPost.updateMany({
+        // It also ends an AUTOMATIC hide (#3878): a moderator restoring the
+        // post has reviewed it, and the automatic hide lasts only until a
+        // person does. It never touches `deletedAt`, the AUTHOR's retraction —
+        // a moderator undoing that would republish something its writer took
+        // down.
+        const restoredHere = await tx.channelPost.updateMany({
             where: { id: subjectId, removedByModerationAt: { not: null } },
             data: { removedByModerationAt: null },
         });
+        if (restoredHere.count > 0) {
+            await tx.channelPost.updateMany({
+                where: { id: subjectId, autoHiddenAt: { not: null } },
+                data: { autoHiddenAt: null },
+            });
+        }
         return;
     }
     if (subjectKind === 'PROFILE') {
