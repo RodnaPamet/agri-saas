@@ -481,6 +481,15 @@ export interface StatementDispatchPayload {
 }
 
 /**
+ * Telling reporters the decision on their notice (#3848). The queue is decided
+ * `ContentReport` rows with a reporter and no `outcomeNotifiedAt`.
+ */
+export interface NoticeOutcomeDispatchPayload {
+    /** Cap for this run. Defaults to 50. */
+    limit?: number;
+}
+
+/**
  * Shadow scoring of DSA notices (P5.5b, #1596).
  *
  * No `tenantId`: a notice is person-scoped, and the anonymous Art 16 path has
@@ -1181,6 +1190,7 @@ export interface JobPayloadMap {
     'evidence-stale-review-sweep': EvidenceStaleReviewSweepPayload;
     'notification-dispatch': NotificationDispatchPayload;
     'statement-dispatch': StatementDispatchPayload;
+    'notice-outcome-dispatch': NoticeOutcomeDispatchPayload;
     'notice-score': NoticeScorePayload;
     'worked-parcel-derivation': WorkedParcelDerivationPayload;
     'machine-area-alert': MachineAreaAlertPayload;
@@ -1889,6 +1899,14 @@ export const JOB_DEFAULTS: Record<JobName, {
         attempts: 1,
         // INERT — the type requires it and `attempts: 1` leaves nothing to
         // delay. Values copied from the neighbours rather than chosen.
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
+    // One attempt for the reason below: a retried RUN would re-send. The retry
+    // is per row, on `outcomeAttempts`.
+    'notice-outcome-dispatch': {
+        attempts: 1,
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: 200,
         removeOnFail: 500,

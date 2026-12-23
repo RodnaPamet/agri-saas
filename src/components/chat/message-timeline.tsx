@@ -265,6 +265,14 @@ export interface MessageTimelineProps {
     onRequestBlock?: (messageId: string) => void;
     /** Accessible name for the block control, forwarded to each bubble. */
     blockLabel?: string;
+    /**
+     * Delete one of the reader's OWN messages (#3853). The bubble decides
+     * whether to render it, so a caller may pass this unconditionally; the
+     * caller owns the undo window.
+     */
+    onRequestDelete?: (messageId: string) => void;
+    /** Accessible name for the delete control, forwarded to each bubble. */
+    deleteLabel?: string;
     /** Clock for "today"/"yesterday". Injected so a test can fix it. */
     now?: Date;
     /** `false` forces plain DOM, `{ threshold }` overrides the default. */
@@ -338,6 +346,8 @@ export const MessageTimeline = React.forwardRef<
     reportLabel,
     onRequestBlock,
     blockLabel,
+    onRequestDelete,
+    deleteLabel,
     onRequestReply,
     replyLabel,
     now,
@@ -464,6 +474,12 @@ export const MessageTimeline = React.forwardRef<
                             : undefined
                     }
                     blockLabel={blockLabel}
+                    onRequestDelete={
+                        onRequestDelete
+                            ? () => onRequestDelete(row.message.id)
+                            : undefined
+                    }
+                    deleteLabel={deleteLabel}
                     onRequestReply={
                         onRequestReply
                             ? () => onRequestReply(row.message.id)

@@ -93,6 +93,7 @@ import {
 } from '@/components/chat/message-timeline';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { BlockPersonButton } from '@/components/trust-safety/BlockPersonButton';
+import { useOwnBlocks } from '@/components/trust-safety/use-own-blocks';
 import { ReportDialog } from '@/components/trust-safety/ReportDialog';
 import { Button } from '@/components/ui/button';
 import { ErrorState } from '@/components/ui/error-state';
@@ -316,6 +317,8 @@ export function DmConversationClient({
         return fromThem?.senderUserId ?? null;
     }, [data?.messages, myUserId]);
 
+    const ownBlocks = useOwnBlocks(personBlocksEnabled);
+
     // Mark read once per loaded conversation. `readAt` is an INSTANT, not a
     // message id, and the server moves the cursor FORWARD only — so a stale
     // call cannot rewind somebody's place.
@@ -497,7 +500,11 @@ export function DmConversationClient({
                             <BlockPersonButton
                                 blockedUserId={counterpartyUserId}
                                 enabled={personBlocksEnabled}
-                                onChanged={() => void mutate()}
+                                blocked={ownBlocks.isBlocked(counterpartyUserId)}
+                                onChanged={() => {
+                                    ownBlocks.refresh();
+                                    void mutate();
+                                }}
                             />
                         </div>
                     ) : null}

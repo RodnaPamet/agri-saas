@@ -164,8 +164,12 @@ export function PostPermalinkClient({
             void mutate();
             void mutateThread();
         },
+        onDeleted: () => {
+            void mutate();
+            void mutateThread();
+        },
     });
-    const { isBlockable } = safety;
+    const { isBlockable, isDeletedHere } = safety;
 
     const messages: TimelineMessage[] = React.useMemo(() => {
         // NO reversal — see the header. The post, then its answers in the
@@ -179,12 +183,12 @@ export function PostPermalinkClient({
             // deletion timestamp, because the three removal columns are
             // collapsed so a reader cannot tell a moderator's act from the
             // author's.
-            deleted: p.deleted,
+            deleted: p.deleted || isDeletedHere(p.id),
             senderLabel: authorLabel(p.author),
             attachment: channelAttachmentView(p, membership, attachmentLabels),
             blockable: isBlockable(p),
         }));
-    }, [posts, authorLabel, membership, attachmentLabels, isBlockable]);
+    }, [posts, authorLabel, membership, attachmentLabels, isBlockable, isDeletedHere]);
 
     return (
         <div className="flex h-full min-h-0 flex-col">

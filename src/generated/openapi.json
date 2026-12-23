@@ -21117,6 +21117,13 @@
               "null"
             ],
             "description": "The reported item's text as captured when the notice was filed — a COPY, so it still reads after the live item was edited, retracted or removed. NULL unless `state` is `captured`."
+          },
+          "accountIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "User ids of the live accounts that answer for the reported item: a listing's seller, an exchange message's sender, a channel post's author, a farm page's ACTIVE owners. What `suspendUserId` takes. Empty for every other kind, and whenever the capture did not read the item."
           }
         },
         "required": [
@@ -21126,7 +21133,8 @@
           "subjectId",
           "capturedAt",
           "captureError",
-          "body"
+          "body",
+          "accountIds"
         ],
         "description": "One notice's saved copy. Never the reporter's identity, never the surrounding conversation."
       },
@@ -22494,7 +22502,9 @@
               "LISTING",
               "MESSAGE",
               "PROFILE",
-              "THREAD"
+              "THREAD",
+              "DIRECT_MESSAGE",
+              "CHANNEL_POST"
             ]
           },
           "subjectId": {
@@ -22513,7 +22523,7 @@
           },
           "status": {
             "type": "string",
-            "description": "Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read."
+            "description": "Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. `ACTIONED` means we acted and `REJECTED` that we did not; show either as decided, and never infer WHICH measure was taken, because it is not disclosed. The caller is also mailed once it is decided. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read."
           }
         },
         "required": [
@@ -22525,7 +22535,7 @@
           "detail",
           "status"
         ],
-        "description": "A notice as its own reporter may read it back. Every column of the stored row is here, because the policy that admits the reporter is ROW-level and cannot return a subset — which is why nothing may be added to that table without deciding it is reporter-safe."
+        "description": "A notice as its own reporter may read it back. The policy that admits the reporter is ROW-level and cannot withhold a column, so nothing may be added to that table without deciding it is reporter-safe; the delivery record of the outcome mail is stored there too and is not repeated here."
       },
       "OwnerRent": {
         "type": "object",
@@ -25865,6 +25875,31 @@
                     },
                     "createdAt": {
                       "type": "string",
+                      "format": "date-time"
+                    },
+                    "outcomeNotifiedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When this person was mailed the decision, or null (#3848)."
+                    },
+                    "outcomeAttempts": {
+                      "type": "integer"
+                    },
+                    "outcomeLastAttemptAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "outcomeFailedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
                       "format": "date-time"
                     }
                   },
@@ -92326,6 +92361,124 @@
             }
           }
         }
+      },
+      "delete": {
+        "operationId": "deleteChannelPost",
+        "summary": "Delete your own post or reply",
+        "description": "THE AUTHOR ONLY. Works for a top-level post and for a reply, by its own id.\n\nThe post stays in the feed and in its thread as `deleted: true` with an empty body, no `author` and no `attachment`, so replies keep their parent. The words are overwritten and the photograph or recording is deleted; there is no restore, so a client should ask or offer an undo BEFORE calling.\n\nIdempotent: deleting an already deleted post of yours is `204` again. Allowed for a banned member, in an archived channel and on a post a moderator already hid.\n\nA reply also sent to the channel (`alsoToChannel`) is TWO posts; delete the copy by its own id.\n\nA notice already filed about the post keeps the copy of its text.",
+        "tags": [
+          "Channels"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted. No body."
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CHANNEL_NOT_THE_AUTHOR — the post is somebody else's. Also ACCOUNT_DELETION_PENDING while the caller's own account deletion is pending, as for every write.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "CHANNEL_POST_NOT_FOUND, or the flag is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/social/channel-posts/{postId}/replies": {
@@ -143876,7 +144029,7 @@
       "get": {
         "operationId": "getModerationHandlingMetrics",
         "summary": "How fast notices are decided, and answered",
-        "description": "**Two clocks measuring two different duties.** `decision` runs from the notice arriving to the first moderation action — how fast we DECIDE. `answer` runs to the first DELIVERED statement — the Art 17 duty to tell the notifier. Neither subsumes the other, and each carries its own `n`.\n\n**Read `n` before reading a median.** `n: 0` means the figures say nothing, and `medianSeconds` is then NULL rather than 0 — guarded on the denominator rather than the value, because a percentile that returned 0 for an empty set would publish a flattering lie.\n\n**An invalid `windowDays` is NOT a 400.** It answers 200 over the default window with `windowDefaulted: true`. The three states are: absent → default, `windowDefaulted: FALSE` (so a reader who asked for nothing cannot misread the result as a refusal); invalid → default, `windowDefaulted: TRUE`; valid → that window, false.\n\n`undelivered` is a BREACH, not a backlog: a statement queued and never sent means the decision was made, the queue looks worked, and the recipient was never told. `unalerted` is the notice no human has been told about yet.",
+        "description": "**Two clocks measuring two different duties.** `decision` runs from the notice arriving to the first moderation action — how fast we DECIDE. `answer` runs to the first DELIVERED statement of reasons — the Art 17 duty to tell the person the measure falls on. It says nothing about the REPORTER, who is told separately. Neither subsumes the other, and each carries its own `n`.\n\n**Read `n` before reading a median.** `n: 0` means the figures say nothing, and `medianSeconds` is then NULL rather than 0 — guarded on the denominator rather than the value, because a percentile that returned 0 for an empty set would publish a flattering lie.\n\n**An invalid `windowDays` is NOT a 400.** It answers 200 over the default window with `windowDefaulted: true`. The three states are: absent → default, `windowDefaulted: FALSE` (so a reader who asked for nothing cannot misread the result as a refusal); invalid → default, `windowDefaulted: TRUE`; valid → that window, false.\n\n`undelivered` is a BREACH, not a backlog: a statement queued and never sent means the decision was made, the queue looks worked, and the recipient was never told. `unalerted` is the notice no human has been told about yet.",
         "tags": [
           "Platform review"
         ],

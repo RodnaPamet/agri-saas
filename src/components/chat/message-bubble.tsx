@@ -90,7 +90,7 @@ import { IconAction } from '@/components/ui/icon-action';
 // nucleo, not the legacy icon package — see the note in
 // `message-composer.tsx`. `MessageSmile` rather than `FaceSmile`: the
 // control reacts to THIS message.
-import { ArrowTurnLeft, Flag, MessageSmile, UserXmark } from '@/components/ui/icons/nucleo';
+import { ArrowTurnLeft, Flag, MessageSmile, Trash, UserXmark } from '@/components/ui/icons/nucleo';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
@@ -182,6 +182,14 @@ export interface MessageBubbleProps {
     /** Accessible name for the block control. Required when it renders. */
     readonly blockLabel?: string;
     /**
+     * Delete THIS message (#3853) — the mirror of the two above: only ever on
+     * your OWN message, and never on one already deleted. The undo window
+     * belongs to the caller. Omitted ⇒ no control.
+     */
+    readonly onRequestDelete?: () => void;
+    /** Accessible name for the delete control. Required when it renders. */
+    readonly deleteLabel?: string;
+    /**
      * Quote THIS message in the composer (#2829). The composer's quoted state
      * belongs to the page, as the reaction picker and the report dialog do.
      * Omitted ⇒ neither the gesture nor the button renders.
@@ -232,6 +240,8 @@ export function MessageBubble({
     reportLabel,
     onRequestBlock,
     blockLabel,
+    onRequestDelete,
+    deleteLabel,
     onRequestReply,
     replyLabel,
     replyTo,
@@ -250,6 +260,7 @@ export function MessageBubble({
     const canReport = Boolean(onRequestReport) && !isDeleted && !mine;
     // The same two exclusions, for the same reasons — see the prop.
     const canBlock = Boolean(onRequestBlock) && !isDeleted && !mine;
+    const canDelete = Boolean(onRequestDelete) && !isDeleted && mine;
     // Own messages INCLUDED — see the prop's docblock for why this one
     // differs from `canReport`.
     const canReply = Boolean(onRequestReply) && !isDeleted;
@@ -494,6 +505,16 @@ export function MessageBubble({
                             label={blockLabel ?? t('blockSender')}
                             variant="ghost"
                             onClick={onRequestBlock}
+                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+                        />
+                    ) : null}
+                    {canDelete ? (
+                        // No gesture, so visible on touch like its neighbours.
+                        <IconAction
+                            icon={<Trash />}
+                            label={deleteLabel ?? t('deleteMessage')}
+                            variant="ghost"
+                            onClick={onRequestDelete}
                             className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
                         />
                     ) : null}

@@ -2,9 +2,9 @@
  * Every column that HIDES a listing is honoured at every read that serves one
  * (#2865).
  *
- * There are two such columns now and there was one before:
- * `suppressedForDeletionAt` (#1655 — the seller asked to delete their account)
- * and `removedByModerationAt` (#2865 — a moderator removed it). Each was added
+ * There are three such columns: `suppressedForDeletionAt` (#1655 — the seller
+ * asked to delete their account), `removedByModerationAt` (#2865 — a moderator
+ * removed it) and `hiddenForSuspensionAt` (#3851 — the seller is suspended). Each was added
  * with a sweep of the read paths, and #1655's sweep found FOUR that needed it
  * including one — `openExchangeThread` — that filtered on `id` alone, so a
  * saved link could start a conversation against a listing the feed had already
@@ -50,6 +50,10 @@ const HIDING_COLUMNS: readonly { readonly column: string; readonly why: string }
     {
         column: 'removedByModerationAt',
         why: '#2865 — a moderator removed it on a notice, and the Art 17 statement of reasons says so. Reversible on appeal, which is why it is a nullable column and not a delete.',
+    },
+    {
+        column: 'hiddenForSuspensionAt',
+        why: '#3851 — the seller\'s account is suspended, so nobody can answer a buyer. Cleared by lifting the suspension, for exactly the listings the suspension hid.',
     },
 ];
 
@@ -155,7 +159,7 @@ describe('every listing-hiding column is filtered at every read (#2865)', () => 
         for (const { column } of HIDING_COLUMNS) {
             expect(schema).toContain(`${column} `);
         }
-        expect(HIDING_COLUMNS.length).toBeGreaterThanOrEqual(2);
+        expect(HIDING_COLUMNS.length).toBeGreaterThanOrEqual(3);
     });
 
     it('§1 reports its denominator', () => {

@@ -6184,6 +6184,31 @@
                 "confirmAction": "Revoke session"
             }
         },
+        "safety": {
+            "title": "Reports and blocks",
+            "reports": {
+                "title": "My reports",
+                "intro": "When we decide a report we also write to your email. We tell you whether we acted, but not exactly what we did, because that concerns another person.",
+                "empty": "You have not reported anything.",
+                "loadFailed": "Your reports could not be loaded.",
+                "filed": "Filed {date} · no. {id}",
+                "status": {
+                    "RECEIVED": "Received",
+                    "TRIAGED": "Being reviewed",
+                    "ACTIONED": "We acted",
+                    "REJECTED": "We took no action"
+                }
+            },
+            "blocked": {
+                "title": "Blocked people",
+                "intro": "The people you have blocked. We do not tell them.",
+                "empty": "You have not blocked anyone.",
+                "loadFailed": "The list could not be loaded.",
+                "noName": "Someone with no public name",
+                "since": "Blocked {date}",
+                "unblock": "Unblock"
+            }
+        },
         "changePassword": {
             "title": "Change password",
             "successNotice": "Your password has been changed. Redirecting to sign in…",
@@ -6205,7 +6230,8 @@
             "label": "Account sections",
             "back": "Back to workspaces",
             "profile": "Profile",
-            "security": "Security"
+            "security": "Security",
+            "safety": "Reports and blocks"
         }
     },
     "auth": {
@@ -7599,7 +7625,7 @@
             "close": "Close",
             "sending": "Sending…",
             "sent": "Report sent",
-            "sentBody": "We have it. You can see what came of it under your reports.",
+            "sentBody": "We have it. We will write to your email when we have decided. You will also see it here:",
             "myReports": "My reports",
             "failed": "The report could not be sent. Please try again.",
             "reason": {
@@ -7614,6 +7640,16 @@
                 "OTHER": "Something else"
             }
         },
+        "outcomeMail": {
+            "subject": "A decision on your report to Agrent",
+            "intro": "On {date} you reported something on Agrent. A person reviewed it and decided.",
+            "outcome": {
+                "ACTIONED": "We acted on it. We cannot tell you exactly what we did, because it concerns another person.",
+                "REJECTED": "We decided to take no action."
+            },
+            "reference": "Report number: {id}",
+            "list": "All your reports: {url}"
+        },
         "blockPerson": {
             "trigger": "Block this person",
             "unblockTrigger": "Unblock this person",
@@ -7623,6 +7659,9 @@
             "channelEffect": "Their posts in channels will no longer appear for you.",
             "distinctFromExchange": "This is separate from refusing a buyer on one of your listings.",
             "confirm": "Block",
+            "unblockTitle": "Unblock this person?",
+            "unblockBody": "They will see your conversation again and can write to you, and their posts in channels will appear for you again. We do not tell them they were blocked.",
+            "unblockConfirm": "Unblock",
             "cancel": "Cancel",
             "blocked": "Blocked",
             "unblocked": "Unblocked",
@@ -7651,7 +7690,7 @@
             "CONTENT_REMOVED": "We removed the content.",
             "CONTENT_AUTO_HIDDEN": "We have temporarily hidden the content after several reports from verified farms. A person will review it. This is not a final decision, and nothing you wrote has been deleted.",
             "CONTENT_RESTORED": "We have restored the content. The decision to remove it has been reversed.",
-            "ACCOUNT_SUSPENDED": "We suspended your account. You cannot open your farm while the suspension is in force. Everything already recorded is kept.",
+            "ACCOUNT_SUSPENDED": "We suspended your account. While the suspension is in force you cannot open your farm, and other people cannot see your active listings in the exchange. Everything already recorded is kept.",
             "ACCOUNT_TERMINATED": "We closed your account."
         }
     },
@@ -7760,6 +7799,8 @@
         "leave": "Leave",
         "leftChannel": "You have left the channel.",
         "undo": "Undo",
+        "postDeleted": "Post deleted.",
+        "postDeleteFailed": "The post could not be deleted. Try again.",
         "banned": "Blocked",
         "members": "members: {count}",
         "loadOlder": "Show older",
@@ -8062,6 +8103,7 @@
         "CHANNEL_NOT_A_QUESTION": "Only a question can be marked answered.",
         "CHANNEL_NOT_FOUND": "That channel does not exist.",
         "CHANNEL_NOT_THE_ASKER": "Only the person who asked can mark a question answered.",
+        "CHANNEL_NOT_THE_AUTHOR": "Only the author can delete this post.",
         "CHANNEL_POST_DELETED": "That post was removed, so it cannot be replied to.",
         "CHANNEL_POST_IS_A_REPLY": "That post is a reply, so it has no replies of its own.",
         "CHANNEL_POST_NOT_FOUND": "That post does not exist.",
@@ -8496,6 +8538,7 @@
         "addReaction": "React",
         "reportMessage": "Report this message",
         "blockSender": "Block this person",
+        "deleteMessage": "Delete",
         "photoAttachment": "Photo",
         "voiceAttachment": "Voice note",
         "attachmentMembersOnly": "Join the channel to see this attachment.",
@@ -8553,6 +8596,8 @@
             "capturedAt": "Saved copy, captured {at}",
             "notCaptured": "There is no saved copy to read ({reason}). The notice still has to be answered.",
             "hide": "Hide",
+            "accounts": "Accounts responsible for this content",
+            "useAccount": "Use in the decision",
             "failure": {
                 "UNRECORDED": "The opening could not be recorded, so the copy was not shown. Try again.",
                 "NOT_FOUND": "That notice no longer exists.",
@@ -8638,13 +8683,14 @@
         "kindHint": {
             "NONE": "You looked and are taking no action. That is a decision and is recorded as one.",
             "CONTENT_REMOVED": "The content stops being visible. The text is kept so this is reversible.",
-            "ACCOUNT_SUSPENDED": "The person can no longer sign in. Requires an account to be named.",
+            "ACCOUNT_SUSPENDED": "The person can no longer sign in, and their active listings are hidden until the suspension is lifted. Requires an account to be named.",
             "ACCOUNT_TERMINATED": "Suspends and erases the data after 30 days. Requires an account to be named."
         },
         "rationaleLabel": "Reason",
         "rationaleHint": "This is the text the statement of reasons sent to the affected person is built from. Required.",
         "accountLabel": "Account the measure applies to",
         "accountHint": "A notice names CONTENT. Which account to restrict is your judgement — one listing may belong to a farm with several members.",
+        "accountReady": "Account {id} is filled in. It is used only if you choose to suspend or close an account.",
         "outcome": {
             "ACTED": "The decision is recorded and the statement of reasons is queued.",
             "NOT_PERFORMABLE": "That measure is not possible for this kind of subject. Choose another.",

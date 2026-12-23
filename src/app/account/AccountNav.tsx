@@ -12,20 +12,26 @@ import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/cn';
 import { CircleUser } from '@/components/ui/icons/nucleo/circle-user';
+import { ShieldUser } from '@/components/ui/icons/nucleo/shield-user';
 import { ShieldCheck } from '@/components/ui/icons/nucleo/shield-check';
 
 const SECTIONS = [
     { href: '/account/profile', key: 'profile', Icon: CircleUser },
     { href: '/account/security', key: 'security', Icon: ShieldCheck },
+    { href: '/account/safety', key: 'safety', Icon: ShieldUser },
 ] as const;
 
-export function AccountNav() {
+/**
+ * `showSafety` is false for a machine operator: `/api/social/**` refuses them,
+ * so the section would hold nothing but errors.
+ */
+export function AccountNav({ showSafety }: { showSafety: boolean }) {
     const t = useTranslations('account.nav');
     const pathname = usePathname();
 
     return (
-        <nav aria-label={t('label')} data-testid="account-nav" className="flex gap-1">
-            {SECTIONS.map(({ href, key, Icon }) => {
+        <nav aria-label={t('label')} data-testid="account-nav" className="flex flex-wrap gap-1">
+            {SECTIONS.filter((s) => s.key !== 'safety' || showSafety).map(({ href, key, Icon }) => {
                 const active = pathname === href || pathname.startsWith(`${href}/`);
                 return (
                     <Link

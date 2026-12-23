@@ -42,7 +42,8 @@ export function refuseErasedAccount(locked: readonly LockedUser[], userId: strin
 /**
  * `SELECT … FOR UPDATE` on one `User` row, inside the caller's transaction.
  * The erasure and every verb that can stop it (`cancelAccountDeletion`,
- * `liftSuspension`) take it as their first statement.
+ * `liftSuspension`) take it as their first statement; so does a suspension,
+ * before any listing, page or membership.
  */
 export async function lockUserRow(tx: RawTx, userId: string): Promise<void> {
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;

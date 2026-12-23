@@ -2865,7 +2865,11 @@ enumerated there individually for the same reason.
 `GET /api/admin/moderation/notices/{noticeId}/snapshot` (platform key) and its
 session twin under `/api/t/{slug}/admin/moderation/…` (`admin.manage` +
 `assertPlatformSupport`), which the «Сигнали» console calls from «Отвори
-запазеното копие». `no-store`; never the reporter, never the conversation.
+запазеното копие». `no-store`; never the reporter, never the conversation. It also carries
+`accountIds` (#3850): the live accounts behind a listing, exchange message,
+channel post or farm page, resolved by `resolveContentRecipients` and, for a
+page, through the farm PINNED at capture. Empty when the capture was refused.
+«Попълни в решението» fills the account field and never picks the outcome.
 
 **The audit entry is the control, so it is written FIRST and the text is
 withheld without it.** `MODERATION_EVIDENCE_OPENED` (notice id, subject kind,
@@ -3183,6 +3187,15 @@ a security fix would have been a breaking change riding along.
 Found by the native client reading this section against the route, not by a
 test. The lesson is `count-the-routes-a-gate-covers`: a gate named correctly,
 with a population nobody printed.
+
+**A suspension also hides the person's ACTIVE listings (OD73, #3851)**, all of
+them, in its own transaction, under `ExchangeListing.hiddenForSuspensionAt` — a
+third marker beside `suppressedForDeletionAt` and `removedByModerationAt`,
+because each restore clears only its own. `liftSuspension` clears it, and when
+it stops a moderation erasure it also runs `restoreListingsAfterCancel`, which
+nothing else could reach. `listing-hiding-columns-are-filtered` holds every read
+to all three. An open exchange thread answers `counterpartyUnavailable` for a
+suspended person as for a leaving one, and never says which.
 
 **The two fail directions are OPPOSITE, and that asymmetry is the design.**
 Redis unreadable falls THROUGH to Postgres, because Redis is an optimisation
@@ -3661,8 +3674,12 @@ entitles a notifier to know. But P5's median-handling criterion runs from
 Where it runs TO was stated two ways in this repo — the `ModerationAction`
 here and in the runbook, `StatementOfReasons.deliveredAt` in #1595's exit
 criterion and the statements route. They are different duties (how fast we
-DECIDE vs how fast the notifier is ANSWERED under Art 17) and neither subsumes
-the other, so both are reported with separate denominators. See #1595.
+DECIDE vs how fast the AFFECTED person is told why under Art 17) and neither
+subsumes the other, so both are reported with separate denominators. See #1595.
+Neither is the REPORTER being told: that is Art 16(5), `notice-outcome-dispatch`
+stamping `ContentReport.outcomeNotifiedAt` (#3848). Its mail says whether we
+acted and never names the measure, and it is not a `StatementOfReasons`, whose
+body does.
 
 **Nothing is marked until the send resolves, and nothing is marked at all while
 `DSA_CONTACT_EMAIL` is unset.** The second half matters more than it looks: if
@@ -5313,6 +5330,13 @@ fired; a moderator review clears it). The feed collapses all three into
 its parent — and that collapse is the only place they look alike. Do not merge
 the columns: a statement of reasons would then claim a moderator looked when
 none did.
+
+**The author's own delete is `DELETE /api/social/channel-posts/{postId}`
+(#3853)** — `deletedAt` had readers and no writer until then. It overwrites the
+body, clears the attachment columns in the same statement and deletes the bytes
+after commit. A copy already in `ReportSnapshot` is kept, but that copy is TEXT:
+a reported photograph is destroyed with its post (#3758, part 2). Banned
+members, archived channels and already-hidden posts are allowed on purpose.
 
 `Channel.archivedAt` is a FOURTH state and not a fourth removal: it drops the
 channel from the directory and refuses joins, posts and replies, while

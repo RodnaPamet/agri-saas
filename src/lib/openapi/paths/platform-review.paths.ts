@@ -115,7 +115,7 @@
  *
  * `decision` is `createdAt` → the first `ModerationAction`: how fast we
  * DECIDE. `answer` is `createdAt` → the first delivered statement: the Art 17
- * duty to tell the notifier. Neither subsumes the other and both are reported
+ * duty to tell the AFFECTED person why (not the reporter, #3848). Neither subsumes the other and both are reported
  * with their own denominator.
  *
  * **`n: 0` means the figures say nothing**, and `medianSeconds` is then NULL
@@ -675,8 +675,10 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
         description:
             '**Two clocks measuring two different duties.** `decision` runs from the '
             + 'notice arriving to the first moderation action — how fast we DECIDE. '
-            + '`answer` runs to the first DELIVERED statement — the Art 17 duty to tell '
-            + 'the notifier. Neither subsumes the other, and each carries its own `n`.\n\n'
+            + '`answer` runs to the first DELIVERED statement of reasons — the Art 17 duty '
+            + 'to tell the person the measure falls on. It says nothing about the REPORTER, '
+            + 'who is told separately. Neither subsumes the other, and each carries its own '
+            + '`n`.\n\n'
             + '**Read `n` before reading a median.** `n: 0` means the figures say nothing, '
             + 'and `medianSeconds` is then NULL rather than 0 — guarded on the denominator '
             + 'rather than the value, because a percentile that returned 0 for an empty set '

@@ -22360,6 +22360,13 @@ exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
         "null"
       ],
       "description": "The reported item's text as captured when the notice was filed — a COPY, so it still reads after the live item was edited, retracted or removed. NULL unless \`state\` is \`captured\`."
+    },
+    "accountIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "User ids of the live accounts that answer for the reported item: a listing's seller, an exchange message's sender, a channel post's author, a farm page's ACTIVE owners. What \`suspendUserId\` takes. Empty for every other kind, and whenever the capture did not read the item."
     }
   },
   "required": [
@@ -22369,7 +22376,8 @@ exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
     "subjectId",
     "capturedAt",
     "captureError",
-    "body"
+    "body",
+    "accountIds"
   ],
   "description": "One notice's saved copy. Never the reporter's identity, never the surrounding conversation."
 }"
@@ -23824,7 +23832,9 @@ exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
         "LISTING",
         "MESSAGE",
         "PROFILE",
-        "THREAD"
+        "THREAD",
+        "DIRECT_MESSAGE",
+        "CHANNEL_POST"
       ]
     },
     "subjectId": {
@@ -23843,7 +23853,7 @@ exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
     },
     "status": {
       "type": "string",
-      "description": "Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read."
+      "description": "Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. \`ACTIONED\` means we acted and \`REJECTED\` that we did not; show either as decided, and never infer WHICH measure was taken, because it is not disclosed. The caller is also mailed once it is decided. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read."
     }
   },
   "required": [
@@ -23855,7 +23865,7 @@ exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
     "detail",
     "status"
   ],
-  "description": "A notice as its own reporter may read it back. Every column of the stored row is here, because the policy that admits the reporter is ROW-level and cannot return a subset — which is why nothing may be added to that table without deciding it is reporter-safe."
+  "description": "A notice as its own reporter may read it back. The policy that admits the reporter is ROW-level and cannot withhold a column, so nothing may be added to that table without deciding it is reporter-safe; the delivery record of the outcome mail is stored there too and is not repeated here."
 }"
 `;
 
@@ -27345,6 +27355,31 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
               },
               "createdAt": {
                 "type": "string",
+                "format": "date-time"
+              },
+              "outcomeNotifiedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When this person was mailed the decision, or null (#3848)."
+              },
+              "outcomeAttempts": {
+                "type": "integer"
+              },
+              "outcomeLastAttemptAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "outcomeFailedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "format": "date-time"
               }
             },

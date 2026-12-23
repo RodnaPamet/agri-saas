@@ -850,6 +850,33 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
     });
 
     op(registry, {
+        method: 'delete',
+        path: '/api/social/channel-posts/{postId}',
+        operationId: 'deleteChannelPost',
+        summary: 'Delete your own post or reply',
+        description:
+            'THE AUTHOR ONLY. Works for a top-level post and for a reply, by its own id.\n\n'
+            + 'The post stays in the feed and in its thread as `deleted: true` with an empty '
+            + 'body, no `author` and no `attachment`, so replies keep their parent. The words '
+            + 'are overwritten and the photograph or recording is deleted; there is no '
+            + 'restore, so a client should ask or offer an undo BEFORE calling.\n\n'
+            + 'Idempotent: deleting an already deleted post of yours is `204` again. '
+            + 'Allowed for a banned member, in an archived channel and on a post a moderator '
+            + 'already hid.\n\n'
+            + 'A reply also sent to the channel (`alsoToChannel`) is TWO posts; delete '
+            + 'the copy by its own id.\n\n'
+            + 'A notice already filed about the post keeps the copy of its text.',
+        tags: TAGS,
+        extraResponses: codedErrorResponses({
+            403: 'CHANNEL_NOT_THE_AUTHOR — the post is somebody else\'s. Also '
+                + 'ACCOUNT_DELETION_PENDING while the caller\'s own account deletion is '
+                + 'pending, as for every write.',
+            404: 'CHANNEL_POST_NOT_FOUND, or the flag is off.',
+        }),
+        success: { status: 204, description: 'Deleted. No body.' },
+    });
+
+    op(registry, {
         method: 'put',
         path: '/api/social/channel-posts/{postId}/resolved',
         operationId: 'setChannelQuestionResolved',
