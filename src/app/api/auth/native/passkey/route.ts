@@ -23,6 +23,7 @@ import { encode } from 'next-auth/jwt';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { SIGN_IN_ADDRESS_LIMIT } from '@/lib/security/rate-limit';
 import { recordNewSession } from '@/lib/security/session-tracker';
 import { SESSION_MAX_AGE_SECONDS } from '@/lib/auth/session-lifetime';
 import { ACCESS_TOKEN_TTL_SECONDS, issueRefreshToken } from '@/lib/auth/native/refresh-tokens';
@@ -88,5 +89,5 @@ async function handlePasskeySignIn(req: NextRequest): Promise<NextResponse> {
 }
 
 export const POST = withApiErrorHandling(handlePasskeySignIn, {
-    rateLimit: { scope: 'native-auth-passkey' },
+    rateLimit: { config: SIGN_IN_ADDRESS_LIMIT, scope: 'native-auth-passkey' },
 });

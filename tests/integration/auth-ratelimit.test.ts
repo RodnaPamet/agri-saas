@@ -20,6 +20,9 @@ jest.mock('@/auth', () => ({
 
 import middleware from '@/middleware';
 
+/** The strict tier is for password attempts alone since #3869. */
+const PASSWORD_PATH = '/api/auth/callback/credentials';
+
 describe('Auth Rate Limit Integration (Middleware Direct)', () => {
     beforeEach(() => {
         // Force the environment to memory mode for deterministic testing
@@ -30,7 +33,9 @@ describe('Auth Rate Limit Integration (Middleware Direct)', () => {
     });
 
     function createMockRequest(path: string, ip: string) {
-        const req = new NextRequest(`http://localhost${path}`);
+        const req = new NextRequest(`http://localhost${path}`, {
+            method: path === PASSWORD_PATH ? 'POST' : 'GET',
+        });
         req.headers.set('x-forwarded-for', ip);
         return req;
     }
@@ -38,9 +43,9 @@ describe('Auth Rate Limit Integration (Middleware Direct)', () => {
     it('returns a 429 Too Many Requests response after exceeding the limit on high risk endpoints', async () => {
         const ip = '10.0.0.1';
 
-        // Limit is 10 for high risk.
+        // Limit is 10 for a password attempt.
         for (let i = 0; i < 10; i++) {
-            const req = createMockRequest('/api/auth/signin', ip);
+            const req = createMockRequest(PASSWORD_PATH, ip);
             const res = await middleware(req as any, {} as any) as any;
 
             // Should pass through to the mocked NextAuth, which will try to process it.
@@ -51,7 +56,7 @@ describe('Auth Rate Limit Integration (Middleware Direct)', () => {
         }
 
         // 11th request should be blocked by our rate limiter logic injected at the top of middleware.ts
-        const req11 = createMockRequest('/api/auth/signin', ip);
+        const req11 = createMockRequest(PASSWORD_PATH, ip);
         const res11 = await middleware(req11 as any, {} as any) as any;
 
         expect(res11?.status).toBe(429);
@@ -80,15 +85,15 @@ describe('Auth Rate Limit Integration (Middleware Direct)', () => {
 
         // Exhaust IP A on high risk (limit 10)
         for (let i = 0; i < 11; i++) {
-            await middleware(createMockRequest('/api/auth/callback/google', ipA) as any, {} as any);
+            await middleware(createMockRequest(PASSWORD_PATH, ipA) as any, {} as any);
         }
 
         // Verify IP A is blocked (12th request)
-        const resA = await middleware(createMockRequest('/api/auth/callback/google', ipA) as any, {} as any) as any;
+        const resA = await middleware(createMockRequest(PASSWORD_PATH, ipA) as any, {} as any) as any;
         expect(resA?.status).toBe(429);
 
         // Verify IP B is allowed
-        const resB = await middleware(createMockRequest('/api/auth/callback/google', ipB) as any, {} as any) as any;
+        const resB = await middleware(createMockRequest(PASSWORD_PATH, ipB) as any, {} as any) as any;
         expect(resB?.status).not.toBe(429);
     });
 });
