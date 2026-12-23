@@ -15,6 +15,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { collectSourceFiles } from '../helpers/collect-files';
 
 const CONFIG = fs.readFileSync(
     path.resolve(__dirname, '../../tailwind.config.js'),
@@ -38,5 +39,40 @@ describe('brand semantic color tokens', () => {
     ])('brand.%s maps to var(%s)', (key, cssVar) => {
         const re = new RegExp(`${key}:\\s*'var\\(${cssVar}\\)'`);
         expect(brandBlock).toMatch(re);
+    });
+});
+
+/**
+ * A class that names a scale with no shade paints nothing (#3864).
+ *
+ * `text-brand` has no `DEFAULT` key behind it, so Tailwind emits no rule: five
+ * links on the rent and cadastre cards were plain body text. A link colour is
+ * `text-content-link`; a brand colour names its shade.
+ */
+const BARE_BRAND = /(?<![\w-])(?:text|bg|border|ring|fill|stroke|from|to|via)-brand(?![\w-])/;
+
+describe('no class names the brand scale without a shade', () => {
+    it('the detector tells a bare class from a shaded one', () => {
+        for (const bad of ['text-brand', 'hover:text-brand underline', 'border-brand/40']) {
+            expect(bad).toMatch(BARE_BRAND);
+        }
+        for (const good of ['text-brand-default', 'bg-brand-subtle', 'var(--icon-brand)', 'no-text-brand']) {
+            expect(good).not.toMatch(BARE_BRAND);
+        }
+    });
+
+    it('the brand scale has no DEFAULT, so a bare class emits nothing', () => {
+        expect(brandBlock).not.toMatch(/DEFAULT\s*:/);
+    });
+
+    it('nothing under src uses one', () => {
+        const files = collectSourceFiles({
+            roots: ['src'],
+            extensions: ['.ts', '.tsx', '.css'],
+            skipDirs: ['node_modules'],
+            floor: 1000,
+        });
+        const offenders = files.filter((f) => BARE_BRAND.test(fs.readFileSync(f, 'utf8')));
+        expect(offenders).toEqual([]);
     });
 });

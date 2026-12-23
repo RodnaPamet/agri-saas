@@ -96,9 +96,9 @@ export function RentRollCard({
                 <div className="flex items-center gap-default text-sm">
                     {/* CSV stays ungated (ReportsClient precedent); PDF is a
                         PDF_EXPORTS feature and the route enforces it too. */}
-                    <a href={exportUrl('csv')} className="text-brand hover:underline">CSV</a>
+                    <a href={exportUrl('csv')} className="text-content-link hover:underline">CSV</a>
                     <UpgradeGate feature="PDF_EXPORTS">
-                        <a href={exportUrl('pdf')} onClick={fanfare} className="text-brand hover:underline">PDF</a>
+                        <a href={exportUrl('pdf')} onClick={fanfare} className="text-content-link hover:underline">PDF</a>
                     </UpgradeGate>
                 </div>
             </div>

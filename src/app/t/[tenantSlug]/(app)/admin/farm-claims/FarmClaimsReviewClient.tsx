@@ -55,7 +55,7 @@ import { Heading } from '@/components/ui/typography';
 import { apiPost } from '@/lib/api-client';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
-import { formatDate } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 
 interface ClaimWire {
     id: string;
@@ -99,6 +99,7 @@ const STATUS_TONE: Record<ClaimWire['status'], 'warning' | 'success' | 'error'> 
 
 export function FarmClaimsReviewClient({ tenantSlug }: { tenantSlug: string }) {
     const t = useTranslations('farmClaims');
+    const { formatDate } = useDateFormat();
     const url = useTenantApiUrl();
 
     const [status, setStatus] = React.useState<ClaimWire['status']>('PENDING');

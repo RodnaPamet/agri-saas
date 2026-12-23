@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup } from '@/components/ui/toggle-group';
-import { trimNumber } from '@/lib/agro/rate-calc';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { formatCents } from '@/lib/insurance';
 import { PremiumLine } from './PremiumLine';
 import type { SumMode } from './useInsuranceQuote';
@@ -57,6 +57,8 @@ export function CoverStep({
     onSumMode: (mode: SumMode) => void;
 }) {
     const t = useTranslations('ag.risk.quote');
+    const locale = useAppLocale();
+    const { formatDecimal } = useNumberFormat();
 
     return (
         <div className="space-y-default">
@@ -80,7 +82,7 @@ export function CoverStep({
             <FormField
                 label={t('areaLabel')}
                 error={areaError}
-                description={areaDca == null ? undefined : t('areaEcho', { dca: trimNumber(areaDca) })}
+                description={areaDca == null ? undefined : t('areaEcho', { dca: formatDecimal(areaDca) })}
                 required
             >
                 <Input
@@ -114,8 +116,8 @@ export function CoverStep({
                         counterpartCents == null
                             ? undefined
                             : sumMode === 'total'
-                              ? t('sumEchoPerDca', { amount: formatCents(counterpartCents, symbol) })
-                              : t('sumEchoTotal', { amount: formatCents(counterpartCents, symbol) })
+                              ? t('sumEchoPerDca', { amount: formatCents(counterpartCents, symbol, locale) })
+                              : t('sumEchoTotal', { amount: formatCents(counterpartCents, symbol, locale) })
                     }
                     required
                 >
