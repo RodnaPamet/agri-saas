@@ -29,7 +29,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
 import { badRequest, codedForbidden, codedGone, codedNotFound, forbidden, gone, internal, notFound } from '@/lib/errors/types';
 import { prisma } from '@/lib/prisma';
-import { lockUserRowForWrite } from '@/lib/db/user-row-lock';
+import { lockUserRowForWrite, refuseErasedAccount } from '@/lib/db/user-row-lock';
 import { getPermissionsForRole } from '@/lib/permissions';
 import { invitedDomainOf } from '@/lib/invites/invited-domain';
 import { inviteDeliveryToken } from '@/lib/invites/delivery-token';
@@ -748,7 +748,10 @@ async function finalizeInviteRedemption(
         // `User` before `TenantMembership`, the erasure's order (#3815): this
         // transaction writes the membership and may then stamp the same
         // person's `accessGrantedAt`.
-        await lockUserRowForWrite(tx, userId);
+        //
+        // And refused if an erasure is what we waited for: it has ended this
+        // person's memberships, and nothing would end the one written below.
+        refuseErasedAccount(await lockUserRowForWrite(tx, userId), userId);
         // The seat limit, AT REDEMPTION (#3183). It was checked only when an
         // invite was created, against ACTIVE memberships, so a 3-seat farm
         // could issue thirty invites while it still had one member and then

@@ -3490,6 +3490,8 @@ ADMIN. Four things hold that are easy to get wrong:
   `User` rows are share-locked BEFORE them (#3815): `User` first, then
   memberships, is the erasure's order, and any transaction locking both takes
   it (`src/lib/db/user-row-lock.ts`). An audit insert locks the actor's row too.
+  A verb that grants a membership then calls `refuseErasedAccount` on the locked
+  row: the erasure may be what it waited for.
 - **The farm's second factor is checked per farm** against the context's
   `mfaPendingTenantIds`, because a native bearer passes `getUserCtx` while still owing a farm's code
   (#3199).

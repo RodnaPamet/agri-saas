@@ -68,7 +68,7 @@
  * happened.
  */
 import prisma from '@/lib/prisma';
-import { shareLockUserRows } from '@/lib/db/user-row-lock';
+import { refuseErasedAccount, shareLockUserRows } from '@/lib/db/user-row-lock';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { codedConflict, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
@@ -261,7 +261,10 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
 
         const ids = [mineRow!.id, ...(theirRow ? [theirRow.id] : [])].sort();
         // `User` rows first, then memberships — see the module docblock.
-        await shareLockUserRows(tx, [ctx.userId, ...(theirRow ? [input.newOwnerUserId] : [])]);
+        const people = await shareLockUserRows(tx, [ctx.userId, ...(theirRow ? [input.newOwnerUserId] : [])]);
+        // A sole owner's row stays ACTIVE through the erasure, so the ownership
+        // check below would pass, and leave the erased account an ACTIVE ADMIN.
+        refuseErasedAccount(people, ctx.userId);
         await tx.$queryRaw`SELECT 1 FROM "TenantMembership" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR UPDATE`;
 
         // The caller's ownership, read under the lock.

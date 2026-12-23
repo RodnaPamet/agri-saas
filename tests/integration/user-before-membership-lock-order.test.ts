@@ -72,18 +72,29 @@ const isDeadlock = (r: PromiseSettledResult<unknown>): boolean => {
     return /40P01|deadlock/i.test(`${e.code} ${e.message} ${JSON.stringify(e.meta ?? {})} ${String(e.cause ?? '')}`);
 };
 
-/** Start `verb`, then the erasure of `personId`, both stuck behind `membershipId`; let go; settle. */
+/**
+ * Start `verb`, then the erasure of `personId`, both stuck behind
+ * `membershipId`; let go; settle. `erasureFirst` starts them the other way
+ * round, so the erasure already holds the person when the verb arrives.
+ */
 async function race(
-    membershipId: string, personId: string, verb: () => Promise<unknown>,
+    membershipId: string, personId: string, verb: () => Promise<unknown>, erasureFirst = false,
 ): Promise<[PromiseSettledResult<unknown>, PromiseSettledResult<Awaited<ReturnType<typeof eraseAccount>>>]> {
     let both!: ReturnType<typeof settle>;
     const settle = (a: Promise<unknown>, b: ReturnType<typeof eraseAccount>) => Promise.allSettled([a, b]);
     await db.$transaction(async (gate) => {
         await gate.$queryRaw`SELECT 1 FROM "TenantMembership" WHERE "id" = ${membershipId} FOR UPDATE`;
-        const first = verb();
-        first.catch(() => undefined);
-        await blockedSessions(1);
-        both = settle(first, eraseAccount(personId));
+        if (erasureFirst) {
+            const erasure = eraseAccount(personId);
+            erasure.catch(() => undefined);
+            await blockedSessions(1);
+            both = settle(verb(), erasure);
+        } else {
+            const first = verb();
+            first.catch(() => undefined);
+            await blockedSessions(1);
+            both = settle(first, eraseAccount(personId));
+        }
         await blockedSessions(2);
     }, { timeout: 30_000 });
     return both;
@@ -168,6 +179,47 @@ describeFn('a person is locked before their memberships', () => {
         expect([redemption, erasure].filter(isDeadlock)).toEqual([]);
         expect(redemption.status).toBe('fulfilled');
         expect(erasure).toMatchObject({ status: 'fulfilled', value: { applied: true } });
+    });
+
+    // The other order: the erasure holds the person, the verb waits it out. The
+    // erasure has already ended their memberships, so a verb that then went on
+    // would leave the erased account an ACTIVE one for good.
+    it('a redemption that waited out the erasure grants nothing', async () => {
+        const f = await farm();
+        const back = await person(f.tenantId, 'DEACTIVATED');
+        const ownerCtx = makeRequestContext('OWNER', {
+            userId: f.ownerId, tenantId: f.tenantId, tenantSlug: f.slug,
+            appPermissions: getPermissionsForRole('OWNER'),
+        });
+        const invite = await createInviteToken(ownerCtx, { email: back.email, role: 'MECHANISATOR' });
+        await makeDue(back.id);
+        const m = await membership(f.tenantId, back.id);
+
+        const [redemption, erasure] = await race(m.id, back.id, () =>
+            redeemInvite({ token: tokenOf(invite.url), userId: back.id, userEmail: back.email }), true);
+
+        expect(erasure).toMatchObject({ status: 'fulfilled', value: { applied: true } });
+        expect(redemption).toMatchObject({ status: 'rejected', reason: { code: 'ACCOUNT_SUSPENDED' } });
+        expect(await db.tenantMembership.count({ where: { userId: back.id, status: 'ACTIVE' } })).toBe(0);
+        // Gone with the address it was sent to, so nobody can use it either.
+        expect(await db.tenantInvite.count({ where: { tenantId: f.tenantId, email: back.email } })).toBe(0);
+    });
+
+    // The erasure KEEPS a sole owner's row ACTIVE (the last-owner trigger), so
+    // here the property is that the handover changes nothing at all.
+    it('a handover that waited out the erasure of its caller moves nothing', async () => {
+        const f = await farm();
+        const next = await person(f.tenantId);
+        await makeDue(f.ownerId);
+        const m = await membership(f.tenantId, f.ownerId);
+
+        const [handover, erasure] = await race(m.id, f.ownerId, () =>
+            handOverFarm({ userId: f.ownerId, requestId: `req-${T}` }, { tenantSlug: f.slug, newOwnerUserId: next.id }), true);
+
+        expect(erasure).toMatchObject({ status: 'fulfilled', value: { applied: true } });
+        expect(handover).toMatchObject({ status: 'rejected', reason: { code: 'ACCOUNT_SUSPENDED' } });
+        expect(await membership(f.tenantId, f.ownerId)).toMatchObject({ role: 'OWNER', status: 'ACTIVE' });
+        expect(await membership(f.tenantId, next.id)).toMatchObject({ role: 'EDITOR', status: 'ACTIVE' });
     });
 
     it('CONTROL: memberships first, then the person, deadlocks with the erasure here', async () => {
