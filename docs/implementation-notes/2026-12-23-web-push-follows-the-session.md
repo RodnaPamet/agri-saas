@@ -35,8 +35,11 @@ when somebody is signed in and the browser holds a subscription, it calls
   session ends after 14 days however much it is used. From that date nothing is
   sent, whether or not a request has stamped it `policy:expired` yet; the same
   person signing in there resumes it. The concurrency cap is treated the same
-  way. The daily retention job keeps the session row for as long as a
-  registration names it, since a missing row reads as signed out.
+  way.
+- **A pause ends after 90 days.** The daily retention job then deletes the
+  session row, and the web registration with it in the same statement, so
+  neither the IP address nor the registration of an abandoned computer is
+  kept. The control shows alerts as off when the person returns.
 - **A failed sign-out leaves alerts on**, because the person is still signed in.
 - **The launch call is person-scoped**, because the machine-operator persona
   cannot reach the farm's push route.

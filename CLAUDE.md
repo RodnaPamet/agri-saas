@@ -4889,7 +4889,8 @@ because a MECHANISATOR cannot reach the farm route, and never creates a row.
 **A web session past its date, or ended by `policy:expired` or
 `policy:concurrent-limit`, is PAUSED: silent, but not removed**: web sessions last 14 days however much they are used, so
 removing the row would switch alerts off every two weeks with nobody told.
-The retention job keeps such a session row while a registration names it.
+The retention job removes a web registration together with its session, 90 days
+after it ended.
 Sign-out unsubscribes the browser once the server has confirmed it, so a
 sign-out that fails leaves the alerts on, and `PushOptIn`
 shows the server's answer for this person and farm, never the browser's.

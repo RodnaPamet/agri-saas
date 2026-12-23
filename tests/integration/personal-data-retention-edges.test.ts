@@ -39,7 +39,7 @@ const monthsAgo = (m: number) => { const x = new Date(NOW); x.setUTCMonth(x.getU
 let seq = 0;
 const key = (k: string) => `${k}-${SFX}-${++seq}`;
 
-async function session(data: { revokedAt?: Date; revokedReason?: string; expiresAt: Date }) {
+async function session(data: { revokedAt?: Date; expiresAt: Date }) {
     const sessionId = key('s');
     const { id } = await db.userSession.create({ data: { sessionId, userId, tenantId, ...data } });
     return { id, sessionId };
@@ -139,35 +139,44 @@ describeFn('personal-data retention: the edges', () => {
         expect(r.emailCopies).toBe(2);
     });
 
-    it('keeps a session a phone or browser is still registered through, unless a person ended it', async () => {
+    it('keeps an unrevoked expired session an iPhone still receives through', async () => {
         only(RETENTION_FLAGS.sessions);
         const ios = await session({ expiresAt: daysAgo(120) });
         await push('IOS', ios.sessionId);
         const iosRevoked = await session({ revokedAt: daysAgo(120), expiresAt: daysAgo(110) });
         await push('IOS', iosRevoked.sessionId);
-        const web = await session({ expiresAt: daysAgo(120) });
-        await push('WEB', web.sessionId);
-        const ended = { revokedAt: daysAgo(120), expiresAt: daysAgo(110) };
-        const webPaused = await session({ ...ended, revokedReason: 'policy:expired' });
-        await push('WEB', webPaused.sessionId);
-        const webSignedOut = await session({ ...ended, revokedReason: 'user:sign-out' });
-        await push('WEB', webSignedOut.sessionId);
-        const iosByRule = await session({ ...ended, revokedReason: 'policy:expired' });
-        await push('IOS', iosByRule.sessionId);
-        const pausedUnregistered = await session({ ...ended, revokedReason: 'policy:expired' });
+        const webOnly = await session({ expiresAt: daysAgo(120) });
+        await push('WEB', webOnly.sessionId);
         const unlinked = await session({ expiresAt: daysAgo(120) });
         const yesterday = await session({ expiresAt: daysAgo(1) });
 
         await runPersonalDataRetention({ db, now: NOW });
         expect(await count('UserSession', ios.id)).toBe(1);
         expect(await count('UserSession', iosRevoked.id)).toBe(0);
-        expect(await count('UserSession', web.id)).toBe(1);
-        expect(await count('UserSession', webPaused.id)).toBe(1);
-        expect(await count('UserSession', webSignedOut.id)).toBe(0);
-        expect(await count('UserSession', iosByRule.id)).toBe(0);
-        expect(await count('UserSession', pausedUnregistered.id)).toBe(0);
+        expect(await count('UserSession', webOnly.id)).toBe(0);
         expect(await count('UserSession', unlinked.id)).toBe(0);
         expect(await count('UserSession', yesterday.id)).toBe(1);
+    });
+
+    it('removes a browser registration with its session, and no other', async () => {
+        const registrations = (sessionId: string) => db.pushSubscription.count({ where: { userSessionId: sessionId } });
+        const gone = await session({ expiresAt: daysAgo(120) });
+        const paused = await session({ revokedAt: daysAgo(120), expiresAt: daysAgo(110) });
+        const recent = await session({ expiresAt: daysAgo(1) });
+        for (const s of [gone, paused, recent]) await push('WEB', s.sessionId);
+        const phone = await session({ expiresAt: daysAgo(120) });
+        await push('IOS', phone.sessionId);
+
+        mockFlag.mockResolvedValue(false);
+        await runPersonalDataRetention({ db, now: NOW });
+        expect(await registrations(gone.sessionId)).toBe(1);
+
+        only(RETENTION_FLAGS.sessions);
+        await runPersonalDataRetention({ db, now: NOW });
+        expect(await registrations(gone.sessionId)).toBe(0);
+        expect(await registrations(paused.sessionId)).toBe(0);
+        expect(await registrations(recent.sessionId)).toBe(1);
+        expect(await registrations(phone.sessionId)).toBe(1);
     });
 
     it('a FAILED mail is aged from its LATER timestamp', async () => {

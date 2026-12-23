@@ -8,13 +8,14 @@
  *     activity) `SESSION_RETENTION_DAYS` after the session ENDED: revoked, or
  *     expired. A session still live is never touched, whatever its age;
  *     `revokedAt IS NULL AND expiresAt > now` cannot match the predicate.
- *     Nor is one that a push registration still names and that no PERSON ended:
- *     push delivery (`withoutEndedSessions`) reads a missing row as signed out
- *     and removes the registration, while a phone merely past its idle date
- *     must still receive, and a browser signed out by a rule
- *     (`PAUSING_REASONS`) resumes when its owner signs in again. Any other
- *     revoked one goes regardless; the same check already drops its
- *     registration. Deleting a row this late
+ *     Nor is an UNREVOKED expired session that an iPhone's push registration
+ *     still names: APNs delivery (`withoutEndedSessions`) reads a missing row
+ *     as signed out and removes the registration, while a phone merely past
+ *     its idle date must still receive. A revoked one goes regardless; the
+ *     same check already drops its registration. A BROWSER's session is not
+ *     kept: it is silent from its date on, so nothing is owed to it, and its
+ *     web push registration goes in the same statement, because no send would
+ *     be sure to come and drop it. Deleting a row this late
  *     cannot make a token valid again, though the session check reads a
  *     missing row as not revoked: the period outlasts the longest token
  *     window (`retention-periods.ts`), and the native refresh tokens go with
@@ -69,7 +70,6 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma as defaultPrisma } from '@/lib/prisma';
 import { isFeatureEnabled } from '@/lib/feature-flags';
-import { PAUSING_REASONS } from '@/lib/notifications/ended-sessions';
 import { logger } from '@/lib/observability/logger';
 import {
     AI_USAGE_PERSON_LINK_MONTHS,
@@ -153,14 +153,13 @@ export function retentionCutoffs(now: Date): RetentionCutoffs {
 function predicates(c: RetentionCutoffs) {
     return {
         sessions: Prisma.sql`(
-            COALESCE("revokedAt", "expiresAt") < ${c.sessions}
-            AND NOT EXISTS (
-                SELECT 1 FROM "PushSubscription" p
-                WHERE p."userSessionId" = "UserSession"."sessionId"
-                  AND p."userId" = "UserSession"."userId"
-                  AND ("UserSession"."revokedAt" IS NULL
-                       OR (p."platform" = 'WEB'
-                           AND "UserSession"."revokedReason" IN (${Prisma.join([...PAUSING_REASONS])}))))
+            ("revokedAt" IS NOT NULL AND "revokedAt" < ${c.sessions})
+            OR ("revokedAt" IS NULL AND "expiresAt" < ${c.sessions}
+                AND NOT EXISTS (
+                    SELECT 1 FROM "PushSubscription" p
+                    WHERE p."platform" = 'IOS'
+                      AND p."userSessionId" = "UserSession"."sessionId"
+                      AND p."userId" = "UserSession"."userId"))
         )`,
         emailCopies: Prisma.sql`(
             ("status" = 'SENT' AND COALESCE("sentAt", "sendAfter", "createdAt") < ${c.emailCopies})
@@ -255,7 +254,15 @@ async function applyKind(
             ? await db.$executeRaw(Prisma.sql`
                 UPDATE ${table} SET "userId" = NULL
                 WHERE id IN (SELECT id FROM ${table} WHERE ${where} LIMIT ${chunk})`)
-            : await db.$executeRaw(Prisma.sql`
+            : kind === 'sessions'
+              ? await db.$executeRaw(Prisma.sql`
+                WITH gone AS (SELECT id, "sessionId", "userId" FROM ${table} WHERE ${where} LIMIT ${chunk}),
+                dropped AS (
+                    DELETE FROM "PushSubscription" p USING gone
+                    WHERE p."platform" = 'WEB'
+                      AND p."userSessionId" = gone."sessionId" AND p."userId" = gone."userId")
+                DELETE FROM ${table} WHERE id IN (SELECT id FROM gone)`)
+              : await db.$executeRaw(Prisma.sql`
                 DELETE FROM ${table}
                 WHERE id IN (SELECT id FROM ${table} WHERE ${where} LIMIT ${chunk})`);
         onChunk(changed);

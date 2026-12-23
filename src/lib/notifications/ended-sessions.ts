@@ -22,7 +22,9 @@
  * the next request stamps the reason, but its row stays: when the same person signs in
  * there again, `syncWebPushDevice` moves it to the new session and the alerts
  * resume. Deleting it would switch them off without the person choosing that
- * or being told. If somebody ELSE signs in, the same sync removes the row.
+ * or being told. After `SESSION_RETENTION_DAYS` signed out, the retention job
+ * removes the session and the registration together, and the control then shows
+ * alerts as off. If somebody ELSE signs in, the same sync removes the row.
  * An iPhone needs none of this: it registers again on every launch.
  */
 import { runWithoutRls } from '@/lib/db/rls-middleware';
@@ -30,10 +32,8 @@ import { logger } from '@/lib/observability/logger';
 
 /**
  * Written by `session-tracker.ts`; ended by a rule rather than by a person.
- * The retention job keeps the session of a browser paused this way, because a
- * missing row reads as ended here.
  */
-export const PAUSING_REASONS = ['policy:expired', 'policy:concurrent-limit'] as const;
+const PAUSING_REASONS = ['policy:expired', 'policy:concurrent-limit'] as const;
 
 const isPausing = (reason: string | null) => (PAUSING_REASONS as readonly string[]).includes(reason ?? '');
 
