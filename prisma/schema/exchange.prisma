@@ -138,6 +138,12 @@ model ExchangeListing {
   /// same asymmetry #1655 settled: hiding it from them would read as "already
   /// gone" at the moment they are deciding whether to appeal.
   removedByModerationAt   DateTime?
+  /// Hidden from other farms because its SELLER's account is suspended
+  /// (#3851, OD73). Set in the suspension's transaction, cleared by the lift.
+  /// A third column for the reason the two above are separate: each restore
+  /// clears only the rows its own cause marked. A listing withdrawn, expired
+  /// or removed meanwhile therefore stays hidden after a lift.
+  hiddenForSuspensionAt   DateTime?
   expiresAt               DateTime?
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt

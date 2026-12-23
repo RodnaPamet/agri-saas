@@ -13,9 +13,14 @@
             "intro": "The launch was closed through the console. Reason: {reason}. New farmers need an access key again; everyone who joined while it was open keeps access."
         },
         "moderation_backlog": {
-            "subject": "Agrent — DSA notices are waiting for triage ({mode} still open)",
-            "intro": "The oldest unhandled DSA notice is older than the launch threshold. The launch was NOT closed: the notice queue alone never rolls it back. Signal: {reason}.",
-            "hint": "Open the moderation console and triage the waiting notices. Nothing else needs to change; the launch stays open."
+            "subject": "Agrent: a notice has been waiting for more than {hours} hours",
+            "intro": "Somebody reported content in Agrent and there is no decision yet.",
+            "waiting": "Notices waiting: {count}",
+            "oldest": "Longest wait: more than {hours} hours",
+            "open": "Open the Notices screen: {url}",
+            "hint": "Read what is waiting and record a decision. Nothing else needs to change.",
+            "stillOpen": "Registration stays open.",
+            "rehearsal": "Only a rehearsal of the launch is running, and registration is not open to everybody. The notice may be real, so please review it."
         },
         "reopenHint": "Re-opening is manual: POST /api/admin/launch with the platform key, once the figures above are healthy again. The runbook is docs/runbooks/launch-rollback.md."
     },
@@ -756,6 +761,7 @@
             "dsaNone": "No month has been recorded yet.",
             "dsaMonthRow": "{month}: {count}"
         },
+        "breadcrumbDashboard": "Dashboard",
         "title": "Administration",
         "auditLog": "Audit Log",
         "policyTemplates": "Policy Templates",
@@ -845,6 +851,20 @@
             "unavailableNotice": "API keys cannot currently authenticate requests, so new keys can't be created. Existing keys are listed below and can still be revoked."
         },
         "billing": {
+            "events": {
+                "colEvent": "Event",
+                "colTime": "Time",
+                "colStripeId": "Stripe ID",
+                "empty": "No billing events yet.",
+                "plural": "events",
+                "singular": "event",
+                "checkoutCompleted": "Checkout completed",
+                "subscriptionCreated": "Subscription created",
+                "subscriptionUpdated": "Subscription updated",
+                "subscriptionCanceled": "Subscription canceled",
+                "paymentFailed": "Payment failed",
+                "paymentSucceeded": "Payment succeeded"
+            },
             "breadcrumbDashboard": "Dashboard",
             "breadcrumbAdmin": "Admin",
             "breadcrumbBilling": "Billing",
@@ -3739,10 +3759,15 @@
         "gotIt": "Got it"
     },
     "pushOptIn": {
-        "alertsOn": "Field alerts on",
+        "alertsOn": "Alerts for this farm are on",
         "alertsBlocked": "Alerts blocked",
         "enabling": "Enabling…",
-        "enableAlerts": "Enable alerts"
+        "enableAlerts": "Enable alerts",
+        "turnOff": "Turn off alerts",
+        "turningOff": "Turning off…",
+        "statusUnknown": "Can't check whether alerts are on",
+        "turnOnFailed": "Alerts were not turned on. Try again.",
+        "turnOffFailed": "Alerts were not turned off. Try again."
     },
     "push": {
         "quietSummary": {
@@ -4348,7 +4373,7 @@
             "anonymousFarm": "Anonymous farm",
             "expressInterest": "Express interest",
             "tickerLive": "Live",
-            "tickerSummary": "{tonnes} t offered · {offers} offers · {provinces} provinces · avg {price} {cur}/t",
+            "tickerSummary": "{tonnes} offered · {offers} offers · {provinces} provinces · avg {price} {cur}/t",
             "tickerEmpty": "No live offers yet",
             "unitTonne": "t",
             "tickerOtherCurrencies": "· {count} priced in another currency, not averaged",
@@ -4541,6 +4566,9 @@
     },
     "grain": {
         "portfolio": {
+            "unitTonne": "t",
+            "compactMillions": "{value}M",
+            "compactThousands": "{value}K",
             "title": "Grain Portfolio",
             "subtitle": "Contracted volume, harvested yield, activity cost and storage aggregated across {count, plural, one {# farm} other {# farms}}{withGrain}.",
             "withGrainData": " ({count} with grain data)",
@@ -6168,6 +6196,31 @@
                 "confirmAction": "Revoke session"
             }
         },
+        "safety": {
+            "title": "Reports and blocks",
+            "reports": {
+                "title": "My reports",
+                "intro": "When we decide a report we also write to your email. We tell you whether we acted, but not exactly what we did, because that concerns another person.",
+                "empty": "You have not reported anything.",
+                "loadFailed": "Your reports could not be loaded.",
+                "filed": "Filed {date} · no. {id}",
+                "status": {
+                    "RECEIVED": "Received",
+                    "TRIAGED": "Being reviewed",
+                    "ACTIONED": "We acted",
+                    "REJECTED": "We took no action"
+                }
+            },
+            "blocked": {
+                "title": "Blocked people",
+                "intro": "The people you have blocked. We do not tell them.",
+                "empty": "You have not blocked anyone.",
+                "loadFailed": "The list could not be loaded.",
+                "noName": "Someone with no public name",
+                "since": "Blocked {date}",
+                "unblock": "Unblock"
+            }
+        },
         "changePassword": {
             "title": "Change password",
             "successNotice": "Your password has been changed. Redirecting to sign in…",
@@ -6189,7 +6242,8 @@
             "label": "Account sections",
             "back": "Back to workspaces",
             "profile": "Profile",
-            "security": "Security"
+            "security": "Security",
+            "safety": "Reports and blocks"
         }
     },
     "auth": {
@@ -6357,11 +6411,46 @@
             "MITIGATED_BY": "Mitigated by",
             "EVIDENCE_FOR": "Evidence for"
         },
+        "farmTaskType": {
+            "TILLAGE": "Tillage",
+            "BED_PREPARATION": "Bed preparation",
+            "SOIL_AMENDMENT": "Soil amendment",
+            "COVER_CROP": "Cover crop",
+            "SEEDING": "Seeding",
+            "TRANSPLANTING": "Transplanting",
+            "PLANTING": "Planting",
+            "FERTILIZING": "Fertilizing",
+            "WEEDING": "Weeding",
+            "PRUNING": "Pruning",
+            "THINNING": "Thinning",
+            "MULCHING": "Mulching",
+            "SCOUTING": "Scouting",
+            "PEST_CONTROL": "Pest control",
+            "DISEASE_CONTROL": "Disease control",
+            "IRRIGATION": "Irrigation",
+            "IRRIGATION_REPAIR": "Irrigation repair",
+            "HARVESTING": "Harvesting",
+            "WASH_AND_PACK": "Wash and pack",
+            "STORAGE": "Storage",
+            "LIVESTOCK_CARE": "Livestock care",
+            "GRAZING_MOVE": "Move grazing",
+            "CLEANING": "Cleaning",
+            "EQUIPMENT_MAINTENANCE": "Equipment maintenance",
+            "INFRASTRUCTURE": "Infrastructure",
+            "SOIL_SAMPLE": "Soil sample",
+            "RECORD_KEEPING": "Record keeping",
+            "OTHER": "Other"
+        },
         "entityType": {
             "CONTROL": "Practice",
             "RISK": "Risk",
             "ASSET": "Asset",
             "EVIDENCE": "Evidence",
+            "FILE": "File",
+            "LOCATION": "Location",
+            "PARCEL": "Parcel",
+            "EQUIPMENT": "Equipment",
+            "PLANTING": "Planting",
             "FRAMEWORK_REQUIREMENT": "Framework Requirement"
         },
         "category": {
@@ -7564,7 +7653,7 @@
             "close": "Close",
             "sending": "Sending…",
             "sent": "Report sent",
-            "sentBody": "We have it. You can see what came of it under your reports.",
+            "sentBody": "We have it. We will write to your email when we have decided. You will also see it here:",
             "myReports": "My reports",
             "failed": "The report could not be sent. Please try again.",
             "reason": {
@@ -7579,6 +7668,16 @@
                 "OTHER": "Something else"
             }
         },
+        "outcomeMail": {
+            "subject": "A decision on your report to Agrent",
+            "intro": "On {date} you reported something on Agrent. A person reviewed it and decided.",
+            "outcome": {
+                "ACTIONED": "We acted on it. We cannot tell you exactly what we did, because it concerns another person.",
+                "REJECTED": "We decided to take no action."
+            },
+            "reference": "Report number: {id}",
+            "list": "All your reports: {url}"
+        },
         "blockPerson": {
             "trigger": "Block this person",
             "unblockTrigger": "Unblock this person",
@@ -7588,6 +7687,9 @@
             "channelEffect": "Their posts in channels will no longer appear for you.",
             "distinctFromExchange": "This is separate from refusing a buyer on one of your listings.",
             "confirm": "Block",
+            "unblockTitle": "Unblock this person?",
+            "unblockBody": "They will see your conversation again and can write to you, and their posts in channels will appear for you again. We do not tell them they were blocked.",
+            "unblockConfirm": "Unblock",
             "cancel": "Cancel",
             "blocked": "Blocked",
             "unblocked": "Unblocked",
@@ -7616,7 +7718,7 @@
             "CONTENT_REMOVED": "We removed the content.",
             "CONTENT_AUTO_HIDDEN": "We have temporarily hidden the content after several reports from verified farms. A person will review it. This is not a final decision, and nothing you wrote has been deleted.",
             "CONTENT_RESTORED": "We have restored the content. The decision to remove it has been reversed.",
-            "ACCOUNT_SUSPENDED": "We suspended your account. You cannot open your farm while the suspension is in force. Everything already recorded is kept.",
+            "ACCOUNT_SUSPENDED": "We suspended your account. While the suspension is in force you cannot open your farm, and other people cannot see your active listings in the exchange. Everything already recorded is kept.",
             "ACCOUNT_TERMINATED": "We closed your account."
         }
     },
@@ -7725,6 +7827,8 @@
         "leave": "Leave",
         "leftChannel": "You have left the channel.",
         "undo": "Undo",
+        "postDeleted": "Post deleted.",
+        "postDeleteFailed": "The post could not be deleted. Try again.",
         "banned": "Blocked",
         "members": "members: {count}",
         "loadOlder": "Show older",
@@ -7965,9 +8069,11 @@
             "MECHANISATOR": "As Machine operator, you cannot perform administrative actions in this farm. Ask an administrator of this farm to change your role."
         },
         "ADMIN_REQUIRED": "Admin access required",
-        "AI_BUDGET_EXCEEDED": "The farm’s monthly AI budget is spent. It renews at the start of next month.",
+        "AI_BUDGET_EXCEEDED": {
+            "default": "The farm’s monthly AI budget is spent. It renews at the start of next month.",
+            "unverified_farm": "The farm’s monthly AI budget is spent. It renews at the start of next month. A verified farm gets a larger monthly budget."
+        },
         "AI_BUDGET_IN_USE": "Other AI requests from this farm are still running. Try again in a moment.",
-        "AI_BUDGET_REQUIRES_VERIFIED_FARM": "This farm must be verified before it can use AI features.",
         "AI_CONSENT_REQUIRED": "Agree to AI processing first. Your request would be sent to our AI provider, {provider}.",
         "AI_EXTRA_DATA_CONSENT_REQUIRED": "First turn on “Let the assistant see the farm's data” under “Profile” → “Artificial intelligence features”. This feature sends the farm's data to our AI provider, {provider}.",
         "AI_CONSENT_NOT_GIVEN": "Consent was not given.",
@@ -7984,7 +8090,6 @@
         "ASSISTANT_BUDGET_IN_USE": "Other questions from this farm are still being answered, so I stopped here and nothing was created. Try again in a moment.",
         "ASSISTANT_CONTEXT_INVALID": "The app sent a screen reference this server does not serve. Try again from the screen you want to ask about.",
         "ASSISTANT_EGRESS_BLOCKED": "I stopped that answer because it looked like it contained a credential. Nothing was sent.",
-        "ASSISTANT_FARM_NOT_VERIFIED": "I can answer once this farm is verified. Until then AI features are not available for it.",
         "ASSISTANT_HIGH_STAKES_NEEDS_SOURCE": "That needs an exact figure from a registered product label, and I do not have one. Check the label or ask an agronomist.",
         "ASSISTANT_INPUT_REJECTED": "I could not read that question safely. Try putting it another way.",
         "ASSISTANT_NO_GROUNDING": "I could not find anything in this farm's records to answer that, so I will not guess.",
@@ -7994,7 +8099,10 @@
         "ASSISTANT_PROVIDER_UNAVAILABLE": "I could not reach the model. This farm's records were not read and nothing was created.",
         "ASSISTANT_QUESTION_INVALID": "The question was empty, too long, or not text. Try shortening it.",
         "ASSISTANT_REQUEST_REJECTED": "The model refused the request, so there is no answer and nothing was created. This is a fault on our side, not something you did — please report it.",
-        "ASSISTANT_SPEND_CEILING": "The answer above is incomplete because this farm has reached its monthly limit for Agrent.",
+        "ASSISTANT_SPEND_CEILING": {
+            "default": "The answer above is incomplete because this farm has reached its monthly limit for Agrent.",
+            "unverified_farm": "I stopped here because this farm has reached its monthly limit for Agrent, so an answer above may be incomplete. A verified farm gets a larger monthly limit."
+        },
         "ASSISTANT_TIME_BUDGET": "The answer above is incomplete — it was taking too long, so I stopped rather than leave you waiting.",
         "ASSISTANT_TOOL_BUDGET": "The answer above is real but incomplete — I reached the limit on how much I may look up for one question.",
         "ASSISTANT_TRUNCATED_RESULT": "The answer above uses part of the data — one of the lists I read was too long to use whole.",
@@ -8023,6 +8131,7 @@
         "CHANNEL_NOT_A_QUESTION": "Only a question can be marked answered.",
         "CHANNEL_NOT_FOUND": "That channel does not exist.",
         "CHANNEL_NOT_THE_ASKER": "Only the person who asked can mark a question answered.",
+        "CHANNEL_NOT_THE_AUTHOR": "Only the author can delete this post.",
         "CHANNEL_POST_DELETED": "That post was removed, so it cannot be replied to.",
         "CHANNEL_POST_IS_A_REPLY": "That post is a reply, so it has no replies of its own.",
         "CHANNEL_POST_NOT_FOUND": "That post does not exist.",
@@ -8189,6 +8298,7 @@
         "INSURANCE_QUOTE_INVALID": "That quote cannot be calculated.",
         "INVALID_ASSET": "Asset not found.",
         "INVALID_BBOX": "The map bounds are not valid. Pan or zoom the map and try again.",
+        "PUSH_ENDPOINT_REQUIRED": "This browser did not say where to send notifications. Reload the page and try again.",
         "SESSION_ID_REQUIRED": "Choose which device to sign out.",
         "INVALID_BODY": "The request is incomplete or malformed.",
         "INVALID_CROP_TYPE": "That crop was not found.",
@@ -8458,6 +8568,7 @@
         "addReaction": "React",
         "reportMessage": "Report this message",
         "blockSender": "Block this person",
+        "deleteMessage": "Delete",
         "photoAttachment": "Photo",
         "voiceAttachment": "Voice note",
         "attachmentMembersOnly": "Join the channel to see this attachment.",
@@ -8515,6 +8626,8 @@
             "capturedAt": "Saved copy, captured {at}",
             "notCaptured": "There is no saved copy to read ({reason}). The notice still has to be answered.",
             "hide": "Hide",
+            "accounts": "Accounts responsible for this content",
+            "useAccount": "Use in the decision",
             "failure": {
                 "UNRECORDED": "The opening could not be recorded, so the copy was not shown. Try again.",
                 "NOT_FOUND": "That notice no longer exists.",
@@ -8600,13 +8713,14 @@
         "kindHint": {
             "NONE": "You looked and are taking no action. That is a decision and is recorded as one.",
             "CONTENT_REMOVED": "The content stops being visible. The text is kept so this is reversible.",
-            "ACCOUNT_SUSPENDED": "The person can no longer sign in. Requires an account to be named.",
+            "ACCOUNT_SUSPENDED": "The person can no longer sign in, and their active listings are hidden until the suspension is lifted. Requires an account to be named.",
             "ACCOUNT_TERMINATED": "Suspends and erases the data after 30 days. Requires an account to be named."
         },
         "rationaleLabel": "Reason",
         "rationaleHint": "This is the text the statement of reasons sent to the affected person is built from. Required.",
         "accountLabel": "Account the measure applies to",
         "accountHint": "A notice names CONTENT. Which account to restrict is your judgement — one listing may belong to a farm with several members.",
+        "accountReady": "Account {id} is filled in. It is used only if you choose to suspend or close an account.",
         "outcome": {
             "ACTED": "The decision is recorded and the statement of reasons is queued.",
             "NOT_PERFORMABLE": "That measure is not possible for this kind of subject. Choose another.",

@@ -73,11 +73,9 @@ const DONE_FROM_STATUSES = ['OPEN', 'TRIAGED', 'IN_PROGRESS', 'PENDING_REVIEW'];
 
 // Farm-task type picker options, grouped by category (catalog order).
 const TYPE_BY_VALUE = new Map(FARM_TASK_TYPES.map((ty) => [ty.key, ty]));
-const FARM_TYPE_OPTIONS: ComboboxOption[] = FARM_TASK_CATEGORIES.flatMap((cat) =>
-    FARM_TASK_TYPES.filter((ty) => ty.category === cat).map((ty) => ({
-        value: ty.key,
-        label: ty.name,
-    })),
+// Keys in catalogue order; the visible names are `taskEnums.farmTaskType.*`.
+const FARM_TYPE_KEYS = FARM_TASK_CATEGORIES.flatMap((cat) =>
+    FARM_TASK_TYPES.filter((ty) => ty.category === cat).map((ty) => ty.key),
 );
 
 type Tab = 'overview' | 'evidence' | 'links' | 'comments' | 'activity';
@@ -116,6 +114,7 @@ export function FarmTaskDetailClient({
     const actionLabel = (a: string) => (te.has(`action.${a}`) ? te(`action.${a}`) : a.replace(/_/g, ' '));
     const relationLabel = (r: string) => (te.has(`relation.${r}`) ? te(`relation.${r}`) : r.replace(/_/g, ' '));
     const entityTypeLabel = (et: string) => (te.has(`entityType.${et}`) ? te(`entityType.${et}`) : et.replace(/_/g, ' '));
+    const FARM_TYPE_OPTIONS: ComboboxOption[] = FARM_TYPE_KEYS.map((key) => ({ value: key, label: te(`farmTaskType.${key}`) }));
     const ENTITY_TYPE_CB_OPTIONS: ComboboxOption[] = ENTITY_TYPE_OPTIONS.map((et) => ({ value: et, label: entityTypeLabel(et) }));
     const RELATION_CB_OPTIONS: ComboboxOption[] = RELATION_OPTIONS.map((r) => ({ value: r, label: relationLabel(r) }));
     const TASK_STATUS_CB_OPTIONS: ComboboxOption[] = SELECTABLE_STATUSES.map((val) => ({ value: val, label: statusLabel(val) }));
@@ -581,7 +580,7 @@ export function FarmTaskDetailClient({
             setSavingTemplate(false);
         }
     };
-    const farmTypeName = farmTypeDef?.name ?? (metadata.farmTaskType as string | undefined);
+    const farmTypeName = farmTypeDef ? te(`farmTaskType.${farmTypeDef.key}`) : (metadata.farmTaskType as string | undefined);
     const canMarkDone = canComplete && DONE_FROM_STATUSES.includes(task.status);
 
     return (

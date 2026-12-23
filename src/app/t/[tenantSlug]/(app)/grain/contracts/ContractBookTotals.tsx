@@ -24,16 +24,15 @@
 
 import { useTranslations } from 'next-intl';
 import { InfoTooltip } from '@/components/ui/tooltip';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import type { ContractBookTotalDto } from './ContractsClient';
-
-// Pinned locale — see `formatDecimal`. An unpinned separator differs
-// between the Node render and the browser hydrate.
-const fmtAmount = (v: string) => formatDecimal(v, 2, v);
-const fmtTonnes = (v: string) => formatDecimal(v, 3, v);
 
 export function ContractBookTotals({ totals }: { totals: ContractBookTotalDto[] }) {
     const t = useTranslations('grain.contracts');
+    const { formatDecimal } = useNumberFormat();
+    // An unparseable string falls back to itself rather than to a dash.
+    const fmtAmount = (v: string) => formatDecimal(v, 2, v);
+    const fmtTonnes = (v: string) => formatDecimal(v, 3, v);
 
     if (totals.length === 0) return null;
 

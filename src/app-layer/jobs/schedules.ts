@@ -534,6 +534,14 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
+        // #3848 — the reporter's half: Art 16(5) asks for it "without undue
+        // delay", so it keeps `statement-dispatch`'s beat.
+        name: 'notice-outcome-dispatch',
+        pattern: '*/10 * * * *',  // every 10 minutes
+        description: 'Tell signed-in reporters what became of their DSA notice (#3848)',
+        defaultPayload: {},
+    },
+    {
         name: 'promotion-lead-retention',
         pattern: '30 3 * * *',    // daily at 03:30 UTC
         description:

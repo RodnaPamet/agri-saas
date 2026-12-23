@@ -32,6 +32,7 @@ let swrReturn: any = { data: undefined, isLoading: false, mutate: jest.fn(async 
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({ useTenantSWR: () => swrReturn }));
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
+    useTenantContext: () => ({ tenantId: 't-acme' }),
 }));
 jest.mock('@/components/ui/map/MapCanvas', () => ({ MapCanvas: () => null }));
 // OfflineFieldPanel now renders <AgStatusBadge> (→ next-intl). Mock it so

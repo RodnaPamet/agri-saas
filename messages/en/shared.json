@@ -1,4 +1,8 @@
 {
+    "appMeta": {
+        "title": "Agrent — The agriculture agent",
+        "description": "Agrent — the agriculture agent: spray prescriptions, parcel maps, and field operations for the farm."
+    },
     "legal": {
         "privacy": "Privacy policy",
         "terms": "Terms of use",

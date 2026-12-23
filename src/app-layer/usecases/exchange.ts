@@ -179,6 +179,20 @@ export async function listActiveListings(
     return { rows: await withFarmAttribution(rows), nextCursor };
 }
 
+/**
+ * The three causes that take a listing off the market, each with its own
+ * column and its own restore: the seller is leaving (#1655), a moderator
+ * removed it (#2865), the seller's account is suspended (#3851). Callers answer
+ * the same not-found for all three; naming one would disclose it.
+ */
+function isHiddenFromOtherFarms(l: {
+    suppressedForDeletionAt: Date | null;
+    removedByModerationAt: Date | null;
+    hiddenForSuspensionAt: Date | null;
+}): boolean {
+    return Boolean(l.suppressedForDeletionAt || l.removedByModerationAt || l.hiddenForSuspensionAt);
+}
+
 /** Read one listing by id (any tenant's). */
 export async function getListing(ctx: RequestContext, id: string) {
     assertCanRead(ctx);
@@ -211,7 +225,7 @@ export async function getListing(ctx: RequestContext, id: string) {
         // holds English prose in thrown errors on a downward ratchet — a second
         // `codedNotFound('LISTING_NOT_FOUND', 'Listing not found')` raises the count for a sentence that
         // already exists one line below.
-        const hidden = listing.suppressedForDeletionAt || listing.removedByModerationAt
+        const hidden = isHiddenFromOtherFarms(listing)
             ? true
             : (await sellerTenantsWithExchangeOff()).includes(listing.sellerTenantId);
         if (hidden) throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
@@ -748,7 +762,7 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
         // the silence is wanted — naming the state would disclose a moderation
         // decision to anybody who can type an id — and it is one fewer
         // server-authored sentence.
-        if (!listing || listing.suppressedForDeletionAt || listing.removedByModerationAt) throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
+        if (!listing || isHiddenFromOtherFarms(listing)) throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
         if (listing.status !== ExchangeListingStatus.ACTIVE) {
             // KEEPS `LISTING_NOT_ACTIVE` (#2564), rather than minting a third
             // new code: this is the reader with NOTHING to do about it, so the

@@ -99,6 +99,12 @@ export interface RateLimitScope {
      * protecting against into the check itself.
      */
     bucket?: string;
+
+    /**
+     * `false` asks whether this budget is already spent, without spending any
+     * of it or storing a key.
+     */
+    record?: boolean;
 }
 
 export interface RateLimitEnforcement {
@@ -252,7 +258,7 @@ export async function enforceRateLimit(
     const key = buildRateLimitKey(scope.scope, ip, scope.userId ?? null, scope.bucket ?? null);
     // Distributed by default (Upstash sliding window, ONE round-trip); falls
     // back to the in-process Map when no Upstash env is configured.
-    const result = await checkRateLimitDistributed(key, scope.config);
+    const result = await checkRateLimitDistributed(key, scope.config, scope.record ?? true);
 
     if (!result.allowed) {
         logger.warn('rate-limit.blocked', {

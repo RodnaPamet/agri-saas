@@ -40,6 +40,7 @@ import { AccessKeyForm } from '@/app/access-key/AccessKeyForm';
 import { OpenAccepted } from '@/app/invite/accepted/OpenAccepted';
 import { OPEN_REGISTRATION_FLAG } from '@/lib/auth/access-pending';
 import { invalidateFlagCache } from '@/lib/feature-flags';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 import { prisma } from '@/lib/prisma';
 import middleware from '@/middleware';
 
@@ -81,7 +82,7 @@ describeFn('the hold at /access-key ends', () => {
         await registration(false);
         const email = `akh-${randomUUID()}@example.test`;
         const user = await prisma.user.create({
-            data: { email, emailVerified: new Date(), acceptedTermsAt: new Date(), ageConfirmedAt: new Date() },
+            data: { email, emailVerified: new Date(), acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION, ageConfirmedAt: new Date() },
             select: { id: true },
         });
         cookie = await jwt({
@@ -174,7 +175,7 @@ describeFn.each([
         // What that step makes the server run, and the cookie it writes.
         await prisma.user.update({
             where: { id: userId },
-            data: { acceptedTermsAt: new Date(), ageConfirmedAt: new Date() },
+            data: { acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION, ageConfirmedAt: new Date() },
         });
         const fresh = await jwt({ token: { ...cookie }, trigger: 'update' });
         expect(await edge(fresh, '/account/profile')).toBeNull();

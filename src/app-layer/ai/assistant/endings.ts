@@ -17,6 +17,7 @@
 import { ENDING_FALLBACK_EN, isHaltCode } from '../safety/refusal-codes';
 import type { HaltCode, RefusalCode } from '../safety/refusal-codes';
 import { sentenceForCode } from '@/lib/errors/localize';
+import type { ErrorParams } from '@/lib/errors/types';
 import { logger } from '@/lib/observability';
 import type { AssistantStreamEvent } from './stream-events';
 
@@ -28,9 +29,9 @@ import type { AssistantStreamEvent } from './stream-events';
  * alternatives here — and a code with no fallback either (which the guard
  * makes impossible) yields a last-resort sentence rather than a token.
  */
-export async function endingMessage(code: string): Promise<string> {
+export async function endingMessage(code: string, params?: ErrorParams): Promise<string> {
     try {
-        const text = await sentenceForCode(code);
+        const text = await sentenceForCode(code, params);
         if (text !== null && text.trim() !== '') return text;
     } catch (err) {
         // Swallowed for `localizeErrorPayload`'s reason, which applies with
@@ -45,11 +46,15 @@ export async function endingMessage(code: string): Promise<string> {
     return ENDING_FALLBACK_EN[code] ?? 'The assistant could not complete that request.';
 }
 
-/** The terminal event for a code, with its sentence resolved. */
+/**
+ * The terminal event for a code, with its sentence resolved. `params` are the
+ * refused call's own, so a budget halt can say which allowance was spent.
+ */
 export async function endingEvent(
     code: RefusalCode | HaltCode,
+    params?: ErrorParams,
 ): Promise<Extract<AssistantStreamEvent, { type: 'refusal' | 'halt' }>> {
-    const message = await endingMessage(code);
+    const message = await endingMessage(code, params);
     return isHaltCode(code)
         ? { type: 'halt', code: code as HaltCode, message }
         : { type: 'refusal', code: code as RefusalCode, message };

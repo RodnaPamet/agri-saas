@@ -385,6 +385,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
                 // told, which Art 16 entitles a notifier to know, and it is
                 // explicitly NOT the triage clock (P5.8).
                 alertedAt: true,
+                // Whether, and when, we told them the decision (#3848).
+                outcomeNotifiedAt: true, outcomeAttempts: true,
+                outcomeLastAttemptAt: true, outcomeFailedAt: true,
             },
             orderBy: { createdAt: 'desc' },
             take,
@@ -451,7 +454,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
                 // know what is held, and the Art 17 statement of reasons
                 // already told them; withholding it from the export would
                 // be quieter about our own action than about theirs.
-                removedByModerationAt: true, createdAt: true,
+                removedByModerationAt: true, hiddenForSuspensionAt: true, createdAt: true,
             },
             orderBy: { createdAt: 'desc' },
             take,

@@ -44,6 +44,13 @@ const NoticeEvidence = z
                 + 'still reads after the live item was edited, retracted or removed. NULL unless '
                 + '`state` is `captured`.',
         }),
+        accountIds: z.array(z.string()).openapi({
+            description:
+                'User ids of the live accounts that answer for the reported item: a listing\'s '
+                + 'seller, an exchange message\'s sender, a channel post\'s author, a farm page\'s '
+                + 'ACTIVE owners. What `suspendUserId` takes. Empty for every other kind, and '
+                + 'whenever the capture did not read the item.',
+        }),
     })
     .openapi('NoticeEvidence', {
         description:

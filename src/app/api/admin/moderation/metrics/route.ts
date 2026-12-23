@@ -24,8 +24,10 @@
  * Both were written in this repo and neither noticed the other.
  *
  * They are different duties — how fast somebody DECIDED, and how fast the
- * notifier was ANSWERED under Art 17 — and an action taken and never explained
- * leaves the notifier knowing nothing, so neither subsumes the other. Both are
+ * AFFECTED person was told why under Art 17 — and an action taken and never
+ * explained leaves them knowing nothing, so neither subsumes the other. (The
+ * reporter being told is a third thing: `ContentReport.outcomeNotifiedAt`,
+ * #3848.) Both are
  * reported. Choosing one silently would have made the published figure
  * unfalsifiable: a reader could not tell which question the number answered.
  *

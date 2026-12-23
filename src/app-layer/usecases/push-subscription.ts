@@ -12,9 +12,74 @@ import type { ApnsEnvironment } from '@prisma/client';
  * matters more for APNs than for Web Push: iOS hands the app a token on every
  * launch, so a non-idempotent write would accumulate a row per launch.
  */
-import { RequestContext } from '../types';
+import type { RequestContext, UserContext } from '../types';
 import { runInTenantContext } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
+
+/** What names one physical device: an APNs token, or a browser's endpoint. */
+type DeviceIdentity = { platform: 'IOS'; deviceToken: string } | { platform: 'WEB'; endpoint: string };
+
+/**
+ * A device belongs to ONE person at a time, and to their current session
+ * (agrent-ios #678).
+ *
+ * The token or endpoint names the device. When somebody else signs in on it,
+ * the previous person's rows — under their own user, often under a farm the new
+ * person is not in — are still here, and the device would go on receiving that
+ * person's notifications. A device only unregisters on «Изход»; a session that
+ * expired, was revoked or ended with an account deletion never did. So every
+ * OTHER person's row for this device is removed.
+ *
+ * The same step moves this person's OWN rows for the device, in every farm, to
+ * the session asking now. The sender stops at the end of the session a row
+ * names, so a row left on an older session would go silent after a new sign-in,
+ * and one left unlinked would outlive the sign-out. An unknown session
+ * (`undefined`) leaves the stored link alone.
+ *
+ * Privileged, and called BEFORE any tenant transaction opens, so it cannot hold
+ * a second pool connection inside the first (#1191).
+ */
+async function claimDevice(
+    who: { userId: string; userSessionId?: string },
+    device: DeviceIdentity,
+): Promise<void> {
+    await runWithoutRls({ reason: 'push-device-token-handover' }, async (db) => {
+        await db.pushSubscription.deleteMany({
+            where: { ...device, userId: { not: who.userId } },
+        });
+        if (who.userSessionId) {
+            await db.pushSubscription.updateMany({
+                where: { ...device, userId: who.userId },
+                data: { userSessionId: who.userSessionId },
+            });
+        }
+    });
+}
+
+/**
+ * What a signed-in browser that still holds a push subscription asks on
+ * launch: hand this browser over to me, link it to my session, and tell me in
+ * which of my farms it is registered.
+ *
+ * The browser's own answer ("a subscription exists") says nothing about WHOSE
+ * it is, so it is not enough to show alerts as on. This creates nothing: a
+ * browser nobody switched on stays off.
+ *
+ * Person-scoped because the browser belongs to a person rather than a farm,
+ * and because the machine-operator persona, who shares devices most, cannot
+ * reach the farm route.
+ */
+export async function syncWebPushDevice(ctx: UserContext, endpoint: string): Promise<{ farms: string[] }> {
+    await claimDevice(ctx, { platform: 'WEB', endpoint });
+    const rows = await runWithoutRls({ reason: 'person-push-devices' }, (db) =>
+        db.pushSubscription.findMany({
+            where: { userId: ctx.userId, platform: 'WEB', endpoint },
+            select: { tenantId: true },
+            take: 200,
+        }),
+    );
+    return { farms: rows.map((r) => r.tenantId) };
+}
 
 export interface SavePushSubscriptionInput {
     endpoint: string;
@@ -27,6 +92,8 @@ export async function savePushSubscription(
     ctx: RequestContext,
     input: SavePushSubscriptionInput,
 ): Promise<{ id: string }> {
+    await claimDevice(ctx, { platform: 'WEB', endpoint: input.endpoint });
+
     return runInTenantContext(ctx, async (db) => {
         const existing = await db.pushSubscription.findFirst({
             where: { tenantId: ctx.tenantId, userId: ctx.userId, endpoint: input.endpoint },
@@ -46,6 +113,7 @@ export async function savePushSubscription(
                 endpoint: input.endpoint,
                 p256dh: input.p256dh,
                 auth: input.auth,
+                userSessionId: ctx.userSessionId ?? null,
                 userAgent: input.userAgent ?? null,
             },
             select: { id: true },
@@ -96,34 +164,7 @@ export async function saveApnsRegistration(
         environment?: 'development' | 'production';
     },
 ): Promise<{ id: string }> {
-    // ── A device token belongs to ONE person at a time (agrent-ios #678) ──
-    //
-    // The token names the phone. When somebody else signs in on it, their
-    // registration arrives with the same token while the previous person's
-    // rows — under their own user, often under a farm the new person is not in
-    // — are still here, so the phone went on receiving the previous person's
-    // notifications. Their app only unregisters on «Изход»; a session that
-    // expired, was revoked or ended with an account deletion never did. So the
-    // register removes every OTHER person's iOS row for this token, before the
-    // tenant transaction opens (privileged, and outside it so it cannot hold a
-    // second pool connection inside the first — #1191).
-    //
-    // The same step moves this person's OWN rows for the phone, in every farm,
-    // to the session registering now. The sender stops at the end of the
-    // session a row names, so a row left on an older session would go silent
-    // after a new sign-in, and one left unlinked would outlive the sign-out.
-    // An unknown session (`undefined`) leaves the stored link alone.
-    await runWithoutRls({ reason: 'push-device-token-handover' }, async (db) => {
-        await db.pushSubscription.deleteMany({
-            where: { platform: 'IOS', deviceToken: input.deviceToken, userId: { not: ctx.userId } },
-        });
-        if (ctx.userSessionId) {
-            await db.pushSubscription.updateMany({
-                where: { platform: 'IOS', deviceToken: input.deviceToken, userId: ctx.userId },
-                data: { userSessionId: ctx.userSessionId },
-            });
-        }
-    });
+    await claimDevice(ctx, { platform: 'IOS', deviceToken: input.deviceToken });
 
     return runInTenantContext(ctx, async (db) => {
         const existing = await db.pushSubscription.findFirst({

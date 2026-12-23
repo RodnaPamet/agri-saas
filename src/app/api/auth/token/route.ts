@@ -13,8 +13,8 @@
  * those rather than assumed.
  *
  * RATE LIMIT: `/api/auth/**` is handled by `checkAuthRateLimit` in middleware,
- * and `/api/auth/token*` is explicitly classified 'high' (10/min per IP+UA)
- * rather than inheriting the 'low' default meant for `/csrf`.
+ * and `/api/auth/token*` is explicitly in its sign-in tier rather than
+ * inheriting the default meant for `/csrf`.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken, encode } from 'next-auth/jwt';
@@ -133,10 +133,9 @@ async function handleIssue(req: NextRequest): Promise<NextResponse> {
  * becomes a structured error with a request id rather than a stack.
  *
  * TWO rate limits apply and that is deliberate, not redundant: middleware's
- * `checkAuthRateLimit` caps this path at 10/min per (IP, ua-hash) BEFORE the
- * handler runs — the right key pre-authentication — and `LOGIN_LIMIT` here adds
- * a per-person cap for a caller that is already authenticated. The
- * stricter of the two governs; neither alone covers both key shapes.
+ * `checkAuthRateLimit` counts this path per credential and per address BEFORE
+ * the handler runs, and `LOGIN_LIMIT` here adds a per-person cap. It is safe on
+ * a shared address because the wrapper keys a signed-in caller on the user.
  */
 export const POST = withApiErrorHandling(handleIssue, {
     rateLimit: { config: LOGIN_LIMIT, scope: 'native-token-issue' },

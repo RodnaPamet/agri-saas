@@ -420,6 +420,7 @@ async function generateListingCards(
                 regionCode: { in: regions },
                 status: 'ACTIVE',
                 suppressedForDeletionAt: null,
+                hiddenForSuspensionAt: null,
                 removedByModerationAt: null,
                 OR: [{ expiresAt: null }, { expiresAt: { gt: ctx.now } }],
             },

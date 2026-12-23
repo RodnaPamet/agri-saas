@@ -132,6 +132,7 @@ describe('ExchangeRepository.listActiveListings', () => {
         // `suppressedForDeletionAt` joined the base set in #1655: a seller who
         // asked to delete their account is withheld from other farms for the
         // 30-day grace period, which is what the privacy notice promises.
+        // `hiddenForSuspensionAt` joined them in #3851 — the seller is suspended.
         // `removedByModerationAt` joined it in #2865 — a moderator removed the
         // listing on a notice, and the Art 17 statement says so.
         //
@@ -142,7 +143,7 @@ describe('ExchangeRepository.listActiveListings', () => {
         // every hiding column at every read that serves a listing, so a third
         // cause is not a third manual sweep.
         expect(Object.keys(whereOf(db.exchangeListing.findMany)).sort()).toEqual([
-            'AND', 'removedByModerationAt', 'status', 'suppressedForDeletionAt',
+            'AND', 'hiddenForSuspensionAt', 'removedByModerationAt', 'status', 'suppressedForDeletionAt',
         ]);
     });
 

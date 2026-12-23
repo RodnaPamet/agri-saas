@@ -157,7 +157,9 @@ describe('no-legacy-brand ratchet', () => {
         // Name — no stale brand.
         expect(json.name).not.toMatch(/AgriSaaS|Inflect/i);
         expect(json.short_name).not.toMatch(/AgriSaaS|Inflect/i);
-        expect(json.name).toBe('Agrent — Field Operations');
+        // Bulgarian since #3855: the manifest is one static file, so it holds one
+        // language, and it was English for farmers who read Bulgarian.
+        expect(json.name).toBe('Agrent — полска работа');
         expect(json.short_name).toBe('Agrent');
         expect(manifest).not.toMatch(/inflect/i);
         // P2.4 — the app shell is GREEN, matching `--bg-page` in the dark

@@ -363,8 +363,9 @@ export function ChannelFeedClient({
             setOlder(null);
             void mutate();
         },
+        onDeleted: () => { void mutate(); },
     });
-    const { isBlockable } = safety;
+    const { isBlockable, isDeletedHere } = safety;
     const channelKnown = Boolean(channel);
     const joined = channel?.joined === true;
     const banned = channel?.banned === true;
@@ -387,7 +388,7 @@ export function ChannelFeedClient({
                 // The BOOLEAN, not a fabricated date. A channel post has no
                 // deletion timestamp: the three removal columns are collapsed
                 // so a reader cannot tell a moderator's act from the author's.
-                deleted: p.deleted,
+                deleted: p.deleted || isDeletedHere(p.id),
                 // PER MESSAGE, not per sender — one person can have posted
                 // here as two farms, and the farm was recorded at write time
                 // precisely so the older post keeps the older farm.
@@ -401,7 +402,7 @@ export function ChannelFeedClient({
                 attachment: channelAttachmentView(p, membership, attachmentLabels),
                 blockable: isBlockable(p),
             }));
-    }, [allPosts, cardOrAuthor, membership, attachmentLabels, isBlockable]);
+    }, [allPosts, cardOrAuthor, membership, attachmentLabels, isBlockable, isDeletedHere]);
 
 
     const canPost = channel?.joined === true && channel?.banned !== true;

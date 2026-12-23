@@ -642,6 +642,12 @@ export const env = createEnv({
         //                               Ignored in SaaS mode, where the plan
         //                               ladder decides.
         AI_MONTHLY_TOKEN_CAP: z.coerce.number().int().positive().optional(),
+        //   AI_UNVERIFIED_MONTHLY_TOKEN_CAP — the monthly allowance of a farm
+        //                               that is not verified, where a platform
+        //                               farm is configured to verify it (and
+        //                               always in SaaS mode). Unset means the
+        //                               default in `ai/budget.ts` (100,000).
+        AI_UNVERIFIED_MONTHLY_TOKEN_CAP: z.coerce.number().int().positive().optional(),
         //   AI_DEPLOYMENT_TOKENS_MONTHLY — ceiling on what ALL farms use
         //                               together in a UTC month. Unset means
         //                               50,000,000. A string, like
@@ -1053,6 +1059,7 @@ export const env = createEnv({
         AI_EMBED_CACHE_TTL_SECONDS: process.env.AI_EMBED_CACHE_TTL_SECONDS,
         AI_RATE_LIMIT_PER_MIN: process.env.AI_RATE_LIMIT_PER_MIN,
         AI_MONTHLY_TOKEN_CAP: process.env.AI_MONTHLY_TOKEN_CAP,
+        AI_UNVERIFIED_MONTHLY_TOKEN_CAP: process.env.AI_UNVERIFIED_MONTHLY_TOKEN_CAP,
         AI_DEPLOYMENT_TOKENS_MONTHLY: process.env.AI_DEPLOYMENT_TOKENS_MONTHLY,
         EXCHANGE_MAX_ACTIVE_LISTINGS: process.env.EXCHANGE_MAX_ACTIVE_LISTINGS,
         AI_EVAL_AB_BACKEND: process.env.AI_EVAL_AB_BACKEND,

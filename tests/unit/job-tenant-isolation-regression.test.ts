@@ -219,6 +219,9 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // hold no farm or several. A tenantId here would be an invented answer
         // to a question the obligation does not ask.
         'statement-dispatch',
+        // notice-outcome-dispatch (#3848) writes to the PERSON who filed a
+        // notice. `ContentReport` carries no tenantId either.
+        'notice-outcome-dispatch',
         // notice-score (P5.5b) shadow-scores those same notices. Person-scoped
         // for the same reason, and `NoticeScore` likewise carries no tenantId:
         // the score is about a notice, and a notice belongs to no farm.
@@ -472,6 +475,8 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // Person-scoped legal obligation: `StatementOfReasons` has no tenantId
         // and the recipient may hold no farm. See 'statement-dispatch' above.
         'StatementDispatchPayload',
+        // The reporter's half of the same duty (#3848).
+        'NoticeOutcomeDispatchPayload',
         // Person-scoped too: a notice belongs to no farm, so neither does its
         // shadow score. See 'notice-score' above.
         // #2671 — see 'memory-extract' above: the sweep is cross-tenant and

@@ -47,6 +47,7 @@ import {
     formatPricePerTonne,
 } from '@/lib/exchange/currency';
 import { localizedRegionName } from '@/lib/geo/bulgaria-regions';
+import { useNumberFormat, type NumberFormatters } from '@/lib/i18n/use-number-format';
 import { type ExchangeMapListing } from './exchange-map-utils';
 
 /** Side colours — shared by the marker paint AND the page's legend/list so they
@@ -224,7 +225,12 @@ interface Model {
 }
 
 /** Project listings, tag the national best per crop, and pre-aggregate. */
-function buildModel(listings: ExchangeMapListing[], geom: Geometry, locale: string): Model {
+function buildModel(
+    listings: ExchangeMapListing[],
+    geom: Geometry,
+    locale: string,
+    formatDecimal: NumberFormatters['formatDecimal'],
+): Model {
     // The transform now lives in @/lib/geo/bg-projection — a second
     // consumer (the parcel-overview map) needs the identical arithmetic,
     // and two copies of a projection drift into markers in the wrong
@@ -331,7 +337,7 @@ function buildModel(listings: ExchangeMapListing[], geom: Geometry, locale: stri
         } else {
             g.curr = shared;
             g.avg = Math.round(priced.reduce((s, o) => s + o.price, 0) / priced.length);
-            g.priceStr = priced.length > 1 ? `⌀${g.avg}` : `${priced[0].price}`;
+            g.priceStr = priced.length > 1 ? `⌀${formatDecimal(g.avg)}` : formatDecimal(priced[0].price);
         }
         return g;
     });
@@ -372,6 +378,7 @@ export function ExchangeMap({
     // can't go through <FormattedMessage>, so it is read once here and threaded
     // into the draw pass.
     const tonne = t('unitTonne');
+    const { formatDecimal, formatTonnes } = useNumberFormat();
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const wrapRef = useRef<HTMLDivElement | null>(null);
     const popupRef = useRef<HTMLDivElement | null>(null);
@@ -428,8 +435,8 @@ export function ExchangeMap({
     );
     const outlinePath = useMemo(() => (geom ? new Path2D(geom.outlinePath) : null), [geom]);
     const model = useMemo(
-        () => (geom ? buildModel(listings, geom, locale) : null),
-        [geom, listings, locale],
+        () => (geom ? buildModel(listings, geom, locale, formatDecimal) : null),
+        [geom, listings, locale, formatDecimal],
     );
 
     const draw = useCallback(() => {
@@ -511,7 +518,7 @@ export function ExchangeMap({
                     loc: o.regionName,
                     crop: o.commodity,
                     ton: o.t,
-                    priceStr: o.price > 0 ? `${o.price}` : '',
+                    priceStr: o.price > 0 ? formatDecimal(o.price) : '',
                     curr: o.curr,
                     single: true,
                     offerId: o.id,
@@ -532,7 +539,7 @@ export function ExchangeMap({
             const parts: string[] = [];
             if ((showLocAll || pin) && it.loc) parts.push(it.loc);
             parts.push(it.crop);
-            if (showTonAll || pin) parts.push(`${it.ton}${tonne}`);
+            if (showTonAll || pin) parts.push(formatTonnes(it.ton, tonne));
             if (it.priceStr) parts.push(formatPricePerTonne(it.priceStr, it.curr, tonne));
             it.text = parts.join('·');
         }
@@ -622,7 +629,7 @@ export function ExchangeMap({
         if (popup && popupRef.current) {
             popupRef.current.style.transform = `translate(-50%, -100%) translate(${popup.wx * k + tx}px, ${popup.wy * k + ty - 14}px)`;
         }
-    }, [geom, model, provincePaths, outlinePath, selectedRegionCodes, highlightedId, pinnedId, popup, tonne]);
+    }, [geom, model, provincePaths, outlinePath, selectedRegionCodes, highlightedId, pinnedId, popup, tonne, formatDecimal, formatTonnes]);
 
     // Keep the ref pointing at the latest draw so once-attached pointer
     // handlers and the ResizeObserver always call the current closure.
@@ -906,9 +913,9 @@ export function ExchangeMap({
                     {/* This offer's OWN price in its OWN currency — the popup
                         used to relabel it with a blanket €/t. */}
                     <div className="text-xs text-content-muted">
-                        {popupListing.quantityTonnes} {tonne}
+                        {formatTonnes(popupListing.quantityTonnes, tonne)}
                         {popupListing.pricePerTonne
-                            ? ` · ${formatPricePerTonne(popupListing.pricePerTonne, popupListing.priceCurrency, tonne)}`
+                            ? ` · ${formatPricePerTonne(formatDecimal(popupListing.pricePerTonne), popupListing.priceCurrency, tonne)}`
                             : ''}
                     </div>
                     <div className="text-xs text-content-muted">

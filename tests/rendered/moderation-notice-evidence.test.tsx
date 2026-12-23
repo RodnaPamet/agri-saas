@@ -98,7 +98,7 @@ describe('opening a notice’s saved copy', () => {
         apiGet.mockResolvedValue({
             state: 'captured', noticeId: 'cr-captured', subjectKind: 'DIRECT_MESSAGE',
             subjectId: 'dm-cr-captured', capturedAt: '2026-12-20T08:00:01.000Z',
-            captureError: null, body: 'the reported words\nsecond line',
+            captureError: null, body: 'the reported words\nsecond line', accountIds: [],
         });
         renderQueue();
         fireEvent.click(screen.getByRole('button', { name: E.open }));
@@ -128,6 +128,50 @@ describe('opening a notice’s saved copy', () => {
         expect(screen.queryByRole('button', { name: E.hide })).toBeNull();
         const retry = screen.getByRole('button', { name: E.open });
         expect(within(retry.parentElement as HTMLElement).getByText(E.failure.UNRECORDED)).toBeInTheDocument();
+    });
+});
+
+describe('the account behind the reported item (#3850)', () => {
+    const M = messages.moderationQueue as unknown as {
+        accountLabel: string; rationaleLabel: string; record: string; decide: string;
+        kind: Record<string, string>; evidence: { useAccount: string };
+    };
+    beforeEach(() => {
+        apiGet.mockResolvedValue({
+            state: 'captured', noticeId: 'cr-captured', subjectKind: 'LISTING', subjectId: 'l-1',
+            capturedAt: '2026-12-20T08:00:01.000Z', captureError: null, body: 'words',
+            accountIds: ['user-seller-1'],
+        });
+    });
+
+    it('fills the account field, keeps what was typed, and chooses no outcome', async () => {
+        renderQueue();
+        fireEvent.click(screen.getAllByRole('button', { name: M.decide })[0]);
+        const why = () => screen.getByRole('textbox', { name: new RegExp(M.rationaleLabel) });
+        fireEvent.change(why(), { target: { value: 'fake ads' } });
+
+        fireEvent.click(screen.getByRole('button', { name: E.open }));
+        fireEvent.click(await screen.findByRole('button', { name: M.evidence.useAccount }));
+
+        // Still «премахване на съдържание»: the click is not a decision.
+        expect(screen.getByRole('radio', { name: new RegExp(M.kind.CONTENT_REMOVED) })).toBeChecked();
+        expect(screen.getByRole('status')).toHaveTextContent('user-seller-1');
+        expect(why()).toHaveValue('fake ads');
+        expect(apiPost).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('radio', { name: new RegExp(M.kind.ACCOUNT_SUSPENDED) }));
+        expect(screen.getByRole('textbox', { name: new RegExp(M.accountLabel) })).toHaveValue('user-seller-1');
+        apiPost.mockResolvedValueOnce({ actionId: 'ma-1', status: 'ACTIONED' });
+        fireEvent.click(screen.getByRole('button', { name: M.record }));
+        await waitFor(() => expect(apiPost).toHaveBeenCalledWith(
+            expect.any(String), expect.objectContaining({ suspendUserId: 'user-seller-1' })));
+    });
+
+    it('opens the decision when none is open', async () => {
+        renderQueue();
+        fireEvent.click(screen.getByRole('button', { name: E.open }));
+        fireEvent.click(await screen.findByRole('button', { name: M.evidence.useAccount }));
+        expect(screen.getByRole('status')).toHaveTextContent('user-seller-1');
     });
 });
 

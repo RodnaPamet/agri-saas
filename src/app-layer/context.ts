@@ -348,7 +348,7 @@ export async function assertNoSecondFactorOwed(ctx: UserContext): Promise<void> 
  * who has not joined a farm yet. Refusing them would break the surface for its
  * primary caller while every test with a seeded membership stayed green.
  */
-async function isOperatorOnly(userId: string): Promise<boolean> {
+export async function isOperatorOnly(userId: string): Promise<boolean> {
     const memberships = await prisma.tenantMembership.findMany({
         where: { userId, status: 'ACTIVE', tenant: { deletedAt: null } },
         select: { role: true },

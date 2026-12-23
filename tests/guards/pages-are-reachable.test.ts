@@ -211,6 +211,7 @@ const ROOT_PAGE_SENDERS: Readonly<Record<string, string>> = {
     '/account': 'A redirect to `/account/profile`, catching a typed or bookmarked bare path. Suppressed above.',
     '/account/profile': 'Linked from `AccountNav` and the user menu. Also the destination the bare `/account` index redirects to.',
     '/account/security': 'Linked from `AccountNav` and the user menu — the second of the two account sections.',
+    '/account/safety': 'Linked from `AccountNav`, and from the report form once a notice is sent (#3848). «Моите сигнали» and «Блокирани».',
     '/dashboard': 'A legacy redirect shim into a tenant, kept for bookmarks and emailed links predating the `/t/{slug}` move — #1087 is what a silent route removal costs. The post-sign-in senders (both SSO callbacks, `/invite/accepted`) build `/t/{slug}/dashboard` directly, so the ~40 `tenantHref(\'/dashboard\')` breadcrumbs are the TENANT screen and not this one.',
     '/invite/[token]': 'An EMAILED invitation, token-bearing, built by `src/app-layer/usecases/invites.ts` and resolved by `/api/invites/[token]/accept-redirect`.',
     '/invite/org/[token]': 'The organization half of that emailed invitation, built by `src/app-layer/usecases/org-invites.ts`.',

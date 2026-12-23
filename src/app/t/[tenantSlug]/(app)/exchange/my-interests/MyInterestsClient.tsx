@@ -27,6 +27,7 @@ import { CopyText } from '@/components/ui/copy-text';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { localizedRegionName } from '@/lib/geo/bulgaria-regions';
 import { formatPricePerTonne } from '@/lib/exchange/currency';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
@@ -49,6 +50,7 @@ const STATUS_KEY: Record<string, string> = {
 
 export function MyInterestsClient() {
     const { formatDate, formatDateTime } = useDateFormat();
+    const { formatDecimal, formatTonnes } = useNumberFormat();
     const t = useTranslations('exchange.myInterests');
     const locale = useLocale();
     const tonne = t('unitTonne');
@@ -131,8 +133,8 @@ export function MyInterestsClient() {
                                     them back to the browse page every time. */}
                                 {l && (
                                     <p className="text-sm text-content-muted">
-                                        {l.quantityTonnes} {tonne} · {l.pricePerTonne
-                                            ? formatPricePerTonne(l.pricePerTonne, l.priceCurrency, tonne)
+                                        {formatTonnes(l.quantityTonnes, tonne)} · {l.pricePerTonne
+                                            ? formatPricePerTonne(formatDecimal(l.pricePerTonne), l.priceCurrency, tonne)
                                             : t('marketNegotiable')}
                                         {' · '}
                                         <span className="text-content-muted">
@@ -143,7 +145,7 @@ export function MyInterestsClient() {
 
                                 <p className="text-sm text-content-muted">{iq.message}</p>
                                 {iq.quantityTonnes && (
-                                    <p className="text-xs text-content-muted">{t('quantityOfInterest', { qty: iq.quantityTonnes })}</p>
+                                    <p className="text-xs text-content-muted">{t('quantityOfInterest', { qty: formatTonnes(iq.quantityTonnes) })}</p>
                                 )}
                                 {/* When this went out. "Waiting for the seller"
                                     reads very differently at two hours and at

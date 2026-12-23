@@ -5,15 +5,19 @@
  * empty-ish success payload regardless of whether:
  *   - the email is actually registered
  *   - the account is already verified
- *   - the rate limit is tripped
+ *   - the mailbox's own rate limit is tripped
  *   - the mailer itself errored
  *
  * That uniform response is deliberate: any variation in status code,
  * body, or latency would leak whether a given address is registered. The
  * lookup and the mail therefore run after the response.
  *
- * Per-address rate limiting still runs, so this cannot be used to flood
- * a third party with mail. The count is this route's own: it takes no
+ * Per-mailbox rate limiting still runs, so this cannot be used to flood
+ * a third party with mail. A second count, on the caller's network address,
+ * stops one caller working through a list of mailboxes. That one answers 429:
+ * it is decided before the body is read, so it says nothing about a mailbox.
+ *
+ * The mailbox count is this route's own: the route takes no
  * credential, so sharing the sign-in allowance let a request for mail use
  * up the owner's tries at their password.
  */
@@ -26,9 +30,13 @@ import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
 import { issueEmailVerification } from '@/lib/auth/email-verification';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import { logger } from '@/lib/observability/logger';
-import { VERIFICATION_RESEND_LIMIT } from '@/lib/security/rate-limit';
+import {
+    VERIFICATION_RESEND_ADDRESS_LIMIT,
+    VERIFICATION_RESEND_LIMIT,
+} from '@/lib/security/rate-limit';
 import {
     checkRateLimitDistributed,
+    enforceRateLimit,
     isRateLimitBypassed,
 } from '@/lib/security/rate-limit-middleware';
 
@@ -37,6 +45,14 @@ interface ResendBody {
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
+    if (!isRateLimitBypassed()) {
+        const { response } = await enforceRateLimit(req, {
+            scope: 'verify-resend-address',
+            config: VERIFICATION_RESEND_ADDRESS_LIMIT,
+        });
+        if (response) return response;
+    }
+
     const body: ResendBody = await req.json().catch(() => ({}));
     const email = (body.email ?? '').trim().toLowerCase();
 
