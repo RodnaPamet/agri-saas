@@ -533,8 +533,11 @@ and is not part of the compose project. Nothing in the stack can reach it,
 and it cannot reach the live database.
 
 **Blast radius.** CPU and disk on the shared host while it restores. The
-container is capped at **0.5 CPU / 1 GiB**, and the run is abandoned past
-80% disk. It reads the WAL bucket and writes NOTHING to it: archiving is off
+container is capped at **0.5 CPU / 1 GiB** and 20 MB/s of disk each way, and
+the run is abandoned past 80% disk or a load above 3. **The disk limit matters
+most:** without it, on 2026-12-23, replaying the WAL took the host's load to 15
+and the site did not answer for about 30 s. The limits below have not been
+tried since, so watch the first minutes. It reads the WAL bucket and writes NOTHING to it: archiving is off
 three ways (the restore's `--archive-mode=off`, `-c archive_mode=off` on the
 postmaster, and no `archive_command`), which is the drill's own arrangement.
 The live database, the app and playerz are untouched.
@@ -561,6 +564,7 @@ df -h /                                       # must be ≤ 70% to start
 date -u +%T                                   # T_restore_start
 sudo docker volume create "$SIDE"
 sudo docker run --rm -u postgres --cpus 0.5 --memory 1g \
+  --device-read-bps /dev/sda:20mb --device-write-bps /dev/sda:20mb \
   -v /opt/agrent/deploy/postgres/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro \
   -v /etc/agrent-wal/gcs-key.json:/etc/pgbackrest/gcs-key.json:ro \
   -v "$SIDE":/var/lib/postgresql/data \
@@ -570,6 +574,7 @@ sudo docker run --rm -u postgres --cpus 0.5 --memory 1g \
 date -u +%T                                   # T_restore_done (files laid down)
 
 sudo docker run -d --name "$SIDE" --cpus 0.5 --memory 1g \
+  --device-read-bps /dev/sda:20mb --device-write-bps /dev/sda:20mb \
   -v /opt/agrent/deploy/postgres/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro \
   -v /etc/agrent-wal/gcs-key.json:/etc/pgbackrest/gcs-key.json:ro \
   -v "$SIDE":/var/lib/postgresql/data \
@@ -583,8 +588,9 @@ container's environment by name, never printed):
 PGU=$(sudo docker exec agrent-db printenv POSTGRES_USER)
 PGD=$(sudo docker exec agrent-db printenv POSTGRES_DB)
 until [ "$(sudo docker exec -u postgres "$SIDE" psql -U "$PGU" -d "$PGD" -Atc 'select pg_is_in_recovery()' 2>/dev/null)" = f ]; do
-  sleep 5; df -h / | tail -1
-done; date -u +%T                             # T_promoted
+  sleep 5; df -h / | tail -1; cut -d' ' -f1 /proc/loadavg
+  if awk '{exit !($1 > 3)}' /proc/loadavg; then sudo docker rm -f "$SIDE"; echo "ABORTED: load"; break; fi
+done; date -u +%T                             # T_promoted, unless ABORTED
 ```
 
 Then check the data:
