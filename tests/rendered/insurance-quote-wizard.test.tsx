@@ -359,7 +359,7 @@ describe('the crop-aggregate chip', () => {
     it('offers the whole crop at the location, with the count', async () => {
         await openToCover({ locationParcels: THREE_WHEAT });
         // 124 ha over three parcels = 1,240 dca.
-        expect(chip()).toHaveTextContent('1240');
+        expect(chip()).toHaveTextContent('1,240');
         expect(chip()).toHaveTextContent('3 parcels');
         expect(chip()).toHaveTextContent(PRODUCTS.wheat.name);
         expect(chip()).toHaveTextContent('Polje Sever');

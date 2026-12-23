@@ -28,6 +28,7 @@
 
 import * as React from 'react';
 import NumberFlow, { type Format } from '@number-flow/react';
+import { useAppLocale } from '@/lib/i18n/use-number-format';
 
 // ─── Format presets ─────────────────────────────────────────────────
 
@@ -107,7 +108,7 @@ export interface AnimatedNumberProps {
     value: number;
     /** Format preset or Intl options. Defaults to `{ kind: 'integer' }`. */
     format?: AnimatedNumberFormat;
-    /** BCP-47 locale tag(s). Defaults to the runtime/browser default. */
+    /** BCP-47 locale tag(s). Defaults to the VIEWER's locale, never the host's. */
     locale?: Intl.LocalesArgument;
     /**
      * Optional semantic hint surfaced as `data-trend`. The primitive
@@ -148,7 +149,7 @@ export interface AnimatedNumberProps {
 export function AnimatedNumber({
     value,
     format = { kind: 'integer' },
-    locale,
+    locale: localeProp,
     trend,
     animate = true,
     className,
@@ -157,6 +158,8 @@ export function AnimatedNumber({
     suffix,
     'aria-label': ariaLabel,
 }: AnimatedNumberProps) {
+    const viewerLocale = useAppLocale();
+    const locale = localeProp ?? viewerLocale;
     const { intl, suffix: presetSuffix } = resolveFormat(format);
     const composedSuffix = `${presetSuffix}${suffix ?? ''}`;
     const formatted = React.useMemo(() => {

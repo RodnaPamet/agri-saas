@@ -6,6 +6,8 @@
  * chart/tooltip call sites render identically.
  */
 
+import type { Locale } from '@/lib/i18n/locales';
+
 /** Currencies that have no minor (cents) unit — values are whole. */
 const ZERO_DECIMAL_CURRENCIES = new Set([
     'BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG',
@@ -86,32 +88,73 @@ export function currencyFormatter(
 }
 
 /**
- * The locale every first-party number rendering is pinned to.
+ * The Intl tag for each of the app's locales, for NUMBERS.
  *
- * NOT `undefined` (the runtime default). `toLocaleString(undefined)`
- * resolves to the *host* locale, which differs between the Node process
- * that server-renders a page and the browser that hydrates it — so an
- * unpinned separator is a hydration mismatch waiting for the first
- * visitor whose OS is not en-US. `nFormatter` / `currencyFormatter`
- * above already pin the same value; this exposes it for the grouping
- * cases they do not cover.
+ * The caller always passes the viewer's `Locale`; there is deliberately no
+ * default. `toLocaleString()` resolves to the *host* locale, which differs
+ * between the Node process that server-renders a page and the browser that
+ * hydrates it, so an unpinned separator is a hydration mismatch. A default
+ * would be the other failure: until #3854 every number was pinned to en-US,
+ * and a Bulgarian reads "12,500 t" as twelve and a half.
+ *
+ * In a client component use `useNumberFormat()` from
+ * `@/lib/i18n/use-number-format`, which binds the locale.
  */
-export const NUMBER_LOCALE = 'en-US';
+const NUMBER_TAG: Record<Locale, string> = {
+    en: 'en-US',
+    bg: 'bg-BG',
+};
 
 /**
- * Grouped decimal for display: `"1234.5" → "1,234.5"`.
+ * `useGrouping: 'always'` because `bg` sets `minimumGroupingDigits: 2`: by
+ * default 1234.5 renders "1234,5" next to "12 345,6". Same choice as
+ * `formatQuantity`.
+ */
+function format(n: number, locale: Locale, min: number, max: number): string {
+    return new Intl.NumberFormat(NUMBER_TAG[locale], {
+        useGrouping: 'always',
+        minimumFractionDigits: min,
+        maximumFractionDigits: max,
+    }).format(n);
+}
+
+/** Decimal columns cross the wire as exact strings; this is where they parse. */
+function toFinite(value: string | number | null | undefined): number | null {
+    if (value == null || value === '') return null;
+    const n = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Grouped decimal for DISPLAY: `"1234.5"` → "1,234.5" (en) / «1 234,5» (bg).
  *
- * Takes the value as a `string | number` because Decimal columns cross
- * the wire as exact strings — the parse happens here, at the very last
- * step before rendering, and never earlier.
+ * Never feed the result back into an input, a request body or an export.
  */
 export function formatDecimal(
     value: string | number | null | undefined,
+    locale: Locale,
     maximumFractionDigits = 2,
     fallback = '—',
 ): string {
-    if (value == null || value === '') return fallback;
-    const n = typeof value === 'number' ? value : Number(value);
-    if (!Number.isFinite(n)) return fallback;
-    return new Intl.NumberFormat(NUMBER_LOCALE, { maximumFractionDigits }).format(n);
+    const n = toFinite(value);
+    return n == null ? fallback : format(n, locale, 0, maximumFractionDigits);
+}
+
+/** Like {@link formatDecimal}, with the fraction digits ALWAYS shown. */
+export function formatFixed(
+    value: string | number | null | undefined,
+    locale: Locale,
+    fractionDigits: number,
+    fallback = '—',
+): string {
+    const n = toFinite(value);
+    return n == null ? fallback : format(n, locale, fractionDigits, fractionDigits);
+}
+
+/**
+ * Put a currency symbol where the locale puts it: "€1,200" in English,
+ * «1 200 €» in Bulgarian (no-break space, so the symbol never wraps away).
+ */
+export function withCurrencySymbol(amount: string, symbol: string, locale: Locale): string {
+    return locale === 'bg' ? `${amount}\u00A0${symbol.trim()}` : `${symbol}${amount}`;
 }

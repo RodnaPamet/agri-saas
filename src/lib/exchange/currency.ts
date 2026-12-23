@@ -83,6 +83,9 @@ export function isAggregatableWith(currencies: readonly string[]): string | null
  * `"320 €/t"` — a price with its OWN currency and the caller's tonne glyph
  * (latin `t` in English, cyrillic `т` in Bulgarian). Every price surface goes
  * through here so a number is never printed under a label it did not earn.
+ *
+ * `amount` arrives ALREADY formatted for the viewer (`formatDecimal` from
+ * `useNumberFormat()`), because a map chip prefixes it with «⌀».
  */
 export function formatPricePerTonne(
     amount: number | string,

@@ -19,6 +19,7 @@ import { useToast } from '@/components/ui/hooks';
 import { apiPost } from '@/lib/api-client';
 import { useTenantApiUrl, useTenantCurrencySymbol } from '@/lib/tenant-context-provider';
 import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { formatCents, getProduct, sumCropArea, type CropAreaParcel } from '@/lib/insurance';
 import { CoverStep } from './CoverStep';
 import { PaymentStep } from './PaymentStep';
@@ -75,6 +76,8 @@ export function QuoteWizard({
     onRequested,
 }: QuoteWizardProps) {
     const t = useTranslations('ag.risk.quote');
+    const locale = useAppLocale();
+    const { formatDecimal } = useNumberFormat();
     const tAsk = useTranslations('ag.risk.ask');
     const tProducts = useTranslations('insurance.products');
     const buildUrl = useTenantApiUrl();
@@ -129,11 +132,11 @@ export function QuoteWizard({
             label: t('cropChip', {
                 product: tProducts(`${state.productKey}.name`),
                 location: locationName ?? '',
-                area: trimNumber(cropTotal.areaDca),
+                area: formatDecimal(cropTotal.areaDca),
                 count: cropTotal.parcelCount,
             }),
         };
-    }, [cropTotal, state.productKey, locationName, t, tProducts]);
+    }, [cropTotal, state.productKey, locationName, t, tProducts, formatDecimal]);
 
     /**
      * DERIVED from the value at send time, never tracked through events — so it
@@ -148,8 +151,8 @@ export function QuoteWizard({
 
     const premiumText = ok
         ? t('premiumLine', {
-              premium: formatCents(ok.premiumCents, symbol),
-              perDca: formatCents(ok.premiumPerDcaCents, symbol),
+              premium: formatCents(ok.premiumCents, symbol, locale),
+              perDca: formatCents(ok.premiumPerDcaCents, symbol, locale),
           })
         : null;
 
@@ -191,7 +194,7 @@ export function QuoteWizard({
             const server = res.quote?.premiumCents;
             toast.success(
                 server != null && ok != null && server !== ok.premiumCents
-                    ? t('serverPremium', { premium: formatCents(server, symbol) })
+                    ? t('serverPremium', { premium: formatCents(server, symbol, locale) })
                     : tAsk('sentToast'),
             );
             onRequested?.();

@@ -1,7 +1,8 @@
 {
-  "name": "Agrent — Field Operations",
+  "lang": "bg",
+  "name": "Agrent — полска работа",
   "short_name": "Agrent",
-  "description": "Map fields, log work, track stock — execute spray jobs in the field, online or off.",
+  "description": "Карта на полетата, дневник на работата и складови наличности — изпълнявайте пръсканията на полето, със или без интернет.",
   "start_url": "/tenants",
   "scope": "/",
   "display": "standalone",

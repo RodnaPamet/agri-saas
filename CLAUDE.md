@@ -6106,13 +6106,20 @@ mechanism.
   and `MAX_SUM_INSURED_CENTS` is capped at 1e11 precisely so `cents * bp` stays
   inside `Number.MAX_SAFE_INTEGER`. Instalments are split so the parts sum back
   to the total EXACTLY, with the leftover cents on the FIRST one.
-  Render with `formatCents(cents, symbol)`, never `useExactMoneyFormatter` —
+  Render with `formatCents(cents, symbol, locale)`, never `useExactMoneyFormatter` —
   that goes through `formatDecimal`, which sets `maximumFractionDigits` only and
   renders "€10,000" and "€3,333.3", and a premium schedule must show its cents.
   The client may PREVIEW a price but never states one: the request body carries
   only the inputs, the server recomputes, and the stored snapshot is what the
   operator is shown. `tests/unit/insurance/client-server-agreement.test.ts` pins
   that the two sides agree.
+- **A number on a screen is written in the VIEWER's language (#3854).** The
+  comma is the decimal sign in Bulgarian, so an en-US «12,500 t» reads as twelve
+  and a half. A client component takes `formatDecimal` / `formatFixed` /
+  `formatTonnes` from `useNumberFormat()` (`@/lib/i18n/use-number-format`), as
+  dates come from `useDateFormat()`; anything else passes the locale, which
+  `@/lib/number-format` REQUIRES. An input's value, an export and an API body
+  stay machine-readable and never go through these.
 - **A URL field in a payload schema uses `httpsUrl()`** from
   `@/lib/schemas/url`, never a bare `z.string().url()`. Under the installed zod
   (4.4.3) the loose form accepts `http://`, `ftp://`, `file://`, `data:`,

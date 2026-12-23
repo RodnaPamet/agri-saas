@@ -1,5 +1,5 @@
 import { getTranslations } from 'next-intl/server';
-import { formatDate } from '@/lib/format-date';
+import { getDateFormat } from '@/lib/i18n/get-date-format';
 import { notFound } from 'next/navigation';
 import { getTenantCtx } from '@/app-layer/context';
 import { resolveTenantContext } from '@/lib/tenant-context';
@@ -29,6 +29,7 @@ export default async function BillingPage({
     const { tenantSlug } = await params;
     const t = await getTranslations('admin.billing');
     const tPastDue = await getTranslations('billing.pastDue');
+    const { formatDate } = await getDateFormat();
 
     // The admin layout decides only what is DISPLAYED (it is a client
     // component), and this page reads its rows on the server, so they would be

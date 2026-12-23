@@ -148,7 +148,7 @@ describe('the calculator in Bulgarian', () => {
         // Step 3 — the premium is currency-formatted the same way; only the
         // words change.
         expect(await screen.findByText(QUOTE.step3Title)).toBeInTheDocument();
-        expect(el('insurance-quote-premium')).toHaveTextContent('€10,000.00');
+        expect(el('insurance-quote-premium')).toHaveTextContent('10 000,00 €');
         expect(screen.getByText(QUOTE.premiumLabel)).toBeInTheDocument();
         expect(screen.getByText(QUOTE.disclaimer)).toBeInTheDocument();
         expect(screen.getByText(QUOTE.instalmentsOnce)).toBeInTheDocument();
