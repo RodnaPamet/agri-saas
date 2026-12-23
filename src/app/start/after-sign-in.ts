@@ -14,21 +14,12 @@ interface SignedInUser {
 const INVITATION = /^\/(api\/)?(org\/)?invites?\//;
 
 /**
- * Where somebody who arrived at the wizard by SIGNING IN belongs, or null when
- * the wizard is the right place: they belong to no farm and nobody invited them.
- *
- * Farms are read from the database, so a membership granted during this very
- * sign-in counts.
+ * The invitation this visit is about, or null: the one it was on its way to
+ * accept, else one this browser opened that is still open. Its page says whose
+ * it is, including to somebody signed in with another address.
  */
-export async function placeAfterSignIn(user: SignedInUser, next: string | null): Promise<string | null> {
+export async function openInvitation(user: SignedInUser, next: string | null): Promise<string | null> {
     if (next && INVITATION.test(next)) return next;
-    if ((await listMyFarms(user.id)).length > 0) return next ?? '/tenants';
-    const org = user.orgMemberships?.[0]?.slug;
-    if (org) return next ?? `/org/${org}`;
-
-    // Invited, but signed in with another address: the invitation is still
-    // open, and its page says whose it is. A farm of their own is not what this
-    // person came for.
     const jar = await cookies();
     const email = user.email ?? null;
     const farmInvite = jar.get('inflect_invite_token')?.value;
@@ -40,4 +31,19 @@ export async function placeAfterSignIn(user: SignedInUser, next: string | null):
         return `/invite/org/${encodeURIComponent(orgInvite)}`;
     }
     return null;
+}
+
+/**
+ * Where somebody who arrived at the wizard by SIGNING IN belongs, or null when
+ * the wizard is the right place: they belong to no farm and nobody invited them.
+ *
+ * Farms are read from the database, so a membership granted during this very
+ * sign-in counts.
+ */
+export async function placeAfterSignIn(user: SignedInUser, next: string | null): Promise<string | null> {
+    if (next && INVITATION.test(next)) return next;
+    if ((await listMyFarms(user.id)).length > 0) return next ?? '/tenants';
+    const org = user.orgMemberships?.[0]?.slug;
+    if (org) return next ?? `/org/${org}`;
+    return openInvitation(user, next);
 }

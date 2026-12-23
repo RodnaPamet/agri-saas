@@ -8,7 +8,7 @@ import { wizardNext, wizardPath } from '@/lib/auth/registration-path';
 import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
 import { FarmWizard } from './FarmWizard';
 import { holdPage } from './hold-pages';
-import { placeAfterSignIn } from './after-sign-in';
+import { openInvitation, placeAfterSignIn } from './after-sign-in';
 
 /**
  * `/start` — the six-step front door (P3.8).
@@ -80,7 +80,13 @@ export default async function StartPage({ searchParams }: PageProps) {
     // Edge: the key (#3463), the terms with the 18+ declaration, the
     // declaration alone.
     const here = viaSignIn ? wizardPath(next) : '/start';
-    if (session?.user?.accessPending === true) redirect(holdPage('ACCESS_KEY_REQUIRED', here));
+    if (session?.user?.accessPending === true) {
+        // An invited person needs no key: accepting the invitation settles it.
+        // Somebody Apple returned with a hidden address has not accepted yet,
+        // and the key page would ask for something nobody gave them.
+        const invitation = viaSignIn ? await openInvitation(session.user, next) : null;
+        redirect(invitation ?? holdPage('ACCESS_KEY_REQUIRED', here));
+    }
     if (session?.user?.termsPending === true) redirect(holdPage('TERMS_ACCEPTANCE_REQUIRED', here));
     if (session?.user?.agePending === true) redirect(holdPage('AGE_CONFIRMATION_REQUIRED', here));
     if (viaSignIn && session?.user?.id) {

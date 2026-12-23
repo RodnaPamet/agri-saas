@@ -120,6 +120,14 @@ describeFn('the registration wizard after signing in', () => {
         // An invitation that is no longer open does not stand in the way.
         jar.inflect_invite_token = randomUUID();
         expect(await visit({ signin: '1' })).toBe('wizard');
+
+        // The invitation comes before the access key, which an invited person
+        // was never given; without an open one the key is still asked for.
+        await person({ accessPending: true });
+        jar.inflect_invite_token = token;
+        expect(await visit({ signin: '1' })).toBe(`/invite/${token}`);
+        jar.inflect_invite_token = randomUUID();
+        expect(await visit({ signin: '1' })).toBe('/access-key?next=%2Fstart%3Fsignin%3D1');
     });
 
     it('tells a suspended account so', async () => {
