@@ -292,11 +292,8 @@ describe('resolveBearerSession — the per-farm second factor (#3199)', () => {
 
         await resolveBearerSession();
 
-        expect(resolveMfaRequirementsForTenants).toHaveBeenCalledWith({
-            userId: 'u-1',
-            tenantIds: ['t-open', 't-strict'],
-            factors,
-        });
+        // Which farms is the database's answer (#3798), so no list is passed.
+        expect(resolveMfaRequirementsForTenants).toHaveBeenCalledWith({ userId: 'u-1', factors });
         // The list reaches the shared shaper, which is what getTenantCtx reads.
         expect(sessionCallback.mock.calls[0]![0].token.mfaPendingTenantIds).toEqual(['t-strict']);
     });
@@ -358,9 +355,11 @@ describe('resolveBearerSession — the per-farm second factor (#3199)', () => {
         expect(sessionCallback.mock.calls[0]![0].token.mfaPendingTenantIds).toEqual(['t-strict']);
     });
 
-    it('a bearer with no memberships needs no lookup', async () => {
+    it('a bearer whose claim lists no farm still asks the database (#3798)', async () => {
+        // The claim is capped and can be stale; the database says which farms.
         withBearer();
         await resolveBearerSession();
-        expect(resolveMfaRequirementsForTenants).not.toHaveBeenCalled();
+        expect(resolveMfaRequirementsForTenants).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-1' }));
+        expect(resolveMfaRequirementsForTenants.mock.calls[0]![0]).not.toHaveProperty('tenantIds');
     });
 });

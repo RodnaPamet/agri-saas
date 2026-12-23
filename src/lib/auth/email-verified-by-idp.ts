@@ -19,8 +19,12 @@
  * assertion is the first evidence of who the owner is, so everything chosen
  * before it goes: the password, any passkey, every live session (row and
  * `sessionVersion`), and the terms and age declarations, which are statements
- * somebody else may have made. The person is signed in through the provider
- * and can set a password again from the reset flow.
+ * somebody else may have made. The person is signed in through the provider,
+ * which is then the account's way in. The reset flow does NOT give it a
+ * password afterwards: `issuePasswordReset` sends a first-password link only to
+ * an account with no linked provider (`mayIssueFirstPassword`), because a
+ * password beside a provider would bypass a group gate checked only when
+ * signing in through that provider.
  *
  * ## A FARM's own provider does not count, and leaves something to retire
  *

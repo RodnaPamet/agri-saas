@@ -149,15 +149,9 @@ function assertSecondFactorPresented(session: JwtPayload, tenantId: string): voi
     // answer it from the session's row on this very request, so re-deriving
     // here would repeat two queries for the same answer. And the claim is not hearsay: it is a signed token this server minted, which is
     // exactly how `mfaPending` has always been trusted.
+    // The list is read from the database (#3798), not from the capped
+    // `memberships` claim, so a farm past 50 memberships is on it too.
     if (session.mfaPendingTenantIds?.includes(tenantId)) {
-        throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
-    }
-
-    // `memberships` is capped at `MAX_JWT_MEMBERSHIPS` (50), so a user in more
-    // farms than that has an INCOMPLETE list and a missing tenant would read
-    // as "nothing owed". Fall back to the session-wide boolean, which holds
-    // rather than releases.
-    if (session.membershipsTruncated === true && session.mfaPending === true) {
         throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
     }
 }
@@ -320,11 +314,20 @@ export async function getUserCtx(
  * counted as presented (#3478), so a session that has not presented one may
  * not create it. A bearer needs this said here, because its session-wide
  * `mfaPending` stays as minted (see `resolveBearerSession`).
+ *
+ * The session's list leaves out farms whose Entra group gate holds the person
+ * out, which is right for where a person page goes and wrong here: a passkey
+ * would count in such a farm too once the gate lets them in. So this reads the
+ * full owed list from the database, for what THIS session has presented. A
+ * read that fails refuses.
  */
-export function assertNoSecondFactorOwed(ctx: UserContext): void {
-    if ((ctx.mfaPendingTenantIds?.length ?? 0) > 0) {
-        throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
-    }
+export async function assertNoSecondFactorOwed(ctx: UserContext): Promise<void> {
+    const refuse = () => codedForbidden('MFA_REQUIRED', 'MFA verification required.');
+    if ((ctx.mfaPendingTenantIds?.length ?? 0) > 0) throw refuse();
+
+    const { owedForSession } = await import('@/lib/auth/mfa-requirement');
+    const verdict = await owedForSession({ userId: ctx.userId, userSessionId: ctx.userSessionId });
+    if (verdict.dependencyFailure || verdict.owedTenantIds.length > 0) throw refuse();
 }
 
 /**

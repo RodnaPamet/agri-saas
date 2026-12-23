@@ -479,7 +479,11 @@ const ROOT = path.resolve(__dirname, '../..');
 // copy once, recorded first, and the queue shows a decision's action id.
 // 314 → 315: `field-briefing-consent-reask` — the «Табло» briefing asks again
 // after a refusal and invites the second AI switch with its own words.
-const RENDERED_TEST_FLOOR = 315;
+// 315 → 316: `not-found-offers-sign-out` — the 404 page offers a signed-in
+// person a way to sign out.
+// 316 → 317: `mfa-enrol-page-remove` — «Remove» is not offered to a machine
+// operator, and a refused removal says so, at both viewports.
+const RENDERED_TEST_FLOOR = 317;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

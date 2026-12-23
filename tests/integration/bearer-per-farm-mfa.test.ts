@@ -93,6 +93,14 @@ describeFn('a bearer session is held per farm, from the database (#3199)', () =>
         }
         const email = `${TAG}@example.test`;
         userId = (await prisma.user.create({ data: { email, name: 'Bearer MFA' }, select: { id: true } })).id;
+        // Which farms owe is read from real memberships (#3798), not the
+        // claim. EDITOR, so the last-OWNER trigger does not refuse cleanup.
+        await prisma.tenantMembership.createMany({
+            data: [
+                { tenantId: OPEN_FARM, userId, role: 'EDITOR', status: 'ACTIVE' },
+                { tenantId: STRICT_FARM, userId, role: 'EDITOR', status: 'ACTIVE' },
+            ],
+        });
         await prisma.tenantSecuritySettings.upsert({
             where: { tenantId: STRICT_FARM },
             update: { mfaPolicy: 'REQUIRED' },
@@ -114,6 +122,7 @@ describeFn('a bearer session is held per farm, from the database (#3199)', () =>
     afterAll(async () => {
         await prisma.userSession.deleteMany({ where: { userId } });
         await prisma.userMfaEnrollment.deleteMany({ where: { userId } });
+        await prisma.tenantMembership.deleteMany({ where: { userId } });
         await prisma.tenantSecuritySettings.deleteMany({ where: { tenantId: STRICT_FARM } });
     });
 
