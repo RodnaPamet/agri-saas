@@ -5,6 +5,7 @@
 import { env } from '@/env';
 import { escapeHtml } from '@/lib/security/escape-html';
 import { formatCents } from '@/lib/insurance';
+import { formatDecimal } from '@/lib/number-format';
 import { translateFor } from '@/lib/i18n/server-messages';
 import type { Locale } from '@/lib/i18n/locales';
 
@@ -289,7 +290,7 @@ export async function buildInsuranceLeadEmail(
          * `${quote.areaDca} dca` until #1121 — an English unit in an email that
          * goes out in Bulgarian, where it is "дка".
          */
-        const areaValue = await t('areaUnit', { dca: quote.areaDca });
+        const areaValue = await t('areaUnit', { dca: formatDecimal(quote.areaDca, locale) });
         /**
          * What the area covers, appended to the area itself so the operator
          * reads one figure with its meaning: "1240 dca — all 12 wheat parcels
@@ -322,7 +323,7 @@ export async function buildInsuranceLeadEmail(
             quote.instalmentsCents.length === 1
                 ? onceLabel
                 : `${quote.instalmentsCents.length} x ${quote.instalmentsCents
-                      .map((c) => formatCents(c, sym))
+                      .map((c) => formatCents(c, sym, locale))
                       .join(', ')}`;
 
         quoteBlock = {
@@ -330,10 +331,10 @@ export async function buildInsuranceLeadEmail(
             lines: [
                 `${productLabel}: ${productName}`,
                 `${areaLabel}: ${areaText}`,
-                `${sumInsuredLabel}: ${formatCents(quote.sumInsuredCents, sym)}`,
-                `${tariffLabel}: ${quote.tariffBp / 100} %`,
-                `${premiumLabel}: ${formatCents(quote.premiumCents, sym)}`,
-                `${perDcaLabel}: ${formatCents(quote.premiumPerDcaCents, sym)}`,
+                `${sumInsuredLabel}: ${formatCents(quote.sumInsuredCents, sym, locale)}`,
+                `${tariffLabel}: ${formatDecimal(quote.tariffBp / 100, locale)} %`,
+                `${premiumLabel}: ${formatCents(quote.premiumCents, sym, locale)}`,
+                `${perDcaLabel}: ${formatCents(quote.premiumPerDcaCents, sym, locale)}`,
                 `${scheduleLabel}: ${schedule}`,
             ],
         };

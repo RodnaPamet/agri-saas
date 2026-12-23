@@ -32,7 +32,7 @@ import { Badge } from '@/components/ui/badge';
 import { Heading } from '@/components/ui/typography';
 import { Paperclip } from '@/components/ui/icons/nucleo';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantHref } from '@/lib/tenant-context-provider';
 
@@ -83,6 +83,7 @@ export function DomainCostEntriesPanel({
 }: DomainCostEntriesPanelProps) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('grain.costs');
+    const { formatDecimal } = useNumberFormat();
     const tEnums = useTranslations('grainEnums');
     const tenantHref = useTenantHref();
 

@@ -22,7 +22,7 @@ import { TableTitleCell } from '@/components/ui/table-title-cell';
 import { AgStatusBadge } from '@/components/ag/ag-status';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { ProgressBar } from '@/components/ui/progress-bar';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { BinFormModal } from './BinFormModal';
 
 // ─── Types ───
@@ -73,11 +73,6 @@ interface BinsClientProps {
      * (`filter-context.tsx`), and journal/assets/knowledge already use it.
      */
     initialFilters?: Record<string, string>;
-}
-
-function fmtNum(v: number | null): string {
-    if (v == null) return '—';
-    return formatDecimal(v, 2);
 }
 
 /**
@@ -141,6 +136,7 @@ export function BinsClient(props: BinsClientProps) {
 }
 
 function BinsPageInner({ fetchedAt, initialBins, tenantSlug, permissions }: BinsClientProps) {
+    const { formatDecimal } = useNumberFormat();
     const t = useTranslations('grain.bins');
     const router = useRouter();
     const apiUrl = useCallback(
@@ -251,7 +247,7 @@ function BinsPageInner({ fetchedAt, initialBins, tenantSlug, permissions }: Bins
                     accessorFn: (b) => b.capacityTonnes ?? -1,
                     cell: ({ row }) => (
                         <span className="text-xs text-content-default tabular-nums block text-right">
-                            {fmtNum(row.original.capacityTonnes)}
+                            {formatDecimal(row.original.capacityTonnes)}
                         </span>
                     ),
                     meta: { mobileCard: { slot: 'meta', label: t('colCapacity') } },
@@ -262,7 +258,7 @@ function BinsPageInner({ fetchedAt, initialBins, tenantSlug, permissions }: Bins
                     accessorFn: (b) => b.storedTonnes,
                     cell: ({ row }) => (
                         <span className="text-xs text-content-default tabular-nums block text-right">
-                            {fmtNum(row.original.storedTonnes)}
+                            {formatDecimal(row.original.storedTonnes)}
                             {/* Stock with no tonnage is listed beside the tonnes
                                 rather than folded into them — numbers + unit
                                 symbols only, so no i18n key is needed. */}
@@ -271,7 +267,7 @@ function BinsPageInner({ fetchedAt, initialBins, tenantSlug, permissions }: Bins
                                     key={u.unitKey}
                                     className="block text-content-subtle"
                                 >
-                                    {`+${fmtNum(u.quantity)} ${u.symbol}`}
+                                    {`+${formatDecimal(u.quantity)} ${u.symbol}`}
                                 </span>
                             ))}
                         </span>
@@ -322,7 +318,7 @@ function BinsPageInner({ fetchedAt, initialBins, tenantSlug, permissions }: Bins
                     ),
                 },
             ]),
-        [t],
+        [t, formatDecimal],
     );
 
     return (

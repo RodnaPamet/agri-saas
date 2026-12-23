@@ -24,15 +24,8 @@ import { ProgressBar } from '@/components/ui/progress-bar';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { deriveContractWindowState } from '@/lib/grain/contract-window';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import type { ContractFulfilmentDto } from './ContractsClient';
-
-/** Format a decimal-string tonnage for display. The exact value stays
- *  in the string; only the rendering is localised. */
-export function fmtTonnes(v: string | null | undefined): string {
-    if (v == null || v === '') return '—';
-    return formatDecimal(v, 3);
-}
 
 export function ContractProgressCell({
     fulfilment,
@@ -42,12 +35,13 @@ export function ContractProgressCell({
     volumeTonnes: string | null;
 }) {
     const t = useTranslations('grain.contracts');
+    const { formatTonnes } = useNumberFormat();
 
     // No ledger figure at all (an older cached row) — say nothing rather
     // than render a 0% bar, which would claim nothing was delivered.
     if (!fulfilment) return <span className="text-xs text-content-subtle">—</span>;
 
-    const delivered = fmtTonnes(fulfilment.deliveredTonnes);
+    const delivered = formatTonnes(fulfilment.deliveredTonnes);
 
     // No contracted volume ⇒ no denominator. Show what moved and say the
     // percentage is unavailable, instead of an empty bar that reads as
@@ -67,13 +61,13 @@ export function ContractProgressCell({
 
     const label = t('deliveredOfContracted', {
         delivered,
-        contracted: fmtTonnes(volumeTonnes),
+        contracted: formatTonnes(volumeTonnes),
     });
 
     return (
         <Tooltip
             content={t('remainingTooltip', {
-                remaining: fmtTonnes(fulfilment.remainingTonnes),
+                remaining: formatTonnes(fulfilment.remainingTonnes),
                 count: fulfilment.deliveryCount,
             })}
         >

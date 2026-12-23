@@ -17,7 +17,8 @@
  * `useExactMoneyFormatter()` is its tenant-bound hook.
  */
 
-import { formatDecimal } from '@/lib/number-format';
+import type { Locale } from '@/lib/i18n/locales';
+import { formatDecimal, withCurrencySymbol } from '@/lib/number-format';
 
 /**
  * Compact currency for chips, table cells and analytics tiles
@@ -39,9 +40,9 @@ export function formatCompactCurrency(
 /**
  * Exact currency — the reconciliation sibling of
  * {@link formatCompactCurrency}. "Exact" means UNROUNDED, not fixed-width:
- * `formatDecimal(v, 2)` sets `maximumFractionDigits: 2` and no minimum, so
+ * `formatDecimal(v, locale, 2)` sets `maximumFractionDigits: 2` and no minimum, so
  * cents appear when there are cents and are omitted when there are none —
- * €18,750 / €1,200.5 / €900.25. Reach for `toFixed(2)` at a call site that
+ * €18,750 / €1,200.5 / €900.25 (in Bulgarian: 18 750 € / 1 200,5 €). Reach for `toFixed(2)` at a call site that
  * genuinely needs aligned decimal columns; do not "fix" it here, because
  * every current caller renders inside `tabular-nums`, where ragged
  * fractions still align on the digit grid.
@@ -64,8 +65,9 @@ export function formatCompactCurrency(
  */
 export function formatExactCurrency(
     v: number | null | undefined,
-    symbol = '€',
+    symbol: string,
+    locale: Locale,
 ): string {
     if (v == null) return '—';
-    return `${symbol}${formatDecimal(v, 2)}`;
+    return withCurrencySymbol(formatDecimal(v, locale, 2), symbol, locale);
 }

@@ -78,7 +78,7 @@ jest.mock('@/lib/tenant-context-provider', () => {
         useTenantCurrencySymbol: () => '€',
         // EXACT, not compact: the compact hook would round €18,750 to €19K.
         useExactMoneyFormatter: () => (v: number | null | undefined) =>
-            formatExactCurrency(v, '€'),
+            formatExactCurrency(v, '€', 'en'),
         useTenantContext: () => ({
             tenantName: 'Acme Farms',
             tenantSlug: 'acme',

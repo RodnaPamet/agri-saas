@@ -32,6 +32,7 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { apiPatch } from '@/lib/api-client';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { localizedRegionName } from '@/lib/geo/bulgaria-regions';
 import { formatPricePerTonne } from '@/lib/exchange/currency';
 import type {
@@ -121,6 +122,7 @@ export function MyListingsClient({
     publicProfileEnabled,
 }: MyListingsClientProps) {
     const { formatDateTime } = useDateFormat();
+    const { formatDecimal, formatTonnes } = useNumberFormat();
     const t = useTranslations('exchange.myListings');
     const locale = useLocale();
     const tonne = t('unitTonne');
@@ -271,9 +273,9 @@ export function MyListingsClient({
                                     {LISTING_STATUS_KEY[l.status] ? t(LISTING_STATUS_KEY[l.status]) : l.status}
                                 </StatusBadge>
                                 <span className="text-sm text-content-muted">
-                                    {l.quantityTonnes} {tonne}
+                                    {formatTonnes(l.quantityTonnes, tonne)}
                                     {l.pricePerTonne
-                                        ? ` · ${formatPricePerTonne(l.pricePerTonne, l.priceCurrency, tonne)}`
+                                        ? ` · ${formatPricePerTonne(formatDecimal(l.pricePerTonne), l.priceCurrency, tonne)}`
                                         : ''}
                                     {' · '}
                                     {localizedRegionName(l.regionCode, locale, l.regionName)}
@@ -359,7 +361,7 @@ export function MyListingsClient({
                                                 <StatusBadge variant={statusVariant(iq.status)}>
                                                     {INQUIRY_STATUS_KEY[iq.status] ? t(INQUIRY_STATUS_KEY[iq.status]) : iq.status}
                                                 </StatusBadge>
-                                                {iq.quantityTonnes && <span className="text-content-muted">{iq.quantityTonnes} {tonne}</span>}
+                                                {iq.quantityTonnes && <span className="text-content-muted">{formatTonnes(iq.quantityTonnes, tonne)}</span>}
                                                 {/* When it arrived. A seller could
                                                     not tell a two-hour-old inquiry
                                                     from a two-month-old one, which

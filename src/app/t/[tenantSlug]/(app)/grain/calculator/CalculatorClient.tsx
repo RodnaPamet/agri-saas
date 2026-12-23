@@ -106,7 +106,7 @@ import {
     COST_METRIC_LABEL_KEYS,
     UNKNOWN_RENT_CURRENCY,
 } from '@/lib/grain/cost-metrics';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import {
     UNCERTAINTY,
@@ -284,6 +284,7 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
     const { formatDate, formatDateTime } = useDateFormat();
     const t = useTranslations('grainEnums');
     const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
     const tCommodity = useTranslations('trends.commodities');
     const tenantHref = useTenantHref();
 
@@ -492,7 +493,7 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                 ? tc('marginPerDcaValue', { value: money(value) })
                 : tc('marginPerDcaSigned', { value: formatDecimal(value, 2), currency });
         },
-        [tc, money],
+        [tc, money, formatDecimal],
     );
 
     /**
@@ -535,7 +536,7 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                 ? tc('uncertaintyAtMost', { value: amount })
                 : amount;
         },
-        [tc],
+        [tc, formatDecimal],
     );
 
 
@@ -926,6 +927,7 @@ function CommodityDetailCard({
     const { formatDate, formatDateTime } = useDateFormat();
     const t = useTranslations('grainEnums');
     const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
     const tCommodity = useTranslations('trends.commodities');
     const tenantHref = useTenantHref();
     const money = useExactMoneyFormatter();

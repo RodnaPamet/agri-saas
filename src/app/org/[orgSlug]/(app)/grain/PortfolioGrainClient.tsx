@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { StackY3 } from '@/components/ui/icons/nucleo/stack-y-3';
 import { ArrowTrendUp } from '@/components/ui/icons/nucleo/arrow-trend-up';
@@ -13,7 +13,8 @@ import { StatusBreakdown, type StatusBreakdownItem } from '@/components/ui/statu
 import { EmptyState } from '@/components/ui/empty-state';
 import KpiCard from '@/components/ui/KpiCard';
 import { Heading } from '@/components/ui/typography';
-import { formatDecimal } from '@/lib/number-format';
+import { withCurrencySymbol } from '@/lib/number-format';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import type {
     PortfolioGrainSummary,
     PortfolioGrainTenantRow,
@@ -54,19 +55,26 @@ function currencySymbol(currency: string | null): string {
     }
 }
 
-function formatTonnes(n: number): string {
-    return `${formatDecimal(n, 1)} t`;
-}
-
-function formatCost(n: number, currency: string | null): string {
-    const sym = currencySymbol(currency);
-    if (n >= 1_000_000) return `${sym}${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `${sym}${(n / 1_000).toFixed(0)}K`;
-    return `${sym}${Math.round(n).toLocaleString()}`;
-}
-
 export function PortfolioGrainClient({ summary }: Props) {
     const t = useTranslations('grain.portfolio');
+    const locale = useAppLocale();
+    const { formatDecimal, formatFixed } = useNumberFormat();
+    const formatTonnes = useCallback(
+        (n: number) => `${formatDecimal(n, 1)}\u00A0${t('unitTonne')}`,
+        [formatDecimal, t],
+    );
+    const formatCost = useCallback(
+        (n: number, currency: string | null) => {
+            const amount =
+                n >= 1_000_000
+                    ? t('compactMillions', { value: formatFixed(n / 1_000_000, 1) })
+                    : n >= 1_000
+                      ? t('compactThousands', { value: formatDecimal(n / 1_000, 0) })
+                      : formatDecimal(n, 0);
+            return withCurrencySymbol(amount, currencySymbol(currency), locale);
+        },
+        [formatDecimal, formatFixed, locale, t],
+    );
     const { totals, perTenant } = summary;
     // Older cached payloads predate the per-season rollup — default so a
     // stale response degrades to "no season table" rather than crashing.
@@ -174,7 +182,7 @@ export function PortfolioGrainClient({ summary }: Props) {
                                         : 'text-content-default'
                                 }`}
                             >
-                                {pct.toFixed(1)}%
+                                {formatFixed(pct, 1)}%
                             </span>
                         );
                     },
@@ -198,7 +206,7 @@ export function PortfolioGrainClient({ summary }: Props) {
                     },
                 },
             ]),
-        [t],
+        [t, formatTonnes, formatFixed],
     );
 
     const columns = useMemo(
@@ -271,7 +279,7 @@ export function PortfolioGrainClient({ summary }: Props) {
                     },
                 },
             ]),
-        [t],
+        [t, formatTonnes, formatCost],
     );
 
     return (

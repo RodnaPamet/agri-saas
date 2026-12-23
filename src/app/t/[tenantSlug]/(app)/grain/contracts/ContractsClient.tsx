@@ -23,7 +23,7 @@ import { InfoTooltip, Tooltip } from '@/components/ui/tooltip';
 import { Pen2, Trash, StackY3 } from '@/components/ui/icons/nucleo';
 import { useDebounce, useToastWithUndo } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import {
     buildContractFilters,
     CONTRACT_FILTER_KEYS,
@@ -129,17 +129,6 @@ interface ContractsClientProps {
     permissions: { canWrite: boolean };
 }
 
-/** Format a string|null decimal for display; right-aligned tabular-nums.
- *
- *  Pinned to the repo's fixed formatting locale (`formatDecimal`) rather
- *  than `toLocaleString(undefined)`: the runtime default differs between
- *  the Node render and the browser, so an unpinned separator is a
- *  hydration mismatch waiting for the first non-en-US visitor. */
-function fmtNum(v: string | null): string {
-    if (v == null || v === '') return '—';
-    return formatDecimal(v, 2);
-}
-
 export function ContractsClient(props: ContractsClientProps) {
     const filterCtx = useFilterContext([], CONTRACT_FILTER_KEYS, {});
     return (
@@ -160,6 +149,7 @@ function ContractsPageInner({
 }: ContractsClientProps) {
     const { formatDateRange } = useDateFormat();
     const t = useTranslations('grain.contracts');
+    const { formatDecimal } = useNumberFormat();
     const tEnums = useTranslations('grainEnums');
     // Enum MEMBER labels — the same `ag.status.contract.*` keys the
     // table badge resolves, so the chip and the badge cannot disagree.
@@ -419,7 +409,7 @@ function ContractsPageInner({
                     accessorFn: (c) => c.volumeTonnes ?? '',
                     cell: ({ row }) => (
                         <span className="text-xs text-content-default tabular-nums tracking-tight block text-right">
-                            {fmtNum(row.original.volumeTonnes)}
+                            {formatDecimal(row.original.volumeTonnes)}
                         </span>
                     ),
                     meta: { mobileCard: { slot: 'meta', label: t('colVolume') } },
@@ -430,7 +420,7 @@ function ContractsPageInner({
                     accessorFn: (c) => c.pricePerTonne ?? '',
                     cell: ({ row }) => (
                         <span className="text-xs text-content-default tabular-nums tracking-tight block text-right">
-                            {fmtNum(row.original.pricePerTonne)}
+                            {formatDecimal(row.original.pricePerTonne)}
                             {row.original.priceCurrency
                                 ? ` ${row.original.priceCurrency}`
                                 : ''}
@@ -448,7 +438,7 @@ function ContractsPageInner({
                         <span className="text-xs text-content-default tabular-nums tracking-tight block text-right">
                             {row.original.valueAmount == null
                                 ? '—'
-                                : `${fmtNum(row.original.valueAmount)}${
+                                : `${formatDecimal(row.original.valueAmount)}${
                                       row.original.priceCurrency
                                           ? ` ${row.original.priceCurrency}`
                                           : ''
@@ -530,7 +520,7 @@ function ContractsPageInner({
                     meta: { mobileCard: { slot: 'actions' } },
                 },
             ]),
-        [permissions.canWrite, handleDelete, t, formatDateRange],
+        [permissions.canWrite, handleDelete, t, formatDateRange, formatDecimal],
     );
 
     return (

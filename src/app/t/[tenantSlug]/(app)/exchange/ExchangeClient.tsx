@@ -50,6 +50,7 @@ import { cn } from '@/lib/cn';
 import { useTenantHref, useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiGet, apiPost } from '@/lib/api-client';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useRealtime } from '@/lib/realtime/use-realtime';
 import { localizedRegionName } from '@/lib/geo/bulgaria-regions';
@@ -135,6 +136,7 @@ function SideDot({ side }: { side: 'SELL' | 'BUY' }) {
 
 function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean }) {
     const { formatDate } = useDateFormat();
+    const { formatDecimal, formatTonnes } = useNumberFormat();
     const t = useTranslations('exchange.client');
     const tMsg = useTranslations('exchange.messaging');
     const tFilters = useTranslations('exchangeFilters');
@@ -439,10 +441,10 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
                         <>
                             <span className="whitespace-nowrap font-mono tabular-nums text-content-muted">
                                 {t('tickerSummary', {
-                                    tonnes: ticker.tonnes.toLocaleString(),
+                                    tonnes: formatTonnes(ticker.tonnes, tonne),
                                     offers: ticker.offers,
                                     provinces: ticker.provinces,
-                                    price: ticker.avg ?? '—',
+                                    price: formatDecimal(ticker.avg),
                                     cur: ticker.cur,
                                 })}
                             </span>
@@ -541,9 +543,9 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
                                         )}
                                     </div>
                                     <div className="text-sm text-content-muted">
-                                        {o.quantityTonnes} {tonne}
+                                        {formatTonnes(o.quantityTonnes, tonne)}
                                         {o.pricePerTonne
-                                            ? ` · ${formatPricePerTonne(o.pricePerTonne, o.priceCurrency, tonne)}`
+                                            ? ` · ${formatPricePerTonne(formatDecimal(o.pricePerTonne), o.priceCurrency, tonne)}`
                                             : ''}
                                     </div>
                                     <div className="text-xs text-content-muted">
@@ -628,12 +630,12 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
                             </div>
                             <dl className="grid grid-cols-[auto_1fr] gap-x-section gap-y-tight text-content-muted">
                                 <dt className="text-content-muted">{t('detailQuantity')}</dt>
-                                <dd>{selectedOffer.quantityTonnes} {tonne}</dd>
+                                <dd>{formatTonnes(selectedOffer.quantityTonnes, tonne)}</dd>
                                 <dt className="text-content-muted">{t('detailPrice')}</dt>
                                 <dd>
                                     {selectedOffer.pricePerTonne
                                         ? formatPricePerTonne(
-                                              selectedOffer.pricePerTonne,
+                                              formatDecimal(selectedOffer.pricePerTonne),
                                               selectedOffer.priceCurrency,
                                               tonne,
                                           )
@@ -708,10 +710,10 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
                                                 ? t('selling')
                                                 : t('buying'),
                                         commodity: commodityLabel(tCommodity, selectedOffer.commodity),
-                                        quantity: `${selectedOffer.quantityTonnes} ${tonne}`,
+                                        quantity: formatTonnes(selectedOffer.quantityTonnes, tonne),
                                         price: selectedOffer.pricePerTonne
                                             ? formatPricePerTonne(
-                                                  selectedOffer.pricePerTonne,
+                                                  formatDecimal(selectedOffer.pricePerTonne),
                                                   selectedOffer.priceCurrency,
                                                   tonne,
                                               )
