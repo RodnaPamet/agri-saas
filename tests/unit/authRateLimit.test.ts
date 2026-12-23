@@ -3,6 +3,8 @@ import { checkAuthRateLimit } from '@/lib/rate-limit/authRateLimit';
 
 describe('Auth Rate Limit Module', () => {
     let warnSpy: jest.SpyInstance;
+    /** The one path under `/api/auth/` where a request is a guess (#3869). */
+    const GUESSED = '/api/auth/callback/credentials';
 
     beforeEach(() => {
         // Force the environment to memory mode for testing
@@ -20,7 +22,9 @@ describe('Auth Rate Limit Module', () => {
     });
 
     function createMockRequest(path: string, ip: string = '127.0.0.1') {
-        const req = new NextRequest(`http://localhost${path}`);
+        const req = new NextRequest(`http://localhost${path}`, {
+            method: path === GUESSED ? 'POST' : 'GET',
+        });
         // Mocking IP directly isn't possible on NextRequest, so we mock headers
         req.headers.set('x-forwarded-for', ip);
         req.headers.set('user-agent', 'test-agent');
@@ -33,7 +37,7 @@ describe('Auth Rate Limit Module', () => {
 
         expect(result.ok).toBe(true);
         expect(result.headers).toBeDefined();
-        expect(result.headers?.get('X-RateLimit-Limit')).toBe('60');
+        expect(result.headers?.get('X-RateLimit-Limit')).toBe('3000');
     });
 
     it('blocks a high risk request after 10 tries', async () => {
@@ -41,13 +45,13 @@ describe('Auth Rate Limit Module', () => {
 
         // 10 successful requests
         for (let i = 0; i < 10; i++) {
-            const req = createMockRequest('/api/auth/signin', ip);
+            const req = createMockRequest(GUESSED, ip);
             const result = await checkAuthRateLimit(req);
             expect(result.ok).toBe(true);
         }
 
         // 11th should fail
-        const req11 = createMockRequest('/api/auth/signin', ip);
+        const req11 = createMockRequest(GUESSED, ip);
         const result11 = await checkAuthRateLimit(req11);
 
         expect(result11.ok).toBe(false);
@@ -68,10 +72,10 @@ describe('Auth Rate Limit Module', () => {
 
         // Exhaust High risk
         for (let i = 0; i < 11; i++) {
-            await checkAuthRateLimit(createMockRequest('/api/auth/signin', ip));
+            await checkAuthRateLimit(createMockRequest(GUESSED, ip));
         }
 
-        const highResult = await checkAuthRateLimit(createMockRequest('/api/auth/signin', ip));
+        const highResult = await checkAuthRateLimit(createMockRequest(GUESSED, ip));
         expect(highResult.ok).toBe(false);
 
         // Low risk should still be fine
@@ -85,17 +89,17 @@ describe('Auth Rate Limit Module', () => {
 
         // Exhaust High risk for IP A
         for (let i = 0; i < 11; i++) {
-            await checkAuthRateLimit(createMockRequest('/api/auth/signin', ipA));
+            await checkAuthRateLimit(createMockRequest(GUESSED, ipA));
         }
 
         // IP B should be fine
-        const resultB = await checkAuthRateLimit(createMockRequest('/api/auth/signin', ipB));
+        const resultB = await checkAuthRateLimit(createMockRequest(GUESSED, ipB));
         expect(resultB.ok).toBe(true);
     });
 
     describe('the ceiling on one address', () => {
         const as = (agent: string, ip: string) => {
-            const req = createMockRequest('/api/auth/signin', ip);
+            const req = createMockRequest(GUESSED, ip);
             req.headers.set('user-agent', agent);
             return checkAuthRateLimit(req);
         };
@@ -119,35 +123,60 @@ describe('Auth Rate Limit Module', () => {
 
     it('disables completely if RATE_LIMIT_ENABLED is 0', async () => {
         process.env.RATE_LIMIT_ENABLED = '0';
-        const req = createMockRequest('/api/auth/signin', '6.6.6.6');
+        const req = createMockRequest(GUESSED, '6.6.6.6');
         const result = await checkAuthRateLimit(req);
 
         expect(result.ok).toBe(true);
         expect(result.headers).toBeUndefined();
     });
 
+    describe('a request that carries a credential is told apart by it (#3869)', () => {
+        const me = (ip: string, headers: Record<string, string>) => {
+            // At construction: `req.cookies` is read once, from these.
+            return checkAuthRateLimit(
+                new NextRequest('http://localhost/api/auth/me', {
+                    headers: { 'x-forwarded-for': ip, ...headers },
+                }),
+            );
+        };
+
+        it('one phone in a loop is refused and its neighbour is not', async () => {
+            const ip = '8.8.0.1';
+            for (let i = 0; i < 60; i++) {
+                expect((await me(ip, { authorization: 'Bearer a' })).ok).toBe(true);
+            }
+            expect((await me(ip, { authorization: 'Bearer a' })).ok).toBe(false);
+            expect((await me(ip, { authorization: 'Bearer b' })).ok).toBe(true);
+        });
+
+        it('the session cookie counts the same way, chunked or not', async () => {
+            for (const [ip, name] of [
+                ['8.8.0.2', '__Secure-next-auth.session-token'],
+                ['8.8.0.3', '__Secure-next-auth.session-token.0'],
+            ] as const) {
+                for (let i = 0; i < 60; i++) await me(ip, { cookie: `${name}=mine` });
+                expect((await me(ip, { cookie: `${name}=mine` })).ok).toBe(false);
+                expect((await me(ip, { cookie: `${name}=theirs` })).ok).toBe(true);
+            }
+        });
+
+        it('inventing one per request does not get past the address', async () => {
+            let allowed = 0;
+            for (let i = 0; i < 3_100; i++) {
+                if ((await me('8.8.0.4', { authorization: `Bearer ${i}` })).ok) allowed++;
+            }
+            expect(allowed).toBe(3_000);
+        });
+    });
+
     /**
-     * Every native handoff leg sits in the 'high' tier — #3155 (GETs), #3259
-     * (POSTs).
-     *
-     * The GETs used to declare `rateLimit: { config: LOGIN_LIMIT }` in
-     * `withApiErrorHandling`, which `resolveRateLimitScope` discards for any
-     * non-mutation method, so the control never ran and the effective limit
-     * was this module's DEFAULT 'low' tier — 60/min, the tier whose own
-     * comment says it is meant for `/csrf` and `/providers`, "getters that
-     * leak nothing". `complete` and `adopt` consume single-use server-held
-     * tokens, so they are not that.
-     *
-     * The four POSTs declared the SAME preset, and for a POST it executes —
-     * 10 per 15 minutes with a 15-minute lockout, keyed on IP alone for an
-     * unauthenticated caller, so one carrier NAT egress could be locked out
-     * of signing in. They are on this tier now and carry no preset.
+     * Every native handoff leg sits in the sign-in tier — #3155 (GETs), #3259
+     * (POSTs), and #3869, which made that tier a ceiling on the address.
      *
      * Asserted through the LIMIT HEADER rather than by exhausting the bucket:
-     * the header is what the tier decides, and a test that spent 10 requests
-     * per path would be slow and would couple to the window.
+     * the header is what the tier decides.
      */
-    describe('the native handoff legs are high-tier (#3155, #3259)', () => {
+    describe('the native handoff legs are in the sign-in tier', () => {
         it.each([
             ['/api/auth/native/start', '2.0.0.1'],
             ['/api/auth/native/complete', '2.0.0.2'],
@@ -155,33 +184,22 @@ describe('Auth Rate Limit Module', () => {
             ['/api/auth/native/apple', '2.0.0.4'],
             ['/api/auth/native/exchange', '2.0.0.5'],
             ['/api/auth/native/mfa', '2.0.0.6'],
+            ['/api/auth/native/passkey', '2.0.0.8'],
             ['/api/auth/native/revoke', '2.0.0.7'],
-        ])('%s is capped at 10/min', async (path, ip) => {
+        ])('%s is capped at 1,000 a minute per address', async (path, ip) => {
             const result = await checkAuthRateLimit(createMockRequest(path, ip));
-            expect(result.headers?.get('X-RateLimit-Limit')).toBe('10');
+            expect(result.headers?.get('X-RateLimit-Limit')).toBe('1000');
         });
 
-        it('CONTROL — a leak-nothing getter is still 60/min, so the tier is not global', async () => {
-            // Without this, classifying EVERYTHING as high would satisfy the
-            // seven cases above. It is the load-bearing control now that the
-            // whole `/api/auth/native/` directory is high-tier: a change to a
-            // bare prefix match, or to an unconditional `return 'high'`, is
-            // invisible to every case above and fails here.
-            const result = await checkAuthRateLimit(createMockRequest('/api/auth/csrf', '2.0.0.9'));
-            expect(result.headers?.get('X-RateLimit-Limit')).toBe('60');
-        });
-
-        it('CONTROL — a sibling path that is not a leg does NOT inherit the tier', async () => {
-            // The legs are enumerated rather than prefix-matched so a new one
-            // is classified by somebody (`native-auth-legs-are-classified`
-            // fails until it is listed). This pins the consequence: a path
-            // under the same directory that nobody listed is not silently
-            // throttled at 10/min, and is not silently excused either — it
-            // lands on the default tier, which is what the guard reports.
-            const result = await checkAuthRateLimit(
-                createMockRequest('/api/auth/native/not-a-real-leg', '2.0.0.10'),
-            );
-            expect(result.headers?.get('X-RateLimit-Limit')).toBe('60');
+        it.each([
+            // Without these, one tier for everything would satisfy the cases above.
+            ['/api/auth/csrf', '2.0.0.9'],
+            // Enumerated legs, not a prefix match: one nobody listed lands on
+            // the default, which `native-auth-legs-are-classified` reports.
+            ['/api/auth/native/not-a-real-leg', '2.0.0.10'],
+        ])('CONTROL — %s is not', async (path, ip) => {
+            const result = await checkAuthRateLimit(createMockRequest(path, ip));
+            expect(result.headers?.get('X-RateLimit-Limit')).toBe('3000');
         });
     });
 });

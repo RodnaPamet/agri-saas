@@ -48,13 +48,14 @@ afterAll(() => {
 
 import { checkAuthRateLimit } from '@/lib/rate-limit/authRateLimit';
 
-/** `/api/auth/signin` is the `high` tier: 10 per minute. */
+/** A password POST is the strict tier: 10 per minute per client (#3869). */
 const HIGH_TIER_LIMIT = 10;
 
 let seq = 0;
 /** A distinct caller per test, so windows never bleed between them. */
-function req(path = '/api/auth/signin/google'): NextRequest {
+function req(path = '/api/auth/callback/credentials'): NextRequest {
     return new NextRequest(`http://localhost:3000${path}`, {
+        method: 'POST',
         headers: {
             'x-forwarded-for': `198.51.100.${(seq % 200) + 1}`,
             'user-agent': `retry-after-probe/${seq}`,
@@ -70,7 +71,8 @@ async function drive(n: number, path?: string) {
     const out: Array<{ ok: boolean; retryAfter: number | null; status: number | null }> = [];
     for (let i = 0; i < n; i++) {
         const r = await checkAuthRateLimit(
-            new NextRequest(`http://localhost:3000${path ?? '/api/auth/signin/google'}`, {
+            new NextRequest(`http://localhost:3000${path ?? '/api/auth/callback/credentials'}`, {
+                method: 'POST',
                 headers: { 'x-forwarded-for': ip, 'user-agent': ua },
             }) as never,
         );
@@ -122,7 +124,7 @@ describe('§2 the window boundary — where the defect actually lives', () => {
         Date.now = () => T;
 
         // Fill the window at time T. `resetAt` becomes T + 60_000.
-        const first = await drive(HIGH_TIER_LIMIT, '/api/auth/signin/google');
+        const first = await drive(HIGH_TIER_LIMIT, '/api/auth/callback/credentials');
         expect(first.every((o) => o.ok)).toBe(true);
 
         // The same caller, with the clock pinned to the boundary. `drive`
@@ -131,7 +133,8 @@ describe('§2 the window boundary — where the defect actually lives', () => {
         const ua = 'boundary-probe';
         for (let i = 0; i < HIGH_TIER_LIMIT; i++) {
             await checkAuthRateLimit(
-                new NextRequest('http://localhost:3000/api/auth/signin/google', {
+                new NextRequest('http://localhost:3000/api/auth/callback/credentials', {
+                    method: 'POST',
                     headers: { 'x-forwarded-for': ip, 'user-agent': ua },
                 }) as never,
             );
@@ -141,7 +144,8 @@ describe('§2 the window boundary — where the defect actually lives', () => {
         // is not reset and the next call is a refusal with zero time left.
         Date.now = () => T + 60_000;
         const r = await checkAuthRateLimit(
-            new NextRequest('http://localhost:3000/api/auth/signin/google', {
+            new NextRequest('http://localhost:3000/api/auth/callback/credentials', {
+                method: 'POST',
                 headers: { 'x-forwarded-for': ip, 'user-agent': ua },
             }) as never,
         );
@@ -164,14 +168,16 @@ describe('§2 the window boundary — where the defect actually lives', () => {
         const ua = 'boundary-control';
         for (let i = 0; i < HIGH_TIER_LIMIT; i++) {
             await checkAuthRateLimit(
-                new NextRequest('http://localhost:3000/api/auth/signin/google', {
+                new NextRequest('http://localhost:3000/api/auth/callback/credentials', {
+                    method: 'POST',
                     headers: { 'x-forwarded-for': ip, 'user-agent': ua },
                 }) as never,
             );
         }
         Date.now = () => T + 60_001;
         const r = await checkAuthRateLimit(
-            new NextRequest('http://localhost:3000/api/auth/signin/google', {
+            new NextRequest('http://localhost:3000/api/auth/callback/credentials', {
+                method: 'POST',
                 headers: { 'x-forwarded-for': ip, 'user-agent': ua },
             }) as never,
         );
@@ -220,34 +226,14 @@ describe('§3 and the refusal never says "retry immediately" in an ordinary burs
 
 describe('§4 the other tiers get the same guarantee', () => {
     it.each([
-        ['/api/auth/token/refresh', 'high'],
-        ['/api/auth/callback/google', 'high'],
-    ])('%s (%s tier) clamps too', async (path) => {
-        // `classifyEndpoint` puts the native token endpoints in `high`
-        // deliberately — an unauthenticated credential exchange is the same
-        // abuse position as /signin. A client refused there is a native app
-        // mid-refresh, which is the worst place to be told "retry now".
-        const outcomes = await drive(HIGH_TIER_LIMIT + 2, path);
+        ['/api/auth/token/refresh', 6_000],
+        ['/api/auth/callback/google', 1_000],
+    ])('%s clamps too, past its %i-a-minute address ceiling', async (path, ceiling) => {
+        // A client refused on the first is a native app mid-refresh, which is
+        // the worst place to be told "retry now".
+        const outcomes = await drive(ceiling + 2, path);
         const refused = outcomes.filter((o) => !o.ok);
-        expect(refused.length).toBeGreaterThan(0);
+        expect(refused.length).toBe(2);
         expect(refused.every((r) => (r.retryAfter ?? 0) >= 1)).toBe(true);
-    });
-});
-
-describe('§5 the harness itself can express failure', () => {
-    it('AUTH_TEST_MODE=1 would make every assertion above vacuous', async () => {
-        // `checkAuthRateLimit` returns `{ ok: true }` immediately under that
-        // flag, so a suite that left it set would pass while never reaching
-        // the limiter. Asserting the short-circuit exists is how a future
-        // reader knows why this file sets it to '0'.
-        process.env.AUTH_TEST_MODE = '1';
-        const bypassed = await drive(HIGH_TIER_LIMIT + 5);
-        expect(bypassed.every((o) => o.ok)).toBe(true);
-        process.env.AUTH_TEST_MODE = '0';
-
-        // And with it off, the same burst refuses — so the flag, not luck, is
-        // what separated the two.
-        const real = await drive(HIGH_TIER_LIMIT + 5);
-        expect(real.some((o) => !o.ok)).toBe(true);
     });
 });

@@ -11,7 +11,12 @@ spray attack does not consume the read budget for legitimate users.
 |------|--------|--------|------------|-----------|
 | **SCIM** | `SCIM_LIMIT` 300/min + `SCIM_IP_LIMIT` 600/min | 300/min per bearer, 600/min per source IP | Edge middleware (public-path branch) | `(bearer-fingerprint)` and `(IP)`; with no bearer (signed webhooks) both are per IP |
 | **Integration webhook** | `INTEGRATION_WEBHOOK_LIMIT` | 120 per minute | `POST /api/integrations/webhooks/{provider}`, before the body is read | `(IP)` |
-| **Auth** | tiered (10/30/60 per min) | 10/min for sign-in callbacks, `/api/auth/token*` and every `/api/auth/native/` leg; 30/min for session probes; 60/min for `/csrf` and `/providers`; ten times each per address | Edge middleware | `(IP, ua-hash)`, and `(IP)` for the ceiling |
+| **Auth — password** | `TIER_LIMITS.password` + `LOGIN_LIMIT` | 10/min per client and 100/min per address at the Edge; then 10 per **15 min** per address with a 15 min lockout | `POST /api/auth/callback/credentials` (and any callback not on the passwordless list) | `(IP, ua-hash)`, `(IP)` |
+| **Auth — sign-in** | `SIGN_IN_ADDRESS_LIMIT` | 1,000/min per address, no lockout; 10/min for one credential | Edge, and the handlers behind it: provider sign-in and callbacks, sign-out, `/api/auth/token`, passkeys, every `/api/auth/native/` leg | `(IP)`; `(IP, credential-hash)` |
+| **Auth — renewal** | `TOKEN_REFRESH_LIMIT` + `TOKEN_REFRESH_ADDRESS_LIMIT` | 10 per 15 min for one refresh token, no lockout; 1,200/min per address | `POST /api/auth/token/refresh` (the Edge adds a flood shield at five times that) | `(token-hash)`, then `(IP)` |
+| **Auth — session, other** | `SESSION_ADDRESS_LIMIT`, `AUTH_OTHER_ADDRESS_LIMIT` | 600/min and 3,000/min per address; 30/min and 60/min for one credential | Edge: `/api/auth/session`; `/csrf`, `/providers`, `/me` and the rest | `(IP)`; `(IP, credential-hash)` |
+| **Joining** | `JOIN_STEP_ADDRESS_LIMIT` | 300/min per address | Edge: `GET /r/…`, `/api/invites/…`, `/api/org/invite/…`. In the handlers, previewing or accepting is also 10/min per invitation (`INVITE_REDEEM_LIMIT`) | `(IP)`; `(token-hash)` |
+| **Public farm pages** | `PUBLIC_READ_LIMIT` | 60/min | Edge: `GET /f/…`, `/api/public/farms` | `(IP)` |
 | **Mutation** | `API_MUTATION_LIMIT` | 60 per minute | Node route handlers via `withApiErrorHandling` | `userId`; IP when signed out |
 | **Read** | `API_READ_LIMIT` | 120 per minute | Edge middleware | `(userId, tenantSlug)`; IP when signed out |
 | **Farm / organization creation** | `FARM_CREATE_LIMIT` | 10 per **hour** | `POST /api/me/farms` and `POST /api/org/{slug}/tenants` (one scope), `POST /api/org` | `userId` |
@@ -23,29 +28,57 @@ spray attack does not consume the read budget for legitimate users.
 | **Invoice scan** | `INVOICE_SCAN_LIMIT` | 20 per **hour** | `POST /t/{slug}/grain/costs/invoice-scan`, scope `invoice-scan` | `userId` |
 | **МЗХ key points** | `MZH_KEY_POINTS_LIMIT` | 30 per **hour** | `POST /t/{slug}/mzh/documents/{id}/key-points`, scope `mzh-key-points` | `userId` |
 
-### Why the native handoff legs are Edge-only
+### One address is thousands of people
 
-All seven legs of the native sign-in handoff — `start`, `complete`, `adopt`,
-`apple`, `exchange`, `mfa`, `revoke` — are throttled at the EDGE and carry no
-handler preset. They are unauthenticated by definition, so
-`buildRateLimitKey` resolves them to `<scope>:ip:<ip>:anon`: a handler-level
-`LOGIN_LIMIT` there keys on IP ALONE and its 15-minute lockout becomes
-IP-wide, which locks a whole carrier-NAT egress out of signing in after ten
-attempts by one client. The Edge tier keys on `(IP, ua-hash)` at 10/min with
-no lockout, so a shared egress recovers in a minute and distinct devices
-mostly get distinct keys.
+A mobile operator puts its subscribers behind a few public addresses, so a
+limit keyed on an address is a limit on a crowd. Three rules follow (#3869):
 
-Each route still passes a `scope` (`native-auth-apple`, …) with no `config`,
-which leaves the mutation tier's `API_MUTATION_LIMIT` as a Node-side backstop
-for the case where the Edge limiter fails open — it has a global circuit
-breaker — while keeping each counter attributable.
+1. **Never lock out an address**, except for password guessing.
+2. **Tell people apart by something only they hold.** A signed-in request is
+   counted under its user, a renewal or an invitation under a hash of its
+   token. The User-Agent does not qualify: every iPhone on one app version
+   sends the same one, and so does Chrome on every Android phone.
+3. **Size what is left on the address for the crowd**, and write the sum down.
+
+The sum, for one address in the busiest quarter hour of a launch: 2,000 phones
+in use and 300 people arriving, with the busiest minute at five times the
+average.
+
+| Traffic | Requests in 15 min | Average | Busiest minute | Ceiling a minute |
+|---|---|---|---|---|
+| Sign-in | 300 × 6 | 120 | 600 | 1,000 |
+| Renewal | 2,000 × 1 + 300 × 3 | 193 | 967 | 1,200 |
+| Session cookie | 300 × 3 | 60 | 300 | 600 |
+| Other `/api/auth/` | 2,000 × 2 (`/me`) + 300 × 8 | 427 | 2,133 | 3,000 |
+| Invitation, `/r/` | 300 × 2 | 40 | 200 | 300 |
+| Referral link opened | 300 × 1 | 20 | 100 | 120 |
+
+`tests/unit/shared-address-traffic.test.ts` sends that traffic from one address
+through the real middleware and handler limits and requires no refusal, and
+shows that password guessing from the same address is still stopped at ten.
+
+The trade: a caller who fills a ceiling on purpose can hold up its neighbours,
+for the rest of that minute. The lockouts did the same with ten requests, for
+fifteen.
+
+**The web's email and password form is still on the strict limit**, so ten
+email sign-ins in a quarter hour lock that form, and nothing else, for everybody
+on the address. Provider sign-in does not share the count.
+
+### Native handoff legs
+
+Every leg of the native sign-in handoff is unauthenticated by definition, so
+`buildRateLimitKey` resolves it to `<scope>:ip:<ip>:anon`. `LOGIN_LIMIT` there
+locks a whole carrier address out after ten attempts by one client, so none may
+carry it. The POSTs name `SIGN_IN_ADDRESS_LIMIT` with a `scope` of their own
+(`native-auth-apple`, …), the same ceiling the Edge applies.
 
 The classification is an ENUMERATION (`NATIVE_HANDOFF_LEGS` in
 `src/lib/rate-limit/authRateLimit.ts`), not an `/api/auth/native/` prefix
 match, so a new leg is classified by somebody rather than inheriting the
 default 'low' tier silently;
 `tests/guards/native-auth-legs-are-classified.test.ts` fails until it is
-listed, and also refuses a re-added handler preset. Owner rulings 2026-11-26
+listed, and also refuses any other handler preset. Owner rulings 2026-11-26
 (#3155, the three GETs) and 2026-12-07 (#3259, the four POSTs).
 
 ### File uploads: a request budget and a byte ceiling
@@ -175,13 +208,15 @@ The read tier keys by **`(userId, tenantSlug)`**. Two consequences:
   get their own 120/min budget. A single bad actor cannot deny
   service to coworkers.
 
-The auth tier keys by `(IP, ua-hash)` because it runs pre-authentication
-(no `userId` available yet), and adds a ceiling of ten times the tier per IP:
-the User-Agent keeps neighbours on a carrier address apart, but the caller
-writes it, so the ceiling is the part that bounds one address. Requests the
+The auth tier runs pre-authentication, so there is no `userId`. It counts a
+request under a hash of the session or bearer credential it carries, and under
+its address; one carrying nothing is counted under the address alone. The
+credential is not verified at that point, so a caller can invent one per
+request, and the address ceiling is the part that bounds them. Requests the
 first key refuses are not charged to the ceiling, so one client in a retry loop
-cannot spend its neighbours' share; the mutation tier keys by `userId`
-because it runs in-handler after the wrapper has resolved the user.
+cannot spend its neighbours' share. Password attempts keep `(IP, ua-hash)` and
+the ceiling of ten times it. The mutation tier keys by `userId` because it runs
+in-handler after the wrapper has resolved the user.
 
 **A signed-in key carries no address.** A phone changes address through the
 day, and while the IP was in the key every change was a fresh budget, so a

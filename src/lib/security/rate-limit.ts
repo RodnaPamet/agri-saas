@@ -166,8 +166,12 @@ export const MFA_ENROLL_VERIFY_LIMIT: RateLimitConfig = {
 };
 
 /**
- * Login (credentials / SSO callback / password reset):
+ * Password sign-in, and the password account's own steps (reset, code):
  *   10 attempts per 15 minutes, 15 min lockout after exhaustion.
+ *
+ * NEVER on an anonymous step an honest operator's address can reach: the key
+ * is then the address alone, and the lockout is everybody's behind it (#3259,
+ * #3869). Those take `SIGN_IN_ADDRESS_LIMIT` or one of its siblings.
  *
  * Threat model: online password brute-force. The lockout doubles as
  * a back-pressure signal — an attacker spraying credentials across
@@ -179,6 +183,74 @@ export const LOGIN_LIMIT: RateLimitConfig = {
     maxAttempts: 10,
     windowMs: 15 * 60 * 1000,
     lockoutMs: 15 * 60 * 1000,
+};
+
+/**
+ * What one ADDRESS may spend on steps taken before anybody is known (#3869).
+ *
+ * Bulgarian mobile operators put thousands of subscribers behind one public
+ * address, so an anonymous limit keyed on the address is a limit on all of
+ * them together. These are ceilings against a flood, not budgets for a person:
+ * no lockout, and each is above what an operator's address sends honestly.
+ *
+ * The case they are sized for, in the busiest quarter of an hour behind one
+ * address: 2,000 phones in use and 300 people signing in or registering, with
+ * the busiest minute at five times the average one.
+ *
+ *   step             requests in 15 min              average   busiest   ceiling
+ *   sign-in          300 x 6                         120/min   600/min   1,000
+ *   renewal          2,000 x 1 + 300 x 3             193/min   967/min   1,200
+ *   session cookie   300 x 3                          60/min   300/min     600
+ *   other auth       2,000 x 2 (/me) + 300 x 8       427/min 2,133/min   3,000
+ *   invite, /r/      300 x 2                          40/min   200/min     300
+ *   referral open    300 x 1                          20/min   100/min     120
+ *
+ * What bounds an attacker on these steps is the secret (a 256-bit token, a
+ * signature, a single-use ticket), not the count. A PASSWORD is the exception,
+ * and it is never on one of these: see `isPasswordAttempt`.
+ *
+ * `tests/unit/shared-address-traffic.test.ts` sends this traffic from
+ * one address through the real middleware and routes.
+ */
+export const SIGN_IN_ADDRESS_LIMIT: RateLimitConfig = {
+    maxAttempts: 1_000,
+    windowMs: 60 * 1000,
+};
+
+/** See `SIGN_IN_ADDRESS_LIMIT`. Every phone in use renews about once in 15 minutes. */
+export const TOKEN_REFRESH_ADDRESS_LIMIT: RateLimitConfig = {
+    maxAttempts: 1_200,
+    windowMs: 60 * 1000,
+};
+
+/** See `SIGN_IN_ADDRESS_LIMIT`. Reading and re-minting the web session cookie. */
+export const SESSION_ADDRESS_LIMIT: RateLimitConfig = {
+    maxAttempts: 600,
+    windowMs: 60 * 1000,
+};
+
+/** See `SIGN_IN_ADDRESS_LIMIT`. Everything else under `/api/auth/`. */
+export const AUTH_OTHER_ADDRESS_LIMIT: RateLimitConfig = {
+    maxAttempts: 3_000,
+    windowMs: 60 * 1000,
+};
+
+/** See `SIGN_IN_ADDRESS_LIMIT`. Opening an invitation, and a referral link. */
+export const JOIN_STEP_ADDRESS_LIMIT: RateLimitConfig = {
+    maxAttempts: 300,
+    windowMs: 60 * 1000,
+};
+
+/**
+ * One refresh token: 10 presentations per 15 minutes, no lockout.
+ *
+ * A token is spent by its first use, so an honest phone sends one twice only
+ * when the first answer was lost. Counted under a hash of the token, so one
+ * phone in a retry loop spends its own count and not its neighbours'.
+ */
+export const TOKEN_REFRESH_LIMIT: RateLimitConfig = {
+    maxAttempts: 10,
+    windowMs: 15 * 60 * 1000,
 };
 
 /**
@@ -344,16 +416,16 @@ export const PUBLIC_NOTICE_LIMIT: RateLimitConfig = {
 };
 
 /**
- * The referral landing page's open beacon — P10.5 (#1201). 20/min per IP.
+ * The referral landing page's open beacon — P10.5 (#1201). 120/min per IP.
  *
  * Anonymous, so the key is the IP. What it bounds is a script inflating
  * somebody's «Отворили» count, and the code-validity probe a 2^49 code space
- * already makes pointless. Not lower, for the `PUBLIC_NOTICE_LIMIT` reason:
- * a village behind one carrier-NAT address may all open the same link a
- * farmer posted in the village's Viber group within a minute.
+ * already makes pointless. It was 20 until #3869: the beacon also sets the
+ * cookie that credits the inviter, and the link is posted in Viber groups
+ * whose members share an operator's address. Sum in `SIGN_IN_ADDRESS_LIMIT`.
  */
 export const REFERRAL_OPEN_LIMIT: RateLimitConfig = {
-    maxAttempts: 20,
+    maxAttempts: 120,
     windowMs: 60 * 1000,
 };
 
@@ -373,12 +445,15 @@ export const REFERRAL_CODE_LIMIT: RateLimitConfig = {
 
 /**
  * A request to be contacted from the referral welcome page — P10.5 §1b.
- * 5 per hour per IP. Anonymous, and every accepted request is a row a person
- * on staff has to read, so the cap is about keeping that list human-sized;
- * the staff alert is batched separately so a flood is not also a mail flood.
+ * 60 per hour per IP. Anonymous, and every accepted request is a row a person
+ * on staff has to read, so this stays far below the other anonymous steps; the
+ * staff alert is batched separately so a flood is not also a mail flood.
+ *
+ * It was 5 until #3869, which the sixth neighbour behind one operator's
+ * address met. 60 is one in twenty of 300 arrivals in each quarter of an hour.
  */
 export const REFERRAL_LEAD_LIMIT: RateLimitConfig = {
-    maxAttempts: 5,
+    maxAttempts: 60,
     windowMs: 60 * 60 * 1000,
 };
 
@@ -752,7 +827,8 @@ export const FARM_CREATE_LIMIT: RateLimitConfig = {
 };
 
 /**
- * Invite preview / redemption: 10 per minute per IP.
+ * Invite preview / redemption: 10 per minute per INVITATION, with
+ * `JOIN_STEP_ADDRESS_LIMIT` as the ceiling on one address (#3869).
  *
  * Threat model: token brute-force on the preview/redeem endpoints.
  * The 32-byte base64url token space is 2^256, so enumeration is
