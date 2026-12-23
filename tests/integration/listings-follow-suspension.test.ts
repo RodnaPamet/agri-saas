@@ -16,6 +16,7 @@ import {
     sendExchangeMessage,
 } from '@/app-layer/usecases/exchange-messaging';
 import { actOnNotice } from '@/app-layer/usecases/moderation';
+import { lockUserRow } from '@/lib/db/user-row-lock';
 import { prisma } from '@/lib/prisma';
 import { hashForLookup } from '@/lib/security/encryption';
 
@@ -151,5 +152,32 @@ describeFn('listings follow their seller’s suspension', () => {
         expect(await visible()).toEqual([id]);
         await suspendAccount({ userId: seller, actor: KEY, reason: 'измама' });
         expect(await visible()).toEqual([]);
+    }, 60_000);
+
+    it('waits for a lift in progress instead of acting on the state before it', async () => {
+        const id = await listing();
+        await suspendAccount({ userId: seller, actor: KEY, reason: 'измама' });
+
+        // A lift that has cleared the suspension and not yet committed.
+        let second!: ReturnType<typeof suspendAccount>;
+        await prisma.$transaction(async (tx) => {
+            await lockUserRow(tx, seller);
+            await tx.user.update({ where: { id: seller }, data: { suspendedAt: null } });
+            await tx.exchangeListing.updateMany({
+                where: { sellerUserId: seller }, data: { hiddenForSuspensionAt: null },
+            });
+            second = suspendAccount({ userId: seller, actor: KEY, reason: 'отново' });
+            await new Promise((r) => setTimeout(r, 700));
+        }, { timeout: 10_000 });
+
+        // Unlocked, it read the old state, answered «already suspended», and
+        // hid the listings of somebody whose account was open again.
+        expect((await second).alreadySuspended).toBe(false);
+        const after = await prisma.user.findUniqueOrThrow({
+            where: { id: seller }, select: { suspendedAt: true },
+        });
+        expect(after.suspendedAt).not.toBeNull();
+        await liftSuspension({ userId: seller, actor: KEY });
+        expect(await visible()).toEqual([id]);
     }, 60_000);
 });

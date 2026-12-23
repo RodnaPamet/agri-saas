@@ -127,6 +127,10 @@ export async function suspendAccountOnTx(
     tx: TxClient,
     input: SuspendAccountInput,
 ): Promise<SuspendAccountResult> {
+    // The lock `liftSuspension` takes, before reading the state it guards. A
+    // lift committing in between would otherwise leave the already-suspended
+    // branch hiding the listings of somebody just reinstated.
+    await lockUserRow(tx, input.userId);
     const existing = await tx.user.findUnique({
         where: { id: input.userId },
         select: { id: true, suspendedAt: true },
