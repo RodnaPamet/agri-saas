@@ -428,7 +428,7 @@ export async function upsertFarmProfile(
                     // farmer who could be shown `FARM_PROFILE_EIK_NOT_EDITABLE`.
                     throw codedBadRequest(
                         'FARM_PROFILE_EIK_NOT_EDITABLE',
-                        'The EIK of a verified farm cannot be changed.',
+                        'The ЕИК is not changed on this form.',
                     );
                 }
             }

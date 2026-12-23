@@ -11,6 +11,7 @@
  */
 import { prisma } from '@/lib/prisma';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
+import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { sendEmail } from '@/lib/mailer';
@@ -30,7 +31,7 @@ export async function sendPasskeyChangeEmail(userId: string, change: 'added' | '
         const [subject, body, ignore, cta] = await Promise.all([
             t(change === 'added' ? 'passkeyAddedSubject' : 'passkeyRemovedSubject'),
             t(change === 'added' ? 'passkeyAddedBody' : 'passkeyRemovedBody'),
-            t('passkeyChangeIgnore'),
+            t(passwordAccountsClosed() ? 'passkeyChangeIgnoreNoPassword' : 'passkeyChangeIgnore'),
             t('passkeyChangeCta'),
         ]);
         const url = `${getAppBaseUrl()}/account/security`;

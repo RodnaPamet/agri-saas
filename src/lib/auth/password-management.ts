@@ -112,6 +112,15 @@ function normaliseEmail(email: string): string {
     return (email ?? '').trim().toLowerCase();
 }
 
+/** Does this account have a password to change? */
+export async function accountHasPassword(userId: string): Promise<boolean> {
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { passwordHash: true },
+    });
+    return Boolean(user?.passwordHash);
+}
+
 // ── Issue (forgot-password) ────────────────────────────────────────────
 
 export interface IssuePasswordResetOptions {

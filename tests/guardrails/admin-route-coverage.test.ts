@@ -162,6 +162,7 @@ const ADMIN_ONLY_ROUTES = [
     'admin/modules/route.ts',
     // БАБХ farm-record — one-per-tenant farm identity block
     'admin/farm-profile/route.ts',
+    'admin/farm-profile/eik/route.ts',
     'admin/scim/route.ts',
     'admin/integrations/route.ts',
     'admin/integrations/diagnostics/route.ts',

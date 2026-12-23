@@ -36,7 +36,7 @@ import path from 'node:path';
 jest.mock('@/lib/prisma', () => ({ __esModule: true, default: {}, prisma: {} }));
 
 /** The cookie names next-auth v4 itself uses, read from its own source. */
-function nextAuthDefaultNames(): { pkce: string; state: string; session: string } {
+function nextAuthDefaultNames(): { pkce: string; state: string; session: string; callbackUrl: string } {
     const src = readFileSync(
         path.join(process.cwd(), 'node_modules/next-auth/core/lib/cookie.js'),
         'utf8',
@@ -46,7 +46,7 @@ function nextAuthDefaultNames(): { pkce: string; state: string; session: string 
         if (!m) throw new Error(`next-auth cookie default not found: ${key}`);
         return m[1];
     };
-    return { pkce: grab('pkceCodeVerifier'), state: grab('state'), session: grab('sessionToken') };
+    return { pkce: grab('pkceCodeVerifier'), state: grab('state'), session: grab('sessionToken'), callbackUrl: grab('callbackUrl') };
 }
 
 type CookieOpts = { sameSite?: string; secure?: boolean; httpOnly?: boolean; path?: string; maxAge?: number };
@@ -107,13 +107,22 @@ describe('the OAuth check cookies over HTTPS', () => {
         }
     });
 
+    it('brings back where the person started, too', () => {
+        // Without it Apple's sign-in succeeds and lands on `/`: somebody
+        // registering at `/start` is dropped out of the wizard.
+        expect(cookies.callbackUrl).toEqual({
+            name: `__Secure-${DEFAULTS.callbackUrl}`,
+            options: { httpOnly: true, sameSite: 'none', path: '/', secure: true, maxAge: undefined },
+        });
+    });
+
     it('does NOT widen the session cookie', () => {
         // The negative that bounds the change. The session cookie is not part
         // of an OAuth callback, so relaxing it would be a real loss and no
         // gain — and this asserts the override did not reach it.
         expect(cookies[DEFAULTS.session]).toBeUndefined();
         expect(cookies.sessionToken).toBeUndefined();
-        expect(Object.keys(cookies).sort()).toEqual(['pkceCodeVerifier', 'state']);
+        expect(Object.keys(cookies).sort()).toEqual(['callbackUrl', 'pkceCodeVerifier', 'state']);
     });
 });
 

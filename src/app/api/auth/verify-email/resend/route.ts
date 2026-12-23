@@ -26,6 +26,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import prisma from '@/lib/prisma';
 import { runAfterResponse } from '@/lib/http/run-after-response';
+import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
 import { issueEmailVerification } from '@/lib/auth/email-verification';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import { logger } from '@/lib/observability/logger';
@@ -61,7 +62,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 200 },
     );
 
-    if (!email) return uniformOk;
+    // That mail leads to choosing a password, which nobody can do while
+    // passwords are closed (OD71). The answer stays the same.
+    if (!email || passwordAccountsClosed()) return uniformOk;
 
     // Keyed on the lookup hash, never the address: a counter store is not
     // somewhere to keep a list of who has an account.

@@ -1358,7 +1358,28 @@ NextAuth v4.24.15 (stable) is configured in `src/auth.ts`. Providers: Google OAu
 
 **The web does NOT offer «Вход с Microsoft» (owner ruling 2026-12-21).** Production's Entra app admits a single directory (#2140), so most farmers who tapped it failed. Only the BUTTON is gone: the provider is still registered and the Entra provider rows and group mappings are kept. **But nothing starts a Microsoft sign-in while the button is hidden**: the native handoff (`/api/auth/native/start`) redirects to `/login`, which no longer offers it. Reverting the change brings it back. `oauth-buttons-match-registered-providers` records it as deliberately hidden and fails if the button returns without a ruling.
 
-**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **A farm's own provider is trusted only inside that farm**, which is what has to stay true before the flag goes on: it links or creates people only in an email domain the farm proved by DNS (`verifiedDomains`), it never writes `User.emailVerified`, and its session (`UserSession.ssoTenantId`) ends once the person reaches beyond that farm and cannot add a passkey or change the password (`src/lib/auth/sso-session-origin.ts`). **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync are kept (though since 2026-12-21 the web offers no Microsoft sign-in to reach them, see above) — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, the group gate's verdict (`TenantMembership.entraGateDeniedAt`, enforced per farm by `lib/auth/entra-gate.ts` on every request) is refreshed only at an Entra sign-in, so a password would let the last one go stale. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
+**Sign-in and registration are «Google and Apple only» (OD71, owner ruling
+2026-12-23), plus passkeys for existing accounts.** Production sets
+`AUTH_CREDENTIALS_UI_HIDDEN=1`, and since OD71 that flag is more than the login
+form: `passwordAccountsClosed()` (`src/lib/auth/password-accounts.ts`) also makes
+`register/start`, `register/verify`, `forgot-password` and `reset-password`
+answer 403 `PASSWORD_ACCOUNTS_CLOSED`, sends the two password pages to `/login`,
+and turns step 1 of `/start` into the provider buttons. A new route that gives an
+account a password calls `assertPasswordAccountsOpen()`. Unset, everything
+password-shaped works as before (self-hosted, E2E); the credentials provider and
+stored hashes are untouched. A provider sign-up records the terms and the 18+
+declaration at `/accept-terms`, never before the trip: there is no account yet.
+`/start` sends a person who owes a hold to its page itself, because the Edge
+holds only farm and person paths. `signin=1` on `/start` marks a visit that came through
+signing in (`src/lib/auth/registration-path.ts`): such a person is asked for a
+farm only when they belong to none (`placeAfterSignIn`); without it a signed-in
+person is adding another farm. `/login` links there with a plain `<a>` (a
+client-side navigation keeps `/login`'s strings and the wizard shows its keys)
+and offers no registration during the phone's hand-off.
+`POST /api/me/farms` takes an `Idempotency-Key`: the farm's slug ends in a hash
+of it, so a retry finds the farm the first attempt made.
+
+**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **A farm's own provider is trusted only inside that farm**, which is what has to stay true before the flag goes on: it links or creates people only in an email domain the farm proved by DNS (`verifiedDomains`), it never writes `User.emailVerified`, and its session (`UserSession.ssoTenantId`) ends once the person reaches beyond that farm and cannot add a passkey or change the password (`src/lib/auth/sso-session-origin.ts`). **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync are kept (though since 2026-12-21 the web offers no Microsoft sign-in to reach them, see above) — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. Not where passwords are closed (OD71): production is, so such a person has no way in until their Google or Apple is linked (#3741). An account with any linked OAuth account stays a no-op — for Entra, the group gate's verdict (`TenantMembership.entraGateDeniedAt`, enforced per farm by `lib/auth/entra-gate.ts` on every request) is refreshed only at an Entra sign-in, so a password would let the last one go stale. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
 
 **Bounded JWT membership payload.** The JWT is a fixed-size cookie credential — `memberships[]` / `orgMemberships[]` are capped at `MAX_JWT_MEMBERSHIPS` (50) in the `jwt` callback. Over the cap, `membershipsTruncated` / `orgMembershipsTruncated` is set and the middleware's `checkTenantAccess` / `checkOrgAccess` defers a slug-miss to the authoritative DB-backed server gate (`TenantLayout` / `getTenantCtx`) instead of denying. UI that needs the COMPLETE list (the `/tenants` picker) does its own server-side DB lookup — the JWT list is a bounded fast-path, not the source of truth. Old sessions (pre-cap, no flag) degrade gracefully: an absent flag reads as `false`, so they behave exactly as before until natural re-mint. Locked by `tests/guardrails/jwt-membership-bound.test.ts`.
 
@@ -1410,7 +1431,10 @@ offers the new tenant. The sign-up walk is immune only by accident — it ends i
 `signIn`, which mints a token after the membership exists.
 Both invitation `accept-redirect` routes pay it through `/invite/accepted`, which
 awaits `remintSession()` (`@/lib/auth/remint-session`) before opening the farm or
-organization; a new accept surface redirects there too.
+organization; a new accept surface redirects there too. A page that finds a person-level hold has ENDED owes it
+as well: the claim is in the cookie, so a redirect meets the Edge's old copy and
+comes back. `/access-key`, `/accept-terms` and `/confirm-age` refresh in the browser and
+then go on (#3847); a new hold page does the same.
 
 **An organization read lists farms PER PERSON.** `getOrgTenantIds(orgId, userId)`
 and `GET /api/org/{slug}/tenants` go through `withoutHeldFarms`
@@ -4443,7 +4467,8 @@ must never be confused. Note:
 **The farm-owner invitation grants nothing**: no `TenantMembership`, no
 `AccessKey`, no `accessGrantedAt`, because a link posted in a group is public.
 `/r/{code}` shows the inviter's PUBLISHED `PersonProfile.displayName` (else no
-name — never `User.name`) and asks for a name, phone and explicit consent,
+name — never `User.name`; and no name while a deletion is pending or the
+account is suspended or erased, #3852) and asks for a name, phone and explicit consent,
 which becomes a tenantless `ReferralLead` (global KEK, bypass-only RLS). Staff
 are the platform tenant's ACTIVE OWNER/ADMINs: `referral-lead-alert` mails them
 a COUNT every 10 minutes and they work the list at `/admin/referral-leads`
@@ -5902,6 +5927,13 @@ meant holding `PLATFORM_ADMIN_API_KEY` and composing a request by hand. That is
 the #2844 shape, not the Edge-severance shape, and the two are worth telling
 apart: ask whether the mechanism is REACHABLE and separately whether anything
 OFFERS it.
+
+**A claim is filed at TWO doors, and neither stores the number**: creating the
+farm, and `POST /admin/farm-profile/eik` for a farm that has none (#3844). Both
+refuse through `assertUsableEik` and answer `pending_review` whoever holds the
+number. The second takes ONE submission, under a per-farm lock; the profile's
+own save never carries `eik`, and `FarmProfile.eik` is still written only by
+staff verification.
 
 **A PLATFORM-KEY ROUTE CANNOT BACK A PAGE, and the answer is a second door —
 never a key in the browser.** `route-permissions.ts` says it for the flag

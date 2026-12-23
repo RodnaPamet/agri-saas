@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { Heading } from '@/components/ui/typography';
@@ -40,12 +39,15 @@ export default async function NotFound() {
                 </div>
 
                 <div className="pt-6">
-                    <Link
+                    {/* Plain, not next/link: under `/login` and `/f` this page
+                        holds only that surface's strings, and a client-side
+                        navigation would keep them. */}
+                    <a
                         href="/dashboard"
                         className={buttonVariants({ variant: 'primary' })}
                     >
                         {t('returnToDashboard')}
-                    </Link>
+                    </a>
                     {signedIn ? (
                         <div className="mt-3">
                             <SignOutButton className={buttonVariants({ variant: 'secondary' })}>

@@ -146,3 +146,23 @@ export async function listMyFarms(userId: string): Promise<MyFarm[]> {
         isPlatform: isPlatformTenant(m.tenant.slug),
     }));
 }
+
+/**
+ * The live farm this person OWNS whose slug ends in `ending`, if any: how a
+ * repeated creation finds the farm its first attempt made (`farm-creation.ts`).
+ */
+export async function ownedFarmBySlugEnding(
+    userId: string,
+    ending: string,
+): Promise<{ id: string; slug: string; name: string } | null> {
+    const row = await prisma.tenantMembership.findFirst({
+        where: {
+            userId,
+            role: 'OWNER',
+            status: 'ACTIVE',
+            tenant: { deletedAt: null, slug: { endsWith: ending } },
+        },
+        select: { tenant: { select: { id: true, slug: true, name: true } } },
+    });
+    return row?.tenant ?? null;
+}

@@ -72,6 +72,9 @@ describe('Static Analysis: No process.env fallbacks', () => {
             // would ignore it until restarted — exactly when a kill switch
             // has to work.
             if (file.includes('feature-flags.ts')) continue;
+            // The same runtime switch, now read in one place by ui-config and
+            // by the routes that create passwords (OD71).
+            if (file.endsWith('auth/password-accounts.ts')) continue;
             // ui-config endpoint is intentionally a runtime process.env
             // reader so operators can toggle AUTH_CREDENTIALS_UI_HIDDEN
             // without a rebuild/rollout (NEXT_PUBLIC_* inlines at build

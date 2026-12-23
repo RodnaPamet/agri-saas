@@ -4365,7 +4365,7 @@ exports[`API contract — per-schema snapshots schema: AuthUiConfig 1`] = `
   "properties": {
     "credentialsFormHidden": {
       "type": "boolean",
-      "description": "True means do NOT offer the email/password form. It is a UI instruction, not a capability statement: the Credentials provider stays registered server-side and the backend remains reachable for API clients and tests. A client that reads this as \\"credentials are disabled\\" will report the wrong reason when a sign-in fails."
+      "description": "True means do NOT offer the email/password form, registration by email or a password reset: \`register/start\`, \`register/verify\`, \`forgot-password\` and \`reset-password\` answer 403 \`PASSWORD_ACCOUNTS_CLOSED\`. The Credentials provider itself stays registered. A client that reads this as \\"credentials are disabled\\" will report the wrong reason when a sign-in fails."
     }
   },
   "required": [
@@ -13733,7 +13733,7 @@ exports[`API contract — per-schema snapshots schema: FarmProfile 1`] = `
         "VERIFIED",
         "DISPUTED"
       ],
-      "description": "What the farmer should be told about their ЕИК:\\n\\n- \`NONE\` — no claim has been made. The number shown, if any, predates verification.\\n- \`PENDING\` — claimed, waiting for a staff reviewer. Nothing is wrong; nothing is confirmed either.\\n- \`VERIFIED\` — a reviewer confirmed the number against the Търговски регистър. This is the only state in which \`eik\` is authoritative.\\n- \`DISPUTED\` — the claim collided with an existing verified claim on the same number.\\n\\n**\`DISPUTED\` is not an accusation and must not be worded as one.** It arises from a mistyped digit as readily as from anything else, so render it neutrally and actionably — \\"does not match an existing record, contact the Agrent team\\" — never as a suggestion that the farmer misrepresented themselves.\\n\\nPrecedence when a farm has several claims: VERIFIED, then PENDING, then DISPUTED. PENDING outranks DISPUTED deliberately — a farm whose first claim collided and who has since submitted another should see the one in flight, not the dead one."
+      "description": "What the farmer should be told about their ЕИК:\\n\\n- \`NONE\` — no claim has been made. The number shown, if any, predates verification. With NO number shown, the farm can submit one: \`POST …/admin/farm-profile/eik\`.\\n- \`PENDING\` — claimed, waiting for a staff reviewer. Nothing is wrong; nothing is confirmed either.\\n- \`VERIFIED\` — a reviewer confirmed the number against the Търговски регистър. This is the only state in which \`eik\` is authoritative.\\n- \`DISPUTED\` — the claim collided with an existing verified claim on the same number.\\n\\n**\`DISPUTED\` is not an accusation and must not be worded as one.** It arises from a mistyped digit as readily as from anything else, so render it neutrally and actionably — \\"does not match an existing record, contact the Agrent team\\" — never as a suggestion that the farmer misrepresented themselves.\\n\\nPrecedence when a farm has several claims: VERIFIED, then PENDING, then DISPUTED. PENDING outranks DISPUTED deliberately — a farm whose first claim collided and who has since submitted another should see the one in flight, not the dead one."
     }
   },
   "required": [
@@ -33641,6 +33641,41 @@ exports[`API contract — per-schema snapshots schema: StreetSlopeResult 1`] = `
     "surfaceModel",
     "attribution",
     "available"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SubmitFarmEikRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "eik": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    }
+  },
+  "required": [
+    "eik"
+  ],
+  "description": "\`eik\` is 9 or 13 digits, sent as a string. Send it in the body only, never in a URL: what a person types here may be their ЕГН."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SubmitFarmEikResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "identityVerification": {
+      "type": "string",
+      "enum": [
+        "pending_review"
+      ],
+      "description": "Always this. The same value \`POST /api/me/farms\` answers for a number submitted at creation."
+    }
+  },
+  "required": [
+    "identityVerification"
   ]
 }"
 `;
