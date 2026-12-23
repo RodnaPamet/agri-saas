@@ -13,7 +13,11 @@
  * length reaches retrieve() only when one is asked for.
  */
 const mockRetrieve = jest.fn();
-jest.mock('@/app-layer/ai/rag/retrieve', () => ({ retrieve: (...a: unknown[]) => mockRetrieve(...a) }));
+const mockKeywordOnlyFlagOn = jest.fn(() => Promise.resolve(false));
+jest.mock('@/app-layer/ai/rag/retrieve', () => ({
+    retrieve: (...a: unknown[]) => mockRetrieve(...a),
+    keywordOnlyFlagOn: () => mockKeywordOnlyFlagOn(),
+}));
 
 // The embedding probe fails, so the suite runs keyword-only, as it does
 // wherever no backend is configured.
@@ -234,6 +238,13 @@ describe('runRetrievalRecall wiring', () => {
         expect(report.questions).toBe(80);
         expect(cases).toHaveLength(80);
         expect(new Set(cases.map((c) => c.suite))).toEqual(new Set([HOLDOUT_RETRIEVAL_SUITE]));
+    });
+
+    it('labels the run keyword-only, naming the flag, while the keyword-only flag is on (A5)', async () => {
+        mockKeywordOnlyFlagOn.mockResolvedValueOnce(true);
+        const { report } = await runRetrievalRecall(ctx, DATASETS);
+        expect(report.mode).toBe('keyword-only');
+        expect(report.modeDetail).toMatch(/ai\.keyword-only-retrieval flag is on/);
     });
 
     it('defaults to the reviewed development set', async () => {

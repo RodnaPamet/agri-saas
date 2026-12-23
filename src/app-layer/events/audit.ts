@@ -104,11 +104,22 @@ export async function logEvent(db: PrismaTx, ctx: RequestContext, payload: Audit
     // explicit `logEvent` failure propagated and failed the usecase, despite
     // the documented "best-effort, never breaks the original write" contract.
     // It now honours it — and the gap is visible, which is what #1269 added.
+    // A caller that hands over the GLOBAL client rather than a transaction
+    // (A5, 2026-12-22: the advisor's refusal audit, the session and MFA
+    // routes, the key rotations) has no transaction to share. On it the
+    // best-effort SAVEPOINT failed with 25P01 ("SAVEPOINT can only be used in
+    // transaction blocks") and was swallowed, so every such row was lost, and
+    // a fail-closed row lost the chain's advisory lock the moment its own
+    // statement ended. An interactive transaction client carries no
+    // `$transaction` of its own, so its presence says which one we were given:
+    // the global client gets the writer's own transaction, as before #1223.
+    const onCallerTransaction = !('$transaction' in (db as object));
     try {
-        await appendAuditEntry(entry, db as never, {
-            onCallerTransaction: true,
-            isolateFailure: !failClosed,
-        });
+        await appendAuditEntry(
+            entry,
+            db as never,
+            onCallerTransaction ? { onCallerTransaction: true, isolateFailure: !failClosed } : undefined,
+        );
     } catch (err) {
         if (failClosed) throw err;
         reportLostAuditRow({

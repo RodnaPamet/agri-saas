@@ -58,7 +58,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Client } from 'pg';
 import { getEmbeddingProvider } from '@/app-layer/ai/provider';
-import { retrieve } from '@/app-layer/ai/rag/retrieve';
+import { keywordOnlyFlagOn, retrieve } from '@/app-layer/ai/rag/retrieve';
 import type { RequestContext } from '@/app-layer/types';
 import { GLOBAL_CORPUS, type CorpusEntry } from '../../rag/corpus';
 import { recallAtK, restrictRelevant, type RankedRetrieval } from './score';
@@ -352,7 +352,12 @@ export async function runRetrievalRecall(
     let mode: RetrievalMode;
     let modeDetail: string;
     const embeddedRefs = new Set(stored.chunks.filter((c) => c.embedded).map((c) => c.sourceRef));
-    try {
+    if (await keywordOnlyFlagOn()) {
+        // The operator's runtime rollback (A5): retrieve() skips the vector
+        // branch while it is on, whatever the backend would answer.
+        mode = 'keyword-only';
+        modeDetail = 'keyword branch only: the ai.keyword-only-retrieval flag is on';
+    } else try {
         await withTimeout(getEmbeddingProvider().embed({ texts: ['probe'] }), PROBE_TIMEOUT_MS, 'embedding probe');
         if (embeddedRefs.size === corpusRefs.length) {
             mode = 'hybrid';

@@ -1479,7 +1479,12 @@ choosing it would make OpenAI an external recipient of chunk text and
 questions. The question path waits at most `QUERY_EMBED_TIMEOUT_MS` (3 s, one
 attempt) for its query embedding and then answers keyword-only: the SDK's
 default of 10 minutes and 2 retries would otherwise hold every advisor
-question behind a hung TEI. Ingestion keeps the SDK defaults. e5's `query: ` /
+question behind a hung TEI. **The vector branch's rollback is the runtime flag
+`ai.keyword-only-retrieval`** (A5, owner decision 2026-12-22): turned ON (a row
+with no cohorts), `retrieve()` skips the embedding exactly as with no backend
+configured, within the flag cache's 30 s, with no env edit and no recreate.
+No row means vectors on, so it is in `DELIBERATELY_ROWLESS_FLAG_KEYS`, and a
+lookup that fails reads as off. Ingestion keeps the SDK defaults. e5's `query: ` /
 `passage: ` prefixes are `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`,
 applied by `asEmbeddingQueries` in retrieval alone and `asEmbeddingPassages`
 in both ingest paths; `tests/guards/embedding-prefix-sides.test.ts` makes a

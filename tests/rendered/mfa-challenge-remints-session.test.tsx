@@ -17,7 +17,10 @@ jest.mock('next-auth/react', () => ({
     getCsrfToken: jest.fn(async () => 'csrf-1'),
     signOut: (...a: unknown[]) => mockSignOut(...a),
 }));
+let href = '';
+jest.mock('@/lib/navigation/full-page', () => ({ goToFullPage: (url: string) => { href = url; } }));
 jest.mock('@/lib/tenant-context-provider', () => ({
+    useTenantContext: () => ({ tenantId: 't-farm' }),
     useTenantApiUrl: () => (p: string) => `/api/t/farm${p}`,
     useTenantHref: () => (p: string) => `/t/farm${p}`,
 }));
@@ -25,17 +28,25 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 import MfaChallengePage from '@/app/t/[tenantSlug]/(app)/auth/mfa/page';
 
 const calls: Array<{ url: string; init?: RequestInit }> = [];
+// What the enrolment read says this session owes, and what a re-mint answers.
+let owedHere: boolean | undefined = undefined;
+let remintSession: { status: number; body: unknown } = { status: 200, body: { user: { mfaPendingTenantIds: [] } } };
 
 beforeEach(() => {
     calls.length = 0;
     verifyStatus = 200;
+    owedHere = undefined;
+    remintSession = { status: 200, body: { user: { mfaPendingTenantIds: [] } } };
     mockSignOut.mockClear();
     global.fetch = jest.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
         calls.push({ url: String(url), init });
-        const body = String(url).endsWith('/security/mfa/enroll')
-            ? { isVerified: true }
-            : String(url).endsWith('/challenge/verify') ? { success: true } : {};
-        const status = String(url).endsWith('/challenge/verify') ? verifyStatus : 200;
+        const u = String(url);
+        const body = u.endsWith('/security/mfa/enroll')
+            ? { isVerified: true, ...(owedHere === undefined ? {} : { secondFactorOwed: owedHere }) }
+            : u.endsWith('/challenge/verify') ? { success: true }
+            : u === '/api/auth/session' ? remintSession.body : {};
+        const status = u.endsWith('/challenge/verify') ? verifyStatus
+            : u === '/api/auth/session' ? remintSession.status : 200;
         return { ok: status === 200, status, json: async () => body } as Response;
     }) as typeof fetch;
 });
@@ -66,4 +77,44 @@ it('signs out to the login page when this session cannot record a second factor'
     await waitFor(() => expect(mockSignOut).toHaveBeenCalledWith({ callbackUrl: '/login' }));
     // No code would ever clear it, so it must not look like a wrong one.
     expect(calls.some((c) => c.url === '/api/auth/session')).toBe(false);
+});
+
+describe('a hold the cookie still carries after the farm stopped asking', () => {
+    beforeEach(() => {
+        href = '';
+    });
+    const remints = () => calls.filter((c) => c.url === '/api/auth/session').length;
+
+    it('re-mints once and continues to next when the server says nothing is owed', async () => {
+        owedHere = false;
+        render(<MfaChallengePage />);
+        await waitFor(() => expect(href).toBe('/t/farm/dashboard'));
+        expect(remints()).toBe(1);
+    });
+
+    it('stays on the page, with no second re-mint, when the re-mint does not clear the farm', async () => {
+        owedHere = false;
+        remintSession = { status: 200, body: { user: { mfaPendingTenantIds: ['t-farm'] } } };
+        render(<MfaChallengePage />);
+        await waitFor(() => expect(document.getElementById('mfa-challenge-input')).not.toBeNull());
+        await waitFor(() => expect(remints()).toBe(1));
+        expect(href).toBe('');
+    });
+
+    it('stays on the page when the re-mint itself fails', async () => {
+        owedHere = false;
+        remintSession = { status: 500, body: null };
+        render(<MfaChallengePage />);
+        await waitFor(() => expect(remints()).toBe(1));
+        expect(href).toBe('');
+        expect(document.getElementById('mfa-challenge-input')).not.toBeNull();
+    });
+
+    it('a code that is really owed does not re-mint before one is typed', async () => {
+        owedHere = true;
+        render(<MfaChallengePage />);
+        await waitFor(() => expect(calls.some((c) => c.url.endsWith('/security/mfa/enroll'))).toBe(true));
+        expect(remints()).toBe(0);
+        expect(href).toBe('');
+    });
 });

@@ -119,6 +119,14 @@ const MfaStatusSchema = z
                 'Whether THIS caller must enrol — the policy combined with their own '
                 + 'state, not a copy of the policy.',
         }),
+        secondFactorOwed: z.boolean().openapi({
+            description:
+                'Whether THIS session still owes this farm\'s code, read from the '
+                + 'database rather than from the session credential. `false` while '
+                + 'the credential still says a code is owed means the hold is stale: '
+                + 'refresh the session and continue. A check that could not complete '
+                + 'answers `true`.',
+        }),
     })
     .openapi('MfaStatus');
 

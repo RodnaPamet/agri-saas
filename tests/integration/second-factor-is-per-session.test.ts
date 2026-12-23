@@ -123,17 +123,21 @@ describeFn('a second factor belongs to the session that presented it', () => {
     });
 
     it('a cookie fresh from sign-in cannot be exchanged while another farm is owed', async () => {
-        // The sign-in pass evaluates the primary farm, so this token does not
-        // say anything is owed. The route has to ask.
+        // Since #3798 the sign-in pass lists every farm that asks for a
+        // code, so the fresh cookie already says so. The route still asks
+        // for itself rather than trust the cookie.
         const fresh = await signIn();
-        expect(fresh.mfaPending).toBe(false);
+        expect(fresh).toMatchObject({ mfaPending: true, mfaPendingTenantIds: [STRICT] });
+        getToken.mockResolvedValue({ ...fresh, mfaPending: false, mfaPendingTenantIds: [] });
+        expect((await issueTokens(post('/api/auth/token'), NO_PARAMS)).status).toBe(403);
         getToken.mockResolvedValue({ ...fresh });
         const refused = await issueTokens(post('/api/auth/token'), NO_PARAMS);
         expect(refused.status).toBe(403);
         expect(await refused.json()).toEqual({ error: 'mfa_required' });
 
         await presentStrictFactor(fresh);
-        getToken.mockResolvedValue({ ...fresh });
+        // The next pass re-mints the cookie, which then says nothing is owed.
+        getToken.mockResolvedValue({ ...(await reread(fresh)) });
         expect((await issueTokens(post('/api/auth/token'), NO_PARAMS)).status).toBe(200);
     });
 
