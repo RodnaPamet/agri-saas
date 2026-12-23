@@ -71,19 +71,20 @@ host. The dedicated account holds neither role that can delete or overwrite, so
 
 That is narrower than what stood here, which said a compromised box cannot
 destroy the history. It does not follow: the box does not act as that account
-for anything else it does. Measured 2026-10-25 —
+for anything else it does. Measured 2026-10-25, with the role as it stands
+since 2026-12-23 —
 
 | | |
 | --- | --- |
 | VM's own identity | `880736019978-compute@developer.gserviceaccount.com` |
-| its project role | `roles/editor` |
+| its project roles | `roles/logging.logWriter` + `roles/monitoring.metricWriter` (it was `roles/editor` until 2026-12-23) |
 | both buckets grant | `legacyObjectOwner` + `legacyBucketOwner` → `projectEditor` |
-| what caps it today | the VM's OAuth scope, `devstorage.read_only` |
+| what the scope adds | `devstorage.read_only`, whatever IAM says |
 
-So the delete protection is a **VM attribute**, not a result of the role
-separation: widen that scope for an unrelated reason and it is gone, with
-nothing in the script and nothing in the bucket's IAM changing to say so.
-#2361 tracks replacing it with a retention policy — the control that does not
+Until that change the delete protection was a **VM attribute**: the identity was
+a project editor, and only the scope kept it from the buckets. It is no longer
+one, so the `projectEditor` bindings do not reach it and the scope is a second
+control. #2361 still tracks a retention policy, the control that does not
 depend on who is asking.
 
 **It is application-consistent**, unlike the disk snapshot it replaces — see the
@@ -799,18 +800,14 @@ against a SHA-256 of what the running container actually reports for
 banner-polluted payload stored as the recovery key would look like a backup
 and fail only when it was needed.
 
-**This is a durability control, not an access control.** `roles/editor`
-includes 18 `secretmanager.*` permissions, and both VMs run as
-`880736019978-compute@developer.gserviceaccount.com`, which holds
-`roles/editor` project-wide. So the machines' own identity can read **both
-products'** keys by IAM; what stops it today is that neither VM carries the
-`cloud-platform` OAuth scope — the same class of control that blocks backup
-deletion. Widening that scope for any reason, including to have the VM read
-this secret at boot, grants a compromised box both keys. That is why the app
-still reads its env file and this is only a copy.
-
-The scope blocks deletion and secret access, not READING a bucket: see
-"The same table answers for READING" in `deploy/backup/README.md`.
+**This is a durability control, not an access control.** Until 2026-12-23 this
+VM's identity held `roles/editor`, which includes 18 `secretmanager.*`
+permissions, so only the missing `cloud-platform` OAuth scope kept it from both
+products' keys. It now holds `roles/logging.logWriter` and
+`roles/monitoring.metricWriter` alone and can read neither. The other VM has run
+as its own account since 2026-12-03. Having the app read its key at boot would
+need both a role on that one secret and the wider scope, which is why it still
+reads its env file and this is only a copy.
 
 ### Rotation must update the secret, or the copy goes stale silently
 

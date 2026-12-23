@@ -259,12 +259,12 @@ Secret Manager (`agrent-data-encryption-key`,
 against what the running container reports.
 
 The env file is still the runtime source, deliberately. Having the VM read the
-secret at boot would need the `cloud-platform` OAuth scope, and `roles/editor`
-— which both VMs hold, running as the default compute service account —
-includes 18 `secretmanager.*` permissions. Granting that scope would therefore
-give a compromised box **both products'** keys, and would also lift the
-`devstorage.read_only` cap that is currently what prevents backup deletion.
-So this is a durability control, not an access control.
+secret at boot would need the `cloud-platform` OAuth scope and a role on that
+secret. The VM's account has neither: since 2026-12-23 it holds only
+`roles/logging.logWriter` and `roles/monitoring.metricWriter` (it was a project
+editor before, with only the scope in the way). The wider scope would also lift
+the `devstorage.read_only` cap. So this is a durability control, not an access
+control.
 
 Full recovery procedure, including retrieving the key first: `docs/backup-restore.md`.
 
