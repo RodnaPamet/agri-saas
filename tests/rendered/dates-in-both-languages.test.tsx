@@ -7,6 +7,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { scaleBand, scaleLinear } from '@visx/scale';
 import { SWRConfig } from 'swr';
 import { setTestLocale, type TestLocale } from '../helpers/bilingual-intl';
+import { restoreViewport, setViewport } from './viewport';
 
 jest.mock('next-intl', () =>
     (require('../helpers/bilingual-intl') as typeof import('../helpers/bilingual-intl')).bilingualIntl(),
@@ -20,7 +21,11 @@ import { XAxis } from '@/components/ui/charts/x-axis';
 import { FilterDateRangePanel } from '@/components/ui/filter/filter-date-range-panel';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
-afterEach(() => setTestLocale('en'));
+beforeEach(() => setViewport('desktop'));
+afterEach(() => {
+    restoreViewport();
+    setTestLocale('en');
+});
 
 const DATES = ['2026-04-15', '2026-04-16'].map((d) => new Date(`${d}T00:00:00Z`));
 

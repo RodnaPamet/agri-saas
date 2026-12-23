@@ -15,6 +15,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { collectSourceFiles } from '../helpers/collect-files';
 
 const CONFIG = fs.readFileSync(
     path.resolve(__dirname, '../../tailwind.config.js'),
@@ -50,14 +51,6 @@ describe('brand semantic color tokens', () => {
  */
 const BARE_BRAND = /(?<![\w-])(?:text|bg|border|ring|fill|stroke|from|to|via)-brand(?![\w-])/;
 
-function sources(dir: string): string[] {
-    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) return sources(full);
-        return /\.(tsx?|css)$/.test(entry.name) ? [full] : [];
-    });
-}
-
 describe('no class names the brand scale without a shade', () => {
     it('the detector tells a bare class from a shaded one', () => {
         for (const bad of ['text-brand', 'hover:text-brand underline', 'border-brand/40']) {
@@ -73,8 +66,12 @@ describe('no class names the brand scale without a shade', () => {
     });
 
     it('nothing under src uses one', () => {
-        const files = sources(path.resolve(__dirname, '../../src'));
-        expect(files.length).toBeGreaterThan(1000);
+        const files = collectSourceFiles({
+            roots: ['src'],
+            extensions: ['.ts', '.tsx', '.css'],
+            skipDirs: ['node_modules'],
+            floor: 1000,
+        });
         const offenders = files.filter((f) => BARE_BRAND.test(fs.readFileSync(f, 'utf8')));
         expect(offenders).toEqual([]);
     });

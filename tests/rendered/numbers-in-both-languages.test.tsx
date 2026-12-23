@@ -11,6 +11,7 @@ import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { setTestLocale, type TestLocale } from '../helpers/bilingual-intl';
+import { restoreViewport, setViewport } from './viewport';
 
 jest.mock('next-intl', () =>
     (require('../helpers/bilingual-intl') as typeof import('../helpers/bilingual-intl')).bilingualIntl(),
@@ -59,7 +60,11 @@ function show(locale: TestLocale, node: React.ReactNode): string {
     return (document.body.textContent ?? '').replace(/\u00A0/g, ' ');
 }
 
-afterEach(() => setTestLocale('en'));
+beforeEach(() => setViewport('desktop'));
+afterEach(() => {
+    restoreViewport();
+    setTestLocale('en');
+});
 
 const TOTALS = [
     { currency: 'EUR', contractCount: 2, contractedTonnes: '12500.125', contractValue: '2500000.5', unpricedCount: 0 },

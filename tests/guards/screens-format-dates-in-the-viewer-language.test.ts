@@ -10,6 +10,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { blankNonCode } from '../helpers/blank-non-code';
+import { collectSourceFiles } from '../helpers/collect-files';
 
 const ROOT = path.resolve(__dirname, '../..');
 const ENGLISH_HELPERS =
@@ -33,15 +34,12 @@ function importsEnglishHelper(source: string): boolean {
     return [...imports].some((m) => ENGLISH_HELPERS.test(m[1]));
 }
 
-function screens(dir: string): string[] {
-    return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
-        const rel = `${dir}/${entry.name}`;
-        if (entry.isDirectory()) return rel === 'src/app/api' ? [] : screens(rel);
-        return entry.name.endsWith('.tsx') ? [rel] : [];
-    });
-}
-
-const population = [...screens('src/app'), ...screens('src/components')];
+const population = collectSourceFiles({
+    roots: ['src/app', 'src/components'],
+    extensions: ['.tsx'],
+    skipDirs: ['node_modules'],
+    floor: 500,
+}).map((f) => path.relative(ROOT, f));
 const found = population.filter((f) => importsEnglishHelper(fs.readFileSync(path.join(ROOT, f), 'utf8')));
 
 it('the detector sees an import and ignores a comment and the locale-aware hook', () => {
@@ -52,7 +50,6 @@ it('the detector sees an import and ignores a comment and the locale-aware hook'
 });
 
 it('no other screen takes an en-GB date helper', () => {
-    expect(population.length).toBeGreaterThan(500);
     expect(found.filter((f) => !(f in STILL_ENGLISH))).toEqual([]);
 });
 
