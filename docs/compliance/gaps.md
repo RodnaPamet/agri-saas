@@ -33,9 +33,13 @@ its rows below. #3703 tracks the recipient count (G-14).
 
 **Launch gates.** Of everything in this table, only G-15 (Агрент ООД
 registered, and `/privacy` and the Terms naming it) is a hard launch
-precondition — step 0 of `docs/runbooks/launch.md`. The owner ruled (OD40) that
-neither a deputy moderator (G-16) nor the lawyer's review (G-17) blocks the
-launch.
+precondition — step 0 of `docs/runbooks/launch.md`. Step 0 holds one more that
+is not a row here, because it is a text to publish rather than a gap in this
+pack: the privacy notice describes the social features (OD45, PR #3757, merged
+only once the owner and the lawyer approve it). The owner ruled (OD40) that
+neither a deputy moderator (G-16) nor the lawyer's review of this pack (G-17)
+blocks the launch; that ruling is about the pack, not about the notice text
+every new user reads.
 
 ## Claims in the privacy notice that were checked and DO match the code
 

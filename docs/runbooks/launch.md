@@ -44,20 +44,32 @@ api() {  # api METHOD PATH [JSON]
 
 ## Launch-day checklist
 
-0. **HARD PRECONDITION — the controller is named (OD39).** Do not open the
-   launch until ALL of these hold; if any does not, stop here:
+0. **HARD PRECONDITION — the controller is named (OD39) and the social
+   features are disclosed (OD45).** Do not open the launch until ALL of these
+   hold; if any does not, stop here:
    - «Агрент ООД» is entered in the Търговски регистър, and every
      placeholder in `docs/compliance/after-registration.md` is filled;
    - `https://app.agrent.bg/privacy` names Агрент ООД as the controller (the
      `PRIVACY_CONTROLLER_*` vars were switched AND the container recreated —
      see that file; a deploy alone does not pick them up);
-   - `https://app.agrent.bg/terms` names Агрент ООД as the provider.
-   Read both pages in a browser; a value present in `.env` is not proof the
-   running container serves it.
+   - `https://app.agrent.bg/terms` names Агрент ООД as the provider, in
+     «С кого се договаряте» (the Terms read the same `PRIVACY_CONTROLLER_*`
+     vars since #3845, so this follows from the line above once the
+     container is recreated);
+   - the privacy notice describes the social features (OD45): PR #3757 is
+     merged and deployed — it is merged only once the owner and the lawyer
+     approve its text — and `https://app.agrent.bg/privacy` shows the
+     sections on direct messages (including that the operator can read
+     them), channels, public farm pages, invitations, moderation and backups.
+   Read the pages in a browser; a value present in `.env`, or a merged PR, is
+   not proof the running container serves it.
 
-   This is the ONLY compliance precondition. A deputy moderator and the
-   lawyer's review of the compliance pack are known gaps closed after launch
-   (OD40; `docs/compliance/gaps.md` G-16, G-17) and do NOT block this step.
+   These two — the controller named, the social features described — are the
+   compliance preconditions. A deputy moderator and the lawyer's review of the
+   whole compliance PACK are known gaps closed after launch (OD40;
+   `docs/compliance/gaps.md` G-16, G-17) and do NOT block this step. The two
+   sit side by side without contradiction: OD40 is about the pack, while
+   OD45's text is what every new user reads, so its approval does block.
 
    **A separate, non-compliance precondition (OD42, owner ruling
    2026-12-21): the iOS build is APPROVED by App Store review.** Submitted or
@@ -79,14 +91,23 @@ api() {  # api METHOD PATH [JSON]
 4. **The rehearsal has been done** (see `launch-rollback.md`). The chain then
    holds a rehearsal `LAUNCH_OPENED` / `LAUNCH_ROLLED_BACK` pair, and staff
    received the "closed by hand" mail.
-5. **Open it:** `api POST /api/admin/launch '{"mode":"launch"}'` → `201`,
+5. **Bot protection is on.** Sign-up without it lets a flood from rotating
+   addresses through (`docs/runbooks/signup-flood-drill.md`). On the VM, by
+   name only, never the values:
+   `sudo docker compose exec -T app printenv | sed -n 's/^\(TURNSTILE_SECRET_KEY\|TURNSTILE_SITEKEY\)=.*/\1 PRESENT/p'`
+   must print both names, and
+   `curl -sS https://app.agrent.bg/api/auth/ui-config` must show a non-null
+   `turnstileSitekey`. A success logs nothing, so the log cannot settle this;
+   if either is missing, stop and set them (a container recreate, not a
+   deploy).
+6. **Open it:** `api POST /api/admin/launch '{"mode":"launch"}'` → `201`,
    `launch.state: "open"`, `launch.snapshot` holding the two rows above.
-6. **Verify the flags:** `api GET /api/admin/feature-flags` shows both launch
+7. **Verify the flags:** `api GET /api/admin/feature-flags` shows both launch
    keys `enabled: true, cohorts: []`. The flag cache is invalidated by the
    write, so a flip is visible within 30s at worst.
-7. **Verify a real sign-up:** a fresh account lands in the app, not on
+8. **Verify a real sign-up:** a fresh account lands in the app, not on
    `/access-key`.
-8. **Watch:** `api GET /api/admin/launch` every few minutes in the first hour;
+9. **Watch:** `api GET /api/admin/launch` every few minutes in the first hour;
    `guard.streak` above 0 means a breach is being counted.
 
 Opening twice is refused (`409 LAUNCH_ALREADY_OPEN`).
