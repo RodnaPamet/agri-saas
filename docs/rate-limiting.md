@@ -100,6 +100,17 @@ To see how much farms hold: `SELECT "tenantId", SUM("sizeBytes") FROM
 "FileRecord" WHERE "status" NOT IN ('DELETED','FAILED') GROUP BY 1 ORDER BY 2
 DESC`. To raise the ceiling, set the variable and recreate the containers.
 
+### Exchange emails: a budget that refuses nothing
+
+`EXCHANGE_EMAIL_PER_SENDER_LIMIT` is 50 per rolling 24 hours per PERSON,
+inquiries and messages together (owner ruling 2026-12-23). It is taken by
+`takeExchangeEmail` (`src/app-layer/notifications/exchange-email-limit.ts`)
+once per email, after the write has committed, so it never produces a 429: past
+it the message and its in-app notification still land and only the email is
+left out. An email the outbox skips as a duplicate costs nothing. It uses the
+mutation tier's counter and fallback, and `RATE_LIMIT_ENABLED=0` does not switch
+it off.
+
 ### Why the insurance lead tier is per-hour
 
 Every lead sends the operator an email, and the

@@ -915,6 +915,20 @@ export const EXCHANGE_INQUIRY_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * Exchange emails caused by ONE person: 50 per 24 hours (owner ruling
+ * 2026-12-23), inquiries and messages together. Taken by `takeExchangeEmail`,
+ * not by a route: past it the write succeeds and only the email is left out.
+ *
+ * A rolling window, not the Sofia calendar day: a calendar day would allow 50
+ * just before midnight and 50 just after, and the shared counter is already a
+ * rolling window.
+ */
+export const EXCHANGE_EMAIL_PER_SENDER_LIMIT: RateLimitConfig = {
+    maxAttempts: 50,
+    windowMs: 24 * 60 * 60 * 1000,
+};
+
+/**
  * Exchange messages: 60 per minute per SENDING TENANT — not per caller.
  *
  * Threat model, and it is NOT the one the inquiry limit above guards.

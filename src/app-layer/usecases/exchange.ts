@@ -16,6 +16,7 @@ import { sanitizePlainText } from '@/lib/security/sanitize';
 import { regionByCode } from '@/lib/geo/bulgaria-regions';
 import { logger } from '@/lib/observability/logger';
 import { publishListingChange } from '@/lib/realtime/listing-broadcast';
+import { takeExchangeEmail } from '@/app-layer/notifications/exchange-email-limit';
 import { sendInquiryEmail } from '@/lib/email/inquiry-email';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
 import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
@@ -865,7 +866,7 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
     });
 
     // Best-effort, fail-open — the inquiry is already committed.
-    await notifySellerOfInquiry(listing, sanitizedMessage, inquiry.quantityTonnes?.toString() ?? null);
+    await notifySellerOfInquiry(ctx.userId, listing, sanitizedMessage, inquiry.quantityTonnes?.toString() ?? null);
 
     return inquiry;
 }
@@ -876,6 +877,7 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
  * email. Swallows every error (logs) so it can never roll back the inquiry.
  */
 async function notifySellerOfInquiry(
+    inquirerUserId: string,
     listing: { id: string; sellerTenantId: string; commodity: string; side: string },
     message: string,
     quantityTonnes: string | null,
@@ -965,8 +967,11 @@ async function notifySellerOfInquiry(
             if (email && !byEmail.has(email)) byEmail.set(email, a.user.uiLanguage);
         }
         await Promise.allSettled(
-            [...byEmail].map(([to, uiLanguage]) =>
-                sendInquiryEmail({
+            [...byEmail].map(async ([to, uiLanguage]) => {
+                // The notification above is already written; past the
+                // sender's daily limit only the email is left out.
+                if (!(await takeExchangeEmail(inquirerUserId))) return;
+                await sendInquiryEmail({
                     to,
                     locale: isLocale(uiLanguage) ? uiLanguage : undefined,
                     commodity: listing.commodity,
@@ -974,8 +979,8 @@ async function notifySellerOfInquiry(
                     message,
                     quantityTonnes,
                     inquiriesUrl,
-                }),
-            ),
+                });
+            }),
         );
     } catch (err) {
         logger.warn('exchange.inquiry_notify_failed', {

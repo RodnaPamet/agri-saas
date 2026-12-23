@@ -120,6 +120,8 @@ jest.mock('@/lib/billing/entitlements', () => ({
 }));
 
 import { ExchangeRepository } from '@/app-layer/repositories/exchange';
+import { takeExchangeEmail } from '@/app-layer/notifications/exchange-email-limit';
+import { clearAllRateLimits } from '@/lib/security/rate-limit';
 import {
     listActiveListings,
     createListing,
@@ -340,6 +342,30 @@ describe('createInquiry seller fanout (notify + email, fail-open)', () => {
 
         const inquiry = await createInquiry(meCtx, { listingId: 'lst-1', message: 'hi' });
         expect(inquiry).toEqual({ id: 'inq-1', quantityTonnes: null });
+    });
+
+    it('past the sender’s daily email limit the inquiry and notification still land, with no email', async () => {
+        repo.getListing.mockResolvedValue(listing({ ...activeListing }));
+        repo.createInquiry.mockResolvedValue({ id: 'inq-1', quantityTonnes: null } as never);
+        membershipFindMany.mockResolvedValue([
+            { userId: 's1', user: { email: 'a1@s.test' }, tenant: { slug: 'seller' } },
+            { userId: 's2', user: { email: 'a2@s.test' }, tenant: { slug: 'seller' } },
+        ]);
+        clearAllRateLimits();
+        for (let i = 0; i < 49; i += 1) await takeExchangeEmail(meCtx.userId);
+
+        // One unit left and two addresses: one email, both notifications.
+        await createInquiry(meCtx, { listingId: 'lst-1', message: 'hi' });
+        expect(sendInquiryEmail).toHaveBeenCalledTimes(1);
+
+        const inquiry = await createInquiry(meCtx, { listingId: 'lst-1', message: 'hi' });
+        expect(inquiry).toEqual({ id: 'inq-1', quantityTonnes: null });
+        expect(sendInquiryEmail).toHaveBeenCalledTimes(1);
+        expect(notificationCreateMany).toHaveBeenCalledTimes(2);
+
+        await createInquiry({ ...meCtx, userId: 'another-sender' }, { listingId: 'lst-1', message: 'hi' });
+        expect(sendInquiryEmail).toHaveBeenCalledTimes(3);
+        clearAllRateLimits();
     });
 
     it('bounds the admin query to 25 and dedupes recipients by email', async () => {
