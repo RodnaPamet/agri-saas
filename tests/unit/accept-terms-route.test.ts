@@ -43,7 +43,7 @@ jest.mock('@/lib/prisma', () => ({
 import { NextRequest } from 'next/server';
 
 import { POST } from '@/app/api/auth/accept-terms/route';
-import { TERMS_VERSION } from '@/lib/legal/terms';
+import { ACCEPTED_TERMS_VERSIONS, TERMS_VERSION, termsPendingWhere } from '@/lib/legal/terms';
 
 function post(body: unknown): Promise<Response> {
     const req = new NextRequest('http://localhost/api/auth/accept-terms', {
@@ -127,13 +127,19 @@ describe('the version must be the one being served', () => {
 });
 
 describe('it is idempotent and does not re-stamp', () => {
-    it('writes conditionally on the column still being null', async () => {
+    it('writes conditionally on there being no current acceptance', async () => {
         // This is what makes a replay harmless: the predicate, not a
         // read-then-write. `updateMany` is deliberate — zero rows affected
-        // means "already accepted", which is a success.
+        // means "already accepted", which is a success. Since #3846 the
+        // predicate also admits an acceptance of a version no longer current,
+        // or a changed-terms hold could never clear.
         await post(VALID);
         const args = mockUpdateMany.mock.calls[0][0];
-        expect(args.where).toEqual({ id: 'user-1', acceptedTermsAt: null });
+        expect(args.where).toEqual({ id: 'user-1', ...termsPendingWhere() });
+        expect(args.where.OR).toContainEqual({ acceptedTermsAt: null });
+        expect(args.where.OR).toContainEqual({
+            acceptedTermsVersion: { notIn: [...ACCEPTED_TERMS_VERSIONS] },
+        });
     });
 
     it('a replay that matches no row still returns 200', async () => {

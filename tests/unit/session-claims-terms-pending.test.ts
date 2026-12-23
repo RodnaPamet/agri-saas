@@ -60,6 +60,7 @@ jest.mock('next-auth/jwt', () => ({
 import { buildSessionClaims } from '@/auth';
 import { hashForLookup } from '@/lib/security/encryption';
 import prisma from '@/lib/prisma';
+import { ACCEPTED_TERMS_VERSIONS, FIRST_TERMS_VERSION, TERMS_VERSION, termsPendingWhere } from '@/lib/legal/terms';
 import middleware from '../../src/middleware';
 
 const ENV_SNAPSHOT: Record<string, string | undefined> = {
@@ -71,12 +72,23 @@ process.env.AUTH_TEST_MODE = '0';
 
 const made: string[] = [];
 
-async function makeUser(acceptedTermsAt: Date | null): Promise<string> {
+async function makeUser(
+    acceptedTermsAt: Date | null,
+    // The version every writer stores beside the time; `undefined` leaves it
+    // NULL, the shape no writer produces (#3846 reads it as the first version).
+    acceptedTermsVersion: string | null | undefined = acceptedTermsAt ? TERMS_VERSION : null,
+): Promise<string> {
     const email = `terms-claim-${randomUUID()}@example.test`;
     const user = await prisma.user.create({
         // Let in (#3463): this suite is about the terms, and a new account
         // owing an access key would be held for that instead.
-        data: { email, emailHash: hashForLookup(email), acceptedTermsAt, accessGrantedAt: new Date() },
+        data: {
+            email,
+            emailHash: hashForLookup(email),
+            acceptedTermsAt,
+            acceptedTermsVersion: acceptedTermsVersion ?? null,
+            accessGrantedAt: new Date(),
+        },
         select: { id: true },
     });
     made.push(user.id);
@@ -194,5 +206,46 @@ describe('§2 and the gate actually holds the resulting session', () => {
 
         const res = await middleware(req('/api/auth/native/apple') as never);
         expect(res.status).not.toBe(403);
+    });
+});
+
+describe('§3 a CHANGED version holds again, once (#3846)', () => {
+    const claimsFor = (userId: string) =>
+        buildSessionClaims({ userId, tenantId: null, mfa: 'inherit-satisfied', userSessionId: 'sess-v' });
+
+    it('an acceptance of a version no longer current is pending again', async () => {
+        const userId = await makeUser(new Date('2026-01-01T00:00:00Z'), '2025-01-01-retired');
+        expect((await claimsFor(userId))?.termsPending).toBe(true);
+    });
+
+    it('today\'s accounts are NOT asked: every version ever served still counts', async () => {
+        // The next version names «Агрент ООД». Holding the 2026-10-07 people
+        // now would ask them twice.
+        for (const v of ['2026-10-07-draft', TERMS_VERSION]) {
+            const userId = await makeUser(new Date('2026-01-01T00:00:00Z'), v);
+            expect((await claimsFor(userId))?.termsPending).toBe(false);
+        }
+        // A stored acceptance without a version reads as the first version.
+        const unversioned = await makeUser(new Date('2026-01-01T00:00:00Z'), undefined);
+        expect((await claimsFor(unversioned))?.termsPending).toBe(
+            !ACCEPTED_TERMS_VERSIONS.includes(FIRST_TERMS_VERSION),
+        );
+    });
+
+    it('the acceptance write matches exactly the rows the claim holds', async () => {
+        const held = await makeUser(new Date('2026-01-01T00:00:00Z'), '2025-01-01-retired');
+        const never = await makeUser(null);
+        const current = await makeUser(new Date('2026-01-01T00:00:00Z'), TERMS_VERSION);
+        const unversioned = await makeUser(new Date('2026-01-01T00:00:00Z'), undefined);
+        const matched = await prisma.user.findMany({
+            where: { id: { in: [held, never, current, unversioned] }, ...termsPendingWhere() },
+            select: { id: true },
+        });
+        const expected: string[] = [];
+        for (const id of [held, never, current, unversioned]) {
+            if ((await claimsFor(id))?.termsPending) expected.push(id);
+        }
+        expect(matched.map((r) => r.id).sort()).toEqual(expected.sort());
+        expect(expected).toEqual(expect.arrayContaining([held, never]));
     });
 });

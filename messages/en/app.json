@@ -7502,6 +7502,8 @@
     "acceptTerms": {
         "title": "Before you continue",
         "why": "Your account was created by signing in with a provider, so we have not yet asked you to accept our terms. We are asking now, because continuing to use the service is not the same as agreeing to anything.",
+        "changedTitle": "The terms have changed",
+        "changedWhy": "The terms of use have changed since you accepted them. Please read the new version: continuing to use the service does not mean you accept it, so we are asking.",
         "submit": "Accept and continue",
         "decline": "Sign out instead",
         "working": "Saving…",

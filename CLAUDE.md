@@ -1305,6 +1305,13 @@ person, tenant access needs an explicit grant.
   A first-time Google sign-in creates its row inside NextAuth's
   `PrismaAdapter`, recording none — so an unconsented session is HELD by the
   Edge rather than stamped, which would file an agreement nobody gave.
+  **A version no longer in `ACCEPTED_TERMS_VERSIONS` holds too (#3846)**, so a
+  new Terms version is asked once, on the same `/accept-terms` screen, which
+  then says the terms changed. `isTermsPending` (`src/lib/legal/terms.ts`) is
+  the one rule, and `termsPendingWhere` its `where` for the acceptance write.
+  Moving `TERMS_VERSION` for a meaning change sets that list to
+  `[TERMS_VERSION]` in the same diff; today it also holds `2026-10-07-draft`,
+  so nobody is asked until the version naming «Агрент ООД».
 - **Minimum age is 18, by DECLARATION (OD33, owner ruling 2026-12-21;
   supersedes OD20's 16+).** «Потвърждавам, че съм навършил 18 години» is a
   required checkbox (`AgeDeclarationCheckbox`, one key:
