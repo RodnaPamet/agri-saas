@@ -5,7 +5,6 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
     AiExtraDataInvitation,
-    forgetAiConsentThisPage,
     useAiConsentGate,
 } from '@/components/ai/ai-consent';
 import { ApiClientError } from '@/lib/api-client';
@@ -44,10 +43,9 @@ export function FieldBriefingCard() {
     // 2026-12-21). That refusal is a QUESTION, not a failure: offer the
     // one-time consent screen rather than hiding the card silently.
     if (error instanceof ApiClientError && error.code === 'AI_CONSENT_REQUIRED') {
-        // The server says this person has NOT agreed — a withdrawal on another
-        // page, or a new wording — so this page's "agreed" memo is stale.
+        // The refusal itself cleared this page's "agreed" memo
+        // (`parseApiError`), so `ensure()` asks.
         const askAgain = async () => {
-            forgetAiConsentThisPage();
             if (await ensure()) await mutate();
         };
         return (

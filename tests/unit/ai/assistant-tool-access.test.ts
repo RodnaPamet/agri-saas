@@ -53,6 +53,37 @@ describe('without the second switch', () => {
     });
 });
 
+/*
+ * With the switch off nothing about the farm is read, so a tool the model is
+ * told answers "for THIS farm" would have it say «за Вашето стопанство» about
+ * a list that is the same for everybody (#3821).
+ */
+describe('agrent_services claims to be about this farm only when it is', () => {
+    const FARM_SPECIFIC = /\bthis farm\b|\byour farm\b|\bthe farm's\b|unavailableHere/i;
+    const describe_ = (farmData: boolean) =>
+        toolDefs({ farmData }).find((d) => d.name === 'agrent_services')!.description;
+
+    it('off: no claim, and no field that is always empty', () => {
+        expect(describe_(false)).not.toMatch(FARM_SPECIFIC);
+        expect(describe_(false)).toContain('one guide for everybody');
+    });
+
+    it('on: it says so, and explains what is switched off', () => {
+        expect(describe_(true)).toContain('for THIS farm');
+        expect(describe_(true)).toContain('`unavailableHere`');
+    });
+
+    it('takes the same arguments either way', () => {
+        const parameters = (farmData: boolean) =>
+            toolDefs({ farmData }).find((d) => d.name === 'agrent_services')!.parameters;
+        expect(parameters(false)).toEqual(parameters(true));
+    });
+
+    it('no farm tool carries a switch-off description, since it is never offered then', () => {
+        expect(farmTools.filter((n) => ASSISTANT_TOOLS[n]!.basicDef)).toEqual([]);
+    });
+});
+
 describe('the consent text names what every farm tool reads', () => {
     const extraBody = (locale: string) =>
         (readCatalogue(locale) as unknown as { aiConsent: { dialog: { extraBody: string } } }).aiConsent.dialog

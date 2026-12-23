@@ -3486,7 +3486,12 @@ ADMIN. Four things hold that are easy to get wrong:
 - **The promotion clears `customRoleId`.** A custom role would replace the
   OWNER role's rights. #3795 is the same gap in the two older promote paths.
 - **Both membership rows are locked FOR UPDATE in id order** before the checks,
-  so two handovers at once leave one owner.
+  so two handovers at once leave one owner. The caller's and the candidate's
+  `User` rows are share-locked BEFORE them (#3815): `User` first, then
+  memberships, is the erasure's order, and any transaction locking both takes
+  it (`src/lib/db/user-row-lock.ts`). An audit insert locks the actor's row too.
+  A verb that grants a membership then calls `refuseErasedAccount` on the locked
+  row: the erasure may be what it waited for.
 - **The farm's second factor is checked per farm** against the context's
   `mfaPendingTenantIds`, because a native bearer passes `getUserCtx` while still owing a farm's code
   (#3199).
@@ -4518,9 +4523,12 @@ everybody again. `memory-extract` gates in its queue SQL instead.
 imports reaching `@anthropic-ai/sdk` / `openai` — NOT from
 `completeWithRouting`, which three of the five gated routes never call. An
 exemption needs a reason saying the route sends no person's data. On the web,
-call `ensure()` from `useAiConsentGate()` before the request, so the refusal
-arrives as a question. Platform jobs over public text are out of scope; the
-list is in `docs/implementation-notes/2026-12-21-ai-consent.md`.
+call `ensure()` from `useAiConsentGate()` before EVERY request, not only when a
+dialog opens, so the refusal arrives as a question. The page remembers an
+agreement, and `parseApiError` (`@/lib/api-client`) is the one place a refusal
+clears that memo (#3819): a bare `fetch` reads its errors through it. Platform
+jobs over public text are out of scope; the list is in
+`docs/implementation-notes/2026-12-21-ai-consent.md`.
 
 **The SECOND switch, «Асистентът да вижда данните на стопанството» (2026-12-22),
 is enforced on the server.** `User.aiExtraDataConsentAt` + `…Version`, counted
@@ -4533,7 +4541,8 @@ false the assistant route sends the question alone: every tool marked
 tool must answer), and no profile, window or screen context is READ, not merely
 dropped. `agrent_services` goes static (no module gate read) and a failing
 basic tool reports one fixed sentence, so nothing of the farm's configuration
-reaches the model either. The knowledge answer searches the farm's OWN
+reaches the model either, and its description then claims no farm
+(`basicDef`, #3821). The knowledge answer searches the farm's OWN
 articles only with switch 2 (`retrieve`'s `includeOwn`). The FIELD BRIEFING
 needs both switches — it is made automatically from the farm's records when
 «Табло» opens — and refuses `403 AI_EXTRA_DATA_CONSENT_REQUIRED` (a code of its
