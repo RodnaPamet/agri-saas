@@ -75,7 +75,6 @@ jest.mock('@/app-layer/usecases/sso', () => ({
     upsertTenantSsoConfig: (...a: unknown[]) => mockUpsertTenantSsoConfig(...a),
     deleteTenantSsoConfig: jest.fn(),
     toggleTenantSso: jest.fn(),
-    setTenantSsoEnforced: jest.fn(),
 }));
 
 // ── Imports (after mocks) ──

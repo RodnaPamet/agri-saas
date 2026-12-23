@@ -1,5 +1,5 @@
 import type { RequestContext } from '@/app-layer/types';
-import type { Prisma, Role, UserIdentityLink } from '@prisma/client';
+import type { Prisma, UserIdentityLink } from '@prisma/client';
 import * as SsoConfigRepo from '@/app-layer/repositories/SsoConfigRepository';
 import * as IdentityLinkRepo from '@/app-layer/repositories/IdentityLinkRepository';
 import {
@@ -28,30 +28,6 @@ import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryptio
  * external identity linking. They enforce RBAC, tenant isolation, and safe
  * account linking rules.
  */
-
-/** Who keeps a local password as the way back in when a farm asks for SSO. */
-const BREAK_GLASS_ROLES: Role[] = ['OWNER', 'ADMIN'];
-
-/**
- * Refuses to record enforcement for a farm nobody could get back into: at
- * least one ACTIVE owner or admin has to have a local password.
- */
-async function assertBreakGlassExists(tenantId: string): Promise<void> {
-    const count = await prisma.tenantMembership.count({
-        where: {
-            tenantId,
-            status: 'ACTIVE',
-            role: { in: BREAK_GLASS_ROLES },
-            user: { passwordHash: { not: null } },
-        },
-    });
-    if (count === 0) {
-        logger.warn('sso enforcement blocked — no break-glass admin', { component: 'sso' });
-        throw forbidden(
-            'Cannot enforce SSO: at least one owner or admin must have a local password for break-glass access'
-        );
-    }
-}
 
 // ─── Configuration Management ────────────────────────────────────────
 
@@ -92,15 +68,13 @@ export async function upsertTenantSsoConfig(
 
     logger.info('sso config upsert', {
         component: 'sso', action: input.id ? 'update' : 'create',
-        providerType: input.type, isEnforced: input.isEnforced,
+        providerType: input.type,
     });
 
     // If updating, verify the provider belongs to this tenant
     const existing = input.id ? await SsoConfigRepo.findById(ctx.tenantId, input.id) : null;
     // Not a row of another type: this form would overwrite its configuration.
     if (input.id && existing?.type !== input.type) throw notFound('Identity provider not found');
-
-    if (input.isEnforced) await assertBreakGlassExists(ctx.tenantId);
 
     const joined = withStoredSecrets(input.config, existing);
     const config: Record<string, unknown> =
@@ -112,7 +86,6 @@ export async function upsertTenantSsoConfig(
         name: input.name,
         type: input.type,
         isEnabled: input.isEnabled,
-        isEnforced: input.isEnforced,
         emailDomains: input.emailDomains,
         // A proof belongs to a domain that is still listed.
         verifiedDomains: (existing?.verifiedDomains ?? []).filter((d) => input.emailDomains.includes(d)),
@@ -164,36 +137,6 @@ export async function toggleTenantSso(
 }
 
 /**
- * Record whether this farm wants SSO to be the only way in.
- * Requires ADMIN role.
- *
- * RECORDED, NOT APPLIED. The flag is stored and shown, and no sign-in path
- * reads it: `isLocalLoginAllowed` and `checkSsoEnforcementForEmail` below have
- * no caller. A sign-in is per person and this flag is per farm, so refusing at
- * the sign-in would lock a person out of their other farms; applying it per
- * farm from the session's origin is an open product decision. The admin screen
- * says the same thing.
- */
-export async function setTenantSsoEnforced(
-    ctx: RequestContext,
-    providerId: string,
-    enforced: boolean
-): Promise<SsoProviderView> {
-    if (!ctx.permissions.canAdmin) throw forbidden('Only admins can manage SSO configuration');
-
-    logger.info('sso enforcement toggle', {
-        component: 'sso', providerId, enforced,
-    });
-
-    const existing = await SsoConfigRepo.findById(ctx.tenantId, providerId);
-    if (!existing) throw notFound('Identity provider not found');
-
-    if (enforced) await assertBreakGlassExists(ctx.tenantId);
-
-    return toSsoProviderView(await SsoConfigRepo.setEnforced(ctx.tenantId, providerId, enforced));
-}
-
-/**
  * Look for the DNS record of every email domain not proved yet, and keep the
  * ones found. A domain that is not proved stays listed with its record in
  * `pendingDomains`, so the same call can be made again once DNS has it.
@@ -227,14 +170,13 @@ export async function verifyTenantSsoDomains(
  * This is a public/unauthenticated operation — no ctx required.
  *
  * Returns only the minimal info needed for the login page:
- * - provider type, name, isEnforced
+ * - provider type and name
  * - does NOT expose configJson secrets
  */
 export async function resolveSsoForTenant(
     tenantSlug: string
 ): Promise<{
     hasSso: boolean;
-    isEnforced: boolean;
     providers: Array<{ id: string; type: string; name: string }>;
 }> {
     const tenant = await prisma.tenant.findUnique({
@@ -243,18 +185,17 @@ export async function resolveSsoForTenant(
     });
 
     if (!tenant) {
-        return { hasSso: false, isEnforced: false, providers: [] };
+        return { hasSso: false, providers: [] };
     }
 
     const enabledProviders = await SsoConfigRepo.findEnabledByTenantId(tenant.id);
 
     if (enabledProviders.length === 0) {
-        return { hasSso: false, isEnforced: false, providers: [] };
+        return { hasSso: false, providers: [] };
     }
 
     return {
         hasSso: true,
-        isEnforced: enabledProviders.some((p) => p.isEnforced),
         providers: enabledProviders.map((p) => ({
             id: p.id,
             type: p.type,
@@ -521,113 +462,6 @@ function extractJitConfig(provider: { configJson: unknown } | null): {
         allowJitProvisioning: jit?.allowJitProvisioning === true,
         jitDefaultRole: jit?.jitDefaultRole === 'EDITOR' ? 'EDITOR' : 'READER',
     };
-}
-
-/**
- * Check if local login is allowed for a user in a specific tenant.
- * Returns false if SSO is enforced AND the user has no break-glass access.
- * Nothing calls it yet; see `setTenantSsoEnforced`.
- *
- * Break-glass criteria:
- *   1. User is an OWNER or ADMIN of the tenant
- *   2. User has a local passwordHash set
- *   Both conditions must be true.
- */
-export async function isLocalLoginAllowed(
-    tenantId: string,
-    userId: string
-): Promise<boolean> {
-    // Check if any provider in this tenant enforces SSO
-    const enforcedProviders = await prisma.tenantIdentityProvider.findMany({
-        where: { tenantId, isEnabled: true, isEnforced: true },
-    });
-
-    if (enforcedProviders.length === 0) return true;
-
-    const membership = await prisma.tenantMembership.findUnique({
-        where: { tenantId_userId: { tenantId, userId } },
-    });
-
-    if (!membership || !BREAK_GLASS_ROLES.includes(membership.role)) return false;
-
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { passwordHash: true },
-    });
-
-    return !!user?.passwordHash;
-}
-
-/**
- * Pre-login enforcement check for the credentials/local login path.
- * Given an email, resolves all tenant memberships and checks if any
- * has SSO enforced.
- *
- * Returns:
- *   - { allowed: true } — local login permitted
- *   - { allowed: false, tenantSlug, providerName } — must use SSO
- *   - { allowed: true } — break-glass admin
- */
-export async function checkSsoEnforcementForEmail(
-    email: string
-): Promise<{
-    allowed: boolean;
-    enforced?: {
-        tenantSlug: string;
-        tenantName: string;
-        providerName: string;
-        providerId: string;
-        providerType: string;
-    };
-}> {
-    const normalizedEmail = email.toLowerCase();
-
-    // Find user
-    const user = await prisma.user.findFirst({
-        where: { emailHash: { in: hashForLookupCandidates(normalizedEmail) } },
-        select: {
-            id: true,
-            passwordHash: true,
-            tenantMemberships: {
-                include: {
-                    tenant: { select: { id: true, slug: true, name: true } },
-                },
-            },
-        },
-    });
-
-    if (!user) return { allowed: true }; // User doesn't exist yet — let normal auth handle it
-
-    // Check each membership for SSO enforcement
-    for (const membership of user.tenantMemberships) {
-        const enforcedProvider = await prisma.tenantIdentityProvider.findFirst({
-            where: {
-                tenantId: membership.tenantId,
-                isEnabled: true,
-                isEnforced: true,
-            },
-        });
-
-        if (enforcedProvider) {
-            // SSO is enforced in this tenant — check break-glass
-            const isBreakGlass = BREAK_GLASS_ROLES.includes(membership.role) && !!user.passwordHash;
-
-            if (!isBreakGlass) {
-                return {
-                    allowed: false,
-                    enforced: {
-                        tenantSlug: membership.tenant.slug,
-                        tenantName: membership.tenant.name,
-                        providerName: enforcedProvider.name,
-                        providerId: enforcedProvider.id,
-                        providerType: enforcedProvider.type,
-                    },
-                };
-            }
-        }
-    }
-
-    return { allowed: true };
 }
 
 // ─── Identity Link Admin ────────────────────────────────────────────

@@ -82,7 +82,6 @@ describeFn.each([
             await call('GET'),
             await call('PATCH', { id, action: 'enable' }),
             await call('PATCH', { id, action: 'disable' }),
-            await call('PATCH', { id, action: 'unenforce' }),
         ];
         for (const a of answers) {
             expect(a.status).toBeLessThan(300);

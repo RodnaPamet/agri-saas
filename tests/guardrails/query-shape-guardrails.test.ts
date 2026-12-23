@@ -160,10 +160,6 @@ const KNOWN_N_PLUS_ONE: Record<string, KnownNPlusOne> = {
         reason:
             'onboarding-automation seed loop — per-task idempotency check so re-running onboarding does not duplicate starter tasks. Over a fixed starter-task template list.',
     },
-    'src/app-layer/usecases/sso.ts:findFirst:tenantIdentityProvider': {
-        reason:
-            'sign-in SSO-enforcement check — per-membership lookup of an enforced identity provider. Loop is over the user\'s tenant memberships (typically 1-3); the per-membership query is acceptable at sign-in.',
-    },
 };
 
 interface NPlusOneFinding {

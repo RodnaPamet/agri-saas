@@ -1302,6 +1302,8 @@ model TenantIdentityProvider {
   type          IdentityProviderType
   name          String
   isEnabled     Boolean              @default(false)
+  /// Reserved: nothing reads or writes it. Kept because dropping the column
+  /// would break a rollback to an image that still selects it.
   isEnforced    Boolean              @default(false)
   emailDomains  String[]             @default([])
   /// The `emailDomains` this farm has proved it controls, by a DNS record. Only

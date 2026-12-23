@@ -1,7 +1,7 @@
 /**
  * SSO Identity Linking and Tenant Resolution Tests
  *
- * Tests the usecase logic for identity linking, SSO enforcement,
+ * Tests the usecase logic for identity linking,
  * tenant resolution, and cross-tenant rejection.
  *
  * Updated for LinkResult return type with explicit rejection reasons.
@@ -52,7 +52,6 @@ jest.mock('@/lib/errors/types', () => ({
 import prisma from '@/lib/prisma';
 import {
     linkExternalIdentity,
-    isLocalLoginAllowed,
     resolveSsoForTenant,
     resolveSsoByDomain,
 } from '@/app-layer/usecases/sso';
@@ -308,66 +307,12 @@ describe('linkExternalIdentity — a tenant IdP may only sign in people wholly i
     });
 });
 
-describe('isLocalLoginAllowed', () => {
-    const TENANT_ID = 'tenant-1';
-    const USER_ID = 'user-1';
-
-    it('allows local login when no SSO enforcement is active', async () => {
-        mockPrisma.tenantIdentityProvider.findMany.mockResolvedValueOnce([]);
-
-        const result = await isLocalLoginAllowed(TENANT_ID, USER_ID);
-        expect(result).toBe(true);
-    });
-
-    it('blocks local login for non-admin when SSO is enforced', async () => {
-        mockPrisma.tenantIdentityProvider.findMany.mockResolvedValueOnce([
-            { id: 'p1', isEnabled: true, isEnforced: true },
-        ]);
-        mockPrisma.tenantMembership.findUnique.mockResolvedValueOnce({
-            role: 'EDITOR',
-        });
-
-        const result = await isLocalLoginAllowed(TENANT_ID, USER_ID);
-        expect(result).toBe(false);
-    });
-
-    it.each(['ADMIN', 'OWNER'])('allows local login for %s with password (break-glass)', async (role) => {
-        mockPrisma.tenantIdentityProvider.findMany.mockResolvedValueOnce([
-            { id: 'p1', isEnabled: true, isEnforced: true },
-        ]);
-        mockPrisma.tenantMembership.findUnique.mockResolvedValueOnce({
-            role,
-        });
-        mockPrisma.user.findUnique.mockResolvedValueOnce({
-            passwordHash: '$2b$12$...',
-        });
-
-        const result = await isLocalLoginAllowed(TENANT_ID, USER_ID);
-        expect(result).toBe(true);
-    });
-
-    it('blocks local login for admin without password when SSO is enforced', async () => {
-        mockPrisma.tenantIdentityProvider.findMany.mockResolvedValueOnce([
-            { id: 'p1', isEnabled: true, isEnforced: true },
-        ]);
-        mockPrisma.tenantMembership.findUnique.mockResolvedValueOnce({
-            role: 'ADMIN',
-        });
-        mockPrisma.user.findUnique.mockResolvedValueOnce({
-            passwordHash: null,
-        });
-
-        const result = await isLocalLoginAllowed(TENANT_ID, USER_ID);
-        expect(result).toBe(false);
-    });
-});
-
 describe('resolveSsoForTenant', () => {
     it('returns hasSso: false if tenant not found', async () => {
         mockPrisma.tenant.findUnique.mockResolvedValueOnce(null);
 
         const result = await resolveSsoForTenant('nonexistent');
-        expect(result).toEqual({ hasSso: false, isEnforced: false, providers: [] });
+        expect(result).toEqual({ hasSso: false, providers: [] });
     });
 
     it('returns hasSso: false if no enabled providers', async () => {
@@ -375,13 +320,13 @@ describe('resolveSsoForTenant', () => {
         mockPrisma.tenantIdentityProvider.findMany.mockResolvedValueOnce([]);
 
         const result = await resolveSsoForTenant('acme');
-        expect(result).toEqual({ hasSso: false, isEnforced: false, providers: [] });
+        expect(result).toEqual({ hasSso: false, providers: [] });
     });
 
     it('returns enabled providers without exposing configJson', async () => {
         mockPrisma.tenant.findUnique.mockResolvedValueOnce({ id: 'tenant-1' });
         mockPrisma.tenantIdentityProvider.findMany.mockResolvedValueOnce([
-            { id: 'p1', type: 'SAML', name: 'Okta', isEnforced: false },
+            { id: 'p1', type: 'SAML', name: 'Okta' },
         ]);
 
         const result = await resolveSsoForTenant('acme');
@@ -391,17 +336,6 @@ describe('resolveSsoForTenant', () => {
         ]);
         // Ensure no config secrets leaked
         expect((result.providers[0] as Record<string, unknown>).configJson).toBeUndefined();
-    });
-
-    it('sets isEnforced: true if any provider is enforced', async () => {
-        mockPrisma.tenant.findUnique.mockResolvedValueOnce({ id: 'tenant-1' });
-        mockPrisma.tenantIdentityProvider.findMany.mockResolvedValueOnce([
-            { id: 'p1', type: 'SAML', name: 'Okta', isEnforced: true },
-            { id: 'p2', type: 'OIDC', name: 'Azure', isEnforced: false },
-        ]);
-
-        const result = await resolveSsoForTenant('acme');
-        expect(result.isEnforced).toBe(true);
     });
 });
 

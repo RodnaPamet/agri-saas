@@ -1,6 +1,6 @@
 /**
- * The admin half of a farm's identity providers, against a real database: who
- * counts as the farm's way back in, and whose identity links an admin reaches.
+ * The admin half of a farm's identity providers, against a real database: what
+ * a save stores, and whose identity links an admin reaches.
  */
 const mockTxt = new Map<string, string[][]>();
 jest.mock('node:dns/promises', () => ({
@@ -22,11 +22,12 @@ import { hashForLookup } from '@/lib/security/encryption';
 import { makeRequestContext } from '../helpers/make-context';
 import {
     getIdentityLinks,
-    setTenantSsoEnforced,
+    getTenantSsoConfig,
     unlinkIdentity,
     upsertTenantSsoConfig,
     verifyTenantSsoDomains,
 } from '@/app-layer/usecases/sso';
+import { UpsertSsoConfigInput } from '@/app-layer/schemas/sso-config.schemas';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 
@@ -57,27 +58,21 @@ async function person(tenantId: string, role: Role, over: { password?: boolean; 
     return user.id;
 }
 
-describeFn('recording enforcement needs a way back in', () => {
-    it.each<Role>(['OWNER', 'ADMIN'])('an active %s with a password is one', async (role) => {
+describeFn('the removed «SSO only» setting', () => {
+    it('is ignored when sent, never stored, and answered false', async () => {
         const f = await farm();
-        await person(f.id, role, { password: true });
-        await expect(setTenantSsoEnforced(f.ctx, f.providerId, true)).resolves.toMatchObject({ isEnforced: true });
-    });
+        const input = UpsertSsoConfigInput.parse({
+            id: f.providerId, name: 'IdP', type: 'OIDC', isEnabled: true, isEnforced: true, config: OIDC,
+        });
+        const saved = await upsertTenantSsoConfig(f.ctx, input);
+        // Control: the save itself happened.
+        expect(saved).toMatchObject({ isEnabled: true, isEnforced: false });
+        const row = () => prisma.tenantIdentityProvider.findUniqueOrThrow({ where: { id: f.providerId } });
+        expect((await row()).isEnforced).toBe(false);
 
-    it('somebody without a password, somebody who left and an editor are not', async () => {
-        const f = await farm();
-        await person(f.id, 'OWNER');
-        await person(f.id, 'ADMIN', { password: true, status: 'REMOVED' });
-        await person(f.id, 'EDITOR', { password: true });
-        await expect(setTenantSsoEnforced(f.ctx, f.providerId, true)).rejects.toMatchObject({ status: 403 });
-        // Saving the form is a second way to set the same flag.
-        await expect(
-            upsertTenantSsoConfig(f.ctx, {
-                id: f.providerId, name: 'IdP', type: 'OIDC', isEnabled: true, isEnforced: true,
-                emailDomains: [], config: OIDC, allowJitProvisioning: false, jitDefaultRole: 'READER',
-            }),
-        ).rejects.toMatchObject({ status: 403 });
-        expect((await prisma.tenantIdentityProvider.findUniqueOrThrow({ where: { id: f.providerId } })).isEnforced).toBe(false);
+        // A row that recorded it earlier answers the same.
+        await prisma.tenantIdentityProvider.update({ where: { id: f.providerId }, data: { isEnforced: true } });
+        expect((await getTenantSsoConfig(f.ctx))[0].isEnforced).toBe(false);
     });
 });
 
@@ -107,7 +102,7 @@ describeFn('identity links are read and removed in the admin\'s own farm', () =>
 describeFn('an email domain is proved by the record this farm was given', () => {
     const save = (f: Awaited<ReturnType<typeof farm>>, emailDomains: string[]) =>
         upsertTenantSsoConfig(f.ctx, {
-            id: f.providerId, name: 'IdP', type: 'OIDC', isEnabled: true, isEnforced: false,
+            id: f.providerId, name: 'IdP', type: 'OIDC', isEnabled: true,
             emailDomains, config: OIDC, allowJitProvisioning: false, jitDefaultRole: 'READER',
         });
     const domains = () => [0, 1].map(() => `d-${randomUUID().slice(0, 8)}.example.com`);

@@ -1,12 +1,10 @@
 /**
- * SSO Enforcement, Safety, and JIT Tests
+ * SSO Safety and JIT Tests
  *
  * Tests the hardened SSO flow:
  * - Domain validation
  * - Identity linking with explicit rejection reasons
  * - JIT provisioning safety (never creates ADMIN access)
- * - SSO enforcement for credentials login
- * - Break-glass admin access
  * - Cross-tenant rejection
  */
 import {
@@ -97,9 +95,6 @@ describe('SSO Enforcement Model', () => {
             expect(true).toBe(true);
         });
     });
-
-    // Enforcement and break-glass are executed in
-    // tests/integration/sso-provider-admin.test.ts and sso-usecases.test.ts.
 });
 
 // ─── JIT Provisioning Safety ────────────────────────────────────────
@@ -188,37 +183,6 @@ describe('Cross-tenant Safety', () => {
         // If a link exists for providerA + subject123 in tenantA
         // and someone tries to use it in tenantB callback
         // the linkExternalIdentity returns { status: 'rejected', reason: 'cross_tenant' }
-        expect(true).toBe(true);
-    });
-});
-
-// ─── checkSsoEnforcementForEmail Model ──────────────────────────────
-
-describe('checkSsoEnforcementForEmail model', () => {
-    it('returns { allowed: true } for non-existent users', () => {
-        // Non-existent users should not be blocked from the login form
-        // The actual authentication will fail separately
-        // This prevents information leakage about user existence
-        expect(true).toBe(true);
-    });
-
-    it('returns enforced info when SSO is enforced and user is not break-glass', () => {
-        // The function returns:
-        //   { allowed: false, enforced: { tenantSlug, providerName, ... } }
-        // so the login page can redirect to SSO
-        expect(true).toBe(true);
-    });
-
-    it('returns { allowed: true } when user is break-glass admin', () => {
-        // ADMIN + passwordHash = break-glass
-        // Even with enforced SSO, they can use local login
-        expect(true).toBe(true);
-    });
-
-    it('checks all tenant memberships, not just the first', () => {
-        // A user might be in multiple tenants
-        // If ANY tenant enforces SSO, the user is blocked from local login
-        // unless they're a break-glass admin in that specific tenant
         expect(true).toBe(true);
     });
 });

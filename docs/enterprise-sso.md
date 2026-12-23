@@ -89,22 +89,13 @@ linked keep signing in. Removing a domain from the list drops its proof.
   first Google, Microsoft or Apple sign-in, or a mailed link, does, and it also
   retires what was attached to the account before.
 
-## Enforcement Behavior
+## Enabled and disabled
 
-| Setting | Effect |
-|---------|--------|
-| **Enabled** | SSO login option appears on login page |
-| **Enforced** | **Recorded only.** Other sign-in methods keep working |
-
-Nothing applies "Enforced" yet: a password, Google, Microsoft, Apple or passkey
-sign-in is not refused. A sign-in is per person and this setting is per farm,
-so how to apply it is an open product decision. The admin screen says so.
-
-### Break-Glass Access
-
-"Enforced" cannot be turned on unless at least one active **OWNER or ADMIN**
-has a **local password**, so that a farm is not left without a way in on the
-day the setting is applied.
+An enabled provider adds an SSO option to the login page. It never replaces the
+others: a password, Google, Apple or passkey sign-in keeps working. The
+"Enforce SSO" setting was removed because no sign-in ever read it. The
+`isEnforced` column stays, unread, so that an older image can still run, and the
+API keeps answering `isEnforced: false`.
 
 ## JIT Provisioning
 
@@ -297,4 +288,4 @@ SSO events are logged in structured JSON format:
 - [ ] IdP certificates are current and not expired
 - [ ] `emailDomains` configured to restrict SSO to your organization
 - [ ] JIT provisioning reviewed — consider leaving disabled unless needed
-- [ ] Break-glass admin has local password set before enforcing SSO
+- [ ] At least one owner or admin has a local password

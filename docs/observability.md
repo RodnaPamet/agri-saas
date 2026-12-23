@@ -49,7 +49,7 @@ All logs produced by the structured logger include:
 | Value | Meaning |
 |---|---|
 | `api` | Route handler lifecycle (start/end/error) |
-| `sso` | SSO identity linking, config, enforcement |
+| `sso` | SSO identity linking, config |
 | `mfa` | MFA challenge verification |
 | `onboarding` | Onboarding wizard lifecycle |
 | `report` | Report generation |

@@ -235,7 +235,7 @@ Tooltip density is a real cost. Reviewers: treat "add a tooltip here" as a trade
 **InfoTooltip / FormField hint:**
 - `src/app/t/[tenantSlug]/(app)/admin/api-keys/page.tsx` — scope `*` warning + No-expiry warning.
 - `src/app/t/[tenantSlug]/(app)/admin/security/page.tsx` — MFA policy impact + session max age.
-- `src/app/t/[tenantSlug]/(app)/admin/sso/page.tsx` — Enforce SSO + NameID Format.
+- `src/app/t/[tenantSlug]/(app)/admin/sso/page.tsx` — NameID Format.
 - `src/app/t/[tenantSlug]/(app)/risks/NewRiskModal.tsx` — likelihood / impact scales.
 - `src/app/t/[tenantSlug]/(app)/controls/NewControlModal.tsx` — frequency + applicability justification.
 - `src/app/t/[tenantSlug]/(app)/evidence/UploadEvidenceModal.tsx` — retention semantics.

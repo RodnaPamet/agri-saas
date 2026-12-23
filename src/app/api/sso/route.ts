@@ -5,7 +5,6 @@ import {
     upsertTenantSsoConfig,
     deleteTenantSsoConfig,
     toggleTenantSso,
-    setTenantSsoEnforced,
     verifyTenantSsoDomains,
 } from '@/app-layer/usecases/sso';
 import { UpsertSsoConfigInput } from '@/app-layer/schemas/sso-config.schemas';
@@ -35,8 +34,8 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
 });
 
 /**
- * PATCH /api/sso — toggle enable/enforce, or check the email domains' DNS records (ADMIN only)
- * Body: { id: string, action: 'enable' | 'disable' | 'enforce' | 'unenforce' | 'verify-domains' }
+ * PATCH /api/sso — enable or disable, or check the email domains' DNS records (ADMIN only)
+ * Body: { id: string, action: 'enable' | 'disable' | 'verify-domains' }
  */
 export const PATCH = withApiErrorHandling(async (req: NextRequest) => {
     await assertTenantSsoEnabled();
@@ -50,12 +49,6 @@ export const PATCH = withApiErrorHandling(async (req: NextRequest) => {
             break;
         case 'disable':
             result = await toggleTenantSso(ctx, id, false);
-            break;
-        case 'enforce':
-            result = await setTenantSsoEnforced(ctx, id, true);
-            break;
-        case 'unenforce':
-            result = await setTenantSsoEnforced(ctx, id, false);
             break;
         case 'verify-domains':
             result = await verifyTenantSsoDomains(ctx, id);

@@ -393,7 +393,7 @@ The PII middleware maintains **dual-write**: both the original plaintext column 
 | File | Usage | Risk |
 |---|---|---|
 | `auth.ts` | OAuth sign-in callback, JWT enrichment | Low — dual-write ensures plaintext column is populated |
-| `sso.ts` | Identity linking, SSO enforcement check | Low — same dual-write guarantee |
+| `sso.ts` | Identity linking | Low — same dual-write guarantee |
 | `audit-readiness.ts` | Auditor invitation (compound unique) | Low — compound key `tenantId_email` |
 | `audit-hardening.ts` | Auditor account lookup by email | Low — dual-write |
 | `seed/route.ts` | Dev seed script lookup | None — dev-only path |
