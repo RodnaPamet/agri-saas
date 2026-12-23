@@ -301,12 +301,16 @@ export async function createTenantWithDek(
 export async function ensureTenantDek(tenantId: string): Promise<void> {
     const tenant = await prisma.tenant.findUnique({
         where: { id: tenantId },
-        select: { encryptedDek: true },
+        select: { encryptedDek: true, erasedAt: true },
     });
     if (!tenant) {
         throw new Error(
             `ensureTenantDek: tenant ${tenantId} not found`,
         );
+    }
+    // An erased farm's key was destroyed on purpose; a CHECK refuses a new one.
+    if (tenant.erasedAt) {
+        throw new Error(`ensureTenantDek: tenant ${tenantId} was erased`);
     }
     if (tenant.encryptedDek !== null) return;
 

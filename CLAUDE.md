@@ -3596,6 +3596,33 @@ check never blocks the deletion, and a 2xx request is never reported as "not
 recorded". See
 `docs/implementation-notes/2026-12-22-sole-owner-handover.md`.
 
+### Erasing a deleted FARM — 30 days, and every farm column has a decided end
+
+Owner decision 2026-12-23: a deleted farm is kept `FARM_RETENTION_DAYS` (30)
+after `Tenant.deletedAt`, then erased for good by `farm-erasure-sweep`
+(daily 04:50 UTC), **behind the flag `farms.erasure-sweep`, default OFF**. While
+OFF it only logs `farm-erasure-sweep.dry_run` with counts. Runbook, including
+restoring a farm: `docs/runbooks/farm-restore.md`. Note:
+`docs/implementation-notes/2026-12-23-farm-erasure-sweep.md`.
+
+**A new model with a `*tenantId` column must be classified in
+`src/lib/privacy/farm-erasure-registry.ts`** — `farm-erasure-registry-complete`
+derives the population from the DMMF. The default is DELETE. An exception is for
+a row that is also another farm's (strip) or a person's (clear), with a reason.
+Never DELETE a `UserSession` there: a missing row reads as not revoked, and a
+phone's refresh tokens cascade away with it.
+
+- **It is many short transactions and must stay resumable.** `erasedAt`, written
+  last after re-checking every table, is the only claim that a farm is gone.
+- **A stored object goes before its `FileRecord`.** The row is the list of what
+  is left to delete, so a failed deletion is found again.
+- **A new table whose trigger refuses DELETE** calls `farm_erasure_permits(...)`,
+  as `AuditLog`, `StockTransaction`, `LotLink` and the last-OWNER guard do. A
+  migration that redefines one of those four functions must keep that call, or
+  the erasure stops with `UNEXPECTED_ERROR`.
+- **The farm's row stays as a tombstone** with both keys destroyed.
+  `ensureTenantDek` refuses to mint a new one for it.
+
 ### #1655 — the freeze the privacy notice was already promising
 
 `privacy.deleteRequest` tells people, in both locales, that asking to be

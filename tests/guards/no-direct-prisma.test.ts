@@ -470,6 +470,13 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // body, and there is no parameter by which a caller could name
         // somebody else's account.
         'account-erasure.ts',
+        // Erases a farm nobody can enter any more, so there is no tenant
+        // context to run in, and it reaches rows other farms can see. The
+        // defect this exemption could hide is erasing a farm somebody NAMED:
+        // the only caller is the sweep, whose ids come from
+        // `findFarmsDueForErasure`, and the usecase re-reads the deletion date
+        // under the farm's row lock before it touches anything.
+        'farm-erasure.ts',
         // The sole-owner handover before account deletion (owner decision
         // 2026-12-22). PERSON-scoped: the routes carry no farm slug in the path,
         // so there is no tenant context to borrow, and the read spans every farm

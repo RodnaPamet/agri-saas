@@ -11,6 +11,7 @@ import crypto from 'crypto';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { env } from '@/env';
+import { assertFarmPrefix } from './types';
 import type {
     StorageProvider,
     WriteResult,
@@ -145,6 +146,20 @@ export class LocalStorageProvider implements StorageProvider {
         } catch (err: unknown) {
             if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
         }
+    }
+
+    async deletePrefix(prefix: string): Promise<number> {
+        assertFarmPrefix(prefix);
+        const dir = resolveStoragePath(prefix);
+        let entries;
+        try {
+            entries = await fs.readdir(dir, { recursive: true, withFileTypes: true });
+        } catch (err: unknown) {
+            if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+            throw err;
+        }
+        await fs.rm(dir, { recursive: true, force: true });
+        return entries.filter((e) => !e.isDirectory()).length;
     }
 
     async copy(srcKey: string, destKey: string): Promise<void> {

@@ -13,9 +13,12 @@ import {
     HeadObjectCommand,
     DeleteObjectCommand,
     CopyObjectCommand,
+    ListObjectsV2Command,
+    DeleteObjectsCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '@/env';
+import { assertFarmPrefix } from './types';
 import type {
     StorageProvider,
     WriteResult,
@@ -198,6 +201,28 @@ export class S3StorageProvider implements StorageProvider {
             Bucket: this.bucket,
             Key: pathKey,
         }));
+    }
+
+    async deletePrefix(prefix: string): Promise<number> {
+        assertFarmPrefix(prefix);
+        let deleted = 0;
+        // Always the FIRST page: each pass removes what it listed, so a
+        // continuation token would skip past keys that moved up.
+        for (;;) {
+            const page = await this.client.send(new ListObjectsV2Command({
+                Bucket: this.bucket, Prefix: prefix, MaxKeys: 1000,
+            }));
+            const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [{ Key: o.Key }] : []));
+            if (keys.length === 0) return deleted;
+            const res = await this.client.send(new DeleteObjectsCommand({
+                Bucket: this.bucket, Delete: { Objects: keys, Quiet: true },
+            }));
+            // A 200 can still carry per-key failures.
+            if (res.Errors && res.Errors.length > 0) {
+                throw new Error(`deletePrefix: ${res.Errors.length} object(s) could not be deleted`);
+            }
+            deleted += keys.length;
+        }
     }
 
     async copy(srcKey: string, destKey: string): Promise<void> {

@@ -59,9 +59,22 @@ model Tenant {
   /// tenant is filtered out of tenant resolution (getTenantContext →
   /// 404), the org portfolio list, the tenant picker, and the JWT
   /// membership claims — making it inaccessible — while the underlying
-  /// data is retained for compliance + possible restore. A hard purge
-  /// is a separate, deliberate operation.
+  /// data is retained for compliance + possible restore. After
+  /// `FARM_RETENTION_DAYS` the farm-erasure sweep removes them for good and
+  /// this row stays as a nameless tombstone. See docs/runbooks/farm-restore.md.
   deletedAt                DateTime?
+  /// Set when the sweep begins erasing this farm. From then on it cannot be
+  /// restored: a CHECK refuses to clear `deletedAt`.
+  erasureStartedAt         DateTime?
+  /// Set last, with the name, slug and keys gone. NULL while `deletedAt` is
+  /// past the retention period IS the queue.
+  erasedAt                 DateTime?
+  /// Failed attempts, so a farm that cannot be erased goes behind the others
+  /// (the shape of `User.erasureAttempts`).
+  erasureAttempts          Int       @default(0)
+  erasureLastAttemptAt     DateTime?
+  /// Why the last attempt stopped: a short code, never an error text.
+  erasureBlockedReason     String?
   /// Epic B.2 — wrapped per-tenant Data Encryption Key.
   /// Shape: the existing `encryptField()` envelope (`v1:base64(...)`),
   /// wrapping a 32-byte random DEK. See `src/lib/security/tenant-keys.ts`.

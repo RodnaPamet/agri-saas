@@ -69,7 +69,12 @@ export async function runSnapshotJob(options?: {
         // Get target tenants
         const tenants = options?.tenantId
             ? [{ id: options.tenantId }]
-            : await prisma.tenant.findMany({ select: { id: true } });
+            : await prisma.tenant.findMany({
+                // A deleted farm needs no daily snapshot, and one written for an
+                // erased farm would be a new record about it.
+                where: { deletedAt: null },
+                select: { id: true },
+            });
 
         let snapshotted = 0;
         let errored = 0;

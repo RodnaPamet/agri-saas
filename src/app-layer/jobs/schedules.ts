@@ -356,6 +356,19 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
     },
     {
         /**
+         * Owner decision 2026-12-23: a deleted farm is erased for good 30 days
+         * on. A DRY RUN until `farms.erasure-sweep` is on. 04:50 UTC, last of
+         * the retention chain: one farm can be millions of rows, so nothing
+         * with a deadline waits behind it on the pool. The nightly dump
+         * (01:15) already holds the farm if something goes wrong.
+         */
+        name: 'farm-erasure-sweep',
+        pattern: '50 4 * * *',
+        description: 'Erase farms deleted more than 30 days ago (dry run until switched on)',
+        defaultPayload: {},
+    },
+    {
+        /**
          * #3676 (owner, 2026-12-21): DSA trust & safety records end six years
          * on. 04:40 UTC, after the rest of the 03:45-04:30 retention chain, so
          * it never queues them behind it on the pool. Weekly would do; daily

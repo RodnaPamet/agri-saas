@@ -300,7 +300,10 @@ describe('Infrastructure Regression Guards', () => {
             // its own `privacy.retention-*` flag is on.
             // 50 -> 51 by #3848: `notice-outcome-dispatch`, every 10 minutes —
             // tells a signed-in reporter what became of their DSA notice.
-            expect(SCHEDULED_JOBS).toHaveLength(51);
+            // 51 -> 52: `farm-erasure-sweep`, 04:50 UTC daily — farms deleted
+            // more than 30 days ago (owner, 2026-12-23); a dry run until
+            // `farms.erasure-sweep` is on.
+            expect(SCHEDULED_JOBS).toHaveLength(52);
         });
 
         test('scheduled job names match expected set', () => {
@@ -369,6 +372,8 @@ describe('Infrastructure Regression Guards', () => {
                 // the container healthcheck reads. Deleting this schedule
                 // makes a HEALTHY idle worker report unhealthy, because the
                 // beat hangs off a job completing.
+                // Owner, 2026-12-23 — deleted farms, 30 days on (dry run first).
+                'farm-erasure-sweep',
                 'health-check',
                 // Retention for insurance quote requests: deleted 24 months
                 // after the request (owner, 2026-11-20). Scheduled because the
