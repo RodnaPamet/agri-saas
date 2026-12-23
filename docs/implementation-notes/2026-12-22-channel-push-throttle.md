@@ -53,5 +53,8 @@ channel-push-trailing (worker, 5 s Redis limit, 3 attempts):
   no such caller, so it waits 5 s and throws on anything it cannot read.
 - **The marker is best-effort.** Failing to write it costs at most one repeated
   «Има още» under the same collapse key, which replaces the first on a phone.
+- **Rollback.** A revert drops the posts held in the last 30 seconds or so:
+  the previous image has no executor for the trailing job, so nobody is told
+  about them by push. The unread badge still counts them.
 - **Not re-checked at send time:** the summary and the ordinary push trust what
   was true at enqueue — #3793.

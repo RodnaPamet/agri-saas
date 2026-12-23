@@ -1401,6 +1401,15 @@ the ceiling. A third door that makes a caller OWNER of a new farm calls
 **Any write that grants a membership owes this call**, awaited, before the UI
 offers the new tenant. The sign-up walk is immune only by accident — it ends in
 `signIn`, which mints a token after the membership exists.
+Both invitation `accept-redirect` routes pay it through `/invite/accepted`, which
+awaits `remintSession()` (`@/lib/auth/remint-session`) before opening the farm or
+organization; a new accept surface redirects there too.
+
+**An organization read lists farms PER PERSON.** `getOrgTenantIds(orgId, userId)`
+and `GET /api/org/{slug}/tenants` go through `withoutHeldFarms`
+(`src/lib/auth/entra-gate.ts`), which leaves out a farm whose Entra gate holds
+the reader out. A new read of an organization's farms does the same;
+`entra-ei3-enforcement` derives them.
 
 **Compat shim.** `auth()` returns `Session | null`, which keeps the 15+ server-component import sites stable across the v5→v4 migration. The `signOut` shim is gone: a server cannot clear a device.
 
@@ -5668,6 +5677,16 @@ separately:**
   timed at the RECEIVER, once per message, only when somebody is subscribed.
 - `push`: `person-push-send` delivered something. Held (quiet-hours) pushes are
   never sampled.
+
+**The `push` path had NO samples until it was found on 2026-12-22.** The
+`person-push-send` executor copied its payload field by field and the copy
+lacked `occurredAt`, so `runPersonPushSend` never recorded one, and readyz
+reported `push` as `insufficient` from P11.2 onward. The executor now passes the
+payload WHOLE, and `tests/unit/jobs/person-push-send-executor.test.ts` holds the
+payload and input types to the same keys at compile time. **Read real push
+timings before trusting the limit**: a push crosses Apple's and the browser
+vendors' services, and the 2 s p95 was set without one push sample, so check
+the measured distribution before a national rollback can trip on it.
 
 The bus payload gains `at` for `person:` and `channel-activity:` channels
 ONLY. A farm `notif:` payload stays exactly `{ id }`, and subscribers still

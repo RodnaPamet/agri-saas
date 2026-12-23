@@ -33,15 +33,19 @@
  * quiet hours — writes the deferral rows a held event does not have yet. It
  * clears the set only after acting, so a failed run is retried.
  *
- * ## It fails OPEN
+ * ## The posting side fails OPEN; the worker side does not
  *
- * No Redis, a Redis error or a slow Redis all answer "send": a missed throttle
+ * On the side of the person POSTING, no Redis, a Redis error or a slow Redis all answer "send": a missed throttle
  * costs one extra push, a failed push costs the message. Every wait is bounded
  * at `CLAIM_TIMEOUT_MS` because the claim runs inside the post's after-commit
  * drain, which the response awaits — the client's 5 s command timeout would
  * otherwise be paid by the person posting. A held event whose note cannot be
  * written is SENT, for the same reason: unrecorded, nothing would ever tell
  * the person about it.
+ *
+ * The trailing job is the opposite: its calls wait up to `WORKER_TIMEOUT_MS`
+ * and THROW on an unreadable Redis, so the job is retried rather than guessing
+ * what was held or whether it was already sent.
  *
  * The DURABLE instance (`getRedis`), not the evicting cache: this is a
  * rate-limit-shaped key, and `cache-redis-boundary` keeps those off LRU. An

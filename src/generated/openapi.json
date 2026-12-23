@@ -135433,7 +135433,7 @@
       "get": {
         "operationId": "getOrganization",
         "summary": "One organization, with counts and the caller's permissions",
-        "description": "Any member may read this, whatever their role. It is the only endpoint that reports the caller's six permission flags, so it is what a client calls to decide which of the operations below to offer.\n\nThe counts are the whole member and farm inventory — there is no `GET /members`, so `counts.members` is as close as a client gets to a member list.\n\n`counts.tenants` counts EVERY linked farm including soft-deleted ones, while `GET /tenants` filters those out — so the two can disagree, and the list being shorter than the count is the expected state after a removal.",
+        "description": "Any member may read this, whatever their role. It is the only endpoint that reports the caller's six permission flags, so it is what a client calls to decide which of the operations below to offer.\n\nThe counts are the whole member and farm inventory — there is no `GET /members`, so `counts.members` is as close as a client gets to a member list.\n\n`counts.tenants` is the number of farms `GET /tenants` lists for the same caller.",
         "tags": [
           "Organizations"
         ],
@@ -137110,7 +137110,7 @@
       "post": {
         "operationId": "acceptOrgInvitePost",
         "summary": "Redeem an invite and redirect into the organization",
-        "description": "The form-submit target for the invite page, and the only redeemer (#3347).\n\n**Every outcome is a redirect, including failure**, because a browser is what lands here and a JSON 403 would be rendered as JSON:\n\n  · success → `303` to `/org/{slug}`\n  · suspended → `303` to `/invite/org/{token}?error=ACCOUNT_SUSPENDED`, and the invite is left pending\n  · any other failure → `303` to `/invite/org/{token}?error=<CODE>`\n  · no session → `307` to `/login?callbackUrl=…`\n\nA client MUST NOT read a 3xx here as success — read the `Location`.\n\nThe `error` parameter is a CLOSED SET since #3348: `INVITE_NOT_FOUND`, `INVITE_REVOKED`, `INVITE_EXPIRED`, `INVITE_ALREADY_ACCEPTED`, `INVITE_EMAIL_MISMATCH`, `ACCOUNT_SUSPENDED`, and `INVITE_REDEMPTION_FAILED` for anything else. It carried `err.message` — English developer prose the page printed verbatim — and a code is what lets the page hold the copy in both catalogues.\n\nThese codes do NOT widen disclosure. The preview endpoint collapses every unusable state into one 410 so the token is not an oracle, and that still holds: reaching this refusal needs a valid session AND the token, so telling that caller their invite expired rather than \"this link does not work\" discloses nothing they could not already infer.",
+        "description": "The form-submit target for the invite page, and the only redeemer (#3347).\n\n**Every outcome is a redirect, including failure**, because a browser is what lands here and a JSON 403 would be rendered as JSON:\n\n  · success → `303` to `/invite/accepted?org={slug}`, which refreshes the session cookie and then opens `/org/{slug}`\n  · suspended → `303` to `/invite/org/{token}?error=ACCOUNT_SUSPENDED`, and the invite is left pending\n  · any other failure → `303` to `/invite/org/{token}?error=<CODE>`\n  · no session → `307` to `/login?callbackUrl=…`\n\nA client MUST NOT read a 3xx here as success — read the `Location`.\n\nThe `error` parameter is a CLOSED SET since #3348: `INVITE_NOT_FOUND`, `INVITE_REVOKED`, `INVITE_EXPIRED`, `INVITE_ALREADY_ACCEPTED`, `INVITE_EMAIL_MISMATCH`, `ACCOUNT_SUSPENDED`, and `INVITE_REDEMPTION_FAILED` for anything else. It carried `err.message` — English developer prose the page printed verbatim — and a code is what lets the page hold the copy in both catalogues.\n\nThese codes do NOT widen disclosure. The preview endpoint collapses every unusable state into one 410 so the token is not an oracle, and that still holds: reaching this refusal needs a valid session AND the token, so telling that caller their invite expired rather than \"this link does not work\" discloses nothing they could not already infer.",
         "tags": [
           "Organizations"
         ],
@@ -137136,7 +137136,7 @@
         ],
         "responses": {
           "303": {
-            "description": "Redirect. The `Location` says whether it worked — `/org/{slug}` on success, `/invite/org/{token}?error=<CODE>` on failure. No body."
+            "description": "Redirect. The `Location` says whether it worked — `/invite/accepted?org={slug}` on success, `/invite/org/{token}?error=<CODE>` on failure. No body."
           },
           "307": {
             "description": "No session: redirect to `/login` with a `callbackUrl` back here."
@@ -137393,7 +137393,7 @@
       "get": {
         "operationId": "listOrgTenants",
         "summary": "Farms under the organization",
-        "description": "Any member may read this, whatever their role — and note that reading the LIST is not access to the farms on it. Oldest first, unpaginated.\n\nSoft-deleted farms are excluded, which is why this can be shorter than `counts.tenants` on `GET /api/org/{orgSlug}`.",
+        "description": "Any member may read this, whatever their role — and note that reading the LIST is not access to the farms on it. Oldest first, unpaginated.\n\nSoft-deleted farms are excluded. `counts.tenants` on `GET /api/org/{orgSlug}` is the length of this list. A farm whose own access rules currently hold the caller out is left out too, so the list is per person.",
         "tags": [
           "Organizations"
         ],
@@ -144258,7 +144258,7 @@
       "post": {
         "operationId": "acceptTenantInvitePost",
         "summary": "Redeem a farm invite and redirect into it",
-        "description": "The form-submit target for the invite page, and the only redeemer (#3347).\n\nEvery outcome is a redirect, including failure, because a browser is what lands here and a JSON refusal would be rendered as JSON. Read the `Location`, never the status: success goes to the farm, a suspended account and any other failure go back to the invite page with an `error` parameter, and no session goes to `/login` with a `callbackUrl`.\n\nThat parameter is a CLOSED SET of codes since #3348 — `INVITE_NOT_FOUND`, `INVITE_REVOKED`, `INVITE_EXPIRED`, `INVITE_ALREADY_ACCEPTED`, `INVITE_EMAIL_MISMATCH`, `ACCOUNT_SUSPENDED`, and `INVITE_REDEMPTION_FAILED` for anything else. It carried `err.message` on the generic branch, English developer prose the page printed verbatim, while the suspended branch beside it had always sent a code.",
+        "description": "The form-submit target for the invite page, and the only redeemer (#3347).\n\nEvery outcome is a redirect, including failure, because a browser is what lands here and a JSON refusal would be rendered as JSON. Read the `Location`, never the status: success goes to `/invite/accepted?farm={slug}`, which refreshes the session cookie and then opens the farm, a suspended account and any other failure go back to the invite page with an `error` parameter, and no session goes to `/login` with a `callbackUrl`.\n\nThat parameter is a CLOSED SET of codes since #3348 — `INVITE_NOT_FOUND`, `INVITE_REVOKED`, `INVITE_EXPIRED`, `INVITE_ALREADY_ACCEPTED`, `INVITE_EMAIL_MISMATCH`, `ACCOUNT_SUSPENDED`, and `INVITE_REDEMPTION_FAILED` for anything else. It carried `err.message` on the generic branch, English developer prose the page printed verbatim, while the suspended branch beside it had always sent a code.",
         "tags": [
           "Public receivers"
         ],
@@ -144277,7 +144277,7 @@
         ],
         "responses": {
           "303": {
-            "description": "Redirect. The `Location` says whether it worked — the farm on success, `/invite/{token}?error=<CODE>` on failure. No body."
+            "description": "Redirect. The `Location` says whether it worked — `/invite/accepted?farm={slug}` on success, `/invite/{token}?error=<CODE>` on failure. No body."
           },
           "307": {
             "description": "No session: redirect to `/login` with a `callbackUrl` back here."

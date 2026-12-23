@@ -14,6 +14,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 
+import { gateVerdictOf, withoutHeldFarms } from '@/lib/auth/entra-gate';
 import prisma from '@/lib/prisma';
 import { getOrgCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
@@ -74,10 +75,11 @@ export const GET = withApiErrorHandling(
                 name: true,
                 industry: true,
                 createdAt: true,
+                memberships: gateVerdictOf(ctx.userId),
             },
             orderBy: { createdAt: 'asc' },
         });
 
-        return NextResponse.json({ tenants });
+        return NextResponse.json({ tenants: await withoutHeldFarms(tenants) });
     },
 );

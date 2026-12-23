@@ -20,6 +20,7 @@
  */
 import type { ComplianceSnapshot } from '@prisma/client';
 
+import { gateVerdictOf, withoutHeldFarms } from '@/lib/auth/entra-gate';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -54,22 +55,30 @@ export interface SnapshotTrendRow {
 
 export class PortfolioRepository {
     /**
-     * Resolve the tenants linked to an organization. Returns slug +
-     * name alongside the id so callers don't need a second round-trip
-     * to render rows.
+     * Resolve the tenants linked to an organization that this person may
+     * read. Returns slug + name alongside the id so callers don't need a
+     * second round-trip to render rows.
+     *
+     * `userId` is required because the list is per person: a farm whose
+     * Entra gate holds them out is left out, as its own pages refuse them.
      *
      * Returns rows ordered by name (case-insensitive) for stable UI.
      */
-    static async getOrgTenantIds(orgId: string): Promise<OrgTenantMeta[]> {
+    static async getOrgTenantIds(orgId: string, userId: string): Promise<OrgTenantMeta[]> {
         return runWithoutRls({ reason: 'org-portfolio-read' }, async (db) => {
             const tenants = await db.tenant.findMany({
                 // Hide soft-deleted (org-removed) tenants from the
                 // portfolio + the org tenants table.
                 where: { organizationId: orgId, deletedAt: null },
-                select: { id: true, slug: true, name: true },
+                select: {
+                    id: true,
+                    slug: true,
+                    name: true,
+                    memberships: gateVerdictOf(userId),
+                },
                 orderBy: { name: 'asc' },
             });
-            return tenants;
+            return withoutHeldFarms(tenants, db);
         });
     }
 

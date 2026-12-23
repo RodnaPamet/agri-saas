@@ -6,8 +6,10 @@
  * makes the gate cover every farm the person belongs to and every way they
  * sign in, phone included, without costing them their other farms.
  *
- * Two readers: `resolveTenantContext` (every farm request) and
- * `applyMembershipClaims` (what a token may name, so the Edge refuses the page).
+ * Readers: `resolveTenantContext` (every farm request), `applyMembershipClaims`
+ * (what a token may name, so the Edge refuses the page), `verifyApiKey` (a key's
+ * creator), and, through `withoutHeldFarms`, every organization read that lists
+ * or aggregates farms.
  *
  * The verdict counts only while the farm still has the gate on with at least
  * one mapping, so switching the gate off lets everybody back in at once. OWNER
@@ -49,4 +51,32 @@ export async function farmsHeldByEntraGate(
     return new Set(
         gated.filter((p) => parseEntraConfig(p.configJson)?.enforceGroupGate).map((p) => p.tenantId),
     );
+}
+
+/** The `select` that lets `withoutHeldFarms` answer for one person. */
+export const gateVerdictOf = (userId: string) => ({
+    where: { userId },
+    select: { role: true, entraGateDeniedAt: true },
+});
+
+/**
+ * An organization's farms, minus those whose gate holds this person out.
+ *
+ * Organization reads go through the org role rather than a farm request, so
+ * nothing else asks the gate there. A farm the person has no membership of has
+ * no verdict and stays: the org role is what grants it.
+ */
+export async function withoutHeldFarms<
+    T extends { id: string; memberships: Omit<GateVerdictRow, 'tenantId'>[] },
+>(
+    farms: readonly T[],
+    db?: Pick<Prisma.TransactionClient, 'tenantIdentityProvider'>,
+): Promise<Omit<T, 'memberships'>[]> {
+    const held = await farmsHeldByEntraGate(
+        farms.flatMap((f) => f.memberships.map((m) => ({ ...m, tenantId: f.id }))),
+        db,
+    );
+    return farms
+        .filter((f) => !held.has(f.id))
+        .map(({ memberships: _memberships, ...farm }) => farm);
 }

@@ -3,7 +3,8 @@
  *
  * GET /api/org/[orgSlug]
  *
- * Returns metadata + tenant count + member count for the org. Caller
+ * Returns metadata + tenant count + member count for the org. The tenant count
+ * is the length of the list `GET /tenants` gives the same person. Caller
  * must be a member (any role) — `getOrgCtx` enforces.
  *
  * The user's role + permission flags are returned alongside so the
@@ -11,6 +12,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 
+import { gateVerdictOf, withoutHeldFarms } from '@/lib/auth/entra-gate';
 import prisma from '@/lib/prisma';
 import { getOrgCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
@@ -25,9 +27,10 @@ export const GET = withApiErrorHandling(
 
         // Counts are fast against the indexed columns
         // (Tenant.organizationId, OrgMembership.organizationId).
-        const [tenantCount, memberCount] = await Promise.all([
-            prisma.tenant.count({
-                where: { organizationId: ctx.organizationId },
+        const [farms, memberCount] = await Promise.all([
+            prisma.tenant.findMany({
+                where: { organizationId: ctx.organizationId, deletedAt: null },
+                select: { id: true, memberships: gateVerdictOf(ctx.userId) },
             }),
             prisma.orgMembership.count({
                 where: { organizationId: ctx.organizationId },
@@ -42,7 +45,7 @@ export const GET = withApiErrorHandling(
         return NextResponse.json({
             organization: org,
             counts: {
-                tenants: tenantCount,
+                tenants: (await withoutHeldFarms(farms)).length,
                 members: memberCount,
             },
             role: ctx.orgRole,
