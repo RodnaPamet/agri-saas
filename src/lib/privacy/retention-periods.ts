@@ -12,7 +12,8 @@
 /**
  * A sign-in session row (IP address, user agent, last activity) is deleted
  * this many days after the session ENDED — revoked, or expired. A live
- * session is never deleted, whatever its age.
+ * session is never deleted, whatever its age, and neither is an unrevoked one
+ * while a phone still receives notifications through it.
  *
  * It must stay LONGER than the longest token or session window (30 days: the
  * native refresh token and the tenant's session cap). The per-request session

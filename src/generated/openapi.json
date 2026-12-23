@@ -59173,7 +59173,7 @@
       "delete": {
         "operationId": "forgetAllRememberedPoints",
         "summary": "Forget everything the assistant remembers («Изтрий всичко»)",
-        "description": "Forgets every live point for the caller. Returns the COUNT rather than a bare success, so a client can say how many were forgotten — “nothing to forget” and “forgot everything” are different things to a person.\n\n**Forgetting DELETES the rows**, every version of every point the caller has, superseded ones included; the count is of the points the caller could see. The conversation a point came from is not read again, but a LATER conversation in which the person says the same thing can teach it again.\n\nIdempotent — forgetting an empty profile succeeds with `forgotten: 0`.",
+        "description": "Forgets every live point for the caller. Returns the COUNT rather than a bare success, so a client can say how many were forgotten — “nothing to forget” and “forgot everything” are different things to a person.\n\n**Forgetting DELETES the rows**, every version of every point the caller has, superseded ones included; the count is of the points the caller could see. Every conversation of the caller’s not yet read for memory is marked as read in the same step, so only a conversation AFTER this call can teach a point again.\n\nIdempotent — forgetting an empty profile succeeds with `forgotten: 0`.",
         "tags": [
           "Account"
         ],
@@ -59300,7 +59300,7 @@
       "delete": {
         "operationId": "forgetRememberedPoint",
         "summary": "Forget one remembered point",
-        "description": "Forgets a single point by DELETING its row — see `forgetAllRememberedPoints` for what that does and does not prevent.\n\n**A point that is not the caller’s answers NOT FOUND, never FORBIDDEN.** A 403 would confirm the id exists, and these ids are about people.\n\nRefusal code: `MEMORY_POINT_NOT_FOUND` — unknown id, already forgotten, or somebody else’s. The three are deliberately indistinguishable.",
+        "description": "Forgets a single point by DELETING its row. Unlike `forgetAllRememberedPoints`, it does not mark waiting conversations as read, so a conversation not yet read for memory — a later one, or an earlier one still waiting — in which the person said the same thing can teach the point again.\n\n**A point that is not the caller’s answers NOT FOUND, never FORBIDDEN.** A 403 would confirm the id exists, and these ids are about people.\n\nRefusal code: `MEMORY_POINT_NOT_FOUND` — unknown id, already forgotten, or somebody else’s. The three are deliberately indistinguishable.",
         "tags": [
           "Account"
         ],

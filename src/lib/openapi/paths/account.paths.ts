@@ -1533,9 +1533,9 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'success, so a client can say how many were forgotten \u2014 \u201cnothing to forget\u201d '
             + 'and \u201cforgot everything\u201d are different things to a person.\n\n'
             + '**Forgetting DELETES the rows**, every version of every point the caller has, '
-            + 'superseded ones included; the count is of the points the caller could see. The '
-            + 'conversation a point came from is not read again, but a LATER conversation in '
-            + 'which the person says the same thing can teach it again.\n\n'
+            + 'superseded ones included; the count is of the points the caller could see. Every '
+            + 'conversation of the caller\u2019s not yet read for memory is marked as read in the '
+            + 'same step, so only a conversation AFTER this call can teach a point again.\n\n'
             + 'Idempotent \u2014 forgetting an empty profile succeeds with `forgotten: 0`.',
         tags: ['Account'],
         success: {
@@ -1551,8 +1551,10 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         operationId: 'forgetRememberedPoint',
         summary: 'Forget one remembered point',
         description:
-            'Forgets a single point by DELETING its row \u2014 see '
-            + '`forgetAllRememberedPoints` for what that does and does not prevent.\n\n'
+            'Forgets a single point by DELETING its row. Unlike `forgetAllRememberedPoints`, '
+            + 'it does not mark waiting conversations as read, so a conversation not yet read for '
+            + 'memory \u2014 a later one, or an earlier one still waiting \u2014 in which the person '
+            + 'said the same thing can teach the point again.\n\n'
             + '**A point that is not the caller\u2019s answers NOT FOUND, never FORBIDDEN.** A 403 '
             + 'would confirm the id exists, and these ids are about people.\n\n'
             + 'Refusal code: `MEMORY_POINT_NOT_FOUND` \u2014 unknown id, already forgotten, or '

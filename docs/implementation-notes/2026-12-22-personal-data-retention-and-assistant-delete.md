@@ -94,6 +94,16 @@ before acting on it.
 - **Months are calendar months, clamped.** `monthsBefore` takes 29 February
   minus twelve months to 28 February, not 1 March.
 - **The cost of a real «Изтрий»** is stated in `assistant-memory.ts`: the
-  extractor no longer sees a forgotten point, so a LATER conversation in which
-  the person says the same thing can teach it again. The conversation the
-  point came from is already stamped and is not re-read.
+  extractor no longer sees a forgotten point, so a conversation not yet read
+  (a LATER one, or an EARLIER one still waiting) in which the person said the
+  same thing can teach it again. «Изтрий всичко» closes the earlier half: in
+  the same transaction it stamps every conversation of the person's not yet
+  read, so only conversations after the press are read. One point does not,
+  because stamping would throw away everything else those conversations hold.
+- **Follow-up after screening.** A supersede deletes only an unedited row
+  (rule 6 at the write), and when nothing matches, the replacement is not
+  written: an edit or a delete made while the model was answering holds. The
+  sweep counts each chunk as it commits, so a later failure keeps the count;
+  and an unrevoked expired session an iPhone still receives through is not
+  deleted, because APNs delivery reads a missing row as signed out and would
+  drop the phone's registration.

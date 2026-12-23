@@ -139,6 +139,7 @@ endpoint** the operator stands up themselves.
 
 `AssistantConversation` and its `AssistantTurn` rows hold the questions and
 answers, encrypted under the farm's key, readable only by the person who asked.
-They stay until that person deletes the conversation (the turns are removed at
-once; an empty marker row remains) or their account is erased, and they are
-part of the personal-data export.
+They stay until that person deletes the conversation (since 2026-12-22 the
+conversation and its turns are deleted at once; marker rows left by the older
+delete are removed by `personal-data-retention`) or their account is erased,
+and they are part of the personal-data export.

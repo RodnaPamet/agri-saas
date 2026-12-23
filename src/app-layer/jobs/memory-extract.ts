@@ -312,16 +312,24 @@ export async function runMemoryExtract(
             const outcome = await extractMemoryPoints(ctx, turns, existing);
 
             const now = new Date();
-            await prisma.$transaction(async (tx) => {
+            const written = await prisma.$transaction(async (tx) => {
+                let n = 0;
                 for (const point of outcome.points) {
                     if (point.supersedesId) {
                         // The older version is DELETED, not kept beside the new
                         // one (2026-12-22): it holds the person's sentence, and
                         // «Изтрий» on the new point would otherwise leave it.
                         // `userId` in the WHERE keeps the delete to this person.
-                        await tx.assistantMemoryFact.deleteMany({
-                            where: { id: point.supersedesId, userId: conv.userId },
+                        //
+                        // Rule 6, at the write: the person may have edited the
+                        // point, or deleted it, while the model was answering.
+                        // Then nothing matches, and the replacement is NOT
+                        // written: an edit is never overwritten, and with the
+                        // delete now real there is no older row to fall back on.
+                        const replaced = await tx.assistantMemoryFact.deleteMany({
+                            where: { id: point.supersedesId, userId: conv.userId, editedByPerson: false },
                         });
+                        if (replaced.count === 0) continue;
                     }
                     await tx.assistantMemoryFact.create({
                         data: {
@@ -332,6 +340,7 @@ export async function runMemoryExtract(
                             editedByPerson: false,
                         },
                     });
+                    n += 1;
                 }
                 // LAST, and in the same transaction. See the module note.
                 // Conditional on the conversation still being there: the
@@ -343,9 +352,10 @@ export async function runMemoryExtract(
                     data: { extractedAt: now },
                 });
                 if (stamped.count === 0) throw new ConversationGoneError();
+                return n;
             });
 
-            pointsWritten += outcome.points.length;
+            pointsWritten += written;
             actioned += 1;
 
             if (outcome.discarded.length) {

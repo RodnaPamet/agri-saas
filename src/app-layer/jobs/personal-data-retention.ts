@@ -8,6 +8,15 @@
  *     activity) `SESSION_RETENTION_DAYS` after the session ENDED: revoked, or
  *     expired. A session still live is never touched, whatever its age;
  *     `revokedAt IS NULL AND expiresAt > now` cannot match the predicate.
+ *     Nor is an UNREVOKED expired session that an iPhone's push registration
+ *     still names: APNs delivery (`withoutEndedSessions`) reads a missing row
+ *     as signed out and removes the registration, while a phone merely past
+ *     its idle date must still receive. A revoked one goes regardless; the
+ *     same check already drops its registration. Deleting a row this late
+ *     cannot make a token valid again, though the session check reads a
+ *     missing row as not revoked: the period outlasts the longest token
+ *     window (`retention-periods.ts`), and the native refresh tokens go with
+ *     the row.
  *     Every reader of sessions (the concurrency cap, «Моите устройства», the
  *     admin session lists) reads live sessions only, so none of them sees a
  *     row this removes. The native refresh tokens and auth codes of a deleted
@@ -142,7 +151,12 @@ function predicates(c: RetentionCutoffs) {
     return {
         sessions: Prisma.sql`(
             ("revokedAt" IS NOT NULL AND "revokedAt" < ${c.sessions})
-            OR ("revokedAt" IS NULL AND "expiresAt" < ${c.sessions})
+            OR ("revokedAt" IS NULL AND "expiresAt" < ${c.sessions}
+                AND NOT EXISTS (
+                    SELECT 1 FROM "PushSubscription" p
+                    WHERE p."platform" = 'IOS'
+                      AND p."userSessionId" = "UserSession"."sessionId"
+                      AND p."userId" = "UserSession"."userId"))
         )`,
         emailCopies: Prisma.sql`(
             ("status" = 'SENT' AND COALESCE("sentAt", "sendAfter", "createdAt") < ${c.emailCopies})
@@ -222,11 +236,16 @@ async function countKind(db: typeof defaultPrisma, kind: Kind, where: Prisma.Sql
     return Number(rows[0]?.n ?? 0);
 }
 
+/**
+ * Each chunk commits on its own, so its count is reported through `onChunk`
+ * as it lands: a later chunk that throws must not lose the rows already
+ * changed.
+ */
 async function applyKind(
     db: typeof defaultPrisma, kind: Kind, where: Prisma.Sql, chunk: number, maxChunks: number,
-): Promise<{ n: number; capped: boolean }> {
+    onChunk: (changed: number) => void,
+): Promise<{ capped: boolean }> {
     const table = Prisma.raw(`"${TABLE[kind]}"`);
-    let n = 0;
     for (let i = 0; i < maxChunks; i++) {
         const changed = kind === 'aiUsage'
             ? await db.$executeRaw(Prisma.sql`
@@ -235,10 +254,10 @@ async function applyKind(
             : await db.$executeRaw(Prisma.sql`
                 DELETE FROM ${table}
                 WHERE id IN (SELECT id FROM ${table} WHERE ${where} LIMIT ${chunk})`);
-        n += changed;
-        if (changed < chunk) return { n, capped: false };
+        onChunk(changed);
+        if (changed < chunk) return { capped: false };
     }
-    return { n, capped: true };
+    return { capped: true };
 }
 
 export async function runPersonalDataRetention(
@@ -273,10 +292,14 @@ export async function runPersonalDataRetention(
                 continue;
             }
             const size = kind === 'sessions' ? Math.min(chunk, opts.sessionChunk ?? SESSION_CHUNK) : chunk;
-            const { n, capped } = await applyKind(db, kind, where[kind], size, maxChunks);
+            // Before the first write: if a later chunk throws, the run still
+            // reports this kind as enforced, with the rows already changed.
             result.enforced.push(kind);
             result.dryRun = false;
-            result[kind] = n;
+            result[kind] = 0;
+            const { capped } = await applyKind(db, kind, where[kind], size, maxChunks, (changed) => {
+                result[kind] += changed;
+            });
             if (capped) result.reachedCap.push(kind);
         } catch (err) {
             result.failed.push(kind);
