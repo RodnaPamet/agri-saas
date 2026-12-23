@@ -302,14 +302,11 @@ function conversation(over: Record<string, unknown> = {}) {
     };
 }
 
-function mountConversation(over: Record<string, unknown> = {}) {
+function mountConversation(over: Record<string, unknown> = {}, blockedUserIds: string[] = []) {
     const mutate = jest.fn();
-    plainSwr.mockReturnValue({
-        data: conversation(over),
-        error: undefined,
-        isLoading: false,
-        mutate,
-    });
+    plainSwr.mockImplementation((key: string | null) => key === '/api/social/blocks'
+        ? loaded({ blocks: blockedUserIds.map((id) => ({ blockedUserId: id, createdAt: '2026-11-07T09:00:00.000Z', name: null })) })
+        : { data: conversation(over), error: undefined, isLoading: false, mutate });
     // `TooltipProvider` is part of this screen's REAL environment, not
     // scaffolding: `src/app/providers.tsx` mounts one around the whole app, and
     // since #2833 every bubble from the other party carries an `<IconAction>`
@@ -345,6 +342,15 @@ describe('DmConversationClient', () => {
     it('renders the messages through the P8.3 timeline', () => {
         mountConversation();
         expect(screen.getByText('Имате ли още пшеница?')).toBeInTheDocument();
+    });
+
+    it('offers «Отблокирай» for a person I have blocked, and «Блокирай» otherwise (#3849)', () => {
+        const { view } = mountConversation({}, [THEM]);
+        expect(screen.getByRole('button', { name: 'unblockTrigger' })).toBeInTheDocument();
+        view.unmount();
+        mountConversation({}, ['somebody-else']);
+        expect(screen.getByRole('button', { name: 'trigger' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'unblockTrigger' })).toBeNull();
     });
 
     it('offers accept/decline and NO composer on a request somebody else opened', () => {

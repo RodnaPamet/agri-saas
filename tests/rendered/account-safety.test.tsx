@@ -1,9 +1,9 @@
 /**
  * @jest-environment jsdom
  *
- * `/account/safety`: «Моите сигнали» (#3848).
+ * `/account/safety`: «Моите сигнали» (#3848) and «Блокирани» (#3849).
  */
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { SWRConfig } from 'swr';
 import type * as React from 'react';
@@ -13,8 +13,19 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { readCatalogue } from '../helpers/catalogue';
 
 const apiGet = jest.fn();
-jest.mock('@/lib/api-client', () => ({ apiGet: (...a: unknown[]) => apiGet(...a) }));
+const apiDelete = jest.fn();
+jest.mock('@/lib/api-client', () => ({
+    apiGet: (...a: unknown[]) => apiGet(...a),
+    apiPost: jest.fn(),
+    apiDelete: (...a: unknown[]) => apiDelete(...a),
+}));
+jest.mock('next/navigation', () => ({
+    useRouter: () => ({ push: jest.fn(), refresh: jest.fn(), back: jest.fn(), replace: jest.fn() }),
+    usePathname: () => '/account/safety',
+    useSearchParams: () => new URLSearchParams(),
+}));
 
+import { BlockedPeople } from '@/app/account/safety/BlockedPeople';
 import { MyReports } from '@/app/account/safety/MyReports';
 
 function mount(ui: React.ReactNode) {
@@ -27,7 +38,7 @@ function mount(ui: React.ReactNode) {
     );
 }
 
-beforeEach(() => { apiGet.mockReset(); });
+beforeEach(() => { apiGet.mockReset(); apiDelete.mockReset(); });
 
 describe('«Моите сигнали»', () => {
     const base = {
@@ -62,5 +73,44 @@ describe('«Моите сигнали»', () => {
         apiGet.mockResolvedValue({ reports: [] });
         mount(<MyReports />);
         expect(await screen.findByText('You have not reported anything.')).toBeInTheDocument();
+    });
+});
+
+describe('«Блокирани»', () => {
+    it('lists each person, unblocks the one chosen, and reads the list again', async () => {
+        apiGet
+            .mockResolvedValueOnce({ blocks: [
+                { blockedUserId: 'u-1', createdAt: '2026-12-20T10:00:00.000Z', name: 'Иван Петров' },
+                { blockedUserId: 'u-2', createdAt: '2026-12-21T10:00:00.000Z', name: null },
+            ] })
+            .mockResolvedValue({ blocks: [
+                { blockedUserId: 'u-2', createdAt: '2026-12-21T10:00:00.000Z', name: null },
+            ] });
+        apiDelete.mockResolvedValue(undefined);
+        mount(<BlockedPeople />);
+
+        const row = (await screen.findByText('Иван Петров')).closest('li')!;
+        // No published name is said plainly, never shown as an id.
+        expect(screen.getByText('Someone with no public name')).toBeInTheDocument();
+        expect(screen.queryByText(/u-2/)).toBeNull();
+
+        fireEvent.click(within(row).getByRole('button', { name: 'Unblock' }));
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText('Unblock this person?')).toBeInTheDocument();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Unblock' }));
+
+        await waitFor(() => expect(apiDelete).toHaveBeenCalledTimes(1));
+        const [url, init] = apiDelete.mock.calls[0] as [string, RequestInit];
+        expect(url).toBe('/api/social/blocks');
+        expect(JSON.parse(String(init.body))).toEqual({ blockedUserId: 'u-1' });
+        await waitFor(() => expect(screen.queryByText('Иван Петров')).toBeNull());
+        expect(screen.getByText('Someone with no public name')).toBeInTheDocument();
+    });
+
+    it('a failed load is not shown as «nobody blocked»', async () => {
+        apiGet.mockRejectedValue(new Error('x'));
+        mount(<BlockedPeople />);
+        expect(await screen.findByText('The list could not be loaded.')).toBeInTheDocument();
+        expect(screen.queryByText('You have not blocked anyone.')).toBeNull();
     });
 });

@@ -6170,6 +6170,15 @@
                     "ACTIONED": "We acted",
                     "REJECTED": "We took no action"
                 }
+            },
+            "blocked": {
+                "title": "Blocked people",
+                "intro": "The people you have blocked. We do not tell them.",
+                "empty": "You have not blocked anyone.",
+                "loadFailed": "The list could not be loaded.",
+                "noName": "Someone with no public name",
+                "since": "Blocked {date}",
+                "unblock": "Unblock"
             }
         },
         "changePassword": {
@@ -7587,6 +7596,9 @@
             "channelEffect": "Their posts in channels will no longer appear for you.",
             "distinctFromExchange": "This is separate from refusing a buyer on one of your listings.",
             "confirm": "Block",
+            "unblockTitle": "Unblock this person?",
+            "unblockBody": "They will see your conversation again and can write to you, and their posts in channels will appear for you again. We do not tell them they were blocked.",
+            "unblockConfirm": "Unblock",
             "cancel": "Cancel",
             "blocked": "Blocked",
             "unblocked": "Unblocked",

@@ -194,9 +194,12 @@ describe.each(VIEWPORTS)('«Блокирай потребителя» (%s)', (vi
         render(<BlockPersonButton blockedUserId="u-other" enabled blocked />);
         await user.click(screen.getByText('trustSafety.blockPerson.unblockTrigger'));
         await waitFor(() =>
-            expect(screen.getByText('trustSafety.blockPerson.title')).toBeInTheDocument(),
+            expect(screen.getByText('trustSafety.blockPerson.unblockTitle')).toBeInTheDocument(),
         );
-        await user.click(screen.getByText('trustSafety.blockPerson.confirm'));
+        // #3849 — lifting a block must not ask «Да блокираме ли».
+        expect(screen.queryByText('trustSafety.blockPerson.title')).toBeNull();
+        expect(screen.queryByText('trustSafety.blockPerson.confirm')).toBeNull();
+        await user.click(screen.getByText('trustSafety.blockPerson.unblockConfirm'));
 
         await waitFor(() => expect(apiDelete).toHaveBeenCalledTimes(1));
         const [url, init] = apiDelete.mock.calls[0] as [string, RequestInit];
