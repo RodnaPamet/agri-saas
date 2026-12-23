@@ -42,12 +42,12 @@ describe('the area scope reaches the operator email', () => {
             { ...BASE, quote: { ...QUOTE, areaScope: 'crop-at-location', coveredParcelCount: 12 } },
             'en',
         );
-        // "1240 dca — all 12 Wheat parcels at Polje Sever". The crop comes from
+        // "1,240 dca — all 12 Wheat parcels at Polje Sever". The crop comes from
         // the catalogue, so assert THAT rather than a hardcoded spelling.
         expect(mail.bodyText).toContain(
             `all 12 ${en.insurance.products.wheat.name} parcels at Polje Sever`,
         );
-        expect(mail.bodyText).toContain('1240 dca');
+        expect(mail.bodyText).toContain('1,240 dca');
     });
 
     it('does the same in Bulgarian, with the Bulgarian unit', async () => {
@@ -55,12 +55,12 @@ describe('the area scope reaches the operator email', () => {
             { ...BASE, quote: { ...QUOTE, areaScope: 'crop-at-location', coveredParcelCount: 12 } },
             'bg',
         );
-        expect(mail.bodyText).toContain('1240 дка');
+        expect(mail.bodyText).toContain('1\u00A0240 дка');
         // The crop name is translated too, not the raw product key.
         expect(mail.bodyText).toContain(bg.insurance.products.wheat.name);
         expect(mail.bodyText).toContain('Polje Sever');
         // The English unit must not survive into a Bulgarian mail.
-        expect(mail.bodyText).not.toContain('1240 dca');
+        expect(mail.bodyText).not.toContain('dca');
     });
 
     it('uses the singular for one covered parcel', async () => {
@@ -93,7 +93,7 @@ describe('the area scope reaches the operator email', () => {
             'en',
         );
         expect(mail.bodyText).toContain(
-            en.notificationEmail.insuranceLead.areaScopeCustom.replace('{area}', '1240 dca'),
+            en.notificationEmail.insuranceLead.areaScopeCustom.replace('{area}', '1,240 dca'),
         );
     });
 
@@ -102,7 +102,7 @@ describe('the area scope reaches the operator email', () => {
             { ...BASE, quote: { ...QUOTE, areaScope: 'parcel' } },
             'en',
         );
-        expect(mail.bodyText).toContain('1240 dca');
+        expect(mail.bodyText).toContain('1,240 dca');
         expect(mail.bodyText).not.toContain('all ');
         expect(mail.bodyText).not.toContain('entered by hand');
     });
@@ -111,7 +111,7 @@ describe('the area scope reaches the operator email', () => {
         // Every lead before #1121 was per-parcel; an absent scope must not
         // render as a missing translation or an empty clause.
         const mail = await buildInsuranceLeadEmail({ ...BASE, quote: QUOTE }, 'en');
-        expect(mail.bodyText).toContain('1240 dca');
+        expect(mail.bodyText).toContain('1,240 dca');
         expect(mail.bodyText).not.toContain('undefined');
         expect(mail.bodyText).not.toContain('notificationEmail.');
     });
