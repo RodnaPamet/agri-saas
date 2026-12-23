@@ -4539,7 +4539,8 @@ false the assistant route sends the question alone: every tool marked
 tool must answer), and no profile, window or screen context is READ, not merely
 dropped. `agrent_services` goes static (no module gate read) and a failing
 basic tool reports one fixed sentence, so nothing of the farm's configuration
-reaches the model either. The knowledge answer searches the farm's OWN
+reaches the model either, and its description then claims no farm
+(`basicDef`, #3821). The knowledge answer searches the farm's OWN
 articles only with switch 2 (`retrieve`'s `includeOwn`). The FIELD BRIEFING
 needs both switches — it is made automatically from the farm's records when
 «Табло» opens — and refuses `403 AI_EXTRA_DATA_CONSENT_REQUIRED` (a code of its
