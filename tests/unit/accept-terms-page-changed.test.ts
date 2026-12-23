@@ -39,7 +39,9 @@ jest.mock('@/lib/legal/terms', () => {
         isTermsChange: (row: unknown) => actual.isTermsChange(row, ['2026-10-07-draft']),
     };
 });
-jest.mock('@/app/accept-terms/AcceptTermsForm', () => ({ AcceptTermsForm: () => null }));
+jest.mock('@/app/accept-terms/AcceptTermsForm', () => ({ AcceptTermsForm: () => 'ACCEPT_FORM' }));
+// Stubs that leave a marker, so the test can say which ones the page mounted.
+jest.mock('@/app/invite/accepted/OpenAccepted', () => ({ OpenAccepted: () => 'OPEN_ACCEPTED' }));
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import AcceptTermsPage from '@/app/accept-terms/page';
@@ -63,6 +65,7 @@ describe('/accept-terms', () => {
         expect(html).toContain(en.acceptTerms.changedTitle);
         expect(html).toContain(en.acceptTerms.changedWhy);
         expect(html).not.toContain(en.acceptTerms.why);
+        expect(html).toContain('ACCEPT_FORM');
     });
 
     it('asks the plain way when nothing was accepted', async () => {
@@ -76,5 +79,16 @@ describe('/accept-terms', () => {
         mockFindUnique.mockRejectedValue(new Error('db down'));
         const html = await render();
         expect(html).toContain(en.acceptTerms.title);
+    });
+
+    it('a session no longer held is opened, not asked (#3874), and reads nothing', async () => {
+        mockAuth.mockResolvedValue({ user: { id: 'u1', termsPending: false } });
+        mockFindUnique.mockClear();
+        const html = await render();
+        expect(html).toContain(en.acceptTerms.openTitle);
+        expect(html).toContain('OPEN_ACCEPTED');
+        expect(html).not.toContain('ACCEPT_FORM');
+        expect(html).not.toContain(en.acceptTerms.changedTitle);
+        expect(mockFindUnique).not.toHaveBeenCalled();
     });
 });
