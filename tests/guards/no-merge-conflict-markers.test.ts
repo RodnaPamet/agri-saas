@@ -52,10 +52,12 @@ describe('no merge-conflict markers in tracked files', () => {
             const abs = path.join(ROOT, rel);
             let text: string;
             try {
-                if (!fs.statSync(abs).isFile()) continue; // a symlink to a directory, a submodule
                 text = fs.readFileSync(abs, 'utf8');
             } catch {
-                continue; // tracked but absent in this checkout (sparse)
+                // Absent in this checkout (sparse), or not a regular file: a
+                // submodule or a link to a directory throws EISDIR. One read,
+                // no separate stat, so the check cannot race the read.
+                continue;
             }
             const m = MARKER.exec(text);
             if (m) found.push(`${rel}:${text.slice(0, m.index).split('\n').length}`);
