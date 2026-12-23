@@ -36,8 +36,11 @@ registration:
 3. Verify by name only: `exec -T app printenv | sed -n
    's/^\(PRIVACY_CONTROLLER_NAME\)=.*/\1 PRESENT/p'`, then read `/privacy` in
    a browser.
-4. The Terms (`/terms`) must name the same company — confirm with the lawyer
-   (OD10) which clause carries the provider's identity.
+4. Read `/terms` in a browser: «С кого се договаряте» shows the same name,
+   address and phone. The Terms read the same three variables (#3845), so
+   there is nothing to set for them — only to check. If the section still
+   reads «организацията, която стопанисва тази инсталация», the container
+   did not pick the variables up (step 2).
 5. Replace the placeholders above in this folder in one PR.
 
 ## Why this blocks the launch

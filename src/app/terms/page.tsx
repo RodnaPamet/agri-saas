@@ -26,8 +26,11 @@ import { InlineNotice } from '@/components/ui/inline-notice';
  * implements, and anything numeric comes from the source of truth rather than
  * being restated as prose.
  *
- *   - an ЕИК is checked against the register, then reviewed by a person
- *       → P3.7's `/api/public/eik-check` + P3.9's verification console
+ *   - an ЕИК is checked for validity, then a person compares it with the
+ *     register and reviews the claim
+ *       → P3.7's `/api/public/eik-check` validates the checksum ONLY: no
+ *         registry provider is wired (`bg-company-registry.ts`), so the
+ *         register comparison is the reviewer's own, in P3.9's console
  *   - a submitted ЕИК is not an accepted one
  *       → `identityVerification: 'pending_review'`, returned unconditionally
  *   - a conflicting claim is DISPUTED, and the incumbent keeps the ЕИК
@@ -35,8 +38,12 @@ import { InlineNotice } from '@/components/ui/inline-notice';
  *         and `verifyFarmClaim`'s zero incumbent-touching writes
  *   - uploaded files are scanned
  *       → `ingestUploadedFile` / `scanOrRefuse`
- *   - moderation is a person reading a report, not an automated decision
- *       → there is no automated content-decision code path in this repo
+ *   - moderation is a person reading a report, with ONE automated decision:
+ *     a channel post reported by several verified farms is hidden until a
+ *     person reviews it
+ *       → `channel-auto-hide` (P9.3d, `AUTO_HIDE_THRESHOLD` verified farms).
+ *         It is dormant while too few farms are verified, which does not
+ *         make "no automated decision" true (DSA Art 14)
  *   - a daily backup, restore-tested, so a day is the realistic worst case
  *       → the GCE snapshot schedule + `restore-test.yml`
  *
@@ -49,6 +56,11 @@ import { InlineNotice } from '@/components/ui/inline-notice';
  * their contact address comes from configuration. Unset renders a line saying
  * so rather than a placeholder that reads as a real address — the privacy
  * page's rule, for the same reason.
+ *
+ * The provider's NAME, address and phone come from the SAME variables the
+ * privacy page reads (`PRIVACY_CONTROLLER_*`), so the two pages cannot name
+ * different companies (#3845, launch step 0). Unset, «Who you are agreeing
+ * with» keeps its generic sentence rather than inventing a name.
  */
 export async function generateMetadata(): Promise<Metadata> {
     const t = await getTranslations('terms');
@@ -58,6 +70,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function TermsPage() {
     const t = await getTranslations('terms');
     const contact = env.DSA_CONTACT_EMAIL;
+    const providerName = env.PRIVACY_CONTROLLER_NAME;
+    const providerAddress = env.PRIVACY_CONTROLLER_ADDRESS;
+    const providerPhone = env.PRIVACY_CONTROLLER_PHONE;
 
     // Each section is a heading plus its paragraphs, so adding one is a line
     // here and two keys — not another block of markup to keep in step.
@@ -112,11 +127,26 @@ export default async function TermsPage() {
             {sections.map((section) => (
                 <section key={section.key} className="space-y-default">
                     <Heading level={2}>{t(`${section.key}Title`)}</Heading>
+                    {section.key === 'who' && providerName ? (
+                        <>
+                            <p className="font-[560]">{providerName}</p>
+                            {providerAddress ? (
+                                <p className="text-content-muted">{providerAddress}</p>
+                            ) : null}
+                            {providerPhone ? (
+                                <p className="text-content-muted">{providerPhone}</p>
+                            ) : null}
+                        </>
+                    ) : null}
                     {section.body.map((line) =>
                         // A clause still awaiting legal review (OD10) is
                         // marked where it stands, not only by the page-wide
                         // banner, so a reader of one section cannot miss it.
-                        line === 'ageReview' ? (
+                        line === 'whoBody' && providerName ? (
+                            <p key={line} className="text-content-muted">
+                                {t('whoBodyNamed', { name: providerName })}
+                            </p>
+                        ) : line === 'ageReview' ? (
                             <InlineNotice key={line} variant="warning">
                                 {t(line)}
                             </InlineNotice>
