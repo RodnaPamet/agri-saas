@@ -837,6 +837,20 @@ describe('CancelErasure on /suspended', () => {
         expect(calls('POST', '/api/t/other/security/mfa/challenge/verify')).toHaveLength(1);
     });
 
+    it('a farm with no code set up after all names the contact rather than "wrong code"', async () => {
+        const user = userEvent.setup();
+        serve([], {
+            [VERIFY('strict')]: () => respond(400, { error: { code: 'MFA_NOT_CONFIGURED', message: 'MFA not configured.' } }),
+        });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[STRICT]} contactEmail="privacy@example.test" />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        await user.type(screen.getByLabelText('suspended.erasure.codeLabel'), '123456');
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.codeSubmit' }));
+        expect(await screen.findByText(/suspended\.erasure\.codeNotSetUp:Строго/)).toBeInTheDocument();
+        expect(screen.queryByText('suspended.erasure.codeWrong')).not.toBeInTheDocument();
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(0);
+    });
+
     it('too many attempts says how long to wait, not to try again', async () => {
         const user = userEvent.setup();
         serve([], { [VERIFY('strict')]: () => respond(429, { success: false, retryAfterMs: 42_500 }) });

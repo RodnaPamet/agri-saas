@@ -173,7 +173,15 @@ export function CancelErasure({
                 body: JSON.stringify({ code }),
             });
             if (res.status === 401) return setState('signedOut');
-            const body = (await res.json().catch(() => null)) as { success?: unknown; retryAfterMs?: unknown } | null;
+            const body = (await res.json().catch(() => null)) as
+                | { success?: unknown; retryAfterMs?: unknown; error?: { code?: unknown } }
+                | null;
+            // No code set up for this farm after all (the page's list was
+            // stale): say so, with the contact, rather than "wrong code".
+            if (res.status === 400 && body?.error?.code === 'MFA_NOT_CONFIGURED') {
+                setOwing(owing.map((f) => (f === current ? { ...f, canPresent: false } : f)));
+                return setState('idle');
+            }
             if (res.status === 429) {
                 const ms = typeof body?.retryAfterMs === 'number' && body.retryAfterMs > 0 ? body.retryAfterMs : 60_000;
                 setCodeError({ wait: Math.ceil(ms / 1000) });

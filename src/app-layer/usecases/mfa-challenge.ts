@@ -11,7 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { decryptTotpSecret, verifyTotpCode } from '@/lib/security/totp-crypto';
 import { logEvent } from '../events/audit';
 import type { RequestContext } from '../types';
-import { badRequest, internal } from '@/lib/errors/types';
+import { codedBadRequest, internal } from '@/lib/errors/types';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { getPermissionsForRole } from '@/lib/permissions';
@@ -52,7 +52,9 @@ export async function verifyMfaChallenge(
     });
 
     if (!enrollment || !enrollment.isVerified) {
-        throw badRequest('MFA not configured. Please set up MFA first.');
+        // Coded, so a client tells "no code set up" from a wrong code without
+        // reading English (#3792 follow-up). Status and message unchanged.
+        throw codedBadRequest('MFA_NOT_CONFIGURED', 'MFA not configured. Please set up MFA first.');
     }
 
     // Decrypt and verify
