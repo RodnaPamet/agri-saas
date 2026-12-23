@@ -85,7 +85,6 @@ const verify = (code: string) =>
         }),
         { params: Promise.resolve({ tenantSlug: FARM }) },
     );
-const codeOf = async (res: Response) => ((await res.json()) as { error?: { code?: string } }).error?.code;
 
 describeFn('suspended, in a farm that requires a code: present it from /suspended, then cancel', () => {
     beforeAll(async () => {
