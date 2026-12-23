@@ -47,9 +47,13 @@ async function firstTimeUser() {
     return { userId, email, sessionRow };
 }
 
-async function completeReq(u: Awaited<ReturnType<typeof firstTimeUser>>, handoff: unknown) {
+async function completeReq(
+    u: Awaited<ReturnType<typeof firstTimeUser>>,
+    handoff: unknown,
+    claims: Record<string, unknown> = {},
+) {
     const jwe = await encode({
-        token: { userId: u.userId, sub: u.userId, email: u.email, userSessionId: u.sessionRow.sessionId },
+        token: { userId: u.userId, sub: u.userId, email: u.email, userSessionId: u.sessionRow.sessionId, ...claims },
         secret: SECRET,
     });
     return new NextRequest('http://localhost/api/auth/native/complete', {
@@ -180,6 +184,20 @@ describeFn('native OAuth handoff', () => {
         // …and the real client can still finish, because a bad verifier does
         // not burn the code.
         expect((await exchange(exchangeReq({ code, code_verifier: verifier }), ROUTE_CTX)).status).toBe(200);
+    });
+
+    it('a session its own callback marked unusable gets no code', async () => {
+        const u = await firstTimeUser();
+        const res = await complete(
+            await completeReq(
+                u,
+                { redirectUri: REDIRECT, codeChallenge: 'x' },
+                { error: 'MfaDependencyFailure' },
+            ),
+            ROUTE_CTX,
+        );
+        expect(res.status).toBe(401);
+        expect(await db.nativeAuthCode.count({ where: { userId: u.userId } })).toBe(0);
     });
 
     it('a redirect outside the allowlist is refused at /complete', async () => {

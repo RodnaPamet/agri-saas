@@ -16,11 +16,13 @@
  * server component with no Edge constraint and must show EVERY
  * workspace the user belongs to.
  */
-import { auth, signOut } from '@/auth';
+import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import prisma from '@/lib/prisma';
+import { SignOutButton } from '@/components/auth/SignOutButton';
 import { Heading } from '@/components/ui/typography';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 
 export default async function TenantsPage() {
@@ -54,7 +56,10 @@ export default async function TenantsPage() {
         orderBy: { createdAt: 'asc' },
         include: { tenant: { select: { slug: true } } },
     });
-    const memberships = rows.map((m) => ({ slug: m.tenant.slug, role: m.role }));
+    // A farm whose Entra group gate holds this person out would only refuse
+    // them; with no other farm, `/no-tenant` says why.
+    const held = await farmsHeldByEntraGate(rows);
+    const memberships = rows.filter((m) => !held.has(m.tenantId)).map((m) => ({ slug: m.tenant.slug, role: m.role }));
 
     if (memberships.length === 0) {
         redirect('/no-tenant');
@@ -104,19 +109,9 @@ export default async function TenantsPage() {
                     ))}
                 </div>
                 <div className="mt-6 text-center">
-                    <form
-                        action={async () => {
-                            'use server';
-                            await signOut({ redirectTo: '/login' });
-                        }}
-                    >
-                        <button
-                            type="submit"
-                            className="text-sm text-content-muted hover:text-content-default transition-colors"
-                        >
-                            {t('signOut')}
-                        </button>
-                    </form>
+                    <SignOutButton className="text-sm text-content-muted hover:text-content-default transition-colors">
+                        {t('signOut')}
+                    </SignOutButton>
                 </div>
             </div>
         </main>

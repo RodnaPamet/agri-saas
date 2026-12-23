@@ -106,6 +106,9 @@ const ACCESS_REVIEW_RETIREMENT_SCHEMAS: readonly string[] = [
     'AccessReviewPerson',
 ];
 
+/** The PR of the 2026-12-21 security review, first set. */
+const SECURITY_REVIEW_PR = 3766;
+
 /** The PR that moved the land register's shares onto имоти (#3636). */
 const LAND_PROPERTY_PR = 3700;
 
@@ -232,6 +235,25 @@ const PROCESSES_RETIREMENT_WHY =
     + 'rows stay recoverable while the surface is gone.';
 
 export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[] = [
+    {
+        kind: 'property-now-required',
+        schema: 'RecordAiConsentRequest',
+        property: 'extraData',
+        contractVersion: 3,
+        pr: 3789,
+        date: '2026-12-22',
+        why:
+            'Breaking a client that omits `extraData` is the point. Owner ruling 2026-12-22 '
+            + '(the two-switch consent, relayed by the coordinating session): a client showing '
+            + 'the 2026-12-21 words must not be able to record agreement to the 2026-12-22 '
+            + 'ones. The version alone cannot tell them apart, because a web page left open '
+            + 'across the deploy echoes the server\u2019s `currentVersion` from a refusal, '
+            + 'so the old page would post the NEW version over the OLD text. Every client '
+            + 'built for the new text sends a boolean `extraData`; one that does not gets '
+            + '400 `AI_CONSENT_VERSION_MISMATCH`, the refusal that already means \u201creload '
+            + 'and read it again\u201d. A shipped iOS build sends its own 2026-12-21 version '
+            + 'and was already refused.',
+    },
     {
         kind: 'property-now-required',
         schema: 'POST /api/t/{tenantSlug}/security/sessions/revoke-user -> request',
@@ -750,6 +772,32 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
         pr: LAND_PROPERTY_PR,
         date: '2026-12-21',
         why: 'Owner ruling 2026-12-21: shares are of a cadastral имот, not a field; the register held no rows in production and no client read the field shape.',
+    })),
+    ...(['membership', 'user', 'provisioned'] as const).map((property) => ({
+        kind: 'property-removed',
+        schema: 'POST /api/org/{orgSlug}/members -> 201',
+        property,
+        contractVersion: 3,
+        pr: SECURITY_REVIEW_PR,
+        date: '2026-12-21',
+        why: 'The operation issues an invite and adds nobody, so there is no membership, user or fan-out to report; the web screen is its only caller and moved with it.',
+    })),
+    {
+        kind: 'property-now-required',
+        schema: 'POST /api/auth/register/verify -> request',
+        property: 'password',
+        contractVersion: 3,
+        pr: SECURITY_REVIEW_PR,
+        date: '2026-12-21',
+        why: 'The password is chosen by whoever holds the code, so it is sent with the code; the web sign-up is the only caller and moved with it.',
+    },
+    ...(['type-changed', 'property-removed'] as const).map((kind) => ({
+        kind,
+        schema: 'POST /api/integrations/webhooks/{provider} -> 429',
+        contractVersion: 3,
+        pr: SECURITY_REVIEW_PR,
+        date: '2026-12-21',
+        why: 'The receiver answers a sender over its budget in the same plain shape as its other refusals; only outside providers call it, and they read the status.',
     })),
     // ADR 0003 retired (owner, 2026-12-21): the bottom-bar hub trial was not
     // adopted, so its only write — PUT /api/account/nav-trial — is gone. Its

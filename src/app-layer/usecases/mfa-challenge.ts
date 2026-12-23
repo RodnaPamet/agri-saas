@@ -11,7 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { decryptTotpSecret, verifyTotpCode } from '@/lib/security/totp-crypto';
 import { logEvent } from '../events/audit';
 import type { RequestContext } from '../types';
-import { badRequest, internal } from '@/lib/errors/types';
+import { codedBadRequest, internal } from '@/lib/errors/types';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { getPermissionsForRole } from '@/lib/permissions';
@@ -20,11 +20,17 @@ export interface MfaChallengeResult {
     success: boolean;
     message: string;
     remaining?: number;
+    /** On success, the enrolment whose code was accepted. */
+    enrollmentId?: string;
 }
 
 /**
  * Verifies a TOTP code during the MFA login challenge.
- * On success, updates lastChallengeAt so JWT callback can clear mfaPending.
+ *
+ * On success the CALLER records `enrollmentId` on the session that presented
+ * the code (`recordSecondFactor`, or `recordNewSession` where the session
+ * starts here): that record is what satisfies the farm. `lastChallengeAt` is
+ * the person's history and satisfies nothing.
  */
 export async function verifyMfaChallenge(
     userId: string,
@@ -46,7 +52,9 @@ export async function verifyMfaChallenge(
     });
 
     if (!enrollment || !enrollment.isVerified) {
-        throw badRequest('MFA not configured. Please set up MFA first.');
+        // Coded, so a client tells "no code set up" from a wrong code without
+        // reading English (#3792 follow-up). Status and message unchanged.
+        throw codedBadRequest('MFA_NOT_CONFIGURED', 'MFA not configured. Please set up MFA first.');
     }
 
     // Decrypt and verify
@@ -117,6 +125,7 @@ export async function verifyMfaChallenge(
     return {
         success: true,
         message: 'MFA verification successful',
+        enrollmentId: enrollment.id,
     };
 }
 

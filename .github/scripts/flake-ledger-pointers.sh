@@ -156,6 +156,7 @@ for N in "${ISSUES[@]}"; do
     fi
 done
 
+# ’ and not ' below: bash 3.2 reads a ' in a heredoc inside $( ) as a quote.
 POINTER_BODY=$(cat <<EOF
 These \`tests/e2e/known-flakes.json\` entries name an issue that is CLOSED, as of $TODAY.
 
@@ -167,7 +168,7 @@ An entry whose issue is closed reads as TRACKED while nothing tracks it, and it 
 
 Per entry, one of:
 
-- **Prune it** if the cause really was fixed and the entry's own reason says the explanation is spent.
+- **Prune it** if the cause really was fixed and the entry’s own reason says the explanation is spent.
 - **Re-point it** at a live issue if the flake still fires — the fix may have been real and incomplete, which is what #1862 records for one family.
 
 Checked weekly by \`.github/workflows/flake-ledger-pointers.yml\`. This issue closes itself when every pointer is live again.
@@ -265,11 +266,11 @@ These \`tests/e2e/known-flakes.json\` entries have reached the review date they 
 |---|---|---|---|---|
 $DUE
 
-A review date is the ledger's own admission that an entry's explanation has a shelf life. \`tests/guards/known-flake-ledger.test.ts\` asserts the date is a real date and deliberately does NOT assert the flake has stopped — absence is not observable from one run — so arriving at the date is a decision for a person, which is why nothing reported it until #2966.
+A review date is the ledger’s own admission that an entry’s explanation has a shelf life. \`tests/guards/known-flake-ledger.test.ts\` asserts the date is a real date and deliberately does NOT assert the flake has stopped — absence is not observable from one run — so arriving at the date is a decision for a person, which is why nothing reported it until #2966.
 
 Per entry, one of:
 
-- **Prune it** if the flake has not fired since. Read CI's own \`::notice\` annotations rather than inferring from silence — at the rate these entries record, roughly 1 run in 13, a dozen clean runs is about P=0.4 of seeing nothing from a flake that has not stopped. Silence is not evidence here.
+- **Prune it** if the flake has not fired since. Read CI’s own \`::notice\` annotations rather than inferring from silence — at the rate these entries record, roughly 1 run in 13, a dozen clean runs is about P=0.4 of seeing nothing from a flake that has not stopped. Silence is not evidence here.
 - **Push the date out WITH a new measurement.** A date moved and a reason left alone is the entry excusing itself; two of these entries already record a shipped fix they SURVIVED, so "the fix is in" is not a reason on its own.
 - **Re-point it** if the cause now belongs to a different issue.
 

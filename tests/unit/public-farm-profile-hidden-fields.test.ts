@@ -15,6 +15,18 @@
  * helper that got one of the four wrong would still look right in a summary.
  */
 import { projectionPayload } from '@/app-layer/projections/public-farm-profile.allowlist';
+import * as consent from '@/lib/public-profile/consent';
+
+/**
+ * No consent text names photographs yet (owner ruling 2026-12-22), so the
+ * gallery crosses only in a test that says one does. The thumbnail and
+ * ordering rules below are the mechanism that switches on with that text;
+ * pinning them keeps it from rotting while it is off.
+ */
+function namePhotos(): void {
+    jest.spyOn(consent, 'consentCoversPhotos').mockReturnValue(true);
+}
+afterEach(() => jest.restoreAllMocks());
 
 const FULL = {
     handle: 'pobeda',
@@ -35,6 +47,7 @@ const FULL = {
     // gallery could not tell a carried value from a dropped one.
     logoMediaHash: 'c'.repeat(64),
     photoMediaHashes: ['d'.repeat(64), 'e'.repeat(64)],
+    consentTextVersion: 'v3',
 };
 
 /**
@@ -52,6 +65,7 @@ describe('per-field visibility in the public projection', () => {
         // `photoMediaHashes` are in NOT_HIDEABLE, so there is no flag that
         // withholds them; a farm withdraws a photograph by removing its hash.
         // Hiding all four text fields must leave the gallery untouched.
+        namePhotos();
         const out = projectionPayload({
             ...FULL,
             hideTagline: true,
@@ -68,6 +82,7 @@ describe('per-field visibility in the public projection', () => {
     });
 
     describe('thumbnails cross instead of originals — #2062', () => {
+        beforeEach(namePhotos);
         it('maps each original to its thumbnail', () => {
             // What the projection publishes is what the public page fetches,
             // and the page renders a ~213 px cell. Publishing the 1600 px
@@ -101,12 +116,14 @@ describe('per-field visibility in the public projection', () => {
             expect(out.photoMediaHashes).toEqual(['1'.repeat(64), '2'.repeat(64)]);
         });
 
-        it('leaves the LOGO unmapped — it is already display-sized', () => {
-            // Measured: the seeded 400 px logo is 8 KB against 432 KB for a
-            // 1600 px photograph, so a derivative would add an artefact and a
-            // hash to save nothing. A map entry for it must not be honoured.
+        it('publishes the LOGO\'s thumbnail — an upload is up to 1600 px for a 96 px box (#3802)', () => {
             const thumbFor = new Map([['c'.repeat(64), '9'.repeat(64)]]);
             const out = projectionPayload(FULL, { thumbFor });
+            expect(out.logoMediaHash).toBe('9'.repeat(64));
+        });
+
+        it('FALLS BACK to the original logo when no thumbnail exists', () => {
+            const out = projectionPayload(FULL, NO_THUMBS);
             expect(out.logoMediaHash).toBe('c'.repeat(64));
         });
     });
@@ -114,6 +131,7 @@ describe('per-field visibility in the public projection', () => {
     it('copies the gallery rather than aliasing it', () => {
         // `[...brand.photoMediaHashes]`. Returning the caller's array would
         // let a later mutation of the brand row change what was projected.
+        namePhotos();
         const out = projectionPayload(FULL, NO_THUMBS);
         expect(out.photoMediaHashes).not.toBe(FULL.photoMediaHashes);
         expect(out.photoMediaHashes).toEqual(FULL.photoMediaHashes);
@@ -180,5 +198,44 @@ describe('per-field visibility in the public projection', () => {
         for (const key of ['hideTagline', 'hideAbout', 'hideOblast', 'hideCrops']) {
             expect(Object.keys(out)).not.toContain(key);
         }
+    });
+});
+
+describe('what the consent text names is what crosses (owner ruling 2026-12-22)', () => {
+    it.each(['v1', 'v2', null, '', 'v', 'version-3'])(
+        'withholds the logo under consent %p, and keeps the text',
+        (consentTextVersion) => {
+            const out = projectionPayload({ ...FULL, consentTextVersion }, NO_THUMBS);
+            expect(out.logoMediaHash).toBeNull();
+            // The control: the page itself still publishes — only the logo is
+            // held back, nobody is unpublished by the bump.
+            expect(out.displayName).toBe(FULL.displayName);
+            expect(out.handle).toBe(FULL.handle);
+        },
+    );
+
+    it.each(['v3', 'v4', 'v12'])('publishes the logo under consent %p', (consentTextVersion) => {
+        const out = projectionPayload({ ...FULL, consentTextVersion }, NO_THUMBS);
+        expect(out.logoMediaHash).toBe(FULL.logoMediaHash);
+    });
+
+    it.each(['v1', 'v2', 'v3', 'v4', 'v12', null])(
+        'publishes NO photograph under consent %p, though the row stores two',
+        (consentTextVersion) => {
+            // "Only the logo, no photos for now": no consent version, current
+            // or future, opens the gallery until a text naming photographs
+            // sets FIRST_CONSENT_VERSION_NAMING_PHOTOS.
+            const out = projectionPayload({ ...FULL, consentTextVersion }, NO_THUMBS);
+            expect(FULL.photoMediaHashes).toHaveLength(2);
+            expect(out.photoMediaHashes).toEqual([]);
+        },
+    );
+
+    it('the switch is ONE constant, and it is off', () => {
+        expect(consent.FIRST_CONSENT_VERSION_NAMING_PHOTOS).toBeNull();
+        expect(consent.photosAvailable()).toBe(false);
+        expect(consent.consentCoversPhotos(consent.CONSENT_TEXT_VERSION)).toBe(false);
+        // The control: the current text does name the logo.
+        expect(consent.consentCoversLogo(consent.CONSENT_TEXT_VERSION)).toBe(true);
     });
 });

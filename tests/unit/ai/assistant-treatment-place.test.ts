@@ -15,6 +15,8 @@ jest.mock('@/app-layer/usecases/modules', () => ({
 
 import { fold, resolveAgainst } from '@/app-layer/ai/assistant/place';
 import { runTool } from '@/app-layer/ai/assistant/tools';
+/** The second AI switch on: these suites test what the tools do once allowed. */
+const FULL_TOOL_ACCESS = { farmData: true } as const;
 import { makeRequestContext } from '../../helpers/make-context';
 
 const P = (id: string, name: string, locationName: string, extra: Record<string, unknown> = {}) => ({
@@ -93,7 +95,7 @@ describe('propose_treatment asks until the record is complete', () => {
     it('an incomplete record proposes NOTHING and names what to ask', async () => {
         const out = await runTool(ctx, 'propose_treatment', JSON.stringify({
             kind: 'SPRAY', productName: 'Децис', blockName: 'Север',
-        }));
+        }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(true);
         expect(out.proposal).toBeNull();
         const body = JSON.parse(out.content);
@@ -107,7 +109,7 @@ describe('propose_treatment asks until the record is complete', () => {
         const out = await runTool(ctx, 'propose_treatment', JSON.stringify({
             kind: 'SPRAY', productName: 'Децис', doseValue: 0.05, doseUnit: 'л/дка',
             occurredOn: '2026-11-16', targetNote: 'листни въшки', blockName: 'северо',
-        }));
+        }), FULL_TOOL_ACCESS);
         expect(out.proposal).toBeNull();
         expect(JSON.parse(out.content).unresolved[0].candidates).toHaveLength(2);
     });
@@ -116,7 +118,7 @@ describe('propose_treatment asks until the record is complete', () => {
         const out = await runTool(ctx, 'propose_treatment', JSON.stringify({
             kind: 'SPRAY', productName: 'Децис', doseValue: 0.05, doseUnit: 'л/дка',
             occurredOn: '2026-11-16', targetNote: 'листни въшки', crop: 'пшеница',
-        }));
+        }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(true);
         expect(out.proposal).toEqual({
             kind: 'treatment',
@@ -136,7 +138,7 @@ describe('propose_treatment asks until the record is complete', () => {
         const out = await runTool(ctx, 'propose_treatment', JSON.stringify({
             kind: 'SPRAY', productName: 'Децис', doseValue: 0.05, doseUnit: 'л/дка',
             occurredOn: '2026-11-16', targetNote: 'листни въшки', parcelNumbers: ['Парцел 1', 'Парцел 3'],
-        }));
+        }), FULL_TOOL_ACCESS);
         expect(out.proposal).toBeNull();
         const asked = JSON.parse(out.content).unresolved;
         expect(asked[0].candidates).toEqual(['Wheat', 'Canola']);
@@ -147,13 +149,13 @@ describe('propose_treatment asks until the record is complete', () => {
         const out = await runTool(ctx, 'propose_treatment', JSON.stringify({
             kind: 'SPRAY', productName: 'Децис', doseValue: 0.05, doseUnit: 'л/дка',
             occurredOn: '2026-11-16', targetNote: 'листни въшки', blockName: 'Изток',
-        }));
+        }), FULL_TOOL_ACCESS);
         expect(out.proposal).toBeNull();
         expect(JSON.parse(out.content).unresolved[0].candidates).toEqual(['Изток · Парцел 9']);
     });
 
     it('an id from the model is still refused', async () => {
-        const out = await runTool(ctx, 'propose_treatment', JSON.stringify({ kind: 'SPRAY', parcelIds: ['p1'] }));
+        const out = await runTool(ctx, 'propose_treatment', JSON.stringify({ kind: 'SPRAY', parcelIds: ['p1'] }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(false);
         expect(listParcelPlaceOptions).not.toHaveBeenCalled();
     });

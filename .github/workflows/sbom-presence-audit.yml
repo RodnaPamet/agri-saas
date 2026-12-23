@@ -71,6 +71,11 @@ concurrency:
 
 jobs:
     audit:
+        # The cron and a dispatch always run. A `workflow_run` is matched by
+        # workflow name, so it must also be this repository's own run.
+        if: >-
+            github.event_name != 'workflow_run' ||
+            github.event.workflow_run.head_repository.full_name == github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 5
 

@@ -46,7 +46,7 @@ function generateCuid(): string {
     return 'c' + uuid.substring(0, 24);
 }
 
-function buildDiffJson(action: string, data: any, result: any) {
+function buildDiffJson(action: string, model: string, data: any, result: any) {
     if (!DIFF_ACTIONS.has(action) || !data) return null;
     const changedFields = extractChangedFields(data);
     if (changedFields.length === 0) return null;
@@ -54,7 +54,7 @@ function buildDiffJson(action: string, data: any, result: any) {
     for (const field of changedFields) {
         if (result && field in result) afterRaw[field] = result[field];
     }
-    return { changedFields, after: redactSensitiveFields(afterRaw) };
+    return { changedFields, after: redactSensitiveFields(afterRaw, 0, model) };
 }
 
 /**
@@ -120,7 +120,7 @@ function createTestPrismaWithMiddleware() {
                 metadataJson.filterKeys = Object.keys(args.where);
             }
 
-            const diffJson = buildDiffJson(operation, updateData, result);
+            const diffJson = buildDiffJson(operation, model, updateData, result);
 
             const id = generateCuid();
             await client.$executeRawUnsafe(

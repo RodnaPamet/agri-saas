@@ -8,7 +8,7 @@
  * Messages API directly with `env.ANTHROPIC_API_KEY` rather than routing
  * through `getAiProvider()` — the dashboard briefing is a small,
  * independent surface and shouldn't force the app-wide `AI_BACKEND` onto
- * Claude. Like `llm-client.ts`, every entry point returns `null` (never
+ * Claude. Every entry point returns `null` (never
  * throws) when the key is absent or the call fails: the briefing is an
  * enrichment, so the dashboard degrades to hiding the card, not erroring.
  *
@@ -56,7 +56,9 @@ const BriefingSchema = z.object({
     actions: z
         .array(
             z.object({
-                field: z.string().max(120).nullable(),
+                // The length a block name may have: a longer cap on the name
+                // than on its echo refused a whole briefing over one label.
+                field: z.string().max(255).nullable(),
                 action: z.string().min(1).max(240),
                 priority: z.enum(['high', 'medium', 'low']),
             }),
@@ -259,6 +261,12 @@ export async function generateFieldBriefing(input: BriefingInput): Promise<Field
         return null;
     }
 
+    /** What the farmer named, which the model repeats and must not be judged on. */
+    const ownNames = [
+        ...input.fields.flatMap((f) => [f.name, ...f.crops]),
+        ...(input.season?.name ? [input.season.name] : []),
+    ];
+
     /**
      * A sentinel distinct from `null`, because "ask again" and "give up" are
      * different outcomes and `null` already means the second one.
@@ -308,7 +316,7 @@ export async function generateFieldBriefing(input: BriefingInput): Promise<Field
                     // field was a non-empty string, so zod was perfectly happy.
                     // Validity and correctness are different questions, and
                     // only the first one was being asked.
-                    const leaks = input.locale === 'bg' ? findRussianLeakage(parsed.data) : [];
+                    const leaks = input.locale === 'bg' ? findRussianLeakage(parsed.data, '', ownNames) : [];
                     if (leaks.length === 0) return parsed.data;
                     logger.warn('field-briefing produced Russian orthography in Bulgarian output', {
                         component: 'ai',
@@ -325,8 +333,8 @@ export async function generateFieldBriefing(input: BriefingInput): Promise<Field
                     if (attempt === 1) return RETRY;
                     // Twice is enough. Showing a farmer Russian is worse than
                     // showing them nothing, and `null` is a state this card
-                    // already handles — it hides, nothing is cached, and the
-                    // next load tries again.
+                    // already handles: it hides, and the caller tries again
+                    // after its short retry window.
                     return null;
                 }
                 logger.warn('field-briefing tool output failed schema validation', {

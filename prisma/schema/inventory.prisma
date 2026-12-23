@@ -62,6 +62,10 @@ model InventoryLot {
   /// Per-unit acquisition cost (valuation snapshot source).
   unitCostAmount   Decimal?  @db.Decimal(14, 4)
   unitCostCurrency String?
+  /// The caller's `Idempotency-Key`: a re-send returns THIS row instead of
+  /// recording a second one. Null for a write without one. See
+  /// `CostEntry.clientMutationId`.
+  clientMutationId String?
   /// "Try it with sample data" tag — see Location.isSampleData
   /// (agriculture.prisma). Default-false; reversible via clearSampleData.
   isSampleData     Boolean   @default(false)
@@ -83,6 +87,7 @@ model InventoryLot {
   linksAsChild  LotLink[]          @relation("LotLinkChild")
 
   @@unique([id, tenantId])
+  @@unique([tenantId, clientMutationId])
   @@unique([tenantId, itemId, lotCode])
   @@index([tenantId, itemId])
   @@index([tenantId, locationId])

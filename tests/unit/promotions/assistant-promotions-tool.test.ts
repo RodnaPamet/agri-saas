@@ -30,6 +30,8 @@ jest.mock('@/app-layer/usecases/promotions', () => ({
 }));
 
 import { ASSISTANT_TOOLS, runTool } from '@/app-layer/ai/assistant/tools';
+/** The second AI switch on: these suites test what the tools do once allowed. */
+const FULL_TOOL_ACCESS = { farmData: true } as const;
 import { makeRequestContext } from '../../helpers/make-context';
 
 const ctx = makeRequestContext('EDITOR', { userId: 'u1', tenantId: 't1' });
@@ -86,7 +88,7 @@ describe('the block carries the DISCLOSURE, not the row', () => {
         listPromotionsForAssistant.mockResolvedValue({ rows: [row('p1', 'НПК 15-15-15')], hasMore: false });
         promotionDisclosures.mockResolvedValue([disclosure('p1', 'Агрохим ООД')]);
 
-        const out = await runTool(ctx, 'list_promotions', '{}');
+        const out = await runTool(ctx, 'list_promotions', '{}', FULL_TOOL_ACCESS);
 
         expect(out.promotions).toHaveLength(1);
         // Art 26 asks on whose behalf. The disclosure module is the authority
@@ -102,7 +104,7 @@ describe('the block carries the DISCLOSURE, not the row', () => {
             disclosure('p1', 'Агрохим ООД', 'Прочетете етикета преди употреба.'),
         ]);
 
-        const out = await runTool(ctx, 'list_promotions', '{}');
+        const out = await runTool(ctx, 'list_promotions', '{}', FULL_TOOL_ACCESS);
 
         expect(out.promotions?.[0]?.safetyWording).toBe('Прочетете етикета преди употреба.');
     });
@@ -114,7 +116,7 @@ describe('the block carries the DISCLOSURE, not the row', () => {
         listPromotionsForAssistant.mockResolvedValue({ rows: [row('p1', 'Семена')], hasMore: false });
         promotionDisclosures.mockResolvedValue([disclosure('p1', 'Агрохим ООД', null)]);
 
-        const out = await runTool(ctx, 'list_promotions', '{}');
+        const out = await runTool(ctx, 'list_promotions', '{}', FULL_TOOL_ACCESS);
 
         expect(out.promotions?.[0]?.safetyWording).toBeNull();
     });
@@ -140,7 +142,7 @@ describe('an undisclosable promotion never reaches a farmer', () => {
         // Only p1 comes back.
         promotionDisclosures.mockResolvedValue([disclosure('p1', 'Агрохим ООД')]);
 
-        const out = await runTool(ctx, 'list_promotions', '{}');
+        const out = await runTool(ctx, 'list_promotions', '{}', FULL_TOOL_ACCESS);
 
         expect(out.promotions).toHaveLength(1);
         expect(out.promotions?.[0]?.id).toBe('p1');
@@ -154,14 +156,14 @@ describe('an undisclosable promotion never reaches a farmer', () => {
         // The `links` convention: a client need not distinguish empty from
         // missing.
         listPromotionsForAssistant.mockResolvedValue({ rows: [], hasMore: false });
-        const out = await runTool(ctx, 'list_promotions', '{}');
+        const out = await runTool(ctx, 'list_promotions', '{}', FULL_TOOL_ACCESS);
         expect(out.promotions).toBeUndefined();
     });
 
     it('every row undisclosable also means ABSENT', async () => {
         listPromotionsForAssistant.mockResolvedValue({ rows: [row('p1', 'x')], hasMore: false });
         promotionDisclosures.mockResolvedValue([]);
-        const out = await runTool(ctx, 'list_promotions', '{}');
+        const out = await runTool(ctx, 'list_promotions', '{}', FULL_TOOL_ACCESS);
         expect(out.promotions).toBeUndefined();
     });
 });

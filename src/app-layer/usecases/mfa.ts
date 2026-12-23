@@ -122,7 +122,9 @@ export async function updateTenantMfaPolicy(
         },
         update: {
             mfaPolicy: input.mfaPolicy as MfaPolicy,
-            sessionMaxAgeMinutes: input.sessionMaxAgeMinutes ?? null,
+            // Omitted leaves the stored cap alone; only an explicit `null`
+            // clears it, as the schema tells clients.
+            sessionMaxAgeMinutes: input.sessionMaxAgeMinutes,
         },
         // An upsert RETURNS the row, so it decrypts like any read — see the
         // note on the findUnique above. Narrowed for the same reason.

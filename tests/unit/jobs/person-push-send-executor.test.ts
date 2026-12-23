@@ -33,6 +33,7 @@ jest.mock('@/lib/redis', () => ({
 }));
 
 const webPush = jest.fn();
+const heldRows = jest.fn();
 let preferenceRows: Array<{ delivery: string }> = [];
 jest.mock('@/lib/db/rls-middleware', () => ({
     __esModule: true,
@@ -44,7 +45,7 @@ jest.mock('@/lib/db/rls-middleware', () => ({
                     { platform: 'WEB', deviceToken: null, endpoint: 'https://push.example/a' },
                 ],
             },
-            personPushDeferral: { create: async () => ({ id: 'pd-1' }) },
+            personPushDeferral: { createMany: (a: unknown) => heldRows(a) },
         }),
 }));
 jest.mock('@/app-layer/jobs/queue', () => ({
@@ -88,6 +89,13 @@ function at(when: Date): void {
 
 /** Every field the payload type declares, set — so nothing can go missing. */
 function fullPayload(occurredAt: Date): Required<PersonPushSendPayload> {
+    return { ...ordinaryPayload(occurredAt), throttled: true, trailing: true };
+}
+
+/** An ordinary push: neither held by the 30 s throttle nor its trailing send. */
+function ordinaryPayload(
+    occurredAt: Date,
+): Required<Omit<PersonPushSendPayload, 'throttled' | 'trailing'>> {
     return {
         recipientUserId: 'u-recipient',
         title: 'Споменаха Ви',
@@ -109,6 +117,8 @@ beforeEach(async () => {
     await mockRedis.flushall();
     webPush.mockReset();
     webPush.mockResolvedValue({ sent: 1, retryable: 0 });
+    heldRows.mockReset();
+    heldRows.mockResolvedValue({ count: 1 });
     preferenceRows = [];
 });
 
@@ -125,7 +135,7 @@ describe('person-push-send executor → the delivery SLO', () => {
         at(AWAKE);
         const result = await executorRegistry.execute(
             'person-push-send',
-            fullPayload(new Date(AWAKE.getTime() - 1200)),
+            ordinaryPayload(new Date(AWAKE.getTime() - 1200)),
         );
         expect(result.success).toBe(true);
         expect(webPush).toHaveBeenCalledTimes(1);
@@ -143,9 +153,11 @@ describe('person-push-send executor → the delivery SLO', () => {
         at(ASLEEP);
         const result = await executorRegistry.execute(
             'person-push-send',
-            fullPayload(new Date(ASLEEP.getTime() - 1200)),
+            ordinaryPayload(new Date(ASLEEP.getTime() - 1200)),
         );
         expect(result.success).toBe(true);
+        // CONTROL: it was held, not lost.
+        expect(heldRows).toHaveBeenCalledTimes(1);
         expect(webPush).not.toHaveBeenCalled();
         expect(await samples()).toEqual([]);
     });
@@ -155,14 +167,35 @@ describe('person-push-send executor → the delivery SLO', () => {
         webPush.mockResolvedValue({ sent: 0, retryable: 1 });
         await executorRegistry.execute(
             'person-push-send',
-            fullPayload(new Date(AWAKE.getTime() - 1200)),
+            ordinaryPayload(new Date(AWAKE.getTime() - 1200)),
         );
+        expect(await samples()).toEqual([]);
+    });
+
+    it('a THROTTLED push is not sent by day and writes none', async () => {
+        at(AWAKE);
+        const result = await executorRegistry.execute('person-push-send', {
+            ...ordinaryPayload(new Date(AWAKE.getTime() - 1200)),
+            throttled: true,
+        });
+        expect(result.success).toBe(true);
+        expect(webPush).not.toHaveBeenCalled();
+        expect(await samples()).toEqual([]);
+    });
+
+    it('a TRAILING push is sent and writes none, even with a commit time', async () => {
+        at(AWAKE);
+        await executorRegistry.execute('person-push-send', {
+            ...ordinaryPayload(new Date(AWAKE.getTime() - 30_000)),
+            trailing: true,
+        });
+        expect(webPush).toHaveBeenCalledTimes(1);
         expect(await samples()).toEqual([]);
     });
 
     it('a payload with no occurredAt (the previous image, mid-deploy) still sends, unsampled', async () => {
         at(AWAKE);
-        const { occurredAt: _omitted, ...old } = fullPayload(AWAKE);
+        const { occurredAt: _omitted, ...old } = ordinaryPayload(AWAKE);
         void _omitted;
         await executorRegistry.execute('person-push-send', old);
         expect(webPush).toHaveBeenCalledTimes(1);

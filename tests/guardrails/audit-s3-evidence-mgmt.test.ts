@@ -70,7 +70,7 @@ describe('Audit S3 — Evidence Management & Retention', () => {
 
         it('still routes via ownerUserId (the canonical FK path)', () => {
             expect(src).toMatch(
-                /ownerUserId\s*\?[\s\S]{0,80}findUnique\(\{\s*where:\s*\{\s*id:\s*evidence\.ownerUserId\s*\}/,
+                /ownerUserId\s*\?[\s\S]{0,80}findActiveRecipient\(db, ctx\.tenantId, evidence\.ownerUserId\)/,
             );
         });
     });

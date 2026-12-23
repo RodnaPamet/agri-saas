@@ -11,6 +11,7 @@
 import { Prisma } from '@prisma/client';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { formatDate } from '@/lib/format-date';
+import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { TERMINAL_WORK_ITEM_STATUSES } from '../domain/work-item-status';
@@ -181,7 +182,7 @@ export async function runEvidenceRetentionNotifications(
             return created;
         });
 
-        // Enqueue EVIDENCE_EXPIRING email to tenant admins/editors
+        // Enqueue EVIDENCE_EXPIRING email to the farm's active owners/admins/editors
         // Tenant notification eligibility — skip if notifications are disabled.
         // Uses the same isNotificationsEnabled check as enqueue.ts and digest-dispatcher.
         try {
@@ -194,7 +195,15 @@ export async function runEvidenceRetentionNotifications(
                 });
             } else {
                 const members = await prisma.tenantMembership.findMany({
-                    where: { tenantId: ev.tenantId, role: { in: ['ADMIN', 'EDITOR'] } },
+                    // ACTIVE only: a removed or deactivated member keeps their
+                    // row, and must not keep receiving the farm's content.
+                    where: {
+                        tenantId: ev.tenantId,
+                        status: 'ACTIVE',
+                        role: { in: ['OWNER', 'ADMIN', 'EDITOR'] },
+                        // An erased sole owner keeps an ACTIVE membership.
+                        user: { pseudonymisedAt: null },
+                    },
                     // `uiLanguage` — the expiry notice is written in each
                     // RECIPIENT's language (#694).
                     include: { user: { select: { email: true, name: true, uiLanguage: true } } },
@@ -239,14 +248,14 @@ export async function runEvidenceRetentionNotifications(
         }
 
         // Audit event
-        await prisma.auditLog.create({
-            data: {
-                tenantId: ev.tenantId,
-                entity: 'Evidence',
-                entityId: ev.id,
-                action: 'EVIDENCE_EXPIRING_SOON',
-                details: JSON.stringify({ daysLeft, taskId: task.id, title: ev.title }),
-            },
+        await appendAuditEntry({
+            tenantId: ev.tenantId,
+            userId: null,
+            actorType: 'SYSTEM',
+            entity: 'Evidence',
+            entityId: ev.id,
+            action: 'EVIDENCE_EXPIRING_SOON',
+            details: JSON.stringify({ daysLeft, taskId: task.id, title: ev.title }),
         });
 
         // Automation trigger — let rules fire on evidence going stale.

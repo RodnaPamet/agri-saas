@@ -14,12 +14,16 @@ import type { RequestContext } from '../../../types';
 import { runInTenantContext } from '@/lib/db-context';
 import { Prisma } from '@prisma/client';
 import { uploadEvidenceFile } from '../../../usecases/evidence';
+import { AppError, codedBadRequest, ForbiddenError } from '@/lib/errors/types';
 import { edgeLogger } from '@/lib/observability/edge-logger';
 import { getSharePointClient } from './service';
-import { encodeRemoteId } from './client';
+import { encodeRemoteId, GraphStatusError } from './client';
 import type { SharePointClient } from './client';
 
 export const SP_IMPORT_MAX_ITEMS = 20;
+
+/** The evidence upload limit (`validateFile`), applied before the download rather than after it. */
+export const SP_IMPORT_MAX_BYTES = 10 * 1024 * 1024;
 
 export interface SpImportInput {
     connectionId: string;
@@ -41,11 +45,20 @@ async function importOne(
     sel: { driveId: string; itemId: string; name?: string },
     target: { category?: string },
 ): Promise<string> {
+    // First, so a refused library costs no read of its contents.
+    await client.assertDriveAllowed(sel.driveId);
     const item = await client.getItem(sel.driveId, sel.itemId);
+    if ((item.size ?? 0) > SP_IMPORT_MAX_BYTES) {
+        throw codedBadRequest(
+            'FILE_TOO_LARGE',
+            `File exceeds the maximum size of ${SP_IMPORT_MAX_BYTES} bytes`,
+            { maxBytes: String(SP_IMPORT_MAX_BYTES) },
+        );
+    }
     const name = sel.name ?? item.name ?? 'sharepoint-file';
     const mimeType = item.file?.mimeType ?? 'application/octet-stream';
-    const ab = await client.downloadItemContent(sel.driveId, sel.itemId);
-    const file = new File([ab], name, { type: mimeType });
+    const ab = await client.downloadItemContent(sel.driveId, sel.itemId, SP_IMPORT_MAX_BYTES);
+    const file = new File([new Uint8Array(ab)], name, { type: mimeType });
 
     const evidence = await uploadEvidenceFile(ctx, file, {
         title: name,
@@ -130,7 +143,11 @@ export async function importSharePointItems(
 ): Promise<SpImportResult> {
     if (input.items.length === 0) return { imported: 0, failed: 0, evidenceIds: [], errors: [] };
     if (input.items.length > SP_IMPORT_MAX_ITEMS) {
-        throw new Error(`Too many items — import at most ${SP_IMPORT_MAX_ITEMS} at a time`);
+        throw codedBadRequest(
+            'SHAREPOINT_TOO_MANY_ITEMS',
+            `Too many files. Import at most ${SP_IMPORT_MAX_ITEMS} at a time.`,
+            { limit: SP_IMPORT_MAX_ITEMS },
+        );
     }
     const client = await getSharePointClient(ctx, input.connectionId, deps);
     const evidenceIds: string[] = [];
@@ -155,10 +172,44 @@ export interface SpDeltaSyncResult {
     staled: number;
 }
 
+/** 4xx answers that say "not now" rather than "never": signed out, timed out, locked, throttled. */
+const TEMPORARY_REFUSALS = new Set([401, 408, 423, 429]);
+
+/** Refusals of the FARM, not of the file: both end without the file changing. */
+const FARM_STATE_CODES = new Set(['PAST_DUE_RESTRICTED', 'STORAGE_QUOTA_EXCEEDED']);
+
+/**
+ * Could the same file be imported later, unchanged?
+ *
+ * Anything not recognised as final counts as temporary: reading a change again
+ * costs one comparison, and losing it leaves the farm with the old version.
+ */
+function mayPassLater(err: unknown): boolean {
+    if (err instanceof AppError && FARM_STATE_CODES.has(err.code)) return true;
+    if (!(err instanceof AppError) && !(err instanceof GraphStatusError)) return true;
+    return err.status >= 500 || TEMPORARY_REFUSALS.has(err.status);
+}
+
+/**
+ * The drive's changes since the stored token. Graph answers 410 once a token is
+ * too old, and the way on is a walk from the start: what was already imported is
+ * recognised by its tag, so nothing is imported twice.
+ */
+async function readDelta(client: SharePointClient, driveId: string, token: string | undefined) {
+    try {
+        return await client.getDelta(driveId, token);
+    } catch (err) {
+        if (token && err instanceof GraphStatusError && err.status === 410) return client.getDelta(driveId);
+        throw err;
+    }
+}
+
 /**
  * Scheduled delta sync: for every drive with mapped evidence, walk the Graph
  * delta from the stored token; re-import changed files and mark deleted ones
- * STALE. Persists the new delta token per drive on the connection config.
+ * STALE. Persists the new delta token per drive on the connection config, but
+ * not past a file that failed for a reason that may pass: Graph reports a change
+ * once per token, so the next run has to be able to ask again.
  */
 export async function runSharePointDeltaSync(
     ctx: RequestContext,
@@ -183,7 +234,21 @@ export async function runSharePointDeltaSync(
     let staled = 0;
 
     for (const driveId of driveIds) {
-        const delta = await client.getDelta(driveId, tokens[driveId]);
+        // A library whose site the admin has since removed stops syncing. What
+        // was imported stays, and its token is kept for if it is approved again.
+        try {
+            await client.assertDriveAllowed(driveId);
+        } catch (err) {
+            if (!(err instanceof ForbiddenError)) throw err;
+            edgeLogger.warn('SharePoint delta skipped a library that is no longer approved', {
+                component: 'sharepoint',
+                connectionId,
+            });
+            driveIds.delete(driveId);
+            continue;
+        }
+        const delta = await readDelta(client, driveId, tokens[driveId]);
+        let retryLater = false;
         for (const it of delta.items) {
             const remoteId = encodeRemoteId(driveId, it.id);
             const mapping = byRemoteId.get(remoteId);
@@ -210,15 +275,18 @@ export async function runSharePointDeltaSync(
                     await importOne(ctx, client, connectionId, { driveId, itemId: it.id }, {});
                     reimported++;
                 } catch (err) {
+                    const temporary = mayPassLater(err);
+                    retryLater ||= temporary;
                     edgeLogger.error('SharePoint delta re-import failed', {
                         component: 'sharepoint',
                         remoteId,
+                        temporary,
                         error: err instanceof Error ? err.message : String(err),
                     });
                 }
             }
         }
-        if (delta.deltaToken) tokens[driveId] = delta.deltaToken;
+        if (delta.deltaToken && !retryLater) tokens[driveId] = delta.deltaToken;
     }
 
     await writeDeltaTokens(ctx, connectionId, tokens);

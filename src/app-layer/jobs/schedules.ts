@@ -342,6 +342,32 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
     },
     {
         /**
+         * Owner rulings 2026-12-22: sessions 90 days after they end, e-mail
+         * copies 90 days after sent or failed, AI usage unlinked after 12
+         * months, plus the assistant tombstones from before «Изтрий» became a
+         * real delete. Each kind is a DRY RUN until its own `privacy.retention-*` flag is on.
+         * 04:35 UTC, inside the retention chain after `usage-event-retention`
+         * (04:30) and before `dsa-record-retention` (04:40).
+         */
+        name: 'personal-data-retention',
+        pattern: '35 4 * * *',
+        description: 'Delete ended sessions and old e-mail copies, unlink old AI usage (dry run until switched on)',
+        defaultPayload: {},
+    },
+    {
+        /**
+         * #3676 (owner, 2026-12-21): DSA trust & safety records end six years
+         * on. 04:40 UTC, after the rest of the 03:45-04:30 retention chain, so
+         * it never queues them behind it on the pool. Weekly would do; daily
+         * keeps each run small and makes a missed run cost a day.
+         */
+        name: 'dsa-record-retention',
+        pattern: '40 4 * * *',
+        description: 'Delete DSA notices, actions and statements of reasons older than six years (#3676)',
+        defaultPayload: {},
+    },
+    {
+        /**
          * DSA Art 24(3) (#3703). Daily rather than on the 1st, so a missed run
          * costs nothing: the next one records the same month. 04:05 UTC, before
          * `usage-event-retention` (04:30) — the job only counts months wholly

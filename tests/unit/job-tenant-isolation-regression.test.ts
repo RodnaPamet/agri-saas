@@ -22,7 +22,6 @@ import {
     assertAllQueriesScoped,
     assertNoTenantLeakage,
     assertQueriesUnscoped,
-    assertResultsBelongToTenant,
     assertScopeLogged,
 } from '../helpers/tenant-scope-guard';
 
@@ -69,6 +68,11 @@ describe('REGRESSION: task-due-notification tenant isolation', () => {
 
     const mockPrisma = {
         task: { findMany: (...args: unknown[]) => mockTaskFindMany(...args) },
+        tenantMembership: {
+            findMany: async () => [
+                { tenantId: TENANT_A, userId: 'user-1', user: { id: 'user-1', uiLanguage: 'bg' } },
+            ],
+        },
         notification: {
             createMany: (...args: unknown[]) => mockNotificationCreateMany(...args),
             // The read-back seam (#2142) — the bus frame carries the ROW id,
@@ -268,6 +272,12 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         'insurance-lead-retention',
         // ReferralLead has no tenant at all (#3653): one global pass.
         'referral-lead-retention',
+        // DSA trust & safety tables are tenantless (#3676): one global pass.
+        'dsa-record-retention',
+        // Personal-data retention (owner, 2026-12-22): sessions, e-mail copies
+        // and AI usage across every farm, plus tenantless assistant memory —
+        // one global pass, each row's own age deciding.
+        'personal-data-retention',
         // DSA Art 24(3) (#3703): a platform-wide count of accounts, written to
         // a tenantless table. Per-tenant runs would double-count a person
         // active in two farms.
@@ -311,6 +321,9 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // no tenant column, so there is no tenantId to propagate and a
         // resolved one would be invented.
         'person-push-summary',
+        // The end of a channel push window (owner ruling 2026-12-21). A
+        // channel has no farm, so there is no tenant axis to scope.
+        'channel-push-trailing',
         // #2938 — P9.4's daily card generation. A channel is tenantless by
         // design, so this job ranges over every farm's shared surfaces and
         // has no tenant axis to scope.
@@ -351,6 +364,9 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // one arbitrary requester of a shared result. The payload is the
         // ЕКАТТЕ alone, validated as five digits before anything is read.
         'cadastre-lookup-index',
+        // The same settlement's ownership register, into the global
+        // `CadastreOwner`; the payload is the ЕКАТТЕ alone.
+        'cadastre-owners-fetch',
         // #3333 — maps the same public portal's folders for every settlement
         // in the country, into the global `CadastreSettlementFolder`. Queued
         // by whichever lookup first finds the map missing and deduplicated
@@ -442,7 +458,9 @@ describe('Payload Type Contract — tenantId field audit', () => {
         'PromotionLeadRetentionPayload',
         'InsuranceLeadRetentionPayload',
         'ReferralLeadRetentionPayload',
+        'DsaRecordRetentionPayload',
         'DsaRecipientCountPayload',
+        'PersonalDataRetentionPayload',
         // Drains the whole outbox; each ROW carries the tenantId, so a
         // payload-level tenantId would be a narrower claim than the job makes.
         'ProcessOutboxPayload',
@@ -514,6 +532,9 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // reads every unsettled row for the person, so a night whose send
         // failed is recovered by the next one.
         'PersonPushSummaryPayload',
+        // The end of a channel push window: a person, a channel and the
+        // window's id. A channel has no farm, so a tenantId would be invented.
+        'ChannelPushTrailingPayload',
         // #2987 — see `person-push-send` in EXEMPT_JOBS above. The payload
         // carries a recipient and composed copy and nothing else; a tenantId
         // on it would have to be invented, because a channel post and a direct
@@ -526,6 +547,7 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // it builds is global open data, deduplicated by ЕКАТТЕ across every
         // farm that asks, so the ЕКАТТЕ is the whole payload.
         'CadastreLookupIndexJobPayload',
+        'CadastreOwnersFetchPayload',
         // #3333 — see `cadastre-folder-map` in EXEMPT_JOBS above.
         'CadastreFolderMapPayload'];
 

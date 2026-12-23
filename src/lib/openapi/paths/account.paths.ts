@@ -30,7 +30,7 @@ import {
     AccountSessionsResponseSchema,
     RevokeOwnSessionResponseSchema,
 } from '@/lib/dto/account-sessions.dto';
-import { FinishPasskeyRegistrationSchema, RevokeOwnSessionSchema } from '@/lib/schemas';
+import { FinishPasskeyRegistrationSchema, HandOverFarmSchema, RevokeOwnSessionSchema } from '@/lib/schemas';
 import {
     ChangePasswordSchema,
     EditRememberedPointSchema,
@@ -40,6 +40,7 @@ import {
 import {
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
     rawErrorResponses,
@@ -245,6 +246,41 @@ const PersonalDataExportSchema = z
             'Social blocks this person MADE. Blocks against them are absent \u2014 a social '
             + 'block is silent in both directions by design.',
         ),
+        assistantConversations: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                startedAt: z.string().datetime({ offset: true }),
+                lastTurnAt: z.string().datetime({ offset: true }),
+                deletedAt: z.string().datetime({ offset: true }).nullable(),
+                extractedAt: z.string().datetime({ offset: true }).nullable(),
+                turns: z.array(z.object({
+                    role: z.string(),
+                    text: z.string().nullable(),
+                    createdAt: z.string().datetime({ offset: true }),
+                })),
+            }),
+            'Conversations with the assistant, across every farm, turns oldest first. One the '
+            + 'person deleted is listed with `deletedAt` and no turns.',
+        ),
+        followedKeywords: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                keyword: z.string(),
+                createdAt: z.string().datetime({ offset: true }),
+            }),
+            'Keywords this person follows, per farm.',
+        ),
+        notificationPreferences: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                delivery: z.string(),
+                createdAt: z.string().datetime({ offset: true }),
+            }),
+            'How this person asked to be notified, per farm.',
+        ),
         exchangeBlocksAgainstMe: exportCollection(
             z.object({
                 id: z.string(),
@@ -329,6 +365,24 @@ const PersonalDataExportSchema = z
                 createdAt: z.string().datetime({ offset: true }),
             }),
             'Organisations this person belongs to.',
+        ),
+        farmMemberships: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                farmName: z.string(),
+                role: z.string(),
+                status: z.string(),
+                createdAt: z.string().datetime({ offset: true }),
+                invitedAt: z.string().datetime({ offset: true }).nullable(),
+                deactivatedAt: z.string().datetime({ offset: true }).nullable(),
+                applicatorCertNo: z.string().nullable(),
+                agronomistCertNo: z.string().nullable(),
+                agronomistName: z.string().nullable(),
+                entraGateDeniedAt: z.string().datetime({ offset: true }).nullable(),
+            }),
+            'Farms this person is or was a member of, with the certificate numbers and agronomist '
+            + 'they recorded there, and when the farm\'s Entra group gate last refused them.',
         ),
         featureCohorts: exportCollection(
             z.object({
@@ -440,6 +494,24 @@ const AiConsentStateSchema = z
                 + 'no consent, or consent under an older `version`. While true, every AI route '
                 + 'answers 403 `AI_CONSENT_REQUIRED`.',
         }),
+        extraData: z
+            .object({
+                enabled: z.boolean().openapi({
+                    description:
+                        'True when the assistant may read the farm\'s records, earlier '
+                        + 'conversations and remembered notes and send them to the provider. '
+                        + 'Only ever true while the first agreement is current.',
+                }),
+                consentedAt: z.string().datetime({ offset: true }).nullable(),
+                version: z.string().nullable(),
+            })
+            .openapi('AiExtraDataConsentState', {
+                description:
+                    'The SECOND switch (owner ruling 2026-12-22), «Асистентът да вижда данните на '
+                    + 'стопанството». Off until the person turns it on. While off, the assistant '
+                    + 'is sent the question alone: no farm-record or past-conversation tools, no '
+                    + 'remembered notes, no conversation window, no screen context.',
+            }),
     })
     .openapi('AiConsentState');
 
@@ -810,7 +882,13 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'will show a signed-in shell whose next request 401s. Sign in again.'
             + '\n\nRefusals are 400s the user can act on: the current password was wrong, the '
             + 'new one failed the policy, or it was found in a breach corpus. Show them rather '
-            + 'than retrying.',
+            + 'than retrying.'
+            + '\n\nA session that still owes ANY of its farms a second factor gets 403 '
+            + '`MFA_REQUIRED`: present it first. Tries at the current password are counted per '
+            + 'person, ten in fifteen minutes, and past that this answers 429 with '
+            + '`Retry-After`; a success clears the count.'
+            + '\n\nA session opened through a farm\'s own single sign-on gets 403 '
+            + '`SSO_SESSION_NOT_ALLOWED`: sign in with your own method first.',
         tags: ['Auth'],
         body: ChangePasswordSchema,
         extraResponses: rawErrorResponses({
@@ -903,11 +981,23 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'a 400 `AI_CONSENT_NOT_GIVEN`, so "Not now" is simply not calling this. `version` '
             + 'must equal the server\'s `currentVersion`, else a 400 `AI_CONSENT_VERSION_MISMATCH` '
             + 'carrying `currentVersion`: the person agreed to the text the client showed, and a '
-            + 'stale text is not consent to the current one. Idempotent — a repeat keeps the '
-            + 'first timestamp.',
+            + 'stale text is not consent to the current one. `extraData` is REQUIRED (the second '
+            + 'switch, `true` on and anything else off): a body without a boolean `extraData` is '
+            + 'the same 400 `AI_CONSENT_VERSION_MISMATCH`, because it comes from a client showing '
+            + 'older words — a page left open across a deploy can echo the new `currentVersion`. '
+            + 'Agreeing never revives a second switch from an earlier agreement. Idempotent — a '
+            + 'repeat keeps the first timestamp.',
         tags: ['Account'],
         body: z
-            .object({ agree: z.literal(true), version: z.string() })
+            .object({
+                agree: z.literal(true),
+                version: z.string(),
+                extraData: z.boolean().openapi({
+                    description:
+                        'The second switch, set in the same call: `true` on, `false` off. '
+                        + 'Required — see the operation description.',
+                }),
+            })
             .openapi('RecordAiConsentRequest'),
         success: { status: 200, description: 'The stored consent state.', schema: AiConsentStateSchema },
         extraResponses: {
@@ -915,8 +1005,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             400: {
                 description:
                     '`AI_CONSENT_NOT_GIVEN` — `agree` is not `true`; or '
-                    + '`AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one '
-                    + '(`params.currentVersion` names it).',
+                    + '`AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one, or '
+                    + '`extraData` is not a boolean (`params.currentVersion` names it).',
             },
         },
     });
@@ -927,12 +1017,50 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         operationId: 'withdrawAiConsent',
         summary: "Withdraw the caller's AI-processing consent",
         description:
-            'Clears the caller\'s consent. From the next request every AI route answers 403 '
+            'Clears the caller\'s consent — BOTH switches. From the next request every AI route answers 403 '
             + '`AI_CONSENT_REQUIRED` again, and the background extraction of remembered points '
             + 'from their assistant conversations stops picking them up. Nothing else is '
             + 'deleted. Idempotent.',
         tags: ['Account'],
         success: { status: 200, description: 'The consent state after withdrawal.', schema: AiConsentStateSchema },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/ai-consent/extra-data',
+        operationId: 'recordAiExtraDataConsent',
+        summary: 'Turn on the second AI switch: the assistant may read farm data',
+        description:
+            'Send `{ "agree": true, "version": <currentVersion> }`. Refused with 403 '
+            + '`AI_CONSENT_REQUIRED` unless the first agreement is current, because the '
+            + 'second means nothing without it. Same 400s as `recordAiConsent`. Idempotent.',
+        tags: ['Account'],
+        body: z
+            .object({ agree: z.literal(true), version: z.string() })
+            .openapi('RecordAiExtraDataConsentRequest'),
+        success: { status: 200, description: 'The stored consent state.', schema: AiConsentStateSchema },
+        extraResponses: {
+            ...rawErrorResponses({}),
+            400: {
+                description:
+                    '`AI_CONSENT_NOT_GIVEN` — `agree` is not `true`; or '
+                    + '`AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one.',
+            },
+        },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/account/ai-consent/extra-data',
+        operationId: 'withdrawAiExtraDataConsent',
+        summary: 'Turn off the second AI switch',
+        description:
+            'From the next question the assistant is sent the question alone, and the '
+            + 'background extraction of remembered points stops picking the caller up. The '
+            + 'first agreement is untouched. Never refused to a signed-in person who is not '
+            + 'suspended; idempotent.',
+        tags: ['Account'],
+        success: { status: 200, description: 'The consent state after the change.', schema: AiConsentStateSchema },
     });
 
     op(registry, {
@@ -1245,8 +1373,11 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'audit trail survives, so a notice this person filed stays linkable to them and the '
             + '`User` row is kept but emptied \u2014 the email becomes a tombstone at an unroutable '
             + 'domain and the name is removed, which also frees the original address for '
-            + 're-registration. Credentials, sessions, social blocks and cohort memberships are '
-            + 'DELETED; listings, conversations, messages and enquiries survive with the '
+            + 're-registration. Credentials, device push tokens, assistant conversations and '
+            + 'memory, in-app notifications, settings, mail queued to the address, social blocks '
+            + 'and cohort memberships are DELETED; sessions are ended and kept with their IP '
+            + 'address and browser removed; farm memberships are ended, their certificates first '
+            + 'copied into the farm\u2019s diary; preferences return to their defaults; listings, conversations, messages and enquiries survive with the '
             + 'authorship column overwritten by a random pseudonym, because those rows are also '
             + 'a farm\u2019s or a counterparty\u2019s record. The hash-chained audit logs are untouched: '
             + 'rewriting a row inside one breaks verification for every entry after it.'
@@ -1286,6 +1417,10 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + '\n\nRevoked sessions are NOT restored: reinstatement returns the ability to sign '
             + 'in, not credentials that may since have been shared. Same one-way rule as lifting '
             + 'a suspension.'
+            + '\n\nA farm\u2019s public page is NOT brought back either. Asking to be deleted took '
+            + 'down the page of every farm this person was the last accountable owner of; '
+            + 'cancelling leaves it unpublished, and an owner publishes it again from the profile '
+            + 'editor. Their marketplace listings, by contrast, ARE restored.'
             + '\n\n404 `ACCOUNT_ALREADY_ERASED` once pseudonymisation has run \u2014 past that point '
             + 'there is nothing to cancel, and saying so beats pretending it worked.',
         tags: ['Account'],
@@ -1302,6 +1437,107 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                 .openapi('AccountDeletionCancelled', {
                     description: 'The cleared state.',
                 }),
+        },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/account/deletion/farms',
+        operationId: 'listFarmsLeftWithoutOwner',
+        summary: 'Account — farms that would be left without an owner',
+        description:
+            'Every live farm where the caller is the only OWNER with a usable account, for the '
+            + 'deletion screen to show before the request (owner decision 2026-12-22). Erasure keeps '
+            + 'the only owner\u2019s membership row, and nobody can sign in as '
+            + 'that owner: an administrator can still invite people and change roles, but nobody can '
+            + 'appoint an owner, manage billing or close the farm.'
+            + '\n\nA farm with a second owner who can act is left out; a second owner who is '
+            + 'suspended, awaiting deletion or erased does not count. `otherActiveMembers` counts '
+            + 'ACTIVE members other than the caller, erased accounts excluded \u2014 0 means the '
+            + 'caller is alone, worth mentioning and not a problem. `excludedMechanisators` is how '
+            + 'many of them are МЕХАНИЗАТОР, who cannot be chosen until their role changes (OWNER '
+            + 'would replace that role and lift the operator lockdown). `candidates` are the members '
+            + 'who could take over, at most 200 per farm \u2014 never the caller, a suspended account, '
+            + 'an account awaiting deletion, or a МЕХАНИЗАТОР \u2014 and `email` tells two people with '
+            + 'one name apart (owners see it under Members already).'
+            + '\n\n`needsSecondFactor` is true for a farm whose second factor this session has '
+            + 'not presented. Its `candidates` are then EMPTY and a handover there answers '
+            + '`MFA_REQUIRED`: ask for the farm\u2019s code (`POST /api/t/{tenantSlug}/security/mfa/'
+            + 'challenge/verify`, open during the deletion freeze) and read the list again.'
+            + '\n\nPerson-scoped: no slug, and only the caller\u2019s own memberships are read. A '
+            + 'read, so the 30-day deletion freeze does not affect it.',
+        tags: ['Account'],
+        success: {
+            status: 200,
+            description: 'The farms, possibly none.',
+            schema: z
+                .object({
+                    farms: z.array(
+                        z.object({
+                            tenantSlug: z.string(),
+                            farmName: z.string(),
+                            otherActiveMembers: z.number().int(),
+                            excludedMechanisators: z.number().int(),
+                            needsSecondFactor: z.boolean(),
+                            candidates: z.array(
+                                z.object({
+                                    userId: z.string(),
+                                    name: z.string().nullable(),
+                                    email: z.string(),
+                                    role: z.enum(['OWNER', 'ADMIN', 'EDITOR', 'READER', 'AUDITOR', 'MECHANISATOR']),
+                                }).openapi('HandoverCandidate'),
+                            ),
+                        }).openapi('FarmLeftWithoutOwner'),
+                    ),
+                })
+                .openapi('FarmsLeftWithoutOwner'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/deletion/handover',
+        operationId: 'handOverFarm',
+        summary: 'Account — make a colleague the owner before deleting the account',
+        description:
+            'Makes `newOwnerUserId` the OWNER of the caller\u2019s farm and the caller ADMIN: the '
+            + 'new owner is promoted first, so the last-OWNER guard holds throughout. The caller\u2019s '
+            + 'ownership and the candidate are both checked inside the same transaction as the '
+            + 'promotion, under row locks, so two handovers at once leave one new owner and a member '
+            + 'suspended in between cannot become owner. Audited as '
+            + '`TENANT_OWNERSHIP_TRANSFERRED`; the new owner is told by email in their own language. '
+            + 'A custom role on the new owner\u2019s membership is cleared, because a custom role '
+            + 'would replace the OWNER role\u2019s rights.'
+            + '\n\n**It takes effect at once, and is NOT reversed if the caller later cancels the '
+            + 'deletion.**'
+            + '\n\nAllowed during the 30-day deletion freeze \u2014 it only gives control away, and '
+            + 'it is the one fix for a farm left ownerless. Refused for a SUSPENDED caller '
+            + '(`ACCOUNT_SUSPENDED`), unlike cancelling the deletion.'
+            + '\n\n**Refusal codes.**\n'
+            + '- `HANDOVER_INPUT_REQUIRED` \u2014 the body is missing `tenantSlug` or `newOwnerUserId`.\n'
+            + '- `MFA_REQUIRED` (403) \u2014 this session has not presented that farm\u2019s second factor.\n'
+            + '- `FARM_NOT_OWNED` \u2014 the caller is not an active owner of that farm; also the '
+            + 'answer when no such farm exists.\n'
+            + '- `HANDOVER_CANDIDATE_INELIGIBLE` \u2014 that person is not an active member, is '
+            + 'suspended or awaiting deletion, is a МЕХАНИЗАТОР, or is the caller.',
+        tags: ['Account'],
+        body: HandOverFarmSchema.openapi('HandOverFarmRequest'),
+        extraResponses: codedErrorResponses({
+            400: '`HANDOVER_INPUT_REQUIRED` \u2014 the body is missing `tenantSlug` or `newOwnerUserId`.',
+            404: '`FARM_NOT_OWNED` \u2014 the caller is not an active owner of that farm, or no such farm exists.',
+            409: '`HANDOVER_CANDIDATE_INELIGIBLE` \u2014 that person cannot become owner. Retrying the same '
+                + 'person will not work; choose another, or change their role first.',
+        }),
+        success: {
+            status: 200,
+            description: 'The farm has a new owner, and the caller is now ADMIN.',
+            schema: z
+                .object({
+                    tenantSlug: z.string(),
+                    newOwnerUserId: z.string(),
+                    previousOwnerRole: z.literal('ADMIN'),
+                })
+                .openapi('FarmHandedOver'),
         },
     });
 
@@ -1339,6 +1575,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
+            503: UPLOAD_SERVER_BUSY_503,
         }),
     });
 
@@ -1400,10 +1637,10 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             'Forgets every live point for the caller. Returns the COUNT rather than a bare '
             + 'success, so a client can say how many were forgotten \u2014 \u201cnothing to forget\u201d '
             + 'and \u201cforgot everything\u201d are different things to a person.\n\n'
-            + '**A forgotten point is never re-learned from the same evidence.** The row is kept '
-            + 'as a tombstone precisely so that holds: a hard delete would let the next '
-            + 'conversation that mentioned the same thing undo the decision, and \u00ab\u0418\u0437\u0442\u0440\u0438\u0439\u00bb '
-            + 'would not stick. It is re-learned only if the person says it again.\n\n'
+            + '**Forgetting DELETES the rows**, every version of every point the caller has, '
+            + 'superseded ones included; the count is of the points the caller could see. Every '
+            + 'conversation of the caller\u2019s not yet read for memory is marked as read in the '
+            + 'same step, so only a conversation AFTER this call can teach a point again.\n\n'
             + 'Idempotent \u2014 forgetting an empty profile succeeds with `forgotten: 0`.',
         tags: ['Account'],
         success: {
@@ -1419,8 +1656,10 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         operationId: 'forgetRememberedPoint',
         summary: 'Forget one remembered point',
         description:
-            'Forgets a single point. Kept as a tombstone for the reason '
-            + '`forgetAllRememberedPoints` describes.\n\n'
+            'Forgets a single point by DELETING its row. Unlike `forgetAllRememberedPoints`, '
+            + 'it does not mark waiting conversations as read, so a conversation not yet read for '
+            + 'memory \u2014 a later one, or an earlier one still waiting \u2014 in which the person '
+            + 'said the same thing can teach the point again.\n\n'
             + '**A point that is not the caller\u2019s answers NOT FOUND, never FORBIDDEN.** A 403 '
             + 'would confirm the id exists, and these ids are about people.\n\n'
             + 'Refusal code: `MEMORY_POINT_NOT_FOUND` \u2014 unknown id, already forgotten, or '
@@ -1511,11 +1750,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         summary: 'Delete every past exchange (\u00ab\u0418\u0437\u0442\u0440\u0438\u0439 \u0432\u0441\u0438\u0447\u043a\u043e\u00bb)',
         description:
             'Deletes every exchange the caller can see, across every farm.\n\n'
-            + 'A TOMBSTONE rather than an erasure, and the reason is that FOUR readers touch '
-            + 'these turns \u2014 the conversation replay, the id resolver, the memory-extraction '
-            + 'sweep and recall. A hard delete would be a claim about every one of them, '
-            + 'including readers not written yet; a column they each filter is checkable. The '
-            + 'rows go for good with account erasure.\n\n'
+            + 'The conversations and their turns are DELETED from the live database. An '
+            + 'extraction already running for one of them writes nothing from it.\n\n'
             + 'Returns the COUNT, and it counts only what was VISIBLE \u2014 so the number matches '
             + 'what the person was looking at. Reporting more than they could see is a worse '
             + 'answer than reporting fewer.',
@@ -1590,8 +1826,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         operationId: 'deletePastConversation',
         summary: 'Delete one past exchange',
         description:
-            'Deletes a single exchange. A TOMBSTONE, for the reason '
-            + '`deleteAllPastConversations` describes.\n\n'
+            'Deletes a single exchange and its turns from the live database.\n\n'
             + '**An exchange that is not the caller\u2019s answers NOT FOUND, never FORBIDDEN.** A '
             + '403 would confirm the id exists, and these ids are about people.\n\n'
             + 'Refusal code: `CONVERSATION_NOT_FOUND` \u2014 unknown id, already deleted, or '
@@ -1653,7 +1888,9 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'challenge is single-use and lasts five minutes. Resident key and user verification are '
             + 'REQUIRED: a passkey made without Face ID or a PIN would be one factor, and a passkey '
             + 'sign-in counts as two (owner ruling 2026-12-10).'
-            + '\n\nRefusal codes: `PASSKEY_LIMIT` (400) — the account holds 20 already; '
+            + '\n\nRefusal codes: `MFA_REQUIRED` (403) — one of the caller\'s farms still wants its '
+            + 'second factor from this session; `SSO_SESSION_NOT_ALLOWED` (403) — the session was opened '
+            + 'through a farm\'s own single sign-on, sign in with your own method first; `PASSKEY_LIMIT` (400) — the account holds 20 already; '
             + '`PASSKEYS_UNAVAILABLE` (400) — the server has no base URL to name its relying party; '
             + '`USER_NOT_FOUND` (404) — the session\'s account no longer exists.',
         tags: ['Account'],
@@ -1696,7 +1933,9 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + '\n\nRefusal codes (400): `PASSKEY_RESPONSE_INVALID` — the body is not a WebAuthn '
             + 'response; `PASSKEY_CHALLENGE_INVALID` — the challenge is unknown, spent, expired or '
             + 'not this person\'s; `PASSKEY_NOT_VERIFIED` — the response failed verification; '
-            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account.',
+            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account. `MFA_REQUIRED` and '
+            + '`SSO_SESSION_NOT_ALLOWED` (403) as on '
+            + '`POST /api/account/passkeys/options`.',
         tags: ['Account'],
         body: FinishPasskeyRegistrationSchema,
         success: {

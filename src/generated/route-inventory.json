@@ -35,6 +35,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/ai-consent/extra-data",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/assistant-conversations",
       "status": "live",
       "documented": true
@@ -76,6 +81,16 @@
     },
     {
       "path": "/api/account/deletion",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/deletion/farms",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/deletion/handover",
       "status": "live",
       "documented": true
     },
@@ -207,6 +222,11 @@
     },
     {
       "path": "/api/admin/moderation/notices",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/admin/moderation/notices/{noticeId}/snapshot",
       "status": "live",
       "documented": true
     },
@@ -1133,6 +1153,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/admin/moderation/notices/{noticeId}/snapshot",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/admin/moderation/restore",
       "status": "live",
       "documented": true
@@ -1725,6 +1750,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/dashboard/home",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/dashboard/task-trend",
       "status": "live",
       "documented": true
@@ -1941,6 +1971,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/farm-brand/media",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/farm-brand/media/{hash}",
       "status": "live",
       "documented": true
     },
@@ -2540,6 +2575,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/locations/{id}/tiles/{z}/{x}/{y}",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/locations/{id}/warning-explanation",
       "status": "live",
       "documented": true
     },

@@ -26,7 +26,7 @@ export interface OwnerRentRow {
 }
 
 export interface RentUnresolvedRow {
-    reason: 'NO_RATE' | 'UNIT_NOT_PER_DCA' | 'NO_AREA' | 'SHARES_INCOMPLETE' | 'NO_HEIRS';
+    reason: 'NO_RATE' | 'UNIT_NOT_PER_DCA' | 'NO_AREA' | 'SHARES_INCOMPLETE' | 'NO_HEIRS' | 'PAYMENT_NOT_SHARED';
     leaseId: string | null;
     lessorName: string | null;
     cadastralId: string | null;
@@ -35,6 +35,9 @@ export interface RentUnresolvedRow {
     /** What the contract already paid for the part not counted. */
     paidEur: number | null;
     paidKg: number | null;
+    /** `PAYMENT_NOT_SHARED` only: how much, and in what unit. */
+    amount?: number | null;
+    unit?: string | null;
 }
 
 export interface OwnerRentRollData {

@@ -1,4 +1,5 @@
 import { Readable } from 'stream';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { RequestContext } from '../types';
 import {
     JournalRepository,
@@ -14,6 +15,12 @@ import { recordHarvestLot } from './inventory';
 import { recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
 import { advancePlantingStatusForLinks } from './crop-planning';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
+import {
+    assertCanDeleteTreatment,
+    assertCanEditTreatment,
+    canDeleteTreatment,
+    canEditTreatment,
+} from '../policies/task.policies';
 import { logEvent } from '../events/audit';
 import { codedBadRequest, codedNotFound, staleData } from '@/lib/errors/types';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
@@ -123,13 +130,31 @@ interface UpdateLogEntryData {
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
-/** Validate location + equipment links belong to the tenant; throws otherwise. */
+/**
+ * Validate location, equipment and operation-line links belong to the tenant;
+ * throws otherwise. The operation line has a single-column foreign key, so the
+ * database alone would accept another farm's.
+ */
 async function assertLinksValid(
     db: PrismaTx,
     ctx: RequestContext,
     locationIds: string[] | undefined,
     equipmentIds: string[] | undefined,
+    operationParcelId: string | null | undefined,
 ) {
+    if (operationParcelId) {
+        const line = await db.operationParcel.findFirst({
+            where: { id: operationParcelId, tenantId: ctx.tenantId },
+            select: { id: true },
+        });
+        if (!line) {
+            throw codedBadRequest(
+                'INVALID_OPERATION_PARCEL',
+                'The operation this entry belongs to was not found.',
+                { id: operationParcelId },
+            );
+        }
+    }
     if (locationIds && locationIds.length) {
         const valid = await JournalRepository.validLocationIds(db, ctx, locationIds);
         const missing = locationIds.filter((id) => !valid.has(id));
@@ -192,7 +217,13 @@ export async function getLogEntry(ctx: RequestContext, id: string) {
             }
         }
 
-        return { ...entry, fieldOperation };
+        // Whether THIS caller may change the row, by the rule the two writes
+        // apply, so a client does not offer a button that answers 403.
+        const authors = await treatmentRowAuthors(db, ctx, entry.treatmentGroupId);
+        const mayEdit = ctx.permissions.canWrite && authors.every((a) => canEditTreatment(ctx, a));
+        const mayDelete = ctx.permissions.canWrite && authors.every((a) => canDeleteTreatment(ctx, a));
+
+        return { ...entry, fieldOperation, mayEdit, mayDelete };
     });
 }
 
@@ -278,7 +309,7 @@ async function createLogEntryImpl(
     let mintedYield: HarvestYieldResult | null = null;
 
     const created = await runInTenantContext(ctx, async (db) => {
-        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds);
+        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds, data.operationParcelId);
         // Crop-planning actuals — validate every linked planting belongs
         // to the tenant before the LogPlanting rows are written (no
         // orphan link on a foreign/bad id).
@@ -384,6 +415,34 @@ async function createLogEntryImpl(
     return created;
 }
 
+/** Everybody who recorded work under this handle; empty for an ordinary note. */
+function treatmentRowAuthors(db: PrismaTx, ctx: RequestContext, treatmentGroupId: string) {
+    return db.task.groupBy({
+        by: ['createdByUserId'],
+        where: { tenantId: ctx.tenantId, treatmentGroupId, deletedAt: null },
+    });
+}
+
+/**
+ * A row of a recorded treatment or activity follows the treatment's rule:
+ * whoever recorded it, or a farm admin. Without this the row's own route would
+ * undo what the treatment's route refuses, one block at a time.
+ *
+ * `LogEntry.treatmentGroupId` is NOT NULL on every entry, so it does not say
+ * which kind this is; a task under the same handle does. An ordinary note has
+ * none and stays open to every writer. A handle several people wrote under is
+ * open only to an admin, because no one of them recorded all of it.
+ */
+async function assertMayChangeTreatmentRow(
+    db: PrismaTx,
+    ctx: RequestContext,
+    treatmentGroupId: string,
+    assertRule: (ctx: RequestContext, treatment: { createdByUserId: string }) => void,
+) {
+    const authors = await treatmentRowAuthors(db, ctx, treatmentGroupId);
+    for (const author of authors) assertRule(ctx, author);
+}
+
 // ─── Update ─────────────────────────────────────────────────────────
 
 export async function updateLogEntry(
@@ -437,8 +496,9 @@ export async function updateLogEntry(
     return runInTenantContext(ctx, async (db) => {
         const existing = await JournalRepository.getById(db, ctx, id);
         if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+        await assertMayChangeTreatmentRow(db, ctx, existing.treatmentGroupId, assertCanEditTreatment);
 
-        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds);
+        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds, data.operationParcelId);
 
         // ── Optimistic lock (#919) ──────────────────────────────────────
         // A compare-and-swap on `version`, as its OWN statement rather than a
@@ -504,6 +564,7 @@ export async function deleteLogEntry(ctx: RequestContext, id: string) {
     return runInTenantContext(ctx, async (db) => {
         const existing = await JournalRepository.getById(db, ctx, id);
         if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+        await assertMayChangeTreatmentRow(db, ctx, existing.treatmentGroupId, assertCanDeleteTreatment);
 
         await JournalRepository.hardDelete(db, ctx, id);
 
@@ -583,6 +644,17 @@ export async function uploadLogEntryPhoto(
         );
     }
 
+    // The entry first: bytes for an entry that does not exist are never
+    // written. Asked again inside the write below.
+    //
+    // No early storage check here, unlike the other upload paths: a photo
+    // replayed from the offline queue may already be attached, needs no room,
+    // and must be answered with its existing link even on a full farm.
+    await runInTenantContext(ctx, async (db) => {
+        const entry = await JournalRepository.getById(db, ctx, logEntryId);
+        if (!entry) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+    });
+
     const storage = getStorageProvider();
     const originalName = file.name || 'photo';
     const pathKey = buildTenantObjectKey(ctx.tenantId, 'general', originalName);
@@ -644,7 +716,7 @@ export async function uploadLogEntryPhoto(
 
     const cleanCaption = caption != null ? sanitizePlainText(caption) || null : null;
 
-    const attached = await runInTenantContext(ctx, async (db) => {
+    const attached = await recordingStoredObjects(ctx.tenantId, [pathKey], () => runInTenantContext(ctx, async (db) => {
         const entry = await JournalRepository.getById(db, ctx, logEntryId);
         if (!entry) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
 
@@ -728,7 +800,7 @@ export async function uploadLogEntryPhoto(
         });
 
         return link;
-    });
+    }));
 
     return attached;
 }

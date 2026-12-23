@@ -99,6 +99,13 @@ success. Verify step 4 actually arrives before believing step 3.
   nothing at all — so notices filed before you configure it are still alerted
   afterwards, rather than silently skipped.
 
+## A threat to life or safety
+
+A notice suggesting a threat to someone's life or safety is not only a
+moderation decision: DSA Art 18 requires notifying the police or prosecutor
+promptly. Follow [`dsa-art-18-criminal-offence.md`](dsa-art-18-criminal-offence.md)
+— and if a person may be harmed in the next hours, call 112 first.
+
 ## Reading the queue
 
 `GET /api/admin/moderation/notices` with `x-platform-admin-key`. Oldest first
@@ -117,6 +124,21 @@ how fast we DECIDE, and how fast the notifier is ANSWERED (Art 17) — and an
 action taken but never explained leaves the notifier knowing nothing, so
 neither subsumes the other. Both are reported, separately and each with its own
 denominator; see #1595.
+
+## Reading the saved copy
+
+The queue shows only WHETHER a copy of the reported item was captured. To read
+it, open one notice at a time: «Отвори запазеното копие» in the «Сигнали»
+console, or `GET /api/admin/moderation/notices/{noticeId}/snapshot` with
+`x-platform-admin-key` (#3758). The answer is the captured text, its capture
+time and its subject — never the reporter, never the conversation around it.
+
+Every opening is appended to the `moderation` chain of the platform audit log
+(`MODERATION_EVIDENCE_OPENED`: who, which notice, the subject kind — never the
+text) BEFORE the copy is returned. If that entry cannot be written, the answer
+is 503 `MODERATION_EVIDENCE_UNRECORDED` and no text: retry. A notice with no
+copy answers `state: "not_captured"` and the reason; it still has to be
+answered. Photos and voice notes are not captured (#3758, part 2).
 
 ## The moderator credential
 

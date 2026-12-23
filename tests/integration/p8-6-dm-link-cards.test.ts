@@ -448,7 +448,7 @@ describeFn('P8.6 — link cards, the code stage (#2800)', () => {
         // where a locator travels.
         expect(row).not.toHaveProperty('attachmentKey');
         // The omission is NAMED rather than silent, which is what Art 15 asks.
-        expect(out.notIncluded.join(' ')).toMatch(/image files attached to your messages/i);
+        expect(out.notIncluded.join(' ')).toMatch(/image files and voice notes attached to your messages and channel posts/i);
     }, 60_000);
 
     it('the counterparty reads the card through RLS, not through a privileged client', async () => {

@@ -41,6 +41,7 @@ import { scanOrRefuse } from '@/lib/upload/ingest';
 import sharp from 'sharp';
 
 import { codedBadRequest } from '@/lib/errors/types';
+import { withHeavyDecodeSlot } from '@/lib/isolation/decode-slots';
 import { logger } from '@/lib/observability/logger';
 
 /**
@@ -166,7 +167,13 @@ export function acceptedAvatarUpload(buf: Buffer): string | null {
  * decode to a far larger bitmap, and the pixel count is what the decoder
  * allocates. 50 Mpx clears any real camera.
  */
-async function reencodeToWebp(buf: Buffer): Promise<Buffer> {
+function reencodeToWebp(buf: Buffer): Promise<Buffer> {
+    // The slot is outside the `catch` below, so "the server is busy" cannot
+    // come back as "that image could not be read".
+    return withHeavyDecodeSlot(() => decodeToWebp(buf));
+}
+
+async function decodeToWebp(buf: Buffer): Promise<Buffer> {
     try {
         return await sharp(buf, { limitInputPixels: AVATAR_MAX_INPUT_PIXELS })
             .rotate()

@@ -274,6 +274,7 @@ describe('Custom Roles — Delete', () => {
             update: jest.fn(async () => ({ id: 'cr-1', isActive: false })),
         };
         mockTx.tenantMembership = {
+            findMany: jest.fn(async () => [{ role: 'EDITOR' }]),
             updateMany: jest.fn(async () => ({ count: 3 })),
         };
 

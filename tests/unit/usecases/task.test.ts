@@ -166,19 +166,27 @@ const mockSummary = createBulkTaskSummaryNotification as jest.MockedFunction<
 /**
  * The transaction double the BULK emit paths need.
  *
- * Both read back what they wrote — the ids that carry the new assignee, or the
- * assignee of every affected row — because `updateMany` returns a count and
- * can match fewer rows than the caller asked for (#2103). And the summary
- * resolves the recipient's language, so `user.findUnique` is on the path too.
+ * Both read the rows the farm actually has before writing, because `updateMany`
+ * returns a count and can match fewer rows than the caller asked for (#2103). And the summary
+ * resolves the recipient's language, so the membership read is on the path too.
  */
 function bulkTx(opts: {
     tasks?: Array<{ id: string; assigneeUserId?: string | null }>;
     uiLanguage?: string | null;
 }) {
+    mockListByIds.mockResolvedValue(
+        (opts.tasks ?? []).map((t) => ({
+            id: t.id, status: 'OPEN', createdByUserId: 'actor', assigneeUserId: t.assigneeUserId ?? null,
+        })) as never,
+    );
     return {
         ...TX,
-        task: { findMany: jest.fn().mockResolvedValue(opts.tasks ?? []) },
-        user: { findUnique: jest.fn().mockResolvedValue({ uiLanguage: opts.uiLanguage ?? 'bg' }) },
+        tenantMembership: {
+            ...TX.tenantMembership,
+            findFirst: jest.fn(async (a: { where: { userId: string } }) => ({
+                user: { id: a.where.userId, uiLanguage: opts.uiLanguage ?? 'bg' },
+            })),
+        },
     };
 }
 
@@ -765,15 +773,11 @@ describe('deleteTask — creator-or-admin (#2187)', () => {
         // farmer "you lack permission" when the truth is "this is not yours"
         // points them at the wrong remedy.
         //
-        // Note the role refusal is an UNCODED `forbidden()` — plain
-        // `FORBIDDEN` — unlike the treatment path's `WRITE_FORBIDDEN_FOR_ROLE`.
-        // I expected the coded one here and was wrong. So the pair is
-        // distinguishable, but only because the NEW code is specific; the old
-        // one still says nothing a client can switch on. Out of scope to
-        // change, and asserted as it IS rather than as it should be.
+        // Coded since the offline queue began reading codes: a bare FORBIDDEN
+        // is also what somebody with no membership gets.
         await expect(
             deleteTask(makeRequestContext('READER'), 't1'),
-        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        ).rejects.toMatchObject({ code: 'WRITE_FORBIDDEN_FOR_ROLE' });
     });
 });
 

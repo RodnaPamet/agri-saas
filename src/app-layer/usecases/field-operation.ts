@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { isUniqueViolation } from '@/lib/errors/prisma';
 import { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
@@ -10,6 +11,7 @@ import {
 } from '@/lib/errors/types';
 import { afterCommit } from '@/lib/db/after-commit';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
+import { withDeleted } from '@/lib/soft-delete';
 import { createTask } from './task';
 import { WorkItemRepository, TaskLinkRepository } from '../repositories/WorkItemRepository';
 import { ParcelRepository } from '../repositories/ParcelRepository';
@@ -20,12 +22,14 @@ import { traceAgUsecase } from '@/lib/observability';
 import { logger } from '@/lib/observability/logger';
 import { trace } from '@opentelemetry/api';
 import { enqueue } from '@/app-layer/jobs/queue';
+import { jobIdFor } from '@/app-layer/jobs/job-id';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import type { FieldOperationType } from '@prisma/client';
 import { appliesAProduct } from '@/lib/operations/line-kind';
 import { composeFarmActivityTitle } from '@/lib/journal/auto-title';
 import { createLogEntryWithAudit } from './journal-write';
 import { ACTIVITY_LABELS_BG, isBareActivityKind } from '@/lib/operations/activity-labels';
+import { findActiveRecipient } from '../notifications/active-recipients';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 
@@ -466,6 +470,10 @@ export function resolveOperationType(task: {
  * Offline exactly-once: reconstruct the create result for a Task that a
  * replayed request already minted (same outbox id → same idempotency key).
  * Returns the original 201 body so a re-send never doubles the job.
+ *
+ * `withDeleted`, because a deleted task still holds the key: a re-send that did
+ * not find it would fail on the unique index for ever. `deleted` tells the
+ * caller not to finish a job somebody has since removed.
  */
 async function findFieldOperationByMutationKey(
     ctx: RequestContext,
@@ -473,13 +481,16 @@ async function findFieldOperationByMutationKey(
     idempotencyKey: string,
 ) {
     return runInTenantContext(ctx, async (db) => {
-        const task = await db.task.findFirst({
-            where: { tenantId: ctx.tenantId, clientMutationId: idempotencyKey, type: 'FIELD_OPERATION' },
-            select: { id: true, key: true },
-        });
+        const task = await db.task.findFirst(withDeleted({
+            where: { tenantId: ctx.tenantId, clientMutationId: idempotencyKey, type: 'FIELD_OPERATION' as const },
+            select: { id: true, key: true, deletedAt: true },
+        }));
         if (!task) return null;
         const parcelCount = await db.operationParcel.count({ where: { tenantId: ctx.tenantId, taskId: task.id } });
-        return { taskId: task.id, taskKey: task.key, locationId, parcelCount };
+        return {
+            deleted: task.deletedAt != null,
+            result: { taskId: task.id, taskKey: task.key, locationId, parcelCount },
+        };
     });
 }
 
@@ -539,8 +550,14 @@ export async function createFieldOperation(
     let repairTaskId: string | null = null;
     if (idempotencyKey) {
         const existing = await findFieldOperationByMutationKey(ctx, locationId, idempotencyKey);
-        if (existing && existing.parcelCount > 0) return existing;
-        if (existing) repairTaskId = existing.taskId;
+        // A treatment's share is not answered with a deleted task: the caller
+        // goes on to mark the lines it is given, and a withdrawn treatment is
+        // refused as a whole by its own replay check.
+        if (existing?.deleted && !opts?.treatmentGroupId) return existing.result;
+        if (existing && !existing.deleted) {
+            if (existing.result.parcelCount > 0) return existing.result;
+            repairTaskId = existing.result.taskId;
+        }
     }
 
     // The operation applies exactly one input — a product XOR a fertilizer.
@@ -641,7 +658,7 @@ export async function createFieldOperation(
         // (tenantId, clientMutationId) index. Finish THIS one.
         //
         // Bound to a const because the closure below outlives the narrowing:
-        // `repairTaskId` is a reassignable `let` (the P2002 arm sets it too),
+        // `repairTaskId` is a reassignable `let`,
         // so TypeScript cannot prove it is still non-null inside the callback.
         const taskIdToRepair = repairTaskId;
         const found = await runInTenantContext(ctx, (db) =>
@@ -677,10 +694,9 @@ export async function createFieldOperation(
             // fall through and let the locked writer below settle it.
             if (idempotencyKey && isUniqueViolation(err)) {
                 const existing = await findFieldOperationByMutationKey(ctx, locationId, idempotencyKey);
-                if (existing && existing.parcelCount > 0) return existing;
-                if (existing) {
-                    repairTaskId = existing.taskId;
-                    task = { id: existing.taskId, key: existing.taskKey };
+                if (existing && !existing.deleted) {
+                    if (existing.result.parcelCount > 0) return existing.result;
+                    task = { id: existing.result.taskId, key: existing.result.taskKey };
                 } else {
                     throw err;
                 }
@@ -799,6 +815,11 @@ export async function getFieldOperation(ctx: RequestContext, taskId: string) {
 
         const lines = await db.operationParcel.findMany({
             where: { taskId, tenantId: ctx.tenantId },
+            // The certificates erasure saved on a line are for the ДНЕВНИК
+            // alone. Every reader of the job gets these lines, a mechanisator
+            // and the offline snapshot on a phone included, so they are left
+            // out here.
+            omit: { certificatesJson: true },
             include: {
                 product: { select: { id: true, name: true } },
                 doseUnit: { select: { id: true, symbol: true, name: true } },
@@ -836,6 +857,56 @@ export async function getFieldOperation(ctx: RequestContext, taskId: string) {
  * lines remain. The assigned operator may act on their own job even
  * without general write permission.
  */
+const CERT_SNAPSHOT_KEYS = ['operatorCertNo', 'agronomistName', 'agronomistCertNo'] as const;
+
+/**
+ * A snapshot that HOLDS a certificate: at least one of the three keys with a
+ * non-empty string. Keys present with null or '' do not count — an entry
+ * written while the membership held nothing would otherwise stop the search
+ * for a sibling that does (screening, 2026-12-22). What is accepted is copied
+ * as it stands; nothing here changes a saved value.
+ */
+function hasCertSnapshot(c: Record<string, unknown> | null | undefined): c is Record<string, unknown> {
+    return !!c && CERT_SNAPSHOT_KEYS.some((k) => typeof c[k] === 'string' && (c[k] as string) !== '');
+}
+
+function erasedApplicatorCerts(source: Record<string, unknown> | null) {
+    const pick = (k: (typeof CERT_SNAPSHOT_KEYS)[number]) =>
+        typeof source?.[k] === 'string' ? (source[k] as string) : null;
+    return {
+        operatorCertNo: pick('operatorCertNo'),
+        agronomistName: pick('agronomistName'),
+        agronomistCertNo: pick('agronomistCertNo'),
+    };
+}
+
+/** Another line of the same task whose diary entry holds a certificate snapshot. */
+async function siblingCertSnapshot(
+    db: PrismaTx,
+    tenantId: string,
+    taskId: string,
+    excludeEntryId: string,
+): Promise<Record<string, unknown> | null> {
+    const rows = await db.logEntry.findMany({
+        where: {
+            tenantId,
+            type: 'INPUT_APPLICATION',
+            id: { not: excludeEntryId },
+            operationParcel: { taskId },
+        },
+        select: { conditionsJson: true },
+        orderBy: { occurredAt: 'asc' },
+        take: 20,
+    });
+    for (const r of rows) {
+        const c = r.conditionsJson;
+        if (c && typeof c === 'object' && !Array.isArray(c) && hasCertSnapshot(c as Record<string, unknown>)) {
+            return c as Record<string, unknown>;
+        }
+    }
+    return null;
+}
+
 export async function markOperationParcel(
     ctx: RequestContext,
     taskId: string,
@@ -1020,6 +1091,20 @@ async function markOperationParcelImpl(
                 expectedVersion,
             });
         }
+        // Certificates erasure saved on this line belong to an ERASED
+        // applicator. Completing it with somebody else as applicator (the
+        // assignee, else the actor) removes them in this same write, or the
+        // ДНЕВНИК would print the erased person's certificate for the other
+        // person's work. A revert to PENDING keeps them: the erased assignee's
+        // line completed again needs them.
+        let clearSavedCerts = false;
+        if (status === 'DONE' && line.status !== 'DONE' && line.certificatesJson != null) {
+            const applicator = await db.user.findUnique({
+                where: { id: line.task.assigneeUserId ?? ctx.userId },
+                select: { pseudonymisedAt: true },
+            });
+            clearSavedCerts = !applicator?.pseudonymisedAt;
+        }
         const upd = await db.operationParcel.updateMany({
             where: {
                 id: lineId,
@@ -1037,6 +1122,7 @@ async function markOperationParcelImpl(
                 completedAt:
                     status === 'PENDING' ? null : (opts?.occurredAt ?? new Date()),
                 completedByUserId: status === 'PENDING' ? null : ctx.userId,
+                ...(clearSavedCerts ? { certificatesJson: Prisma.DbNull } : {}),
                 // Карантинен срок as it applied ON THE DAY (#1775). Captured
                 // here because this is the moment the line becomes a register
                 // entry; `Item.quarantinePeriodDays` is editable, so reading
@@ -1175,8 +1261,7 @@ async function markOperationParcelImpl(
             // SAME transaction as the journal write so they commit atomically.
             // Auditability — a later cert renewal (edit on the membership) must
             // not rewrite the historical record. The generator falls back to
-            // live membership values for legacy rows that predate this
-            // snapshot. The applicator is the assigned operator (who may also
+            // live membership values where this snapshot holds none (#3801). The applicator is the assigned operator (who may also
             // be the one marking the line), else the actor. Skipped when
             // JOURNAL is off (no journalEntryId).
             if (application?.journalEntryId) {
@@ -1187,6 +1272,7 @@ async function markOperationParcelImpl(
                         applicatorCertNo: true,
                         agronomistCertNo: true,
                         agronomistName: true,
+                        user: { select: { pseudonymisedAt: true } },
                     },
                 });
                 const existing = await db.logEntry.findUnique({
@@ -1197,14 +1283,38 @@ async function markOperationParcelImpl(
                     existing?.conditionsJson && typeof existing.conditionsJson === 'object'
                         ? (existing.conditionsJson as Record<string, unknown>)
                         : {};
+                let certs = {
+                    operatorCertNo: membership?.applicatorCertNo ?? null,
+                    agronomistName: membership?.agronomistName ?? null,
+                    agronomistCertNo: membership?.agronomistCertNo ?? null,
+                };
+                // An ERASED applicator's membership holds nothing: erasure
+                // copied their certificates into the diary and cleared it. So
+                // re-completing their line, or a parcel added to their
+                // treatment by a correction, takes the values the diary already
+                // holds — this entry's own snapshot, else what erasure saved on
+                // the line (`certificatesJson`, a line that had no entry), else
+                // a sibling line's of the same task — rather than writing nulls
+                // over them (screening, 2026-12-22).
+                if (membership?.user.pseudonymisedAt) {
+                    const onLine = line.certificatesJson && typeof line.certificatesJson === 'object'
+                        && !Array.isArray(line.certificatesJson)
+                        ? (line.certificatesJson as Record<string, unknown>)
+                        : null;
+                    certs = erasedApplicatorCerts(
+                        hasCertSnapshot(priorConditions)
+                            ? priorConditions
+                            : hasCertSnapshot(onLine)
+                                ? onLine
+                                : await siblingCertSnapshot(db, ctx.tenantId, line.taskId, application.journalEntryId),
+                    );
+                }
                 await db.logEntry.update({
                     where: { id: application.journalEntryId },
                     data: {
                         conditionsJson: {
                             ...priorConditions,
-                            operatorCertNo: membership?.applicatorCertNo ?? null,
-                            agronomistName: membership?.agronomistName ?? null,
-                            agronomistCertNo: membership?.agronomistCertNo ?? null,
+                            ...certs,
                             applicationTechnique: line.task.applicationTechnique ?? null,
                         },
                     },
@@ -1308,7 +1418,7 @@ async function markOperationParcelImpl(
                     await enqueue(
                         'farm-record-pdf',
                         { tenantId: ctx.tenantId, taskId },
-                        { jobId: `farm-record-${taskId}` },
+                        { jobId: jobIdFor('farm-record', taskId) },
                     );
                 } catch (err) {
                     logger.warn('farm-record-pdf enqueue failed (task completion unaffected)', {
@@ -1371,12 +1481,6 @@ export async function reviewFieldOperation(
                 type: true,
                 title: true,
                 assigneeUserId: true,
-                // The RECIPIENT's language, off a relation rather than a second
-                // query. The reviewer is the one acting here and the assignee
-                // is the one reading, so `getTranslations()` would resolve the
-                // wrong person's locale — the exact defect the outbound-email
-                // rule names.
-                assignee: { select: { uiLanguage: true } },
             },
         });
         if (!task) throw codedNotFound('TASK_NOT_FOUND', 'Task not found');
@@ -1411,20 +1515,26 @@ export async function reviewFieldOperation(
             entityType: 'Task',
             entityId: taskId,
             details: action === 'APPROVE'
-                ? `Field operation approved${comment ? `: ${comment}` : ''}`
-                : `Field operation sent back for changes${comment ? `: ${comment}` : ''}`,
+                ? 'Field operation approved'
+                : 'Field operation sent back for changes',
             detailsJson: {
                 category: 'status_change',
                 entityName: 'Task',
                 fromStatus: 'PENDING_REVIEW',
                 toStatus: newStatus,
-                reason: comment || undefined,
             },
+            // On approval the comment becomes `Task.resolution`, which is
+            // encrypted; the trail records only that there was one.
+            metadata: { hasComment: Boolean(comment) },
         });
 
         // Notify the operator who was assigned the job (graceful degrade when
-        // unassigned — mirrors the Evidence review notification).
-        if (task.assigneeUserId) {
+        // unassigned — mirrors the Evidence review notification), or who has
+        // since left the farm: the task keeps naming them.
+        const operator = task.assigneeUserId
+            ? await findActiveRecipient(db, ctx.tenantId, task.assigneeUserId)
+            : null;
+        if (operator) {
             /**
              * `bg` on a failed lookup, NOT `DEFAULT_LOCALE` — the assignee is a
              * known user whose column defaults to `bg`; `en` is documented for
@@ -1432,11 +1542,11 @@ export async function reviewFieldOperation(
              * operator because a relation came back null is the defect, not the
              * fallback.
              */
-            const locale = resolveRecipientLocale(task.assignee?.uiLanguage ?? null);
+            const locale = resolveRecipientLocale(operator.uiLanguage);
             await db.notification.create({
                 data: {
                     tenantId: ctx.tenantId,
-                    userId: task.assigneeUserId,
+                    userId: operator.id,
                     type: 'TASK_ASSIGNED',
                     title: await translateFor(
                         locale,

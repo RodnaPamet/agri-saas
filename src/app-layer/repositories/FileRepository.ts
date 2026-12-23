@@ -1,8 +1,17 @@
 import { PrismaTx } from '@/lib/db-context';
 import { env } from '@/env';
 import { RequestContext } from '../types';
+import { reserveTenantStorage } from '@/lib/upload/storage-quota';
 
 export class FileRepository {
+    /**
+     * Mint the record for bytes already written, if the farm has room.
+     *
+     * The storage ceiling is enforced HERE because every upload path mints its
+     * record here, so a new path cannot forget it. It refuses by throwing, so
+     * wrap the transaction in `recordingStoredObjects`, which deletes the
+     * object the refused record would have named.
+     */
     static async createPending(
         db: PrismaTx,
         ctx: RequestContext,
@@ -17,6 +26,7 @@ export class FileRepository {
             domain?: string;
         },
     ) {
+        await reserveTenantStorage(db, ctx.tenantId, data.sizeBytes);
         return db.fileRecord.create({
             data: {
                 tenantId: ctx.tenantId,

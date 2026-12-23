@@ -15,6 +15,7 @@
  */
 import { z } from 'zod';
 import { MAX_PLAUSIBLE_MOISTURE_PCT } from '@/lib/grain/moisture';
+import { MAX_STOCK_QUANTITY, MAX_UNIT_COST } from '@/lib/schemas/column-limits';
 import { normalizeCommodity } from '@/lib/market/commodity-vocabulary';
 import {
     ContractType,
@@ -30,14 +31,6 @@ const OptionalText = (max: number) =>
 
 /** A required short identifier-style string. */
 const ShortText = (max: number) => z.string().min(1).max(max);
-
-/** A plain numeric magnitude column: `number | null`, finite, non-negative. */
-const NonNegativeNumber = z
-    .number()
-    .finite()
-    .min(0, 'must be zero or positive')
-    .nullable()
-    .optional();
 
 /**
  * A magnitude bounded to what its DECIMAL column can actually hold.
@@ -57,6 +50,9 @@ const BoundedNumber = (max: number, label: string) =>
         .max(max, `${label} must be ${max} or less`)
         .nullable()
         .optional();
+
+/** The contract, delivery and yield tonnage columns are `Decimal(14, 3)`. */
+const MAX_TONNES = 99_999_999_999;
 
 /**
  * Moisture %, bounded to a physically plausible reading.
@@ -90,8 +86,8 @@ export const CreateContractSchema = z
         commodity: OptionalText(120),
         type: z.nativeEnum(ContractType).optional(),
         status: z.nativeEnum(ContractStatus).optional(),
-        volumeTonnes: NonNegativeNumber,
-        pricePerTonne: NonNegativeNumber,
+        volumeTonnes: BoundedNumber(MAX_TONNES, 'volume'),
+        pricePerTonne: BoundedNumber(999_999_999_999, 'price per tonne'),
         priceCurrency: OptionalText(8),
         deliveryStart: DateString,
         deliveryEnd: DateString,
@@ -110,8 +106,8 @@ export const UpdateContractSchema = z
         commodity: OptionalText(120),
         type: z.nativeEnum(ContractType).optional(),
         status: z.nativeEnum(ContractStatus).optional(),
-        volumeTonnes: NonNegativeNumber,
-        pricePerTonne: NonNegativeNumber,
+        volumeTonnes: BoundedNumber(MAX_TONNES, 'volume'),
+        pricePerTonne: BoundedNumber(999_999_999_999, 'price per tonne'),
         priceCurrency: OptionalText(8),
         deliveryStart: DateString,
         deliveryEnd: DateString,
@@ -133,7 +129,7 @@ export const CreateGrainDeliverySchema = z
         // Strictly positive: a zero-tonne delivery closes nothing, and a
         // negative one is a correction that belongs as a deletion of the
         // wrong ticket, not a phantom "negative delivery" row.
-        tonnes: z.number().finite().positive('must be greater than zero'),
+        tonnes: z.number().finite().positive('must be greater than zero').max(MAX_TONNES, `tonnes must be ${MAX_TONNES} or less`),
         reference: OptionalText(120),
     })
     .strip();
@@ -151,7 +147,7 @@ export const CreateYieldRecordSchema = z
         seasonId: z.string().min(1).nullable().optional(),
         commodity: OptionalText(120),
         harvestedAt: DateString,
-        grossTonnes: BoundedNumber(99_999_999_999, 'gross tonnes'),
+        grossTonnes: BoundedNumber(MAX_TONNES, 'gross tonnes'),
         moisturePct: MoisturePercent,
         areaHa: BoundedNumber(99_999_999, 'area'),
         valuationNotes: OptionalText(8000),
@@ -167,7 +163,7 @@ export const UpdateYieldRecordSchema = z
         seasonId: z.string().min(1).nullable().optional(),
         commodity: OptionalText(120),
         harvestedAt: DateString,
-        grossTonnes: BoundedNumber(99_999_999_999, 'gross tonnes'),
+        grossTonnes: BoundedNumber(MAX_TONNES, 'gross tonnes'),
         moisturePct: MoisturePercent,
         areaHa: BoundedNumber(99_999_999, 'area'),
         valuationNotes: OptionalText(8000),
@@ -187,7 +183,7 @@ export const CreateBinSchema = z
     .object({
         name: ShortText(200),
         kind: BinKind.optional(),
-        capacityTonnes: NonNegativeNumber,
+        capacityTonnes: BoundedNumber(999_999_999_999, 'capacity'),
         key: OptionalText(120),
         description: OptionalText(2000),
     })
@@ -199,7 +195,7 @@ export const UpdateBinSchema = z
     .object({
         name: z.string().min(1).max(200).optional(),
         kind: BinKind.optional(),
-        capacityTonnes: NonNegativeNumber,
+        capacityTonnes: BoundedNumber(999_999_999_999, 'capacity'),
         key: OptionalText(120),
         description: OptionalText(2000),
     })
@@ -217,7 +213,7 @@ export const BlendLotsSchema = z
             .array(
                 z.object({
                     lotId: z.string().min(1),
-                    quantity: z.number().finite().positive('blend quantity must be positive'),
+                    quantity: z.number().finite().positive('blend quantity must be positive').max(MAX_STOCK_QUANTITY),
                 }),
             )
             .min(1, 'at least one source lot is required')
@@ -412,7 +408,7 @@ export const CreateCostEntrySchema = z
          * pair below is not — an area may be stale, rounded, or simply not what
          * the farmer had in mind when they typed the rate.
          */
-        amountPerDca: z.coerce.number().positive().nullable().optional(),
+        amountPerDca: z.coerce.number().positive().max(MAX_UNIT_COST).nullable().optional(),
         /**
          * How a PAYROLL figure was arrived at — «брой хора × годишна заплата».
          *
@@ -427,7 +423,7 @@ export const CreateCostEntrySchema = z
          * the pair is meaningless on a fuel cost.
          */
         payrollHeadcount: z.coerce.number().int().positive().nullable().optional(),
-        payrollAnnualPerPerson: z.coerce.number().positive().nullable().optional(),
+        payrollAnnualPerPerson: z.coerce.number().positive().max(MAX_COST_AMOUNT).nullable().optional(),
         allocationBasis: CostAllocationBasisSchema.optional(),
         allocationParcelIds: AllocationParcelIds.optional(),
         /** Required for `CROP`, refused otherwise — see `assertAllocationBasis`. */

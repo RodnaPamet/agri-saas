@@ -63,3 +63,33 @@ Two halves, and the order they reach production matters:
   2 GiB ceiling sits above its measured 1.8 GiB peak while embedding the corpus.
 - **Hosted OpenAI stays wired and unused.** Choosing it later is a privacy-notice
   and sub-processor change first, not a configuration change.
+
+## Rollout (2026-12-21)
+
+- The image carrying the 3 s deadline reached app and worker through
+  Watchtower first (`timeoutMs:3e3` read in the running bundle), then
+  `deploy/apply.sh` created `tei` and recreated app and worker. readyz,
+  the manifest and the service worker answered 200 from the VM; the
+  script's own outside checks could not reach the host from a sandbox
+  whose proxy refuses it, so they were made on the VM instead.
+- TEI downloaded the model in 63 s and was healthy with no restart.
+- `seed.mjs corpus` embedded the 44 GLOBAL passages (0 left without a
+  vector; no tenant passages exist).
+- Production recall, read-only in the app container: 0.864 / 1.000 /
+  1.000 on the 44 questions and 0.800 / 1.000 / 1.000 on the 80-question
+  holdout, the scratch figures exactly. No embedding timeout or failure
+  was logged.
+- TEI holds 1.68 GiB of its 2 GiB at rest; the host had 9 GiB available.
+- `deploy/check-drift.sh` reported every file and all 11 services in sync.
+- Live fallback check (2026-12-22, owner's go-ahead). One `retrieve()` per
+  fresh process in the app container, with a query string the embedding
+  cache had never seen, so TEI was actually asked:
+  - TEI paused (`docker pause`, so the request hangs rather than being
+    refused): 4,235 ms, 6 results scored 0.22–0.25 (keyword-only), one
+    "degrading to keyword-only" log line.
+  - Control, TEI running: 1,953 ms, 6 results scored 1.02–1.14 (hybrid),
+    no fallback line.
+  Both times include about 1 s of process start, database connection and
+  cache read, so a question in the running app waits about 3 s. TEI was
+  paused for a few seconds, came back healthy with no restart, and
+  readyz answered 200.

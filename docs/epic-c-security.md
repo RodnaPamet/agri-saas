@@ -45,6 +45,7 @@
 | Layer | What it does | Source of truth |
 |---|---|---|
 | C.1 — API permission middleware | `requirePermission(<key>, handler)` enforces a granular `PermissionKey` against `RequestContext.appPermissions`. Composes with `withApiErrorHandling`. Audit on denial. | `src/lib/security/permission-middleware.ts` |
+| C.1 — Custom-role switches | `requirePermission` reaches the routes it wraps. The rest of `evidence`, `tasks` and `reports` is enforced in the usecase by `assertNotWithheld(ctx, '<key>')`, beside the level check: it refuses only what a CUSTOM role turned off relative to its base role, so built-in roles are unaffected. 403 `ROLE_PERMISSION_WITHHELD`. | `src/app-layer/policies/common.ts` |
 | C.1 — Route → permission map | Declarative map from URL regex to `PermissionKey`. Single source of truth for which routes need which keys; a CI guardrail keeps it in sync with the filesystem. | `src/lib/security/route-permissions.ts` |
 | C.2 — Local secret-detection | `.husky/pre-commit` runs `scripts/detect-secrets.sh` against staged files only. Inline `pragma: allowlist secret` carve-out. | `scripts/detect-secrets.sh`, `.husky/pre-commit`, `.secret-patterns` |
 | C.2 — CI secret-detection | `tests/guardrails/no-secrets.test.ts` walks `git ls-files` with the same patterns; `REPO_BASELINE` lists known-placeholder fixtures. | `tests/guardrails/no-secrets.test.ts` |
@@ -580,9 +581,9 @@ oldest by `lastActiveAt` ASC) and `sessionMaxAgeMinutes` (caps
 `expiresAt` at insert time). The admin UI lives at
 `/admin/members` — Sessions column + modal + per-row revoke,
 backed by `GET/DELETE /api/t/:slug/admin/sessions`. The pre-Epic-C
-endpoints (`security/sessions/revoke-current` etc.) and the
-`User.sessionVersion` bump still work as the coarse-grained
-backstop.
+endpoints remain: `security/sessions/revoke-current` bumps
+`User.sessionVersion` (every session of the caller, everywhere), while
+`revoke-user` / `revoke-all` stamp the rows of the farm that asks.
 
 **C.4 — Audit event streaming.** Every committed audit row is
 fired through `streamAuditEvent` into a per-tenant in-memory

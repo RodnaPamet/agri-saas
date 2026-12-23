@@ -158,6 +158,27 @@ describeFn('assistant conversation window', () => {
         expect(await loadWindow(ctx, id)).toEqual([]);
     });
 
+    it('§3d deleting an exchange removes its TEXT, and a late answer cannot put it back', async () => {
+        const ctx = ctxFor(FARM_A, userOne);
+        const gone = await resolveConversation(ctx, undefined);
+        const kept = await resolveConversation(ctx, undefined);
+        await recordTurn(ctx, gone, 'user', 'нещо лично');
+        await recordTurn(ctx, kept, 'user', 'остава');
+        const turns = (id: string) => prisma.assistantTurn.count({ where: { conversationId: id } });
+        expect(await turns(gone)).toBe(1);
+
+        await deletePastConversation(userOne, gone);
+        expect(await turns(gone)).toBe(0);
+        expect(await turns(kept)).toBe(1);
+
+        // An answer still streaming when the person pressed delete.
+        await recordTurn(ctx, gone, 'assistant', 'закъснял отговор');
+        expect(await turns(gone)).toBe(0);
+        // Control: a live exchange still records.
+        await recordTurn(ctx, kept, 'assistant', 'отговор');
+        expect(await turns(kept)).toBe(2);
+    });
+
     it('§4 replays the last turns, oldest-first', async () => {
         const ctx = ctxFor(FARM_A, userOne);
         const id = await resolveConversation(ctx, undefined);
@@ -455,5 +476,20 @@ describeFn('the profile is on the GLOBAL KEK, so it never needed a tenant', () =
         } finally {
             await prisma.assistantMemoryFact.delete({ where: { id: fact.id } });
         }
+    });
+
+    it('§10 «Изтрий» DELETES the conversation and its turns from the database (owner ruling 2026-12-22)', async () => {
+        const ctx = ctxFor(FARM_A, userOne);
+        const id = await resolveConversation(ctx, undefined);
+        await recordTurn(ctx, id, 'user', 'изтрийпроверка уникална дума');
+        await recordTurn(ctx, id, 'assistant', 'отговор');
+
+        await deletePastConversation(userOne, id);
+
+        // Read with the bare client: no tombstone row, and no turn left behind.
+        expect(await prisma.assistantConversation.count({ where: { id } })).toBe(0);
+        expect(await prisma.assistantTurn.count({ where: { conversationId: id } })).toBe(0);
+        // And recall cannot find the words again.
+        expect(await searchPastConversations(userOne, { query: 'изтрийпроверка' })).toEqual([]);
     });
 });

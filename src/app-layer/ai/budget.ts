@@ -29,6 +29,10 @@
  * (`completeWithRouting`); this is the cumulative monthly guard. The two
  * are complementary: maxTokens bounds one call, the budget bounds the month.
  *
+ * This function alone sums only calls that have FINISHED. A completion goes
+ * through `withAiBudget` (`budget-reservation.ts`), which also counts the ones
+ * still running.
+ *
  * ── what this gate does NOT cover (measured, see #1345) ──
  *
  * `assertAiBudget` is called from exactly one place, `ai/routing.ts`, and so
@@ -40,7 +44,7 @@
  *   src/app-layer/usecases/rag.ts        getAiProvider()
  *
  * That matters most for the P3.5f verification gate below: an unverified farm
- * cannot use the copilot, but RAG ingestion and query embedding still run, and
+ * cannot use the assistant, but RAG ingestion and query embedding still run, and
  * that is the cost which scales with how much a speculative signup uploads.
  * Stated here rather than left implied, because "zero AI budget until
  * verified" reads as a guarantee and this is not yet one. #1345 proposes the
@@ -56,6 +60,7 @@ import {
     getBillingMode,
     type BillingMode,
 } from '@/lib/billing/entitlements';
+import { assertDeploymentAiBudget } from './deployment-budget';
 
 /** Fraction of the limit at which the soft warning trips. */
 const SOFT_WARN_RATIO = 0.8;
@@ -185,8 +190,10 @@ export async function assertAiBudget(ctx: RequestContext): Promise<AiBudgetStatu
         );
     }
 
-    // Unlimited (self-hosted / ENTERPRISE) — never block, never query usage.
+    // Unlimited (self-hosted / ENTERPRISE) — never block on the farm's own
+    // usage, never query it. The deployment's shared ceiling still applies.
     if (limit === null) {
+        await assertDeploymentAiBudget();
         return { used: 0, limit: null, remaining: null, softWarn: false, mode };
     }
 
@@ -200,6 +207,9 @@ export async function assertAiBudget(ctx: RequestContext): Promise<AiBudgetStatu
             { plan, limit: String(limit), used: String(used) },
         );
     }
+
+    // Last, so a farm over its OWN limit is told that and not this.
+    await assertDeploymentAiBudget();
 
     const remaining = Math.max(0, limit - used);
     const softWarn = used >= SOFT_WARN_RATIO * limit;

@@ -45,6 +45,11 @@
  * and honours `sessionMaxAgeMinutes`. Previously it existed only as a
  * cookie: invisible to the admin UI and impossible to revoke.
  *
+ * The row also records which farm's provider opened it (`ssoTenantId`), and the
+ * session ends once the person reaches beyond that farm; it cannot add a
+ * passkey or change the password. See `sso-session-origin.ts`. So the row is
+ * REQUIRED here: no row, no sign-in.
+ *
  * Note a fabricated `userSessionId` would NOT have worked as a shortcut —
  * `verifyAndTouchSession` returns `revoked: false` for an unknown id, so a
  * made-up value is inert rather than fail-closed.
@@ -71,7 +76,7 @@ export function sessionCookieName(): string {
 export interface EstablishSessionInput {
     userId: string;
     /** The tenant the assertion was for; the session stays on it when valid. */
-    tenantId: string | null;
+    tenantId: string;
     /** For the audit trail on the session row, e.g. `sso-saml-<providerId>`. */
     provider: string;
 }
@@ -79,7 +84,7 @@ export interface EstablishSessionInput {
 /**
  * Record a tracked session and set the cookie NextAuth v4 will read.
  *
- * Returns false when the claims cannot be built (no persisted user), so the
+ * Returns false when the session cannot be recorded or its claims built, so the
  * caller can fail the sign-in loudly rather than redirecting to a dashboard
  * the user will be bounced off.
  */
@@ -88,16 +93,27 @@ export async function establishSsoSession(input: EstablishSessionInput): Promise
         userId: input.userId,
         tenantId: input.tenantId,
         expiresAt: new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000),
+        ssoTenantId: input.tenantId,
     });
+    // Recording is best-effort for other sign-ins. Here the row carries the
+    // origin, and a session without it could not be ended when the person
+    // comes to reach beyond this farm.
+    if (!recorded.rowId) {
+        logger.error('sso: the session could not be recorded', {
+            component: 'auth',
+            provider: input.provider,
+            userId: input.userId,
+        });
+        return false;
+    }
 
     const claims = await buildSessionClaims({
         // 'evaluate': a FRESH sign-in. SAML and OIDC callbacks mint this
         // cookie without passing through the `jwt` callback, so nothing
         // upstream has considered MFA — and an SSO user was therefore
         // skipping the farm's second factor on the WEB too, not only on a
-        // phone. Safe to evaluate here precisely because it IS a cookie:
-        // it is mutated across requests and keeps this `iat`, so the
-        // normal clearing rule works on it.
+        // phone. It clears the normal way: the challenge is recorded on the
+        // `UserSession` row created above.
         mfa: 'evaluate',
         userId: input.userId,
         tenantId: input.tenantId,

@@ -316,6 +316,8 @@ model OrgInvite {
   organizationId      String
   email               String
   role                OrgRole   @default(ORG_READER)
+  /// `sha256:<hex>` of the emailed token, never the token itself — see
+  /// `src/lib/invites/invite-token.ts`.
   token               String    @unique
   invitedById         String
   expiresAt           DateTime
@@ -517,6 +519,10 @@ model TenantMembership {
   /// (The deprovision usecase is the canonical cleanup path; the FK
   /// rule is referential-integrity defence-in-depth.)
   provisionedByOrgId    String?
+  /// When the farm's Entra group gate last refused this member; NULL = passed
+  /// or never checked. Written by `entra-group-sync.ts`, enforced on every
+  /// request by `lib/auth/entra-gate.ts` while the farm keeps its gate on.
+  entraGateDeniedAt     DateTime?
   customRole            TenantCustomRole?      @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
   invitedBy             User?                  @relation("MembershipInviter", fields: [invitedByUserId], references: [id])
   tenant                Tenant                 @relation(fields: [tenantId], references: [id])
@@ -641,6 +647,13 @@ model User {
   /// agreed to anything yet, and inventing it would file consent nobody gave.
   aiConsentAt      DateTime?
   aiConsentVersion String?
+  /// The SECOND AI choice (owner ruling 2026-12-22): whether the assistant
+  /// may read this farm's records, earlier conversations and remembered notes
+  /// and send them to the provider. Off unless the person turned it on, and
+  /// only counted while `aiConsentAt` is current too. Same shape as the first:
+  /// when, and under which `AI_CONSENT_VERSION`. NULL means off.
+  aiExtraDataConsentAt      DateTime?
+  aiExtraDataConsentVersion String?
   /// When platform moderation withheld this account's access (P5.9, #1600).
   ///
   /// A TIMESTAMP rather than a boolean, because "suspended since when" is a
@@ -975,6 +988,21 @@ model UserSession {
   /// "user:self"). Not displayed to end users; surfaced in the audit
   /// log entry.
   revokedReason String?
+  /// `UserMfaEnrollment` ids whose code THIS session has presented. A farm's
+  /// second factor is satisfied for a session, never for a person: read by
+  /// `resolveMfaRequirementsForTenants`, written by `recordSecondFactor`. An
+  /// enrolment that is removed and set up again has a new id, so it is owed
+  /// again.
+  mfaEnrollmentIds String[] @default([])
+  /// Signed in with a passkey, which is the second factor for every farm
+  /// (#3478). On the row so a refresh or the webview adopt, which mint fresh
+  /// tokens from it, keep the answer.
+  mfaByPasskey Boolean @default(false)
+  /// The farm whose own identity provider signed this session in, or NULL. Such
+  /// a session lives only while that farm is all the person reaches; see
+  /// `@/lib/auth/sso-session-origin`. A plain id: the session dies with its
+  /// membership, so no relation is needed.
+  ssoTenantId String?
 
   user User @relation("UserSessionOwner", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1275,7 +1303,14 @@ model TenantIdentityProvider {
   isEnabled     Boolean              @default(false)
   isEnforced    Boolean              @default(false)
   emailDomains  String[]             @default([])
+  /// The `emailDomains` this farm has proved it controls, by a DNS record. Only
+  /// an address in one of them may be linked or provisioned.
+  verifiedDomains String[]           @default([])
   configJson    Json                 @default("{}")
+  /// The OIDC client secret, hand-encrypted with the global KEK as
+  /// `IntegrationConnection.secretEncrypted` is. Written and read only through
+  /// `@/lib/security/sso-provider-config`; never part of an API response.
+  secretEncrypted String?
   createdAt     DateTime             @default(now())
   updatedAt     DateTime             @updatedAt
   tenant        Tenant               @relation(fields: [tenantId], references: [id])
@@ -1421,6 +1456,8 @@ model TenantInvite {
   tenantId            String
   email               String
   role                Role      @default(READER)
+  /// `sha256:<hex>` of the emailed token, never the token itself — see
+  /// `src/lib/invites/invite-token.ts`.
   token               String    @unique
   invitedById         String
   expiresAt           DateTime

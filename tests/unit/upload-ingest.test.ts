@@ -26,6 +26,7 @@ const mockWrite = jest.fn(
     }),
 );
 const mockDelete = jest.fn();
+const mockRoom = jest.fn();
 // Typed parameters for the same reason as `mockWrite` above: an argument-less
 // `jest.fn` types `mock.calls` as `[]`, so asserting the mime type it was
 // handed would be a compile error rather than a test.
@@ -48,6 +49,13 @@ jest.mock('@/lib/storage', () => ({
     isAllowedSize: (n: number) => n <= 1000,
     FILE_MAX_SIZE_BYTES: 1000,
 }));
+// The ceiling and the clean-up are executed against Postgres in
+// `tests/integration/tenant-storage-quota.test.ts`; this suite's database is a
+// double that cannot answer either.
+jest.mock('@/lib/upload/storage-quota', () => ({
+    assertTenantStorageRoom: (...a: unknown[]) => mockRoom(...a),
+}));
+
 jest.mock('@/lib/storage/mime-sniff', () => ({
     reconcileMimeType: () => sniffResult,
 }));
@@ -61,6 +69,8 @@ jest.mock('@/lib/images/strip-metadata', () => ({
 }));
 jest.mock('@/lib/storage/av-scan', () => ({
     scanUploadedBuffer: async () => scanVerdict,
+    // A STRICT-mode gate: PENDING and INFECTED are not servable.
+    isDownloadAllowed: (s: string) => s === 'CLEAN' || s === 'SKIPPED',
     // Same verdict through the other seam, so a test that sets `scanVerdict`
     // keeps meaning what it says whichever one the code under test reads.
     scanUploadedBufferDetailed: async () => ({
@@ -273,13 +283,70 @@ describe('ingestUploadedFile', () => {
             order.push('strip');
             return { bytes, stripped: true };
         });
+        // Restored afterwards: a module-mock property overwritten here would
+        // otherwise outlive this test and make every later `scanVerdict`
+        // assignment in the file a no-op.
         const av = jest.requireMock('@/lib/storage/av-scan');
+        const original = av.scanUploadedBuffer;
         av.scanUploadedBuffer = async () => {
             order.push('scan');
             return 'CLEAN';
         };
-        await ingestUploadedFile('t-1', fakeFile(), OPTS);
+        try {
+            await ingestUploadedFile('t-1', fakeFile(), OPTS);
+        } finally {
+            av.scanUploadedBuffer = original;
+        }
         expect(order).toEqual(['scan', 'strip', 'write']);
+    });
+
+    describe('refuseUnservable — a public surface refuses what it could not show (#3802)', () => {
+        it('refuses an INFECTED verdict with UPLOAD_INFECTED and writes nothing', async () => {
+            scanVerdict = 'INFECTED';
+            const err = await rejection(ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true }));
+            expect(err.code).toBe('UPLOAD_INFECTED');
+            expect(mockWrite).not.toHaveBeenCalled();
+        });
+
+        it('refuses a verdict the download gate refuses with UPLOAD_SCANNER_UNAVAILABLE and writes nothing', async () => {
+            scanVerdict = 'PENDING';
+            const err = await rejection(ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true }));
+            expect(err.code).toBe('UPLOAD_SCANNER_UNAVAILABLE');
+            expect(mockWrite).not.toHaveBeenCalled();
+        });
+
+        it('refuses SKIPPED (nothing scanned it) with UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE, even where the gate would serve it', async () => {
+            scanVerdict = 'SKIPPED';
+            const av = jest.requireMock('@/lib/storage/av-scan') as { isDownloadAllowed: (s: string) => boolean };
+            const original = av.isDownloadAllowed;
+            av.isDownloadAllowed = () => true; // permissive / disabled mode
+            try {
+                const err = await rejection(ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true }));
+                expect(err.code).toBe('UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE');
+            } finally {
+                av.isDownloadAllowed = original;
+            }
+            expect(mockWrite).not.toHaveBeenCalled();
+        });
+
+        it('CONTROL: a CLEAN verdict is stored under the option', async () => {
+            scanVerdict = 'CLEAN';
+            const out = await ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true });
+            expect(out.scanStatus).toBe('CLEAN');
+            expect(mockWrite).toHaveBeenCalled();
+        });
+
+        it('CONTROL: without the option the same verdict is stored and returned', async () => {
+            scanVerdict = 'PENDING';
+            const out = await ingestUploadedFile('t-1', fakeFile(), OPTS);
+            expect(out.scanStatus).toBe('PENDING');
+            expect(mockWrite).toHaveBeenCalled();
+        });
+    });
+
+    it('passes refuseMultiPage through to the stripper', async () => {
+        await ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseMultiPage: true });
+        expect(mockStrip.mock.calls[0][2]).toMatchObject({ refuseMultiPage: true });
     });
 
     it('hands the stripper the RESOLVED type, never the declared one', async () => {
@@ -330,5 +397,17 @@ describe('ingestUploadedFile', () => {
     it('falls back to the surface name when the upload carries none', async () => {
         const out = await ingestUploadedFile('t-1', fakeFile({ name: '' }), OPTS);
         expect(out.originalName).toBe('invoice');
+    });
+});
+
+describe('a farm with no storage left', () => {
+    it('is refused before the bytes are scanned, decoded or written', async () => {
+        mockRoom.mockRejectedValueOnce(Object.assign(new Error('full'), { code: 'STORAGE_QUOTA_EXCEEDED' }));
+        const file = fakeFile();
+        const e = await rejection(ingestUploadedFile('t1', file, OPTS));
+        expect(e.code).toBe('STORAGE_QUOTA_EXCEEDED');
+        expect(mockRoom).toHaveBeenCalledWith('t1', file.size);
+        expect(mockStrip).not.toHaveBeenCalled();
+        expect(mockWrite).not.toHaveBeenCalled();
     });
 });

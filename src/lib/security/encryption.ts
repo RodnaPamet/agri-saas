@@ -561,6 +561,23 @@ export function hashForLookup(value: string, kind: LookupKind = 'email'): string
 }
 
 /**
+ * A KEYED correlation hash of an address, for operational log lines.
+ *
+ * Logs used an unkeyed SHA-256 of the address, which anyone holding the address
+ * can recompute. This is an HMAC under the lookup key, with its own domain
+ * prefix so the value never equals a stored `emailHash` (a log line must not
+ * become a way to find the row). Shortened to 16 hex: it only has to tell
+ * attempts apart within a log window.
+ */
+export function hashForLog(value: string): string {
+    const normalised = (value ?? '').toLowerCase().trim();
+    return crypto.createHmac('sha256', getHmacKey('email'))
+        .update(`auth-log:${normalised}`, 'utf8')
+        .digest('hex')
+        .slice(0, 16);
+}
+
+/**
  * Every hash `value` could currently be stored under — primary first.
  *
  * ── why a lookup hash needs this and a ciphertext does not ──

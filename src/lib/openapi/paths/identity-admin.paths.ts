@@ -119,6 +119,14 @@ const MfaStatusSchema = z
                 'Whether THIS caller must enrol — the policy combined with their own '
                 + 'state, not a copy of the policy.',
         }),
+        secondFactorOwed: z.boolean().openapi({
+            description:
+                'Whether THIS session still owes this farm\'s code, read from the '
+                + 'database rather than from the session credential. `false` while '
+                + 'the credential still says a code is owed means the hold is stale: '
+                + 'refresh the session and continue. A check that could not complete '
+                + 'answers `true`.',
+        }),
     })
     .openapi('MfaStatus');
 
@@ -446,8 +454,9 @@ export function registerIdentityAdminPaths(registry: OpenAPIRegistry): void {
         summary: 'Answer the MFA challenge during sign-in',
         description:
             'The second step of signing in on a farm whose policy challenges the '
-            + 'caller. On success it stamps `lastChallengeAt`, which is what lets the '
-            + 'next token mint clear `mfaPending` — so the session becomes usable on '
+            + 'caller. On success the factor is recorded on THIS session (the cookie or '
+            + 'bearer that called), and on no other session of the same person. The '
+            + 'next token mint clears `mfaPending` from it — so the session becomes usable on '
             + 'the NEXT request, not in this response.\n\n'
             + '**A wrong code is a 200 with `success: false`**, like the enrolment '
             + 'verify. Rate-limited with `MFA_VERIFY_LIMIT`; a success resets it.\n\n'
@@ -474,8 +483,14 @@ export function registerIdentityAdminPaths(registry: OpenAPIRegistry): void {
                 'Either `{ "error": "No tenant context" }` — the farm slug resolves to '
                 + 'no tenant this user belongs to — or `{ "error": "Invalid request" }` '
                 + 'for a malformed body. Both are the raw shape with no `code`, and the '
-                + 'two causes are not distinguishable by a client.',
-            401: 'No session. Body `{ "error": "Not authenticated" }`, no `code`.',
+                + 'two causes are not distinguishable by a client. A third 400 IS coded: '
+                + '`MFA_NOT_CONFIGURED` in `error.code` (the standard envelope) when the caller '
+                + 'has no verified authenticator for this farm — set one up first; no code can '
+                + 'succeed until then.',
+            401:
+                'No session, body `{ "error": "Not authenticated" }`; or a session that '
+                + 'cannot record a factor, body `{ "success": false, "error": '
+                + '"session_not_tracked" }`. Sign in again for either; no `code`.',
             429: 'Too many attempts. Body carries `success: false` and prose.',
         }),
     });

@@ -110,6 +110,17 @@ export const REFERENCED_FLAG_KEYS = [
      */
     'ai.advisor-routing',
     /**
+     * The vector branch's runtime rollback (A5, owner decision 2026-12-22).
+     * ON, `retrieve()` answers every question from the keyword branch alone,
+     * as if no embedding backend were configured; OFF, or with no row, the
+     * configured backend is used as before. So, unusually, the ROWLESS state
+     * is the live one (vectors on), and turning the flag ON is the rollback,
+     * effective within the flag cache's 30 seconds instead of an env edit and
+     * a container recreate. Resolved with no user: insert it with NO cohorts.
+     * Listed in `DELIBERATELY_ROWLESS_FLAG_KEYS` below for that reason.
+     */
+    'ai.keyword-only-retrieval',
+    /**
      * «Предположение на ИИ» — the on-demand photo hint (P10.8, OD28). Gates
      * `GET`/`POST /api/t/{tenantSlug}/photo-hint` and the journal's entry
      * point. Dark by default; the owner flips it. No cohorts are implied —
@@ -230,6 +241,19 @@ export const REFERENCED_FLAG_KEYS = [
     'moderation.notice-score',
     'notifications.sse',
     /**
+     * The personal-data retention sweep (owner ruling 2026-12-22), one key per
+     * kind. ABSENT or OFF is a DRY RUN for that kind: the job counts what it
+     * would change and logs the count. ON makes it delete (or, for AI usage,
+     * clear the person). Read with no user, so turning one on is
+     * `enabled = true` with NO cohorts — and the owner does that only after
+     * reading the production counts. Listed in
+     * `DELIBERATELY_ROWLESS_FLAG_KEYS` until then.
+     */
+    'privacy.retention-ai-usage',
+    'privacy.retention-assistant-tombstones',
+    'privacy.retention-email-copies',
+    'privacy.retention-sessions',
+    /**
      * P11.5 (#1202) — the installed-PWA touches: the Android share target's
      * landing page, the app-icon badge and the «Какво ново» sheet. One key for
      * all three because they ship and roll back together. Gates
@@ -320,7 +344,7 @@ export const REFERENCED_FLAG_KEYS = [
  *
  * It also keeps the check's teeth for every other key — a genuinely
  * forgotten launch still turns `state` to `incomplete` and still fails the
- * workflow. The list is three entries and should stay tiny; an entry here is a
+ * workflow. The list is four entries and should stay tiny; an entry here is a
  * claim that somebody ruled, with the date.
  *
  * ## When a flag here goes live
@@ -332,12 +356,31 @@ export const REFERENCED_FLAG_KEYS = [
  * that outlives the thing it allowed.
  */
 export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
+    // A5 (owner decision 2026-12-22): the keyword-only rollback. No row means
+    // vectors stay on, which is the decided state; the operator inserts the
+    // row only to roll the vector branch back.
+    'ai.keyword-only-retrieval',
+    // P11.8 (owner ruling 2026-12-21): the national registration switch. No
+    // row until launch is the decided state — the LAUNCH CONSOLE
+    // (`POST /api/admin/launch`) writes it, through `upsertFeatureFlag`, and
+    // a hand-inserted row would be a launch nobody recorded in the `launch`
+    // chain. Once launch has run the row exists for good (a rollback writes it
+    // back to its snapshot rather than deleting it), so this entry then shows
+    // under `staleDormantEntries` and is deleted in a follow-up.
+    'auth.open-registration',
     'auth.scim',
     'auth.tenant-sso',
     // OD32 (owner ruling 2026-12-21): notice scoring stays off until the
     // legitimate-interest assessment exists. Delete this entry in the change
     // that inserts the row.
     'moderation.notice-score',
+    // Owner ruling 2026-12-22: each kind of the personal-data retention sweep
+    // stays a dry run until the owner has read its production count and turns
+    // it on. Delete an entry in the change that inserts its row.
+    'privacy.retention-ai-usage',
+    'privacy.retention-assistant-tombstones',
+    'privacy.retention-email-copies',
+    'privacy.retention-sessions',
 ] as const;
 
 /**

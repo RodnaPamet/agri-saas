@@ -85,6 +85,7 @@ Each tenant maintains an **independent** hash chain:
 - **First entry**: `previousHash = null`
 - **Subsequent entries**: `previousHash = entryHash` of the prior row (same tenant)
 - **Concurrency**: PostgreSQL advisory locks (`pg_advisory_xact_lock(hashtext(tenantId))`) serialize per-tenant appends
+- **Order**: each entry's timestamp is later than the one before it, by at least a millisecond; where older entries share a millisecond, their links give the order (`src/lib/audit/chain-order.ts`)
 
 This model ensures:
 - Tenant isolation (one tenant's chain cannot affect another's)
@@ -200,7 +201,7 @@ npx ts-node scripts/verify-audit-chain.ts --max-breaks 5
 GET /api/t/[tenantSlug]/audit-log/verify
 ```
 
-ADMIN-only. Accepts `?from=` and `?to=` query parameters. Returns `TenantVerificationResult` JSON.
+ADMIN-only, 6 calls a minute per farm. Accepts `?from=` and `?to=` query parameters. Returns `TenantVerificationResult` JSON. The log is read in batches, so its length does not decide the memory used.
 
 ### Reusable Library
 

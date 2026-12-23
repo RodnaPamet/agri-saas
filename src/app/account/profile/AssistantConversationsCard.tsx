@@ -51,8 +51,8 @@ export function AssistantConversationsCard({ enabled }: { enabled: boolean }) {
 
     const deleteOne = useCallback(
         (item: PastConversation) => {
-            // Epic 67's undo toast. The API tombstones, so an undone delete is
-            // a conversation that was never deleted.
+            // Epic 67's undo toast. The DELETE is only sent when the window
+            // closes, so an undone delete is a conversation never deleted.
             const before = items;
             void mutate({ conversations: items.filter((c) => c.id !== item.id) }, { revalidate: false });
             triggerUndoToast({
@@ -136,10 +136,9 @@ export function AssistantConversationsCard({ enabled }: { enabled: boolean }) {
 
             {confirmAll && (
                 /*
-                 * A CONFIRM, not an undo toast: `deleteAll` tombstones every
-                 * visible exchange and there is no un-tombstone verb, so an
-                 * Undo button could not keep its promise. Same reasoning as the
-                 * profile card's «Изтрий всичко».
+                 * A CONFIRM, not an undo toast: `deleteAll` deletes every
+                 * visible exchange in one request, and nothing brings them
+                 * back. Same reasoning as the profile card's «Изтрий всичко».
                  */
                 <ConfirmDialog
                     showModal

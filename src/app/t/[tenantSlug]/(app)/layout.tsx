@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { DeletionPendingBanner } from '@/components/account/DeletionPendingBanner';
 import { auth } from '@/auth';
 import prisma from '@/lib/prisma';
 import { parseBottomTabOrder } from '@/lib/account/bottom-tabs';
@@ -61,7 +62,9 @@ export default async function AppLayout({
         ? await Promise.all([
               prisma.user.findUnique({
                   where: { id: session.user.id },
-                  select: { bottomTabOrder: true },
+                  // `deletionRequestedAt` rides the same primary-key read:
+                  // a pending deletion shows a banner on every farm page.
+                  select: { bottomTabOrder: true, deletionRequestedAt: true },
               }),
               // P11.5 — the icon badge and «Какво ново». Same reason it is
               // resolved here: rendering the island IS the gate.
@@ -111,6 +114,12 @@ export default async function AppLayout({
                 {pwaIntegrationOn && session.user.id && (
                     <PwaIntegration userId={session.user.id} />
                 )}
+                {userRow?.deletionRequestedAt ? (
+                    <DeletionPendingBanner
+                        message={tc('deletionPendingBanner')}
+                        linkLabel={tc('deletionPendingBannerLink')}
+                    />
+                ) : null}
                 {children}
             </ClientProviders>
         </AppShell>

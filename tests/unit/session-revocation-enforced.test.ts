@@ -91,7 +91,7 @@ describe('a token carrying an error is refused', () => {
         ['SessionRevoked', 'admin revoke / expiry / concurrency cap / sessionVersion bump'],
         ['MfaDependencyFailure', 'a FAIL-CLOSED MFA check that could not complete'],
         ['RefreshTokenError', 'no live producer since #1986 — proves the gate reads any value'],
-        ['EntraGroupGateDenied', 'Entra group gate refused'],
+        ['EntraGroupGateDenied', 'no live producer since the verdict moved to the membership'],
     ] as const;
 
     it.each(ERRORS)('API route: %s => 401 (%s)', async (error) => {

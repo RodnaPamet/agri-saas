@@ -17,6 +17,7 @@
 import { PrismaClient } from '@prisma/client';
 import { prisma } from '../prisma';
 import { computeEntryHash } from './canonical-hash';
+import { groupByTimestamp, inLinkOrder } from './chain-order';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -82,7 +83,15 @@ export interface VerifyOptions {
     maxBreaks?: number;
     /** PrismaClient instance to use (default: global singleton) */
     client?: PrismaClient;
+    /** Rows loaded at a time. A test lowers it; nothing else should need to. */
+    batchSize?: number;
 }
+
+/**
+ * Rows held in memory at once. The log only grows, and this runs in the web
+ * process, so the walk must not cost more memory as a farm gets older.
+ */
+const DEFAULT_BATCH_SIZE = 2_000;
 
 // ─── Raw Row Type ───────────────────────────────────────────────────
 
@@ -99,6 +108,9 @@ interface AuditRow {
     entryHash: string | null;
     version: number;
     createdAtIso: string;
+    /** Cursor halves: the stored timestamp and the row's physical position. */
+    cursorCreatedAt?: string;
+    cursorTid?: string;
 }
 
 // ─── Single Tenant Verification ─────────────────────────────────────
@@ -106,9 +118,16 @@ interface AuditRow {
 /**
  * Verify the hash chain for a single tenant.
  *
- * Reads all audit entries in chronological order, recomputes each hash
- * using the same canonical serialization used during insertion, and
- * checks the previousHash linkage between consecutive entries.
+ * Reads the audit entries in chronological order, a batch at a time,
+ * recomputes each hash using the same canonical serialization used during
+ * insertion, and checks the previousHash linkage between consecutive entries,
+ * across batches included.
+ *
+ * The cursor is `(createdAt, ctid)`: two entries can share a millisecond, so
+ * `createdAt` alone would skip or repeat rows at a batch edge. It decides only
+ * which rows a page holds. Entries sharing a millisecond are checked in the
+ * order they LINK in ({@link inLinkOrder}), and a group cut by a page edge
+ * waits for the rest of it.
  *
  * @param tenantId - Tenant to verify
  * @param opts - Optional filters and configuration
@@ -121,6 +140,7 @@ export async function verifyTenantChain(
     const startTime = Date.now();
     const db = opts.client || prisma;
     const maxBreaks = opts.maxBreaks ?? 10;
+    const batchSize = opts.batchSize ?? DEFAULT_BATCH_SIZE;
 
     // Build WHERE clause with optional range filters
     const conditions = [`"tenantId" = $1`];
@@ -138,104 +158,149 @@ export async function verifyTenantChain(
         paramIdx++;
     }
 
-    const whereClause = conditions.join(' AND ');
-
-    const rows: AuditRow[] = await db.$queryRawUnsafe(
-        `SELECT "id", "tenantId", "userId", "actorType", "entity", "entityId",
-                "action", "detailsJson", "previousHash", "entryHash", "version",
-                to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAtIso"
-         FROM "AuditLog"
-         WHERE ${whereClause}
-         ORDER BY "createdAt" ASC`,
-        ...params,
-    );
-
-    const totalEntries = rows.length;
-    const hashedRows = rows.filter(r => r.entryHash !== null);
-    const hashedEntries = hashedRows.length;
-    const unhashedEntries = totalEntries - hashedEntries;
+    let totalEntries = 0;
+    let hashedEntries = 0;
     const breaks: ChainBreak[] = [];
 
     let expectedPreviousHash: string | null = null;
 
-    for (let i = 0; i < hashedRows.length; i++) {
-        if (breaks.length >= maxBreaks) break;
+    let position = 0;
+    /** A group the last page may have cut short; checked with the next one. */
+    let held: AuditRow[] = [];
+    let cursor: { createdAt: string; tid: string } | null = null;
 
-        const row = hashedRows[i];
+    /** The window's conditions, narrowed to what the cursor has not reached. */
+    const remaining = (): { where: string; params: unknown[] } =>
+        cursor
+            ? {
+                  where:
+                      `${conditions.join(' AND ')} AND ` +
+                      `("createdAt", ctid) > ($${paramIdx}::timestamp, $${paramIdx + 1}::tid)`,
+                  params: [...params, cursor.createdAt, cursor.tid],
+              }
+            : { where: conditions.join(' AND '), params };
 
-        // ── Check previousHash linkage ──
-        if (i === 0) {
-            // First entry in chain: previousHash should be null
-            // (unless range-filtered, in which case we accept whatever it has)
-            if (!opts.from && row.previousHash !== null) {
-                breaks.push({
-                    position: i,
-                    rowId: row.id,
-                    breakType: 'chain_discontinuity',
-                    action: row.action,
-                    entity: row.entity,
+    for (;;) {
+        const page = remaining();
+        const rows: AuditRow[] = await db.$queryRawUnsafe(
+            `SELECT "id", "tenantId", "userId", "actorType", "entity", "entityId",
+                    "action", "detailsJson", "previousHash", "entryHash", "version",
+                    to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAtIso",
+                    "createdAt"::text AS "cursorCreatedAt", ctid::text AS "cursorTid"
+             FROM "AuditLog"
+             WHERE ${page.where}
+             ORDER BY "createdAt" ASC, ctid ASC
+             LIMIT ${batchSize}`,
+            ...page.params,
+        );
+
+        totalEntries += rows.length;
+        hashedEntries += rows.filter((r) => r.entryHash !== null).length;
+
+        const groups = groupByTimestamp([...held, ...rows], (r) => r.createdAtIso);
+        const more = rows.length === batchSize;
+        held = more ? (groups.pop() ?? []) : [];
+
+        for (const group of groups) {
+            for (const row of inLinkOrder(group, expectedPreviousHash)) {
+                if (row.entryHash === null) continue;
+                if (breaks.length >= maxBreaks) break;
+                const i = position++;
+
+                // ── Check previousHash linkage ──
+                if (i === 0) {
+                    // First entry in chain: previousHash should be null
+                    // (unless range-filtered, in which case we accept whatever it has)
+                    if (!opts.from && row.previousHash !== null) {
+                        breaks.push({
+                            position: i,
+                            rowId: row.id,
+                            breakType: 'chain_discontinuity',
+                            action: row.action,
+                            entity: row.entity,
+                            entityId: row.entityId,
+                            storedHash: row.entryHash,
+                            recomputedHash: null,
+                            expectedPreviousHash: null,
+                            actualPreviousHash: row.previousHash,
+                            createdAt: row.createdAtIso,
+                        });
+                    }
+                } else if (row.previousHash !== expectedPreviousHash) {
+                    breaks.push({
+                        position: i,
+                        rowId: row.id,
+                        breakType: 'chain_discontinuity',
+                        action: row.action,
+                        entity: row.entity,
+                        entityId: row.entityId,
+                        storedHash: row.entryHash,
+                        recomputedHash: null,
+                        expectedPreviousHash,
+                        actualPreviousHash: row.previousHash,
+                        createdAt: row.createdAtIso,
+                    });
+                }
+
+                // ── Recompute entry hash ──
+                const recomputed = computeEntryHash({
+                    tenantId: row.tenantId,
+                    actorType: row.actorType,
+                    actorUserId: row.userId,
+                    eventType: row.action,
+                    entityType: row.entity,
                     entityId: row.entityId,
-                    storedHash: row.entryHash,
-                    recomputedHash: null,
-                    expectedPreviousHash: null,
-                    actualPreviousHash: row.previousHash,
-                    createdAt: row.createdAtIso,
+                    occurredAt: row.createdAtIso,
+                    detailsJson: row.detailsJson,
+                    previousHash: row.previousHash,
+                    version: row.version,
                 });
+
+                if (recomputed !== row.entryHash) {
+                    breaks.push({
+                        position: i,
+                        rowId: row.id,
+                        breakType: 'hash_mismatch',
+                        action: row.action,
+                        entity: row.entity,
+                        entityId: row.entityId,
+                        storedHash: row.entryHash,
+                        recomputedHash: recomputed,
+                        expectedPreviousHash: i === 0 ? null : expectedPreviousHash,
+                        actualPreviousHash: row.previousHash,
+                        createdAt: row.createdAtIso,
+                    });
+                }
+
+                expectedPreviousHash = row.entryHash;
             }
-        } else if (row.previousHash !== expectedPreviousHash) {
-            breaks.push({
-                position: i,
-                rowId: row.id,
-                breakType: 'chain_discontinuity',
-                action: row.action,
-                entity: row.entity,
-                entityId: row.entityId,
-                storedHash: row.entryHash,
-                recomputedHash: null,
-                expectedPreviousHash,
-                actualPreviousHash: row.previousHash,
-                createdAt: row.createdAtIso,
-            });
         }
 
-        // ── Recompute entry hash ──
-        const recomputed = computeEntryHash({
-            tenantId: row.tenantId,
-            actorType: row.actorType,
-            actorUserId: row.userId,
-            eventType: row.action,
-            entityType: row.entity,
-            entityId: row.entityId,
-            occurredAt: row.createdAtIso,
-            detailsJson: row.detailsJson,
-            previousHash: row.previousHash,
-            version: row.version,
-        });
+        const last = rows.at(-1);
+        if (!more || !last?.cursorCreatedAt || !last.cursorTid) break;
+        cursor = { createdAt: last.cursorCreatedAt, tid: last.cursorTid };
 
-        if (recomputed !== row.entryHash) {
-            breaks.push({
-                position: i,
-                rowId: row.id,
-                breakType: 'hash_mismatch',
-                action: row.action,
-                entity: row.entity,
-                entityId: row.entityId,
-                storedHash: row.entryHash,
-                recomputedHash: recomputed,
-                expectedPreviousHash: i === 0 ? null : expectedPreviousHash,
-                actualPreviousHash: row.previousHash,
-                createdAt: row.createdAtIso,
-            });
+        if (breaks.length >= maxBreaks) {
+            // Nothing past here will be checked, so count it instead of
+            // loading it. The totals describe the window either way.
+            const rest = remaining();
+            const [counts]: Array<{ total: number; hashed: number }> = await db.$queryRawUnsafe(
+                `SELECT count(*)::int AS "total", count("entryHash")::int AS "hashed"
+                 FROM "AuditLog"
+                 WHERE ${rest.where}`,
+                ...rest.params,
+            );
+            totalEntries += counts?.total ?? 0;
+            hashedEntries += counts?.hashed ?? 0;
+            break;
         }
-
-        expectedPreviousHash = row.entryHash;
     }
 
     return {
         tenantId,
         totalEntries,
         hashedEntries,
-        unhashedEntries,
+        unhashedEntries: totalEntries - hashedEntries,
         valid: breaks.length === 0,
         breaks,
         verifiedAt: new Date().toISOString(),

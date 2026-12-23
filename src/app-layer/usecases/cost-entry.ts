@@ -1,4 +1,5 @@
 import { Prisma, type CostAllocationBasis, type CostCategory } from '@prisma/client';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { withDeleted } from '@/lib/soft-delete';
 import { RequestContext } from '../types';
 import { isUniqueViolation } from '@/lib/errors/prisma';
@@ -962,9 +963,18 @@ export async function updateCostEntry(
             input.allocationParcelIds !== undefined
                 ? input.allocationParcelIds
                 : existing.allocationParcels.map((p) => p.parcelId);
+        // The crop belongs to the CROP basis alone, so moving to another basis
+        // takes it away even when the caller does not mention it.
+        const resultingCommodity =
+            input.commodityCanonical !== undefined
+                ? input.commodityCanonical
+                : resultingBasis === 'CROP'
+                    ? existing.commodityCanonical
+                    : null;
         assertAllocationBasis({
             allocationBasis: resultingBasis,
             allocationParcelIds: resultingParcelIds,
+            commodityCanonical: resultingCommodity,
             plantingId: input.plantingId !== undefined ? input.plantingId : existing.plantingId,
             parcelId: input.parcelId !== undefined ? input.parcelId : existing.parcelId,
             locationId: input.locationId !== undefined ? input.locationId : existing.locationId,
@@ -973,6 +983,9 @@ export async function updateCostEntry(
         await assertFksBelongToTenant(db, ctx, input);
         if (input.invoiceFileId) await assertUsableInvoice(db, ctx, input.invoiceFileId);
 
+        if ((resultingCommodity ?? null) !== (existing.commodityCanonical ?? null)) {
+            data.commodityCanonical = resultingCommodity ?? null;
+        }
         const record = await CostEntryRepository.update(db, ctx, id, data);
 
         // Rewritten whenever the resulting subset differs from what is
@@ -1215,6 +1228,12 @@ export async function uploadCostInvoice(
 ) {
     assertCanWrite(ctx);
 
+    // The entry first: bytes for a cost that does not exist are never written.
+    await runInTenantContext(ctx, async (db) => {
+        const entry = await CostEntryRepository.getById(db, ctx, costEntryId);
+        if (!entry) throw codedNotFound('COST_ENTRY_NOT_FOUND', 'That cost entry was not found.');
+    });
+
     // Validate → key → buffer → sniff → write → scan, once, in
     // `@/lib/upload/ingest`. What stays here is the part that is genuinely
     // per-entity: minting the FileRecord inside the same transaction as the
@@ -1226,7 +1245,7 @@ export async function uploadCostInvoice(
         component: 'cost-entry',
     });
 
-    return runInTenantContext(ctx, async (db) => {
+    return recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {
         const entry = await CostEntryRepository.getById(db, ctx, costEntryId);
         if (!entry) throw codedNotFound('COST_ENTRY_NOT_FOUND', 'That cost entry was not found.');
 
@@ -1261,7 +1280,7 @@ export async function uploadCostInvoice(
         });
 
         return toDto(updated);
-    });
+    }));
 }
 
 /**

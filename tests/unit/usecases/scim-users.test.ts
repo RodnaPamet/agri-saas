@@ -96,8 +96,29 @@ const scimCtx = (tenantId = 'tenant-1') => ({
     tokenId: 'tok-1',
 });
 
+const membershipMock = prisma.tenantMembership as unknown as Record<'findFirst' | 'findUnique' | 'update', jest.Mock>;
+
+/**
+ * A membership change re-reads its row under a lock inside a transaction. The
+ * mocked transaction answers that read with the row the test last served, so
+ * each case states the membership once. The lock, the refusals and the seat
+ * count are exercised against Postgres in scim-isolation.test.ts.
+ */
+function lockedRowIsTheOneServed() {
+    mockTransaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({
+        $executeRaw: jest.fn(),
+        tenantMembership: {
+            findUnique: async () =>
+                (await membershipMock.findFirst.mock.results.at(-1)?.value)
+                ?? (await membershipMock.findUnique.mock.results.at(-1)?.value),
+            update: membershipMock.update,
+        },
+    }));
+}
+
 beforeEach(() => {
     jest.clearAllMocks();
+    lockedRowIsTheOneServed();
     mockAssertWithinLimit.mockReset();
     mockAssertWithinLimit.mockResolvedValue(undefined);
 });
@@ -154,7 +175,7 @@ describe('scimGetUser — tenant scoping', () => {
         expect(result).toBeNull();
         expect(mockMembershipFindFirst).toHaveBeenCalledWith(
             expect.objectContaining({
-                where: { tenantId: 'tenant-A', userId: 'tenant-B-user' },
+                where: { tenantId: 'tenant-A', userId: 'tenant-B-user', status: { not: 'REMOVED' } },
             }),
         );
         // Regression: a refactor that dropped the tenantId from the

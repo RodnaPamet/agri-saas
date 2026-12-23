@@ -123,6 +123,9 @@ const ADMIN_ONLY_ROUTES = [
     // farm's moderation history, so `admin.manage` alone would hand one farm's
     // ADMIN a list of every other farm's unexplained decisions.
     'admin/moderation/unexplained-decisions/route.ts',
+    // #3758 — open ONE notice's saved copy. Same tenantless argument, and the
+    // strongest of the set: the copy is often a private message.
+    'admin/moderation/notices/[noticeId]/snapshot/route.ts',
     'admin/companies/route.ts',
     'admin/companies/[id]/route.ts',
     // Platform-tenant gated: a price typed here renders in every tenant's

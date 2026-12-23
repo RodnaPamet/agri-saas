@@ -22,7 +22,16 @@ export interface GraphGroupRef {
     id: string;
 }
 
+export interface GraphGroupMembership {
+    groups: GraphGroupRef[];
+    /** False when Graph failed or the page cap was reached: `groups` is then only what was read. */
+    complete: boolean;
+}
+
 type FetchImpl = typeof fetch;
+
+/** Per request. A sign-in waits on this, so it is short. */
+const GRAPH_TIMEOUT_MS = 10_000;
 
 interface GraphMemberOfPage {
     value?: Array<{ id?: string; '@odata.type'?: string }>;
@@ -36,14 +45,15 @@ interface GraphMemberOfPage {
  * directoryRoles / administrativeUnits that the bare `memberOf` collection
  * surfaces are excluded server-side, so their ids never leak into the list.
  *
- * Returns `[]` on any non-OK response or transport error — a Graph outage must
- * never block sign-in; the caller treats an empty list as "no groups resolved".
+ * Never throws, because a Graph outage must not block sign-in. It says
+ * `complete: false` instead: "in no groups" and "could not look" are different
+ * answers, and only the first may change what a member can reach.
  */
 export async function fetchUserGroupsFromGraph(
     accessToken: string,
     fetchImpl: FetchImpl = fetch,
     maxPages = 20,
-): Promise<GraphGroupRef[]> {
+): Promise<GraphGroupMembership> {
     const seen = new Set<string>();
     const out: GraphGroupRef[] = [];
     let url: string | undefined = GRAPH_MEMBER_OF;
@@ -51,20 +61,24 @@ export async function fetchUserGroupsFromGraph(
 
     while (url && pages < maxPages) {
         pages++;
-        let res: Response;
+        let page: GraphMemberOfPage;
         try {
-            res = await fetchImpl(url, {
+            const res = await fetchImpl(url, {
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     Accept: 'application/json',
                 },
+                signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
             });
+            if (!res.ok) return { groups: out, complete: false };
+            // Inside the try: the deadline covers the body too, and a slow
+            // Graph must not block a sign-in.
+            page = (await res.json()) as GraphMemberOfPage;
         } catch {
-            return out;
+            return { groups: out, complete: false };
         }
-        if (!res.ok) return out;
-        const page = (await res.json()) as GraphMemberOfPage;
-        for (const item of page.value ?? []) {
+        if (!Array.isArray(page.value)) return { groups: out, complete: false };
+        for (const item of page.value) {
             if (item.id && !seen.has(item.id)) {
                 seen.add(item.id);
                 out.push({ id: item.id });
@@ -72,7 +86,7 @@ export async function fetchUserGroupsFromGraph(
         }
         url = page['@odata.nextLink'];
     }
-    return out;
+    return { groups: out, complete: !url };
 }
 
 export interface GraphGroupLookup {
@@ -89,17 +103,20 @@ export async function lookupGroupFromGraph(
     objectId: string,
     fetchImpl: FetchImpl = fetch,
 ): Promise<GraphGroupLookup | null> {
-    let res: Response;
+    let body: { id?: string; displayName?: string };
     try {
-        res = await fetchImpl(
+        const res = await fetchImpl(
             `${GRAPH_GROUP}/${encodeURIComponent(objectId)}?$select=id,displayName`,
-            { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' } },
+            {
+                headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+                signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+            },
         );
+        if (!res.ok) return null;
+        body = (await res.json()) as { id?: string; displayName?: string };
     } catch {
         return null;
     }
-    if (!res.ok) return null;
-    const body = (await res.json()) as { id?: string; displayName?: string };
     if (!body.id) return null;
     return { id: body.id, displayName: body.displayName ?? body.id };
 }

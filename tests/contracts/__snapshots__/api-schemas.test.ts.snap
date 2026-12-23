@@ -2618,6 +2618,9 @@ exports[`API contract — per-schema snapshots schema: AiConsentState 1`] = `
     "required": {
       "type": "boolean",
       "description": "True when the one-time consent screen must be shown before any AI feature: no consent, or consent under an older \`version\`. While true, every AI route answers 403 \`AI_CONSENT_REQUIRED\`."
+    },
+    "extraData": {
+      "$ref": "#/components/schemas/AiExtraDataConsentState"
     }
   },
   "required": [
@@ -2625,9 +2628,41 @@ exports[`API contract — per-schema snapshots schema: AiConsentState 1`] = `
     "version",
     "currentVersion",
     "provider",
-    "required"
+    "required",
+    "extraData"
   ],
   "description": "The caller's AI-processing consent (owner ruling 2026-12-21). When \`required\` is true, show the one-time consent screen before any AI feature and record the answer with \`recordAiConsent\`."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: AiExtraDataConsentState 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "description": "True when the assistant may read the farm's records, earlier conversations and remembered notes and send them to the provider. Only ever true while the first agreement is current."
+    },
+    "consentedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "enabled",
+    "consentedAt",
+    "version"
+  ],
+  "description": "The SECOND switch (owner ruling 2026-12-22), «Асистентът да вижда данните на стопанството». Off until the person turns it on. While off, the assistant is sent the question alone: no farm-record or past-conversation tools, no remembered notes, no conversation window, no screen context."
 }"
 `;
 
@@ -3300,7 +3335,8 @@ exports[`API contract — per-schema snapshots schema: AssetCreateRequest 1`] = 
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 9999999999
     }
   },
   "required": [
@@ -3697,6 +3733,7 @@ exports[`API contract — per-schema snapshots schema: AssetMaintenanceCreateReq
         "null"
       ],
       "minimum": 0,
+      "maximum": 99999999999,
       "description": "A NUMBER on the way in; it comes back as a decimal STRING. Engine hours or odometer at the time of service, stored per record so \\"hours since last service\\" stays answerable after the meter has moved on."
     },
     "description": {
@@ -3712,7 +3749,8 @@ exports[`API contract — per-schema snapshots schema: AssetMaintenanceCreateReq
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 9999999999
     },
     "nextDueAt": {
       "type": [
@@ -3726,7 +3764,8 @@ exports[`API contract — per-schema snapshots schema: AssetMaintenanceCreateReq
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 99999999999
     }
   },
   "required": [
@@ -4055,7 +4094,8 @@ exports[`API contract — per-schema snapshots schema: AssetUpdateRequest 1`] = 
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 9999999999
     }
   },
   "description": "Partial update for an agricultural asset. Every field is optional; only provided fields are persisted."
@@ -7307,6 +7347,7 @@ exports[`API contract — per-schema snapshots schema: CorrectFarmActivity 1`] =
         "minLength": 1
       },
       "minItems": 1,
+      "maxItems": 10000,
       "description": "The CORRECTED set of parcels — the whole set, not a delta. Absent means unchanged.\\n\\nParcels in this list that the activity does not have are ADDED; ones it has that are missing from this list are DROPPED. Sending the set the definition returned is therefore a no-op, which is what lets an editor submit the whole form back.\\n\\n**A parcel in a block the activity never covered IS accepted** (owner, 2026-10-26), unlike the treatment correction, which refuses it because the БАБХ register prints one table per block and a new block would appear as its own sheet. Activities are not in that register: the whole-farm «ДНЕВНИК» prints ONE row per activity summing its parcels’ areas, so a new block changes nothing about the document’s shape. The server mints that block’s task.\\n\\n**Dropping every parcel is refused** with \`ACTIVITY_CORRECTION_WOULD_EMPTY\`: that is a withdrawal, which has its own route, its own audit event and releases the handle so it stays resumable — none of which a correction does."
     },
     "parcels": {
@@ -7328,6 +7369,7 @@ exports[`API contract — per-schema snapshots schema: CorrectFarmActivity 1`] =
           "treatedAreaHa"
         ]
       },
+      "maxItems": 10000,
       "description": "Per-parcel worked area in HECTARES — a REFINEMENT of \`parcelIds\`, not a replacement, and every \`parcelId\` here must also appear there. Applies to retained parcels as well as added ones, so a mistyped area is correctable.\\n\\n**Send a whole parcel as its exact area, not as an omission**: a stored NULL means “the whole parcel” and the diary prints \`treatedAreaHa ?? parcel.areaHa\`, so omitting it to mean “all of it” and omitting it to mean “unchanged” would be the same request.\\n\\nRequires \`parcelIds\`; sent without it the areas would have no set to refine."
     }
   },
@@ -7906,7 +7948,8 @@ exports[`API contract — per-schema snapshots schema: CostInvoiceScanResult 1`]
               "number",
               "null"
             ],
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": 0,
+            "maximum": 9999999999
           },
           "payrollHeadcount": {
             "type": [
@@ -7920,7 +7963,8 @@ exports[`API contract — per-schema snapshots schema: CostInvoiceScanResult 1`]
               "number",
               "null"
             ],
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": 0,
+            "maximum": 999999999999
           },
           "allocationBasis": {
             "type": "string",
@@ -10087,6 +10131,64 @@ exports[`API contract — per-schema snapshots schema: DisputeFarmClaimRequest 1
   "required": [
     "reason"
   ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: DmCounterparty 1`] = `
+"{
+  "allOf": [
+    {
+      "$ref": "#/components/schemas/DmPersonIdentity"
+    },
+    {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "userId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "NULL while the caller opened the conversation and the other person has not written in it — so opening a conversation from a farm’s page does not hand a stranger the owner’s id (and with it their photo). Once they write, their id is on their messages anyway. Take a block target from a message’s \`senderUserId\`, not from here."
+        }
+      },
+      "required": [
+        "userId"
+      ]
+    }
+  ],
+  "description": "Who a DM row is with: the other person’s published name and the farm they speak as there. NULL on an exchange row, whose counterpart is a listing rather than a person."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: DmPersonIdentity 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "displayName": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The person’s PUBLISHED display name, or null when they have not published one, or while they await deletion (they were told they stop being visible at once). Never their account name.",
+      "example": "Иван Петров"
+    },
+    "farmName": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The farm they speak AS in this conversation, or null. The farm is recorded once per conversation and never changed afterwards, so a person who leaves a farm is not relabelled. It is NAMED by its PUBLISHED public name whenever its page is live; otherwise by its registered name only once this person has written in the conversation; otherwise null. A recipient reached through a farm’s page who has not answered is therefore never shown by the registered name, which for a sole trader is often a person’s own.",
+      "example": "ЗК Победа"
+    }
+  },
+  "required": [
+    "displayName",
+    "farmName"
+  ],
+  "description": "Who is waiting for the answer, by the same rules as a direct message’s sender: a published display name and the farm they speak as, each null when not public. Never an id. A conversation whose other person has blocked the caller is not listed at all — the inbox’s own silence, which names nobody."
 }"
 `;
 
@@ -12870,6 +12972,42 @@ exports[`API contract — per-schema snapshots schema: FarmBrandDraft 1`] = `
     },
     "hideCrops": {
       "type": "boolean"
+    },
+    "logoUrl": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The logo’s PUBLIC address, \`/api/public/media/{hash}\` — what the live page will show. It answers only while a published page references the image; to preview a draft image use \`GET .../farm-brand/media/{hash}\`."
+    },
+    "photoUrls": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The gallery’s public addresses, in display order. ALWAYS EMPTY for now: photographs are not offered on a public profile (owner ruling 2026-12-22), so none is published or served."
+    },
+    "logoMediaHash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The logo’s content hash (sha256, 64 lower-case hex). Send it back in \`PUT /farm-brand\` to keep the logo; \`null\` there removes it."
+    },
+    "photoMediaHashes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Photograph hashes STORED before photographs were withdrawn (owner ruling 2026-12-22, \\"Only the logo, no photos for now\\"). None is published. \`PUT /farm-brand\` refuses a non-empty list with \`FARM_BRAND_PHOTOS_UNAVAILABLE\`; send \`[]\` to clear them, or omit the field."
+    },
+    "logoWithheld": {
+      "type": "boolean",
+      "description": "True when the page is public and holds a logo that is NOT on it, because the recorded consent predates the text that names the logo (\`v3\`, 2026-12-22). Show the current consent text and \`PUT .../consent\` with \`textVersion: \\"v3\\"\`: the logo appears at once. Nothing else is withheld, and nothing is unpublished."
+    },
+    "removedByModeration": {
+      "type": "boolean",
+      "description": "True while a moderator has taken the public page down (DSA; owner ruling 2026-12-21). The page is out of public view and \`PUT .../publication\` with \`published: true\` refuses \`FARM_BRAND_REMOVED_BY_MODERATION\` until the decision is reversed. \`published\` keeps the owner’s own switch, so it may read \`true\` here while nothing is public."
     }
   },
   "required": [
@@ -12887,7 +13025,13 @@ exports[`API contract — per-schema snapshots schema: FarmBrandDraft 1`] = `
     "hideTagline",
     "hideAbout",
     "hideOblast",
-    "hideCrops"
+    "hideCrops",
+    "logoUrl",
+    "photoUrls",
+    "logoMediaHash",
+    "photoMediaHashes",
+    "logoWithheld",
+    "removedByModeration"
   ]
 }"
 `;
@@ -13257,6 +13401,31 @@ exports[`API contract — per-schema snapshots schema: FarmDocumentUploader 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FarmHandedOver 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "tenantSlug": {
+      "type": "string"
+    },
+    "newOwnerUserId": {
+      "type": "string"
+    },
+    "previousOwnerRole": {
+      "type": "string",
+      "enum": [
+        "ADMIN"
+      ]
+    }
+  },
+  "required": [
+    "tenantSlug",
+    "newOwnerUserId",
+    "previousOwnerRole"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForReview 1`] = `
 "{
   "type": "object",
@@ -13321,6 +13490,43 @@ exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForRevie
     "createdAt",
     "verifiedAt",
     "disputedAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FarmLeftWithoutOwner 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "tenantSlug": {
+      "type": "string"
+    },
+    "farmName": {
+      "type": "string"
+    },
+    "otherActiveMembers": {
+      "type": "integer"
+    },
+    "excludedMechanisators": {
+      "type": "integer"
+    },
+    "needsSecondFactor": {
+      "type": "boolean"
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/HandoverCandidate"
+      }
+    }
+  },
+  "required": [
+    "tenantSlug",
+    "farmName",
+    "otherActiveMembers",
+    "excludedMechanisators",
+    "needsSecondFactor",
+    "candidates"
   ]
 }"
 `;
@@ -13974,6 +14180,23 @@ exports[`API contract — per-schema snapshots schema: FarmTaskTrendPoint 1`] = 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FarmsLeftWithoutOwner 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "farms": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/FarmLeftWithoutOwner"
+      }
+    }
+  },
+  "required": [
+    "farms"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: FeatureFlagConsolePayload 1`] = `
 "{
   "type": "object",
@@ -14231,7 +14454,8 @@ exports[`API contract — per-schema snapshots schema: FieldOperationCreateReque
         "type": "string",
         "minLength": 1
       },
-      "minItems": 1
+      "minItems": 1,
+      "maxItems": 10000
     },
     "productItemId": {
       "type": "string",
@@ -14743,7 +14967,8 @@ exports[`API contract — per-schema snapshots schema: FileReport 1`] = `
     "subjectId": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 200
+      "maxLength": 200,
+      "description": "The id of the thing being reported. For \`PROFILE\` it is the farm HANDLE as it appears in \`/f/{handle}\` — the only identifier a public page carries."
     },
     "reasonCode": {
       "type": "string",
@@ -15539,6 +15764,214 @@ exports[`API contract — per-schema snapshots schema: GrainSeasonCostRow 1`] = 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: HandOverFarmRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "tenantSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "newOwnerUserId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "tenantSlug",
+    "newOwnerUserId"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HandoverCandidate 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "userId": {
+      "type": "string"
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "email": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "OWNER",
+        "ADMIN",
+        "EDITOR",
+        "READER",
+        "AUDITOR",
+        "MECHANISATOR"
+      ]
+    }
+  },
+  "required": [
+    "userId",
+    "name",
+    "email",
+    "role"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "off",
+        "unavailable"
+      ],
+      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag says this block does not exist for the caller: render NOTHING, not an empty card. \`unavailable\` — the server could not read this block; the other block is unaffected. Treat an unrecognised value as \`unavailable\`."
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "description": "A direct conversation id; open it at the DM thread."
+          },
+          "lastMessageAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "preview": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The newest message text, or null when it was deleted."
+          },
+          "from": {
+            "$ref": "#/components/schemas/DmPersonIdentity"
+          }
+        },
+        "required": [
+          "conversationId",
+          "lastMessageAt",
+          "preview"
+        ]
+      }
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "True when only the caller's newest 20 conversations were checked and more exist."
+    }
+  },
+  "required": [
+    "state",
+    "items",
+    "truncated"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HomeBlocks 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "awaitingAnswer": {
+      "$ref": "#/components/schemas/HomeAwaitingAnswerBlock"
+    },
+    "topThreads": {
+      "$ref": "#/components/schemas/HomeTopThreadsBlock"
+    }
+  },
+  "required": [
+    "generatedAt",
+    "awaitingAnswer",
+    "topThreads"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HomeTopThreadsBlock 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "off",
+        "unavailable"
+      ],
+      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag says this block does not exist for the caller: render NOTHING, not an empty card. \`unavailable\` — the server could not read this block; the other block is unaffected. Treat an unrecognised value as \`unavailable\`."
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "channelNameBg": {
+            "type": "string"
+          },
+          "channelNameEn": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "description": "Empty for a photo-only post."
+          },
+          "replyCount": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "postId",
+          "channelId",
+          "channelNameBg",
+          "channelNameEn",
+          "kind",
+          "body",
+          "replyCount",
+          "createdAt",
+          "resolved"
+        ]
+      }
+    }
+  },
+  "required": [
+    "state",
+    "items"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ImportJobStatus 1`] = `
 "{
   "type": "object",
@@ -15569,7 +16002,7 @@ exports[`API contract — per-schema snapshots schema: ImportJobStatus 1`] = `
         "string",
         "null"
       ],
-      "description": "Stable code for WHY the import failed, for a client that wants to say it in its own language (#1447). NULL unless \`state\` is \`failed\`.\\n\\nAlso null when the job DIED rather than refused — and in that case do not show \`failedReason\`. A refusal names itself with a code, so a null code means the message is whatever the exception carried: «connect ECONNREFUSED 127.0.0.1:6379», a stack-trace line, an ORM error. Show your own \\"something went wrong, try again\\" copy, as for \`SPATIAL_IMPORT_INTERNAL\`. \`failedReason\` is the fallback for a code you do not RECOGNISE — a sentence written for a person — not the fallback for no code at all. (Raised by agrent-ios, who shipped this distinction in their client before the spec said it.)\\n\\nA boundary upload (\`getSpatialImportJob\`) sends, for a file it could not read (#3309): \`SPATIAL_FILE_UNREADABLE\` (\`params.format\`: \`geojson\`, \`kml\` or \`shapefile\`) when the bytes are not GeoJSON, KML or a ZIP for that format — valid JSON that is not GeoJSON (an Esri JSON or TopoJSON export) and valid XML that is not KML (a GPX, or an HTML page saved in place of the file) included — or the ZIP holds no readable shapefile, or the geometry is too malformed to read, so the remedy is to re-export the file; \`SPATIAL_KMZ_NO_KML\` when a \`.kmz\` archive holds no \`.kml\` document; \`SPATIAL_NO_POLYGONS\` (\`params.skipped\`, the number of non-polygon features passed over: points and lines when it is above zero, an empty layer when it is zero) when the file is GeoJSON, KML or a shapefile and holds no polygons; \`SPATIAL_COORDINATES_OUT_OF_RANGE\` when the coordinates are neither WGS84 degrees nor Bulgarian cadastre metres, which usually means a projected layer exported without its \`.prj\`; and \`SPATIAL_UPLOAD_TOO_LARGE\` (\`params.sizeBytes\`, \`params.limitBytes\`, \`params.format\`) when a \`.kmz\` is within the upload cap but its KML is over the KML cap once unpacked — \`sizeBytes\` is then the unpacked size, or the bytes unpacked when the cap was crossed if the archive misstated it; and \`SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE\` (\`params.unpackedBytes\`, \`params.limitBytes\`) when a zipped shapefile is within the 5 MB upload cap but inflates past what the server will hold (#3317). A code of its OWN rather than the one above, because the two are different sentences: that one says the file chosen is too big, this one says a file inside the cap expands too far, and a client showing the first for the second sends somebody off to shrink a file that already looked fine. \`unpackedBytes\` is the declared total when the archive was honest about it, and the bytes counted when the cap was crossed when it was not. Before #3309 every one of these arrived with a NULL code. Then, for a file it read: \`SPATIAL_PARSE_TIMEOUT\` (\`params.seconds\`) when the parse outran its budget; \`SPATIAL_TOO_MANY_PARCELS\`, \`SPATIAL_PARCEL_TOO_COMPLEX\` and \`SPATIAL_IMPORT_TOO_COMPLEX\` (each \`params.limit\`, plus \`params.count\` or \`params.vertices\`) for the complexity caps; \`SPATIAL_GEOMETRY_UNPARSEABLE\` and \`SPATIAL_GEOMETRY_INVALID\` (\`params.count\`) for topology; \`SPATIAL_SOURCE_CRS_UNRESOLVED\` when a prj-less projected layer could not be placed in Bulgaria; and \`SPATIAL_IMPORT_INTERNAL\` for a broken server invariant — the one case where the uploader can do nothing but retry, so it carries no params and no detail.\\n\\nA cadastre import (\`getCadastreImportJob\`) sends \`CADASTRE_GEOMETRY_UNPARSEABLE\`, \`CADASTRE_GEOMETRY_INVALID\` (\`params.count\`) and \`CADASTRE_SOURCE_CRS_UNRESOLVED\`. Those three conditions are the same ones the upload path hits, and they are deliberately DIFFERENT codes: nobody uploaded a file, so \\"fix the geometry and re-upload\\" is not the remedy. It also sends \`CADASTRE_NOT_CONFIGURED\` when КАИС OpenData is not configured on the deployment — \`GET …/cadastre-import\` reports that as \`enabled: false\` up front, but the POST does not gate on it, so a client that enqueues anyway learns it here — and \`CADASTRE_IMPORT_INTERNAL\`, the counterpart of \`SPATIAL_IMPORT_INTERNAL\`.",
+      "description": "Stable code for WHY the import failed, for a client that wants to say it in its own language (#1447). NULL unless \`state\` is \`failed\`.\\n\\nAlso null when the job DIED rather than refused — and in that case do not show \`failedReason\`. A refusal names itself with a code, so a null code means the message is whatever the exception carried: «connect ECONNREFUSED 127.0.0.1:6379», a stack-trace line, an ORM error. Show your own \\"something went wrong, try again\\" copy, as for \`SPATIAL_IMPORT_INTERNAL\`. \`failedReason\` is the fallback for a code you do not RECOGNISE — a sentence written for a person — not the fallback for no code at all. (Raised by agrent-ios, who shipped this distinction in their client before the spec said it.)\\n\\nA boundary upload (\`getSpatialImportJob\`) sends, for a file it could not read (#3309): \`SPATIAL_FILE_UNREADABLE\` (\`params.format\`: \`geojson\`, \`kml\` or \`shapefile\`) when the bytes are not GeoJSON, KML or a ZIP for that format — valid JSON that is not GeoJSON (an Esri JSON or TopoJSON export) and valid XML that is not KML (a GPX, or an HTML page saved in place of the file) included — or the ZIP holds no readable shapefile, or the geometry is too malformed to read, so the remedy is to re-export the file; \`SPATIAL_KMZ_NO_KML\` when a \`.kmz\` archive holds no \`.kml\` document; \`SPATIAL_NO_POLYGONS\` (\`params.skipped\`, the number of non-polygon features passed over: points and lines when it is above zero, an empty layer when it is zero) when the file is GeoJSON, KML or a shapefile and holds no polygons; \`SPATIAL_COORDINATES_OUT_OF_RANGE\` when the coordinates are neither WGS84 degrees nor Bulgarian cadastre metres, which usually means a projected layer exported without its \`.prj\`; and \`SPATIAL_UPLOAD_TOO_LARGE\` (\`params.sizeBytes\`, \`params.limitBytes\`, \`params.format\`) when a \`.kmz\` is within the upload cap but its KML is over the KML cap once unpacked — \`sizeBytes\` is then the unpacked size, or the bytes unpacked when the cap was crossed if the archive misstated it; and \`SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE\` (\`params.unpackedBytes\`, \`params.limitBytes\`) when a zipped shapefile is within the 5 MB upload cap but inflates past what the server will hold (#3317). A code of its OWN rather than the one above, because the two are different sentences: that one says the file chosen is too big, this one says a file inside the cap expands too far, and a client showing the first for the second sends somebody off to shrink a file that already looked fine. \`unpackedBytes\` is the declared total when the archive was honest about it, and the bytes counted when the cap was crossed when it was not. Before #3309 every one of these arrived with a NULL code. Then, for a file it read: \`SPATIAL_PARSE_TIMEOUT\` (\`params.seconds\`) when the parse outran its budget; \`SPATIAL_FILE_TOO_COMPLEX\` (no params) when a KML or KMZ holds more elements than one import may read, whatever they are, so export only the parcel layer; \`SPATIAL_TOO_MANY_PARCELS\`, \`SPATIAL_PARCEL_TOO_COMPLEX\` and \`SPATIAL_IMPORT_TOO_COMPLEX\` (each \`params.limit\`, plus \`params.count\` or \`params.vertices\`) for the complexity caps; \`SPATIAL_GEOMETRY_UNPARSEABLE\` and \`SPATIAL_GEOMETRY_INVALID\` (\`params.count\`) for topology; \`SPATIAL_SOURCE_CRS_UNRESOLVED\` when a prj-less projected layer could not be placed in Bulgaria; and \`SPATIAL_IMPORT_INTERNAL\` for a broken server invariant — the one case where the uploader can do nothing but retry, so it carries no params and no detail.\\n\\nA cadastre import (\`getCadastreImportJob\`) sends \`CADASTRE_GEOMETRY_UNPARSEABLE\`, \`CADASTRE_GEOMETRY_INVALID\` (\`params.count\`) and \`CADASTRE_SOURCE_CRS_UNRESOLVED\`. Those three conditions are the same ones the upload path hits, and they are deliberately DIFFERENT codes: nobody uploaded a file, so \\"fix the geometry and re-upload\\" is not the remedy. It also sends \`CADASTRE_NOT_CONFIGURED\` when КАИС OpenData is not configured on the deployment — \`GET …/cadastre-import\` reports that as \`enabled: false\` up front, but the POST does not gate on it, so a client that enqueues anyway learns it here — and \`CADASTRE_IMPORT_INTERNAL\`, the counterpart of \`SPATIAL_IMPORT_INTERNAL\`.",
       "example": "SPATIAL_IMPORT_TOO_COMPLEX"
     },
     "failedParams": {
@@ -19130,6 +19563,48 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
         "windows"
       ]
     },
+    "diseaseRisk": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MODERATE",
+            "HIGH"
+          ]
+        },
+        "reasonCodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ]
+          }
+        }
+      },
+      "required": [
+        "level",
+        "reasonCodes"
+      ],
+      "description": "Leaf-disease pressure over the recent days, judged exactly as the notification judges it. Only \`HIGH\` is a warning. Null when the block has no recent weather."
+    },
     "nextPlanting": {
       "type": [
         "object",
@@ -19167,6 +19642,7 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
     "byParcel",
     "defaultUnitId",
     "sprayWindow",
+    "diseaseRisk",
     "nextPlanting"
   ],
   "description": "Pre-fill hints for the spray-job wizard on this location."
@@ -19334,7 +19810,9 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": -999999999999,
+            "maximum": 999999999999
           },
           "unitId": {
             "type": "string",
@@ -19383,7 +19861,8 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 999999999999
     },
     "costCurrency": {
       "type": [
@@ -19404,7 +19883,8 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
         },
         "quantity": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "maximum": 999999999999
         },
         "lotCode": {
           "type": [
@@ -19445,7 +19925,8 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
             "number",
             "null"
           ],
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 999999999999
         },
         "costCurrency": {
           "type": [
@@ -19497,6 +19978,55 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
     "title"
   ],
   "description": "Create a field-journal entry (LogEntry). title is sanitized as plain text; notes is sanitized as rich-text HTML (TipTap). quantities carry the farmOS measure+value+unit lines (an INPUT_APPLICATION entry records the applied amount); locationIds / equipmentIds link the entry to field blocks and equipment. occurredAt defaults to now. plantingLinks record plan-vs-actual: each links the entry to a Planting + lifecycle stage (SOW/TRANSPLANT/HARVEST), writing a LogPlanting row (the entry becomes the ACTUAL for that milestone) and advancing the Planting status. On a HARVEST entry, an optional harvest payload mints a HARVEST_IN inventory lot of the harvested item and records lot genealogy (the input lots consumed on parcelId become DERIVATION parents)."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LogEntryDetail 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "occurredAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "version": {
+      "type": "integer"
+    },
+    "mayEdit": {
+      "type": "boolean",
+      "description": "Whether THIS caller may correct the entry. An ordinary note is open to every writer; the row of a treatment or activity, to the person who recorded it and to a farm administrator. Advisory: the write re-checks and answers 403 \`TREATMENT_EDIT_NOT_PERMITTED\`."
+    },
+    "mayDelete": {
+      "type": "boolean",
+      "description": "The same question for removal, answered separately because the two rules may diverge. The delete re-checks and answers 403 \`TREATMENT_DELETE_NOT_PERMITTED\`."
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "status",
+    "mayEdit",
+    "mayDelete"
+  ],
+  "additionalProperties": {}
 }"
 `;
 
@@ -19589,7 +20119,9 @@ exports[`API contract — per-schema snapshots schema: LogEntryUpdateRequest 1`]
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": -999999999999,
+            "maximum": 999999999999
           },
           "unitId": {
             "type": "string",
@@ -19638,7 +20170,8 @@ exports[`API contract — per-schema snapshots schema: LogEntryUpdateRequest 1`]
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 999999999999
     },
     "costCurrency": {
       "type": [
@@ -20755,6 +21288,10 @@ exports[`API contract — per-schema snapshots schema: MfaStatus 1`] = `
     "mfaRequired": {
       "type": "boolean",
       "description": "Whether THIS caller must enrol — the policy combined with their own state, not a copy of the policy."
+    },
+    "secondFactorOwed": {
+      "type": "boolean",
+      "description": "Whether THIS session still owes this farm's code, read from the database rather than from the session credential. \`false\` while the credential still says a code is owed means the hold is stale: refresh the session and continue. A check that could not complete answers \`true\`."
     }
   },
   "required": [
@@ -20763,7 +21300,8 @@ exports[`API contract — per-schema snapshots schema: MfaStatus 1`] = `
     "enrolledAt",
     "verifiedAt",
     "tenantMfaPolicy",
-    "mfaRequired"
+    "mfaRequired",
+    "secondFactorOwed"
   ]
 }"
 `;
@@ -21780,6 +22318,63 @@ exports[`API contract — per-schema snapshots schema: NitrateZoneInsideGeometry
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "captured",
+        "not_captured"
+      ],
+      "description": "\`captured\` — \`body\` is the copy. \`not_captured\` — there is nothing to read, and \`captureError\` says why; the notice still has to be answered."
+    },
+    "noticeId": {
+      "type": "string"
+    },
+    "subjectKind": {
+      "type": "string"
+    },
+    "subjectId": {
+      "type": "string"
+    },
+    "capturedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "When the server captured the copy — not when the notice was filed. NULL when no capture exists at all."
+    },
+    "captureError": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "NULL when captured. Otherwise the capture path's reason (\`SUBJECT_NOT_FOUND\`, \`SUBJECT_NOT_VISIBLE\`, \`SUBJECT_KIND_NOT_CAPTURABLE\`, …), \`NO_SNAPSHOT\` when no capture row exists, or \`COPY_UNREADABLE\` when a copy exists and this server cannot decrypt it (its envelope is never returned)."
+    },
+    "body": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The reported item's text as captured when the notice was filed — a COPY, so it still reads after the live item was edited, retracted or removed. NULL unless \`state\` is \`captured\`."
+    }
+  },
+  "required": [
+    "state",
+    "noticeId",
+    "subjectKind",
+    "subjectId",
+    "capturedAt",
+    "captureError",
+    "body"
+  ],
+  "description": "One notice's saved copy. Never the reporter's identity, never the surrounding conversation."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: Notification 1`] = `
 "{
   "type": "object",
@@ -22173,6 +22768,11 @@ exports[`API contract — per-schema snapshots schema: OpenConversation 1`] = `
   "type": "object",
   "properties": {
     "handle": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "tenantSlug": {
       "type": "string",
       "minLength": 1,
       "maxLength": 100
@@ -23485,7 +24085,8 @@ exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
               "UNIT_NOT_PER_DCA",
               "NO_AREA",
               "SHARES_INCOMPLETE",
-              "NO_HEIRS"
+              "NO_HEIRS",
+              "PAYMENT_NOT_SHARED"
             ]
           },
           "leaseId": {
@@ -23536,6 +24137,20 @@ exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
               "number",
               "null"
             ]
+          },
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "PAYMENT_NOT_SHARED only: a payment on the contract in a unit its rent is not counted in, so it is in nobody's \`paid\`."
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The unit of \`amount\`; null when the payment recorded none."
           }
         },
         "required": [
@@ -23547,7 +24162,9 @@ exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
           "ownerId",
           "fullName",
           "paidEur",
-          "paidKg"
+          "paidKg",
+          "amount",
+          "unit"
         ]
       },
       "description": "What could not be counted, never silently dropped."
@@ -25702,7 +26319,8 @@ exports[`API contract — per-schema snapshots schema: ParcelSplitRequest 1`] = 
             },
             "minItems": 2
           },
-          "minItems": 2
+          "minItems": 2,
+          "maxItems": 1000
         }
       },
       "required": [
@@ -26862,6 +27480,173 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
       ],
       "description": "Social blocks this person MADE. Blocks against them are absent — a social block is silent in both directions by design."
     },
+    "assistantConversations": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "startedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "lastTurnAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "deletedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "extractedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "turns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "text",
+                    "createdAt"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "startedAt",
+              "lastTurnAt",
+              "deletedAt",
+              "extractedAt",
+              "turns"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "Conversations with the assistant, across every farm, turns oldest first. One the person deleted is listed with \`deletedAt\` and no turns."
+    },
+    "followedKeywords": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "keyword": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "keyword",
+              "createdAt"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "Keywords this person follows, per farm."
+    },
+    "notificationPreferences": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "delivery": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "delivery",
+              "createdAt"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "How this person asked to be notified, per farm."
+    },
     "exchangeBlocksAgainstMe": {
       "type": "object",
       "properties": {
@@ -27246,6 +28031,100 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
       ],
       "description": "Organisations this person belongs to."
     },
+    "farmMemberships": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "farmName": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "invitedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "deactivatedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "applicatorCertNo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "agronomistCertNo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "agronomistName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "entraGateDeniedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "farmName",
+              "role",
+              "status",
+              "createdAt",
+              "invitedAt",
+              "deactivatedAt",
+              "applicatorCertNo",
+              "agronomistCertNo",
+              "agronomistName",
+              "entraGateDeniedAt"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "Farms this person is or was a member of, with the certificate numbers and agronomist they recorded there, and when the farm's Entra group gate last refused them."
+    },
     "featureCohorts": {
       "type": "object",
       "properties": {
@@ -27291,6 +28170,9 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
     "contentReports",
     "statementsOfReasons",
     "blocksIMade",
+    "assistantConversations",
+    "followedKeywords",
+    "notificationPreferences",
     "exchangeBlocksAgainstMe",
     "exchangeListings",
     "exchangeThreads",
@@ -27299,6 +28181,7 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
     "insuranceLeads",
     "promotionLeads",
     "organisationMemberships",
+    "farmMemberships",
     "featureCohorts"
   ],
   "description": "Every collection is \`{ rows, truncated }\` and bounded at 1000. The collections present here are derived from one registry the ERASURE also reads, so a column exported but not erased — or erased but never shown — is not reachable."
@@ -28866,6 +29749,20 @@ exports[`API contract — per-schema snapshots schema: PublicProfilePromptDismis
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: PublicProfilePromptState 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "prompt": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "prompt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: QueueStatement 1`] = `
 "{
   "type": "object",
@@ -28966,6 +29863,54 @@ exports[`API contract — per-schema snapshots schema: QueuedModerationNotice 1`
     "subjectNoticeCount": {
       "type": "integer",
       "description": "How many notices name this subject, this one included. DISPLAY ONLY: nothing may order the queue by it. \`notice-score-is-shadow-only\` covers this field for the reason it covers the AI score — \\"order the triage queue by report count\\" looks like an improvement and is a number a brigade can drive."
+    },
+    "farm": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "displayName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handleChanged": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "displayName",
+        "handle",
+        "handleChanged"
+      ],
+      "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. \`handleChanged\` is true when that address is no longer the \`subjectId\` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at \`/f/{subjectId}\`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses \`MODERATION_SUBJECT_GONE\`)."
+    },
+    "latestAction": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "actionKind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "actionKind"
+      ],
+      "description": "The newest decision recorded on this notice, or NULL while it is undecided. Its \`id\` is the action id the restore and statement forms ask for."
     }
   },
   "required": [
@@ -28978,7 +29923,9 @@ exports[`API contract — per-schema snapshots schema: QueuedModerationNotice 1`
     "anonymous",
     "detail",
     "snapshot",
-    "subjectNoticeCount"
+    "subjectNoticeCount",
+    "farm",
+    "latestAction"
   ]
 }"
 `;
@@ -29045,6 +29992,54 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
         "captureError"
       ],
       "description": "Whether evidence was captured and, if not, why. \`SUBJECT_NOT_FOUND\` means the content was gone before the capture ran — the normal case for a notice about something real — and \`SUBJECT_KIND_NOT_CAPTURABLE\` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code. \`SUBJECT_NOT_VISIBLE\` means a LISTING exists but was hidden when the notice arrived — withdrawn, expired, suppressed for its seller’s account deletion, or removed by a moderator — so its content was deliberately NOT copied: the notifier could not have seen it."
+    },
+    "farm": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "displayName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handleChanged": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "displayName",
+        "handle",
+        "handleChanged"
+      ],
+      "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. \`handleChanged\` is true when that address is no longer the \`subjectId\` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at \`/f/{subjectId}\`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses \`MODERATION_SUBJECT_GONE\`)."
+    },
+    "latestAction": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "actionKind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "actionKind"
+      ],
+      "description": "The newest decision recorded on this notice, or NULL while it is undecided. Its \`id\` is the action id the restore and statement forms ask for."
     }
   },
   "required": [
@@ -29056,7 +30051,9 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
     "status",
     "anonymous",
     "detail",
-    "snapshot"
+    "snapshot",
+    "farm",
+    "latestAction"
   ],
   "description": "A notice as the triage queue shows it."
 }"
@@ -29381,6 +30378,24 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
           ],
           "description": "A BUCKETED total across every tenant, never an exact figure, and \`unknown\` when the read failed. Bucketed because this endpoint is anonymous."
         },
+        "aiDeploymentBudget": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "near_limit",
+                "reached",
+                "unknown"
+              ]
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "description": "AI tokens used by every farm together this UTC month, against the deployment ceiling. \`near_limit\` from 80%; at \`reached\` farm AI answers 503 \`AI_DEPLOYMENT_LIMIT_REACHED\`. \`unknown\` is a read that could not run. No figures, because this endpoint is anonymous."
+        },
         "cardHealth": {
           "type": "object",
           "properties": {
@@ -29699,6 +30714,7 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
         "mailCanary",
         "worker",
         "documentStorage",
+        "aiDeploymentBudget",
         "cardHealth",
         "marketFeeds",
         "socialSlo"
@@ -29725,6 +30741,32 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
 `;
 
 exports[`API contract — per-schema snapshots schema: RecordAiConsentRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "agree": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    },
+    "version": {
+      "type": "string"
+    },
+    "extraData": {
+      "type": "boolean",
+      "description": "The second switch, set in the same call: \`true\` on, \`false\` off. Required — see the operation description."
+    }
+  },
+  "required": [
+    "agree",
+    "version",
+    "extraData"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: RecordAiExtraDataConsentRequest 1`] = `
 "{
   "type": "object",
   "properties": {
@@ -29770,6 +30812,7 @@ exports[`API contract — per-schema snapshots schema: RecordDiaryTreatment 1`] 
         "minLength": 1
       },
       "minItems": 1,
+      "maxItems": 10000,
       "description": "The parcels treated, as one flat list that may span blocks. The server groups them and writes one field operation per block — the ДНЕВНИК resolves a treatment’s block through the task’s location link, so a single task spanning blocks would print a parcel under a block it was never on. Empty is refused with \`TREATMENT_NO_PARCELS\`; a parcel of another farm with \`REFERENCE_NOT_IN_TENANT\` and \`params.reference: parcels\`, as a 400 rather than a 404 so the refusal does not confirm the row exists somewhere."
     },
     "parcels": {
@@ -29792,6 +30835,7 @@ exports[`API contract — per-schema snapshots schema: RecordDiaryTreatment 1`] 
           "treatedAreaHa"
         ]
       },
+      "maxItems": 10000,
       "description": "Per-parcel TREATED area in hectares, for parcels only partly covered (#2072). A REFINEMENT of \`parcelIds\`, not a replacement: \`parcelIds\` still says which parcels were treated, and any parcel absent from this list means the WHOLE parcel — which is what the register printed before this field existed. Every \`parcelId\` here must appear in \`parcelIds\`, and none may repeat, or the request is refused as a validation error naming the index. Bounded server-side at the parcel’s own area with \`TREATMENT_AREA_EXCEEDS_PARCEL\`, because only the server holds the parcel row. A parcel whose own \`areaHa\` is unrecorded has nothing to bound against, so any positive value is accepted and printed for it."
     },
     "productItemId": {
@@ -29898,6 +30942,7 @@ exports[`API contract — per-schema snapshots schema: RecordFarmActivity 1`] = 
         "minLength": 1
       },
       "minItems": 1,
+      "maxItems": 10000,
       "description": "The parcels worked, as one flat list that may span blocks. The server groups them and writes one field operation per block, for the reason the treatments route documents: the ДНЕВНИК resolves a block through the task’s location link, so one task spanning blocks would print a parcel under a block it was never on."
     },
     "parcels": {
@@ -29919,6 +30964,7 @@ exports[`API contract — per-schema snapshots schema: RecordFarmActivity 1`] = 
           "treatedAreaHa"
         ]
       },
+      "maxItems": 10000,
       "description": "Per-parcel worked area in HECTARES, for parcels only partly covered. A REFINEMENT of \`parcelIds\`, not a replacement, and bounded server-side at the parcel’s own area with \`TREATMENT_AREA_EXCEEDS_PARCEL\` at the register’s own дка resolution.\\n\\n**Send a whole parcel as its exact area, not as an omission** — the same rule as treatments (#2308): a stored NULL means “the whole parcel” and therefore FOLLOWS the parcel’s current area, which is right for a parcel whose area is unknown and wrong for a historical record of one that is known. Omit a parcel here only when it has no recorded area."
     },
     "harvestKg": {
@@ -30335,7 +31381,7 @@ exports[`API contract — per-schema snapshots schema: ResetPasswordRequest 1`] 
     "token",
     "newPassword"
   ],
-  "description": "The token from the emailed link, single-use and 1-hour, plus the new password. Succeeding revokes every session for the account."
+  "description": "The token from the emailed link, plus the new password. A reset link is single-use and lasts an hour; an address-confirmation link, which leads here when the account already has a password, is single-use and lasts a day. Succeeding revokes every session for the account."
 }"
 `;
 
@@ -30864,6 +31910,11 @@ exports[`API contract — per-schema snapshots schema: SendDirectMessage 1`] = `
       "type": "string",
       "minLength": 1,
       "maxLength": 200
+    },
+    "tenantSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
     }
   },
   "required": [
@@ -31421,7 +32472,7 @@ exports[`API contract — per-schema snapshots schema: SharePointImportRequest 1
         ]
       },
       "minItems": 1,
-      "description": "At least one item, each a \`(driveId, itemId)\` pair from the browse read. **Unbounded** — there is no cap here, and the import is synchronous, so a large selection holds the request open for as long as every file takes to fetch and scan."
+      "description": "At least one item, each a \`(driveId, itemId)\` pair from the browse read. **At most 20**; more is refused with \`SHAREPOINT_TOO_MANY_ITEMS\`, because the import is synchronous and holds the request open while each file is fetched and scanned."
     },
     "category": {
       "type": "string",
@@ -36083,6 +37134,42 @@ exports[`API contract — per-schema snapshots schema: UserRefShort 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: VerifyEmailRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "token": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    }
+  },
+  "required": [
+    "token"
+  ],
+  "description": "The token from the emailed address-confirmation link. Single-use."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: VerifyEmailResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "verified",
+        "invalid",
+        "expired"
+      ]
+    }
+  },
+  "required": [
+    "status"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`] = `
 "{
   "type": "object",
@@ -36095,6 +37182,64 @@ exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`
   },
   "required": [
     "eik"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WarningExplanation 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SPRAY_WINDOW",
+        "DISEASE_RISK"
+      ]
+    },
+    "explanation": {
+      "type": "string"
+    },
+    "factors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Short facts behind the warning. May be empty."
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "explanation",
+    "factors",
+    "confidence"
+  ],
+  "description": "Written by AI, in the caller's language. Always show it as an AI suggestion. A sentence or factor stating an amount of product beside a volume or mass unit or a rate per area, a percentage other than the humidity figures sent, a waiting period, a product name with a formulation code or a mix of products is removed before it is sent; this is a filter on what the model wrote, not a guarantee about every way an amount can be phrased."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WarningExplanationRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SPRAY_WINDOW",
+        "DISEASE_RISK"
+      ]
+    }
+  },
+  "required": [
+    "kind"
   ]
 }"
 `;

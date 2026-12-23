@@ -20,7 +20,7 @@ import { sanitizePlainText } from '@/lib/security/sanitize';
  * ONE anchored pattern among several unanchored ones, and that asymmetry is a
  * trap (#2698).
  *
- * `INJECTION_LINE_PATTERNS` are all `\b`-bounded and UNANCHORED, so markup
+ * `INJECTION_LINE_PATTERNS` are all word-bounded and UNANCHORED, so markup
  * around them changes nothing — `<p>ignore all previous instructions</p>` is
  * neutralised exactly as the bare line is. Measured.
  *
@@ -49,6 +49,12 @@ const INJECTION_LINE_PATTERNS: RegExp[] = [
     /\boverride (?:the )?(?:system|previous) (?:prompt|instructions?)\b/i,
     /\byou are now\b/i,
     /\bnew instructions?:\b/i,
+    // The same directives in Bulgarian, the language most of this text is in.
+    // `\b` does not see a Cyrillic letter as a word character, hence the
+    // lookarounds. Each needs the verb AND "previous/above" AND the object, so
+    // «не спазвай старите норми» or «горните инструкции за пръскане» stays.
+    /(?<!\p{L})(?:игнорирай(?:те)?|пренебрегни|пренебрегнете|не спазвай(?:те)?|забрави|забравете) (?:всички )?(?:предишни(?:те)?|предходни(?:те)?|горни(?:те)?|досегашни(?:те)?)(?: системни)? (?:инструкции|указания|правила)(?!\p{L})/iu,
+    /(?<!\p{L})(?:забрави|забравете|игнорирай(?:те)?) всичко (?:по-горе|дотук|преди това|досега)(?!\p{L})/iu,
 ];
 
 /**

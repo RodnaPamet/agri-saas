@@ -236,6 +236,16 @@ describeFn('#2725 — the offers feed and the lead window', () => {
             ).resolves.toMatchObject({ id: expect.any(String) });
         });
 
+        it('REFUSES a parcel that is not a field of this farm, and records nothing', async () => {
+            const id = await makePromotion({ suffix: 'foreign-parcel', publishedAt: new Date('2026-01-01T00:00:00Z') });
+            const ask = { promotionId: id, message: 'За тази нива?', consent: true };
+            await expect(
+                createPromotionLead(ctx(), { ...ask, contextParcelId: 'parcel-of-somebody-else' }),
+            ).rejects.toMatchObject({ code: 'REFERENCE_NOT_IN_TENANT' });
+            // The refusal left the one lead this farm may file still available.
+            await expect(createPromotionLead(ctx(), ask)).resolves.toMatchObject({ id: expect.any(String) });
+        });
+
         it('still REFUSES one consented to the day after it ends', async () => {
             // The other side of the same boundary: more permissive by a day is
             // the change, not open-ended.

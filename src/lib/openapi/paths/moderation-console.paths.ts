@@ -58,6 +58,25 @@ const QueuedNotice = z
                 + 'for the reason it covers the AI score — "order the triage queue by report '
                 + 'count" looks like an improvement and is a number a brigade can drive.',
         }),
+        farm: z
+            .object({
+                displayName: z.string().nullable(),
+                handle: z.string().nullable(),
+                handleChanged: z.boolean(),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`).',
+            }),
+        latestAction: z
+            .object({ id: z.string(), actionKind: z.string() })
+            .nullable()
+            .openapi({
+                description:
+                    'The newest decision recorded on this notice, or NULL while it is undecided. '
+                    + 'Its `id` is the action id the restore and statement forms ask for.',
+            }),
     })
     .openapi('QueuedModerationNotice');
 
@@ -233,10 +252,10 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             + 'records. Moving the notice back to RECEIVED would put a decided notice into '
             + 'the triage queue and ask a moderator to decide it again.'
             + '\n\n**`restored: false` is a SUCCESS.** The usecase is idempotent, so '
-            + 'restoring something already visible reports `false` with a real '
-            + '`restoreActionId` — a client treating that as an error would make a double '
-            + 'submit read as a failure. A NULL `restoreActionId` is the error, and it is a '
-            + '404.'
+            + 'restoring something already visible answers 200 with `restored: false` and a '
+            + 'NULL `restoreActionId` (nothing was written) — a client treating that as an '
+            + 'error would make a double submit read as a failure. An action that does not '
+            + 'exist is 404 `MODERATION_ACTION_NOT_FOUND`.'
             + TWO_DOORS,
         tags: ['Admin'],
         params: TenantParams,
@@ -249,7 +268,8 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             }),
         }),
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON or INVALID_BODY.',
+            400: 'INVALID_JSON, INVALID_BODY, MODERATION_ACTION_NOT_REVERSIBLE or '
+                + 'MODERATION_SUBJECT_GONE.',
             404: 'MODERATION_ACTION_NOT_FOUND, or not the platform-support tenant.',
         }),
         success: {
@@ -459,10 +479,12 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
         }),
         subjectKind: z.string().openapi({
             description:
-                'Always a kind `resolveContentRecipient` has an arm for, or an '
-                + 'account-level outcome. PROFILE and THREAD are recipientless by design '
-                + '(#1690), so their statements were never possible and their absence is '
-                + 'not reported here.',
+                'Always a kind `resolveContentRecipients` has an arm for, or an '
+                + 'account-level outcome. THREAD is recipientless by design (#1690), so '
+                + 'its statements were never possible and their absence is not reported '
+                + 'here. PROFILE resolves to every ACTIVE OWNER of the farm since the '
+                + '2026-12-21 takedown ruling, so a PROFILE decision with no statement IS '
+                + 'reported.',
         }),
         subjectId: z.string(),
         reportId: z.string().nullable().openapi({
@@ -492,7 +514,7 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             + '\n\n**The filter is DERIVED**, from `ACCOUNT_ACTION_KINDS` and '
             + '`STATEMENT_RECIPIENT_KINDS`, so a subject kind is covered the moment it '
             + 'gains a recipient arm. It is deliberately NOT derived from '
-            + '`REMOVABLE_SUBJECT_KINDS`, which holds the same three values today and '
+            + '`REMOVABLE_SUBJECT_KINDS`, which holds the same four values today and '
             + 'answers a different question.'
             + '\n\n**`rationale` is never returned.** It is encrypted at rest and this '
             + 'view reads rows raw, so selecting it would hand back a `v1:`/`v2:` '

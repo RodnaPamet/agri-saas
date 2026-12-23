@@ -28,10 +28,14 @@ let deviceRows: Array<{ platform: string; _count: { _all: number } }> = [
     { platform: 'IOS', _count: { _all: 2 } },
 ];
 
+/** The recipient's ACTIVE membership; null once they left the farm. */
+let membershipRow: { user: { id: string } } | null = { user: { id: 'u' } };
+
 jest.mock('@/lib/db-context', () => ({
     __esModule: true,
     runInTenantContext: (_ctx: unknown, cb: (db: unknown) => unknown) =>
         cb({
+            tenantMembership: { findFirst: async () => membershipRow },
             userNotificationPreference: { findUnique: async () => preferenceRow },
             pushSubscription: { groupBy: async () => deviceRows },
         }),
@@ -86,6 +90,7 @@ beforeEach(() => {
     apns.mockResolvedValue({ sent: 2, retryable: 0 });
     enqueue.mockResolvedValue({ id: 'job-1' });
     preferenceRow = null;
+    membershipRow = { user: { id: 'u' } };
     deviceRows = [
         { platform: 'WEB', _count: { _all: 1 } },
         { platform: 'IOS', _count: { _all: 2 } },
@@ -257,6 +262,16 @@ describe('runPushSend', () => {
 });
 
 describe('the delivery decision — P7.5 (#1994)', () => {
+    it('sends nothing to somebody who has left the farm', async () => {
+        membershipRow = null;
+
+        const r = await runPushSend(payload);
+
+        expect(webPush).not.toHaveBeenCalled();
+        expect(apns).not.toHaveBeenCalled();
+        expect(r.delivered).toBe(0);
+    });
+
     it('is taken when the send is ATTEMPTED, not when it was enqueued', () => {
         // Asserted by the fact that every case here sets the clock and gets a
         // different outcome from the same payload. A job that carried its
@@ -292,8 +307,13 @@ describe('the delivery decision — P7.5 (#1994)', () => {
 
         await runPushSend(payload);
 
+        // This asserted `push-summary:t-1:u-2:2026-11-05` until 2026-12-22,
+        // an id real BullMQ REFUSES (four colon parts). The queue is mocked
+        // here, so this case stayed green while every quiet-hours farm
+        // notification threw in production. The real-Queue half is now in
+        // `bullmq-real-api.test.ts`.
         expect(enqueue.mock.calls[0][2]).toMatchObject({
-            jobId: 'push-summary:t-1:u-2:2026-11-05',
+            jobId: 'push-summary/t-1/u-2/2026-11-05',
         });
         // And it is delayed rather than immediate.
         expect(enqueue.mock.calls[0][2].delay).toBeGreaterThan(0);

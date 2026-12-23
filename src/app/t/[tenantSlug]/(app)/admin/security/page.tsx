@@ -18,6 +18,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { cn } from '@/lib/cn';
+import { purgeDeviceCaches } from '@/lib/auth/sign-out';
 
 type MfaPolicy = 'DISABLED' | 'OPTIONAL' | 'REQUIRED';
 
@@ -120,6 +121,7 @@ export default function AdminSecurityPage() {
             const res = await fetch(apiUrl('/security/sessions/revoke-current'), { method: 'POST' });
             if (res.ok) {
                 setSuccess(t('mySessionsRevoked'));
+                await purgeDeviceCaches();
                 setTimeout(() => {
                     // Full navigation: the session was just revoked, so cached
                     // client state must not survive into a soft router push.

@@ -20,6 +20,7 @@ import {
     AuthRegisterStartSchema,
     ForgotPasswordSchema,
     ResetPasswordSchema,
+    VerifyEmailSchema,
 } from '@/lib/schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { op, rawErrorResponses } from './helpers';
@@ -106,9 +107,9 @@ export function registerAuthPublicPaths(registry: OpenAPIRegistry): void {
                     'Exactly 6 digits, as a STRING. It must stay a string end to end: `012345` is a valid code, and a JSON number silently makes it `12345`, which then fails for one user in ten with nothing to show why.',
                 example: '048212',
             }),
-            password: z.string().optional().openapi({
+            password: z.string().openapi({
                 description:
-                    'The password chosen at step 1, sent again (#3206). When present it REPLACES any password an earlier `register/start` stored for this unverified address, so the person who proves the mailbox owns the credential. Checked against the password policy and Have I Been Pwned exactly as at step 1. Optional for older clients.',
+                    'The password chosen at step 1, sent again (#3206). It REPLACES any password an earlier `register/start` stored for this unverified address, so the person who proves the mailbox owns the credential. Checked against the password policy and Have I Been Pwned exactly as at step 1. Required: a request without it is `invalid_request`.',
             }),
         }),
         success: {
@@ -189,15 +190,16 @@ export function registerAuthPublicPaths(registry: OpenAPIRegistry): void {
         method: 'get',
         path: '/api/auth/verify-email',
         operationId: 'verifyEmail',
-        summary: 'Consume an email-verification link',
+        summary: 'Open an email-verification link',
         description:
-            'The target of the link in a verification email. Consumes a single-use 256-bit token '
-            + '(24h TTL) and **302-redirects to the login page** with a status flag in the query '
-            + 'string — the only channel by which the outcome is reported.'
-            + '\n\nGET is correct here even though it mutates: the token itself is the '
-            + 'authentication for the action, which is the standard email-click pattern. Replay '
-            + 'is prevented at the database — the token row is deleted inside the same '
-            + 'transaction that flips `User.emailVerified`.'
+            'The target of the link in a verification email. **Reads** a single-use 256-bit token '
+            + '(24h TTL) and **302-redirects**: to the reset-password page with the same token when the '
+            + 'account has a password that was set before the address was proved — the person '
+            + 'chooses a new one there, and that is what verifies the address — and otherwise to '
+            + 'the login page with a status flag in the query string.'
+            + '\n\nOpening it changes nothing, because a mail scanner often opens it first. The '
+            + 'token is spent by `POST /api/auth/reset-password`, or by `POST` on this path for an '
+            + 'account without a password (`verifyStatus=confirm`).'
             + '\n\n**A client must follow the redirect and read the flag, not the status code.** '
             + 'There is no JSON body and no 200: success and failure are both 302, and treating '
             + 'the 302 itself as success reports a verified account for an expired link.',
@@ -205,16 +207,38 @@ export function registerAuthPublicPaths(registry: OpenAPIRegistry): void {
         security: NO_AUTH,
         query: z.object({
             token: z.string().min(1).openapi({
-                description: 'The raw token from the emailed link. Single-use.',
+                description: 'The raw token from the emailed link. Single-use, and not used by opening it.',
             }),
         }),
         success: {
             status: 302,
             description:
-                'A redirect to the login page carrying the outcome as a query flag. No body.',
+                'A redirect to the reset-password page, or to the login page carrying the outcome as a query flag. No body.',
             schema: z.object({}).openapi('EmailVerificationRedirect', {
                 description: 'Empty — the outcome travels in the Location header’s query string.',
             }),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/auth/verify-email',
+        operationId: 'confirmEmail',
+        summary: 'Confirm an address on an account without a password',
+        description:
+            'Spends the token from a verification email whose link answered '
+            + '`verifyStatus=confirm`, and verifies the address. An account that has a password is '
+            + 'answered `invalid` and keeps its link: it goes through `POST /api/auth/reset-password`.'
+            + '\n\nAlways 200 for a well-formed body; read `status`.',
+        tags: ['Auth'],
+        security: NO_AUTH,
+        body: VerifyEmailSchema,
+        success: {
+            status: 200,
+            description: 'What happened to the token.',
+            schema: z
+                .object({ status: z.enum(['verified', 'invalid', 'expired']) })
+                .openapi('VerifyEmailResponse'),
         },
     });
 
@@ -227,8 +251,8 @@ export function registerAuthPublicPaths(registry: OpenAPIRegistry): void {
             '**Uniform by design, like `forgot-password`:** the same 200 and the same body '
             + 'whether the address is registered, already verified, rate-limited, or the mailer '
             + 'errored. Any variation would leak whether an address has an account.'
-            + '\n\nPer-identifier rate limiting still runs underneath — through the same bucket '
-            + 'the login chokepoint uses — so this cannot be used to flood verification mail to a '
+            + '\n\nPer-address rate limiting still runs underneath, three an hour and counted '
+            + 'apart from sign-in, so this cannot be used to flood verification mail to a '
             + 'third party’s address. The limit being tripped is invisible in the response, '
             + 'which is the point.'
             + '\n\nThis route is deliberately NOT wrapped in the default mutation tier, and that '

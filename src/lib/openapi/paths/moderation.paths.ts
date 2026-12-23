@@ -43,6 +43,25 @@ const QueuedNoticeSchema = z
                 description:
                     'Whether evidence was captured and, if not, why. `SUBJECT_NOT_FOUND` means the content was gone before the capture ran — the normal case for a notice about something real — and `SUBJECT_KIND_NOT_CAPTURABLE` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code. `SUBJECT_NOT_VISIBLE` means a LISTING exists but was hidden when the notice arrived — withdrawn, expired, suppressed for its seller\u2019s account deletion, or removed by a moderator — so its content was deliberately NOT copied: the notifier could not have seen it.',
             }),
+        farm: z
+            .object({
+                displayName: z.string().nullable(),
+                handle: z.string().nullable(),
+                handleChanged: z.boolean(),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`).',
+            }),
+        latestAction: z
+            .object({ id: z.string(), actionKind: z.string() })
+            .nullable()
+            .openapi({
+                description:
+                    'The newest decision recorded on this notice, or NULL while it is undecided. '
+                    + 'Its `id` is the action id the restore and statement forms ask for.',
+            }),
     })
     .openapi('QueuedNotice', { description: 'A notice as the triage queue shows it.' });
 
@@ -76,9 +95,10 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
             + '\n\nThe subject is denormalised from the notice, so an action cannot be recorded against content it was not about. `rationale` is REQUIRED — unlike a notice’s `detail`, because a decision without a reason is what Art 17 exists to prevent, and it is the text the statement is built from.'
             + '\n\n**`CONTENT_REMOVED` REMOVES THE CONTENT**, in the same transaction as the decision (#2865). It did not until then: the action row was written, the notice read ACTIONED, and `statement-dispatch` delivered an Art 17 statement saying «Премахнахме съдържанието.» while the listing or message stayed live and visible. The rule P5.9 set for the account kinds applies here verbatim — the outcome cannot be recorded without being performed.'
             + '\n\nSo three outcomes can be REFUSED, and a refusal writes nothing at all:'
-            + '\n- `MODERATION_ACTION_NOT_PERFORMABLE` — `CONTENT_REMOVED` on a `PROFILE` or `THREAD`, whose removable surface nobody has decided. It is a property of the action/subject PAIR, which is why no enum can express it. `NONE` is always available and is what "looked and could do nothing" means.'
+            + '\n- `MODERATION_ACTION_NOT_PERFORMABLE` — `CONTENT_REMOVED` on a `THREAD` or `DIRECT_MESSAGE`, whose removable surface nobody has decided (or, for a direct message, the owner ruled suspension the remedy). It is a property of the action/subject PAIR, which is why no enum can express it. `NONE` is always available and is what "looked and could do nothing" means.'
             + '\n- `MODERATION_SUBJECT_GONE` — the notice names content that is not there. A notice may name an id nothing has (`captureSnapshot` records `SUBJECT_NOT_FOUND` for exactly that, and the reporter cannot tell it from success), and recording a removal against it would deliver a statement about content we never had.'
             + '\n- `SUSPEND_TARGET_NOT_FOUND` — `ACCOUNT_SUSPENDED` naming a `suspendUserId` no account has. Recording it would mark the notice ACTIONED and queue a statement to nobody while suspending nobody (P11.9).'
+            + '\n\n**A `PROFILE` is a public farm page, named by its HANDLE** (owner ruling 2026-12-21). Removing it takes `/f/{handle}` down at commit — the public projection, its images and its directory entry together — and holds it down: the owner cannot publish over it (`FARM_BRAND_REMOVED_BY_MODERATION`) until a restore lifts the hold, which brings the page back only if the owner had left it published. Every ACTIVE OWNER of the farm receives their own Art 17 statement, in their own language.'
             + '\n\nRemoving twice is IDEMPOTENT: two notices about one listing is the ordinary case and the second moderator must be able to close theirs. A removal is a nullable timestamp rather than a delete, because an Art 17 statement carries redress — the restore ROUTE is #2867.'
             + '\n\n404 when the notice does not exist. Unlike the public notice route, a platform admin is entitled to that difference — there it would be an enumeration oracle.'
             + '\n\n**A notice is decided ONCE.** One already ACTIONED or REJECTED is refused with 409 `NOTICE_ALREADY_DECIDED` and nothing is written — a double submit, or two moderators on one notice, used to record a second action and queue a second statement of reasons about one decision. The check is repeated inside the transaction, so two concurrent decisions record exactly one. Reversing a removal is the restore route, which is its own decision.'
@@ -117,7 +137,8 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
         tags: ['Moderation'],
         body: RestoreContentSchema,
         extraResponses: codedErrorResponses({
-            400: 'MODERATION_ACTION_NOT_FOUND, MODERATION_ACTION_NOT_REVERSIBLE or MODERATION_SUBJECT_GONE.',
+            400: 'MODERATION_ACTION_NOT_REVERSIBLE or MODERATION_SUBJECT_GONE.',
+            404: 'MODERATION_ACTION_NOT_FOUND — no such action.',
         }),
         success: {
             status: 200,

@@ -42,7 +42,23 @@ jest.mock('next-intl', () => {
     return { useLocale: () => 'bg', useTranslations: () => t };
 });
 
+// The undo toast's commit and Undo are driven by hand (#3802), so a case can
+// put another save INSIDE the five-second window without fake timers. The
+// rest of the hooks barrel is the real one.
+interface UndoConfig {
+    action: () => Promise<void> | void;
+    undoAction?: () => void;
+}
+let lastUndo: UndoConfig | null = null;
+jest.mock('@/components/ui/hooks', () => ({
+    ...jest.requireActual('@/components/ui/hooks'),
+    useToastWithUndo: () => (cfg: UndoConfig) => {
+        lastUndo = cfg;
+    },
+}));
+
 import { PublicProfileClient } from '@/app/t/[tenantSlug]/(app)/admin/public-profile/PublicProfileClient';
+import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
 
 const BASE = 'https://app.agrent.bg';
 
@@ -67,6 +83,12 @@ const DRAFT = {
     // supply their own draft.
     logoUrl: null,
     photoUrls: [],
+    // The hashes the editor sends back on save (owner ruling 2026-12-22),
+    // and whether a live page is missing its images under an older consent.
+    logoMediaHash: null as string | null,
+    photoMediaHashes: [] as string[],
+    logoWithheld: false,
+    removedByModeration: false,
 };
 
 function mockFetch(responses: Array<{ ok: boolean; body: unknown; status?: number }>) {
@@ -97,6 +119,8 @@ afterEach(() => {
  * never confused with either.
  */
 const visibilitySwitch = () => screen.findByRole('switch', { name: /visibilityLabel/ });
+/** The logo's file input — out of the accessibility tree, so found by id. */
+const logoInput = () => document.getElementById('public-profile-logo-input') as HTMLInputElement;
 
 /**
  * The oblast picker (#2068). There is exactly ONE combobox on this form, so
@@ -189,7 +213,7 @@ describe('the public-profile editor', () => {
                     published: true,
                     publishedAt: '2026-10-15T00:00:00Z',
                     consentedAt: '2026-10-15T00:00:00Z',
-                    consentTextVersion: 'v2',
+                    consentTextVersion: CONSENT_TEXT_VERSION,
                 },
             },
         ]);
@@ -207,11 +231,33 @@ describe('the public-profile editor', () => {
         expect(consentAt).toBeGreaterThanOrEqual(0);
         expect(consentAt).toBeLessThan(publishAt);
         // And the recorded version is the one this build rendered, not a
-        // hard-coded string that could drift from the text on screen. `v2`
-        // since the owner's review added the public-address paragraph — and
-        // the bump is what makes every v1 consent re-ask (see the stale test
+        // hard-coded string that could drift from the text on screen. `v3`
+        // since the logo joined the text (2026-12-22) — and the
+        // bump is what makes every v1/v2 consent re-ask (see the stale test
         // below).
-        expect(String(calls[consentAt].init?.body)).toContain('v2');
+        expect(String(calls[consentAt].init?.body)).toContain('"v3"');
+    });
+
+    it('confirming consent keeps text the owner has typed but not saved (#3802)', async () => {
+        const calls = mockFetch([
+            { ok: true, body: DRAFT },
+            { ok: true, body: { consentedAt: '2026-10-15T00:00:00Z', textVersion: CONSENT_TEXT_VERSION } },
+            { ok: true, body: { handle: 'pobeda', withdrawn: false, removedHandle: null } },
+            // The re-read still holds the OLD tagline.
+            { ok: true, body: { ...DRAFT, published: true, consentTextVersion: CONSENT_TEXT_VERSION } },
+        ]);
+        render(<PublicProfileClient baseUrl={BASE} />);
+        const tagline = await screen.findByDisplayValue('Зърно от Добруджа');
+        await userEvent.clear(tagline);
+        await userEvent.type(tagline, 'Нов лозунг');
+
+        await userEvent.click(await visibilitySwitch());
+        await userEvent.click(screen.getByRole('checkbox'));
+        await userEvent.click(screen.getByRole('button', { name: 'consentConfirm' }));
+
+        await waitFor(() => expect(calls).toHaveLength(4));
+        await waitFor(() => expect(visibilitySwitch()).resolves.toBeChecked());
+        expect(screen.getByDisplayValue('Нов лозунг')).toBeInTheDocument();
     });
 
     it('cancelling leaves the page private and sends nothing', async () => {
@@ -263,7 +309,7 @@ describe('the public-profile editor', () => {
         const consented = {
             ...DRAFT,
             consentedAt: '2026-10-15T00:00:00Z',
-            consentTextVersion: 'v2',
+            consentTextVersion: CONSENT_TEXT_VERSION,
         };
         const calls = mockFetch([
             { ok: true, body: consented },
@@ -466,100 +512,32 @@ describe('the public-profile editor', () => {
             expect(screen.getByTestId('public-farm-about')).toBeInTheDocument();
         });
 
-        it('previews the IMAGES the page would show — P6.3 (#1812)', async () => {
+        it('previews the LOGO the page would show, and no gallery — owner ruling 2026-12-22', async () => {
             // The property this shared component exists for, applied to media.
-            // A preview that showed the text but not the pictures would be a
-            // preview that lies about the page, and it would lie in the
-            // direction nobody checks: the owner sees their photographs
-            // missing and concludes publishing is broken.
-            const logoUrl = `/api/public/media/${'a'.repeat(64)}`;
-            // THREE, not two, so the eager/lazy SPLIT is observable here.
-            // `EAGER_PHOTO_COUNT` is 2, so a two-photo farm puts every
-            // thumbnail in the first row and the loading assertion below
-            // would pass over a degenerate case — blind to the preview
-            // showing a different contract from the page for the DEFERRED
-            // photographs, which is the half with a mechanism riding on it.
-            const photoUrls = [
-                `/api/public/media/${'b'.repeat(64)}`,
-                `/api/public/media/${'c'.repeat(64)}`,
-                `/api/public/media/${'d'.repeat(64)}`,
-            ];
-            mockFetch([{ ok: true, body: { ...DRAFT, logoUrl, photoUrls } }]);
+            // A preview that showed the text but not the logo would lie about
+            // the page in the direction nobody checks.
+            //
+            // Through the OWNER's route: the public route answers only for a
+            // published hash, so a just-uploaded logo would be a broken box.
+            //
+            // The draft also holds two photographs stored before the ruling.
+            // The page shows none ("Only the logo, no photos for now"), so the
+            // preview must not either — a preview showing them would be
+            // believed. The gallery's own loading contract is held by
+            // `public-farm-body.test.tsx`, which renders that component direct.
+            const logoMediaHash = 'a'.repeat(64);
+            const photoMediaHashes = ['b'.repeat(64), 'c'.repeat(64)];
+            mockFetch([{ ok: true, body: { ...DRAFT, logoMediaHash, photoMediaHashes } }]);
             render(<PublicProfileClient baseUrl={BASE} />);
 
             const logo = await screen.findByTestId('public-farm-logo');
-            expect(logo.querySelector('img')).toHaveAttribute('src', logoUrl);
+            const img = logo.querySelector('img');
+            expect(img).toHaveAttribute('src', `/api/t/acme/farm-brand/media/${logoMediaHash}`);
+            expect(img?.getAttribute('alt') ?? '').not.toBe('');
+            expect(img).toHaveAttribute('loading', 'eager');
+            expect(img?.getAttribute('fetchpriority') ?? img?.getAttribute('fetchPriority')).toBeFalsy();
 
-            const gallery = screen.getByTestId('public-farm-photos');
-            const imgs = [...gallery.querySelectorAll('img')];
-            expect(imgs.map((i) => i.getAttribute('src'))).toEqual(photoUrls);
-
-            // ALT TEXT is PRESENT and non-empty on every image. An image
-            // with no alt is an accessibility defect on any page and a
-            // reported one on a page a crawler reads.
-            //
-            // Its WORDING is deliberately not asserted here: this suite's
-            // `next-intl` mock is `t = (key) => key`, so the alt comes back as
-            // `"logoAlt"` and neither the interpolated farm name nor the
-            // gallery's numbering is observable. Asserting
-            // `stringContaining('1')` against that would be a test of the mock.
-            // The catalogue's own gate (`scripts/i18n-diff.mjs`) is what keeps
-            // bg and en agreeing on those placeholders.
-            for (const img of [logo.querySelector('img'), ...imgs]) {
-                expect(img?.getAttribute('alt') ?? '').not.toBe('');
-            }
-
-            // LOADING strategy, which is a performance contract rather than a
-            // detail: `/f/.*` is gated on LCP, and the preview must show the
-            // contract the real page ships or it is previewing a different
-            // page.
-            //
-            // CORRECTED for #2251. The reasoning here used to be that the
-            // gallery must be lazy or "six photographs compete with the
-            // heading for that budget". They were all lazy and they competed
-            // anyway: `loading="lazy"` delays the REQUEST, it does not take an
-            // in-viewport image out of the LCP candidates, and the measured
-            // LCP element was a gallery thumbnail in 20 of 20 runs across four
-            // jobs. The bound named there was stale as well — 3,800 ms, not
-            // 2,200 ms.
-            //
-            // A priority hint on the first thumbnail was then tried, merged
-            // and measured, and it does NOTHING: Chrome already assigns all
-            // seven media requests `High`, and the LCP median did not move
-            // (3414/3421 ms with it, 3365/3331 ms without). The ~395 ms per
-            // finishing place is six route handlers at two queries each under
-            // a 4x CPU throttle — server cost, which no fetch priority
-            // reaches.
-            //
-            // So the contract is: logo eager, gallery lazy, and NOTHING
-            // claiming a hint. The last is the assertion with teeth — it fails
-            // if the hint returns, which sends the reader to the measurement.
-            // CORRECTED AGAIN for #1814, and it is a third measurement rather
-            // than a rethink. Everything above is about `fetchPriority` and
-            // still holds; "gallery lazy" was riding on it and never had a
-            // measurement of its own. `loading` decides WHEN a request is
-            // dispatched, `fetchPriority` the ORDER of ones already in flight —
-            // and the dispatch wait was priced on main `906d11a83` at Load
-            // Delay 1705 ms of a 3326 ms LCP, `lcp-lazy-loaded` scoring 0 in
-            // all five runs.
-            //
-            // Contract: logo eager; the FIRST ROW eager because it is visible;
-            // the DEFERRED photographs lazy because a collapsed `<details>`
-            // gives them no box and an image with no box is never fetched; and
-            // NOTHING claiming a hint. The split is what keeps this preview
-            // honest about which page it is previewing.
-            expect(logo.querySelector('img')).toHaveAttribute('loading', 'eager');
-            const EAGER_ROW = 2;
-            expect(imgs.map((i) => i.getAttribute('loading'))).toEqual(
-                photoUrls.map((_, i) => (i < EAGER_ROW ? 'eager' : 'lazy')),
-            );
-            // Both arms non-empty, so neither can go vacuous if the fixture or
-            // the constant moves.
-            expect(photoUrls.length).toBeGreaterThan(EAGER_ROW);
-            const claimants = [logo.querySelector('img'), ...imgs].filter(
-                (i) => i?.getAttribute('fetchpriority') ?? i?.getAttribute('fetchPriority'),
-            );
-            expect(claimants).toEqual([]);
+            expect(screen.queryByTestId('public-farm-photos')).toBeNull();
         });
 
         it('renders NO image boxes when the farm has none', async () => {
@@ -688,6 +666,237 @@ describe('the public-profile editor', () => {
                 expect(screen.getByDisplayValue('pobeda')).toBeInTheDocument();
             });
             expect(oblastTrigger().textContent).not.toContain('oblastUnlisted');
+        });
+    });
+
+    describe('the logo, and no photographs (owner ruling 2026-12-22)', () => {
+        const LOGO = 'a'.repeat(64);
+        const P1 = 'b'.repeat(64);
+
+        it('uploads, THEN saves the logo hash — and never sends photographs', async () => {
+            const NEW = 'e'.repeat(64);
+            const calls = mockFetch([
+                // A row holding a photograph stored before the ruling.
+                { ok: true, body: { ...DRAFT, photoMediaHashes: [P1] } },
+                { ok: true, body: { hash: NEW, mimeType: 'image/png', sizeBytes: 10, fileRecordId: 'f1' } },
+                { ok: true, body: { created: false, reprojected: false } },
+                { ok: true, body: { ...DRAFT, logoMediaHash: NEW, photoMediaHashes: [P1] } },
+            ]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            await visibilitySwitch();
+
+            const file = new File(['x'], 'logo.png', { type: 'image/png' });
+            await userEvent.upload(logoInput(), file);
+
+            await waitFor(() => {
+                expect(calls.filter((c) => c.init?.method === 'PUT')).toHaveLength(1);
+            });
+            const upload = calls.findIndex((c) => c.url.endsWith('/farm-brand/media'));
+            const save = calls.findIndex((c) => c.url.endsWith('/farm-brand') && c.init?.method === 'PUT');
+            expect(calls[upload].init?.method).toBe('POST');
+            expect(upload).toBeLessThan(save);
+            // The logo alone: `photoMediaHashes` omitted, so the server
+            // leaves stored ones untouched and has nothing to refuse.
+            expect(JSON.parse(String(calls[save].init?.body))).toEqual({ logoMediaHash: NEW });
+        });
+
+        it('an upload keeps the text the owner has typed but not saved (#3802)', async () => {
+            const NEW = 'e'.repeat(64);
+            mockFetch([
+                { ok: true, body: DRAFT },
+                { ok: true, body: { hash: NEW, mimeType: 'image/png', sizeBytes: 10, fileRecordId: 'f1' } },
+                { ok: true, body: { created: false, reprojected: false } },
+                // The re-read after the logo save still holds the OLD tagline.
+                { ok: true, body: { ...DRAFT, logoMediaHash: NEW } },
+            ]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            const tagline = await screen.findByDisplayValue('Зърно от Добруджа');
+            await userEvent.clear(tagline);
+            await userEvent.type(tagline, 'Нов лозунг');
+
+            await userEvent.upload(
+                logoInput(),
+                new File(['x'], 'logo.png', { type: 'image/png' }),
+            );
+            await waitFor(() => expect(screen.getByTestId('public-farm-logo')).toBeInTheDocument());
+            expect(screen.getByDisplayValue('Нов лозунг')).toBeInTheDocument();
+        });
+
+        it('a committed removal keeps the text the owner has typed but not saved (#3802)', async () => {
+            const calls = mockFetch([
+                { ok: true, body: { ...DRAFT, logoMediaHash: LOGO } },
+                { ok: true, body: { created: false, reprojected: false } },
+                { ok: true, body: DRAFT },
+            ]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            const tagline = await screen.findByDisplayValue('Зърно от Добруджа');
+            await userEvent.clear(tagline);
+            await userEvent.type(tagline, 'Нов лозунг');
+
+            lastUndo = null;
+            await userEvent.click(screen.getByRole('button', { name: 'logoRemove' }));
+            expect(screen.queryByTestId('public-farm-logo')).toBeNull(); // hidden at once
+            await lastUndo!.action(); // the five seconds elapse
+
+            await waitFor(() => {
+                expect(calls.some((c) => c.init?.method === 'PUT')).toBe(true);
+            });
+            const put = calls.find((c) => c.init?.method === 'PUT');
+            expect(JSON.parse(String(put?.init?.body))).toEqual({ logoMediaHash: null });
+            await waitFor(() => expect(calls).toHaveLength(3));
+            expect(screen.getByDisplayValue('Нов лозунг')).toBeInTheDocument();
+        });
+
+        it('Undo after ANOTHER save inside the window still restores the logo, and nothing removes it (#3802)', async () => {
+            const calls = mockFetch([
+                { ok: true, body: { ...DRAFT, logoMediaHash: LOGO } },
+                // The form's own save, inside the window, then its reload —
+                // the server still has the logo.
+                { ok: true, body: { created: false, reprojected: false } },
+                { ok: true, body: { ...DRAFT, logoMediaHash: LOGO } },
+            ]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            await screen.findByTestId('public-farm-logo');
+
+            lastUndo = null;
+            await userEvent.click(screen.getByRole('button', { name: 'logoRemove' }));
+            expect(screen.queryByTestId('public-farm-logo')).toBeNull();
+
+            await userEvent.click(screen.getByRole('button', { name: 'save' }));
+            await waitFor(() => expect(calls).toHaveLength(3));
+            // The reload brought the logo back from the server; the pending
+            // removal still hides it until the owner decides.
+            expect(screen.queryByTestId('public-farm-logo')).toBeNull();
+
+            lastUndo!.undoAction?.();
+            expect(await screen.findByTestId('public-farm-logo')).toBeInTheDocument();
+            // No request anywhere cleared the logo.
+            for (const c of calls) {
+                expect(String(c.init?.body ?? '')).not.toContain('"logoMediaHash":null');
+            }
+        });
+
+        it('a new logo whose SAVE fails does not cancel a pending removal of the old one (#3802)', async () => {
+            const NEW = 'e'.repeat(64);
+            const calls = mockFetch([
+                { ok: true, body: { ...DRAFT, logoMediaHash: LOGO } },
+                { ok: true, body: { hash: NEW, mimeType: 'image/png', sizeBytes: 10, fileRecordId: 'f1' } },
+                { ok: false, status: 500, body: {} }, // the save of the new logo
+                { ok: true, body: { created: false, reprojected: false } }, // the removal
+                { ok: true, body: DRAFT },
+            ]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            await screen.findByTestId('public-farm-logo');
+
+            lastUndo = null;
+            await userEvent.click(screen.getByRole('button', { name: 'logoRemove' }));
+            await userEvent.upload(logoInput(), new File(['x'], 'logo.png', { type: 'image/png' }));
+            await waitFor(() => expect(calls.filter((c) => c.init?.method === 'PUT')).toHaveLength(1));
+            await waitFor(() => expect(logoInput()).not.toBeDisabled());
+
+            await lastUndo!.action(); // the window closes
+            const puts = calls.filter((c) => c.init?.method === 'PUT').map((c) => JSON.parse(String(c.init?.body)));
+            // The old logo is still public, so the removal goes through.
+            expect(puts).toEqual([{ logoMediaHash: NEW }, { logoMediaHash: null }]);
+        });
+
+        it('a removal committing while a new logo is SAVING never takes the new logo down (#3802)', async () => {
+            const NEW = 'e'.repeat(64);
+            const calls: Array<{ url: string; init?: RequestInit }> = [];
+            let releaseSave: () => void = () => {};
+            let serverLogo: string | null = LOGO;
+            const json = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as Response;
+            global.fetch = jest.fn(async (url: unknown, init?: RequestInit) => {
+                calls.push({ url: String(url), init });
+                const u = String(url);
+                if (u.endsWith('/farm-brand/media')) {
+                    return json({ hash: NEW, mimeType: 'image/png', sizeBytes: 10, fileRecordId: 'f1' });
+                }
+                if (u.endsWith('/farm-brand') && init?.method === 'PUT') {
+                    const { logoMediaHash } = JSON.parse(String(init.body)) as { logoMediaHash: string | null };
+                    if (logoMediaHash === NEW) await new Promise<void>((r) => { releaseSave = r; });
+                    serverLogo = logoMediaHash;
+                    return json({ created: false, reprojected: false });
+                }
+                return json({ ...DRAFT, logoMediaHash: serverLogo });
+            }) as unknown as typeof fetch;
+
+            render(<PublicProfileClient baseUrl={BASE} />);
+            await screen.findByTestId('public-farm-logo');
+            lastUndo = null;
+            await userEvent.click(screen.getByRole('button', { name: 'logoRemove' }));
+            await userEvent.upload(logoInput(), new File(['x'], 'logo.png', { type: 'image/png' }));
+            await waitFor(() => expect(calls.some((c) => c.init?.method === 'PUT')).toBe(true));
+
+            // The window closes while the new logo's PUT is still in flight.
+            const committed = lastUndo!.action();
+            releaseSave();
+            await committed;
+
+            await waitFor(() => expect(logoInput()).not.toBeDisabled());
+            expect(serverLogo).toBe(NEW);
+            for (const c of calls) {
+                expect(String(c.init?.body ?? '')).not.toContain('"logoMediaHash":null');
+            }
+            expect(await screen.findByTestId('public-farm-logo')).toBeInTheDocument();
+            expect(screen.queryByText('logoNone')).toBeNull();
+        });
+
+        it('keeps the file input out of the tab order and the accessibility tree, and disables it mid-upload', async () => {
+            let release: (v: Response) => void = () => {};
+            mockFetch([{ ok: true, body: DRAFT }]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            await screen.findByRole('button', { name: 'logoUpload' });
+            const input = logoInput();
+            expect(input).toHaveAttribute('tabindex', '-1');
+            expect(input).toHaveAttribute('aria-hidden', 'true');
+            expect(input).not.toBeDisabled();
+
+            // An upload that has not answered yet: the input must refuse a
+            // second file until it does.
+            global.fetch = jest.fn(() => new Promise<Response>((r) => { release = r; })) as unknown as typeof fetch;
+            await userEvent.upload(input, new File(['x'], 'logo.png', { type: 'image/png' }));
+            await waitFor(() => expect(logoInput()).toBeDisabled());
+            release({ ok: false, status: 500, json: async () => ({}) } as Response);
+            await waitFor(() => expect(logoInput()).not.toBeDisabled());
+        });
+
+        it('offers no photograph control at all', async () => {
+            mockFetch([{ ok: true, body: { ...DRAFT, logoMediaHash: LOGO, photoMediaHashes: [P1] } }]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            // The control: the logo control IS there.
+            expect(await screen.findByRole('button', { name: 'logoReplace' })).toBeInTheDocument();
+            expect(document.getElementById('public-profile-photo-input')).toBeNull();
+            expect(screen.queryByText(/photo/i)).toBeNull();
+        });
+
+        it('says when a live page is missing its logo, and the action raises the consent text', async () => {
+            const live = {
+                ...DRAFT,
+                published: true,
+                publishedAt: '2026-10-15T00:00:00Z',
+                consentedAt: '2026-10-15T00:00:00Z',
+                consentTextVersion: 'v2',
+                logoMediaHash: LOGO,
+                logoWithheld: true,
+            };
+            mockFetch([{ ok: true, body: live }]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+
+            expect(await screen.findByText('logoWithheld')).toBeInTheDocument();
+            // The preview withholds it too — it shows what a visitor sees.
+            expect(screen.queryByTestId('public-farm-logo')).not.toBeInTheDocument();
+
+            await userEvent.click(screen.getByRole('button', { name: 'logoWithheldAction' }));
+            expect(await screen.findByText('consentBody')).toBeInTheDocument();
+            expect(screen.queryByText('logoWithheld')).not.toBeInTheDocument();
+        });
+
+        it('CONTROL: no notice when nothing is withheld', async () => {
+            mockFetch([{ ok: true, body: { ...DRAFT, published: true, logoMediaHash: LOGO } }]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            expect(await screen.findByTestId('public-farm-logo')).toBeInTheDocument();
+            expect(screen.queryByText('logoWithheld')).not.toBeInTheDocument();
         });
     });
 });

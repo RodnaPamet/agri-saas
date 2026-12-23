@@ -72,6 +72,10 @@ describe('Epic 19 Coherence: metric names', () => {
             // signal (brute-force / stale-connector detection) alerted ad-hoc,
             // not an SLO-board metric, so it isn't on the SLO dashboard.
             'scim.auth.count',
+            // A5 — lot traces cut by a bound. A pilot reading, not an SLO: the
+            // production VM runs no metrics pipeline, so the readable signal is
+            // the `lot trace cut` log line beside it.
+            'inventory.trace.truncated',
         ]);
 
         // feat/observability — the ag field-workflow SLO metrics

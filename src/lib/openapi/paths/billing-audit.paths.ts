@@ -232,8 +232,14 @@ export function registerBillingAuditPaths(registry: OpenAPIRegistry): void {
             + 'AUDITOR or ADMIN, so the 403 arrives from a layer below the handler. There '
             + 'is no `requirePermission` on this path and that is not an omission — but it '
             + 'does mean the route reads as ungated.\n\n'
+            + 'An entry carries `id`, `createdAt`, `userId`, `actorType`, `entity`, '
+            + '`entityId`, `action`, `details`, `requestId` and `user` — not the row\'s '
+            + 'structured payload columns.\n\n'
             + 'Entries are hash-chained and immutable. Use the `verify` sibling to check '
-            + 'the chain rather than inferring integrity from a successful read.',
+            + 'the chain rather than inferring integrity from a successful read.\n\n'
+            + '`details` is resolved when read: on a member entry, `user <id>` is replaced '
+            + 'by that member\'s current address, or by `(erased account)`. Nothing else in '
+            + 'an entry is rewritten.',
         tags: AUDIT_TAGS,
         params: TenantParams,
         success: {
@@ -272,7 +278,8 @@ export function registerBillingAuditPaths(registry: OpenAPIRegistry): void {
             + 'rather than the coded envelope, so a client cannot switch on it. Both are '
             + 'documented as they are rather than as they should be.\n\n'
             + '`from` and `to` narrow the window; omitting them verifies everything the '
-            + 'cap allows.',
+            + 'cap allows. Limited to 6 calls a minute per farm, since each one reads the '
+            + 'whole window.',
         tags: AUDIT_TAGS,
         params: TenantParams,
         query: z.object({

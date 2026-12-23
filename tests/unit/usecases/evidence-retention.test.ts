@@ -116,7 +116,8 @@ describe('updateEvidenceRetention', () => {
         const fakeDb = fakeDbWithEvidence(ev);
         mockRunInTx.mockImplementationOnce(async (_ctx, fn) => fn(fakeDb as never));
 
-        await updateEvidenceRetention(makeRequestContext('EDITOR'), 'e1', {
+        // An admin: the derived date is already past, which only they may set.
+        await updateEvidenceRetention(makeRequestContext('ADMIN'), 'e1', {
             retentionPolicy: 'DAYS_AFTER_UPLOAD',
             retentionDays: 30,
         });

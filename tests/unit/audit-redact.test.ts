@@ -82,7 +82,7 @@ describe('Audit Redaction — redactSensitiveFields', () => {
     it('redacts password fields', () => {
         const result = redactSensitiveFields({
             name: 'Alice',
-            password: 'super-secret-123',
+            password: 'super-secret-123', // pragma: allowlist secret — a redaction fixture, never a credential
         });
         expect(result).toEqual({
             name: 'Alice',
@@ -208,6 +208,25 @@ describe('Audit Redaction — redactSensitiveFields', () => {
         expect(result!.description).toBe('Normal text');
         expect(result!.contentText).toMatch(/^\[BLOB/);
         expect(result!.score).toBe(85);
+    });
+});
+
+describe('Audit Redaction — Prisma Decimal values (A5)', () => {
+    // A stock change updates `InventoryLot.quantityOnHand`, a Decimal. The diff
+    // stored decimal.js internals (`{"d":"[Array len=1]","e":1,"s":1}`) and
+    // the row failed chain verification.
+    it('stores a Decimal as its exact string, at the top level and nested', () => {
+        const { Prisma } = jest.requireActual('@prisma/client');
+        const out = redactSensitiveFields(
+            { quantityOnHand: new Prisma.Decimal('40'), nested: { rate: new Prisma.Decimal('12.50') } },
+            0,
+            'InventoryLot',
+        );
+        expect(out).toEqual({ quantityOnHand: '40', nested: { rate: '12.5' } });
+    });
+
+    it('control: a plain object that merely looks like one is still recursed into', () => {
+        expect(redactSensitiveFields({ v: { d: [1], e: 1, s: 1 } })).toEqual({ v: { d: '[Array len=1]', e: 1, s: 1 } });
     });
 });
 

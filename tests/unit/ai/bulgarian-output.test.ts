@@ -86,6 +86,15 @@ describe('Russian orthography in Bulgarian model output (#493-adjacent, owner re
         expect(findRussianLeakage({ summary: 'Провери влажността', n: 42, ok: true, nope: null })).toEqual([]);
     });
 
+    it("does not count the farmer's own names, and still sees the model's text around them", () => {
+        const names = ['Поле ы', 'Поле ы (2)'];
+        expect(findRussianLeakage('Огледайте Поле ы.')).toHaveLength(1);
+        expect(findRussianLeakage('Огледайте поле Ы и Поле ы (2).', '', names)).toEqual([]);
+        expect(
+            findRussianLeakage({ actions: [{ field: 'Поле ы', action: 'проверь Поле ы' }] }, '', names),
+        ).toEqual(['actions[0].action :: проверь Поле ы']);
+    });
+
     it('the regex itself is not a catch-all or a no-op', () => {
         // Mutation proof for the pattern: it must discriminate on a single
         // character, which is the whole claim.

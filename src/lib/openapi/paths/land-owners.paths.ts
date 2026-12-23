@@ -138,7 +138,7 @@ const OwnerRentRoll = z
         unresolved: z
             .array(
                 z.object({
-                    reason: z.enum(['NO_RATE', 'UNIT_NOT_PER_DCA', 'NO_AREA', 'SHARES_INCOMPLETE', 'NO_HEIRS']),
+                    reason: z.enum(['NO_RATE', 'UNIT_NOT_PER_DCA', 'NO_AREA', 'SHARES_INCOMPLETE', 'NO_HEIRS', 'PAYMENT_NOT_SHARED']),
                     leaseId: z.string().nullable(),
                     lessorName: z.string().nullable(),
                     propertyId: z.string().nullable(),
@@ -147,6 +147,11 @@ const OwnerRentRoll = z
                     fullName: z.string().nullable(),
                     paidEur: z.number().nullable().openapi({ description: 'What the contract already paid for the part not counted.' }),
                     paidKg: z.number().nullable(),
+                    amount: z.number().nullable().openapi({
+                        description:
+                            'PAYMENT_NOT_SHARED only: a payment on the contract in a unit its rent is not counted in, so it is in nobody\'s `paid`.',
+                    }),
+                    unit: z.string().nullable().openapi({ description: 'The unit of `amount`; null when the payment recorded none.' }),
                 }),
             )
             .openapi({ description: 'What could not be counted, never silently dropped.' }),
@@ -330,7 +335,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         description: 'The deed shares read down the inheritance chain, in exact fractions.',
         tags: ['Leases'],
         params: PropertyParams,
-        extraResponses: codedErrorResponses({ 404: 'LAND_PROPERTY_NOT_FOUND.' }),
+        extraResponses: codedErrorResponses({ 400: 'INHERITANCE_TOO_COMPLEX.', 404: 'LAND_PROPERTY_NOT_FOUND.' }),
         success: { status: 200, description: 'The holders.', schema: PropertyOwners },
     });
     op(registry, {
@@ -381,7 +386,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         tags: ['Leases'],
         params: TenantParams,
         query: RentQuery,
-        extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID.' }),
+        extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID, INHERITANCE_TOO_COMPLEX.' }),
         success: { status: 200, description: 'The roll.', schema: OwnerRentRoll },
     });
     op(registry, {
@@ -433,7 +438,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         }),
         body: RentPayoutSchema,
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON, INVALID_BODY, IDEMPOTENCY_KEY_INVALID, RENT_PAYOUT_NO_MONEY_RENT (no rent in money this season), RENT_PAYOUT_NO_RENT_IN_KIND (no rent in kind this season), RENT_PRICE_NOT_SET (`convertedKg` with no price typed for the season), RENT_PRICE_CHANGED (`pricePerTonneEur` is not the season\'s price).',
+            400: 'INVALID_JSON, INVALID_BODY, IDEMPOTENCY_KEY_INVALID, RENT_PAYOUT_NO_MONEY_RENT (no rent in money this season), RENT_PAYOUT_NO_RENT_IN_KIND (no rent in kind this season), RENT_PRICE_NOT_SET (`convertedKg` with no price typed for the season), RENT_PRICE_CHANGED (`pricePerTonneEur` is not the season\'s price), INHERITANCE_TOO_COMPLEX.',
             404: 'LAND_OWNER_NOT_FOUND.',
         }),
         success: { status: 201, description: 'The payout.', schema: RentPayout },
@@ -469,7 +474,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         tags: ['Leases'],
         params: TenantParams,
         query: RentQuery.omit({ format: true }),
-        extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID.' }),
+        extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID, INHERITANCE_TOO_COMPLEX.' }),
         success: { status: 200, description: 'The PDF.', content: PdfBytes },
     });
 }

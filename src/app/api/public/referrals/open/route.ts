@@ -30,15 +30,11 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
-import { env } from '@/env';
 import { recordReferralOpen } from '@/app-layer/usecases/referrals';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { isSameSiteJsonPost } from '@/lib/http/same-site-json';
-import {
-    normaliseReferralCode,
-    REFERRAL_COOKIE,
-    REFERRAL_COOKIE_MAX_AGE_SECONDS,
-} from '@/lib/referrals/code';
+import { normaliseReferralCode } from '@/lib/referrals/code';
+import { setReferralCookie } from '@/lib/referrals/cookie';
 import { ReferralOpenSchema } from '@/lib/schemas';
 import { REFERRAL_OPEN_LIMIT } from '@/lib/security/rate-limit';
 
@@ -55,13 +51,7 @@ export const POST = withApiErrorHandling(
         if (!code) return response;
 
         await recordReferralOpen(code);
-        response.cookies.set(REFERRAL_COOKIE, code, {
-            httpOnly: true,
-            sameSite: 'lax',
-            secure: env.NODE_ENV === 'production',
-            path: '/',
-            maxAge: REFERRAL_COOKIE_MAX_AGE_SECONDS,
-        });
+        setReferralCookie(response, code);
         return response;
     },
     { rateLimit: { config: REFERRAL_OPEN_LIMIT, scope: 'referral-open' } },

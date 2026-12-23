@@ -29,12 +29,12 @@ it (OD39).
 
 ## Where the categories come from
 
-Person-naming **tenantless** columns are enumerated, guard-enforced, in
+Every person-naming model is classified, guard-enforced, in
 `src/lib/privacy/personal-data-registry.ts` (`PERSONAL_DATA_REGISTRY`). That
 file is the authority; the "Registry models" column below restates it per
-purpose. Tenant-scoped farm records (49 models carrying a person column, per
-the registry's own docblock) are covered by purpose P2 as a class rather than
-listed table by table.
+purpose. Tenant-scoped models are classified in `TENANT_SCOPED_PERSONAL_DATA`
+in the same file; its farm records (`KEEP`, one reason per model) are covered
+by purpose P2 as a class rather than listed table by table.
 
 ## Processors and other recipients the code actually uses
 
@@ -46,7 +46,7 @@ unless it cites a measurement.**
 | # | Recipient | Role | Code path | Configured in production? | DPA in place? | Location / transfer |
 |---|---|---|---|---|---|---|
 | X1 | **Google Cloud** (Compute Engine VM `agrent`, persistent disk, Cloud Storage backup buckets) | processor (hosting) | `deploy/docker-compose.vm.yml`, `docs/runbooks/production-vm.md` | yes — documented in `CLAUDE.md` | **yes — accepted** (owner, OD38); also covers Cloud Monitoring uptime checks (`infra/alerts/`) | `europe-west1-b` (Belgium); backup buckets `EU` |
-| X2 | **Anthropic** (Messages API) | processor | `src/app-layer/ai/photo-hint-reader.ts`, `notice-scorer.ts`, `invoice-reader.ts`, `memory-extractor.ts` (via `routing.ts`), `field-briefing.ts`, `promotion-leaflet-reader.ts`, `support-scheme-extractor.ts`, news/МЗХ readers | **yes** — `ANTHROPIC_API_KEY` present and `AI_BACKEND=claude`, so the assistant runs on Anthropic as well as the direct readers (measured by env-var name, 2026-12-21) | **yes — accepted** (owner, OD38). **Standard commercial API terms, NOT zero data retention**: inputs and outputs are kept for the period Anthropic publishes in its privacy centre and Data Processing Addendum (`anthropic.com/legal/data-processing-addendum`); no number is restated here — read it from the policy at review time. Its Commercial Terms say Anthropic "may not train models on Customer Content from Services" (`anthropic.com/legal/commercial-terms`) | USA — transfer mechanism per the DPA, **lawyer to confirm** |
+| X2 | **Anthropic** (Messages API) | processor | `src/app-layer/ai/photo-hint-reader.ts`, `notice-scorer.ts`, `invoice-reader.ts`, `memory-extractor.ts` and `warning-explainer.ts` (via `routing.ts`), `field-briefing.ts`, `promotion-leaflet-reader.ts`, `support-scheme-extractor.ts`, news/МЗХ readers | **yes** — `ANTHROPIC_API_KEY` present and `AI_BACKEND=claude`, so the assistant runs on Anthropic as well as the direct readers (measured by env-var name, 2026-12-21) | **yes — accepted** (owner, OD38). **Standard commercial API terms, NOT zero data retention**: inputs and outputs are kept for the period Anthropic publishes in its privacy centre and Data Processing Addendum (`anthropic.com/legal/data-processing-addendum`); no number is restated here — read it from the policy at review time. Its Commercial Terms say Anthropic "may not train models on Customer Content from Services" (`anthropic.com/legal/commercial-terms`) | USA — transfer mechanism per the DPA, **lawyer to confirm** |
 | X3 | **Resend** (email API) | processor | `src/lib/mailer.ts` (`https://api.resend.com/emails`), delivery webhooks | **yes** — `RESEND_API_KEY` present (measured by env-var name, 2026-12-21) | **yes — accepted** (owner, OD38) | **EU region** (owner, OD38) |
 | X4 | **SMTP relay** (fallback mailer, `nodemailer`) | processor | `src/lib/mailer.ts` | **yes, and it is Resend too** — `SMTP_HOST=smtp.resend.com` (measured by env-var name, 2026-12-21); no second email vendor | see X3 | see X3 |
 | X5 | **Sentry** (`@sentry/nextjs`) | processor | `src/lib/observability/sentry.ts` (server — sets an opaque user id), `sentry-client.ts` (browser — no replay), iOS app | **server: yes** — `SENTRY_DSN` present; **web client: no** — no `NEXT_PUBLIC_SENTRY_*` var (measured by env-var name, 2026-12-21). iOS is configured in the app, not here | **yes — accepted** (owner, OD38) | **EU (Germany)** — ingest host `*.ingest.de.sentry.io` (verified) |
@@ -55,7 +55,7 @@ unless it cites a measurement.**
 | X8 | **Microsoft Entra ID** (OAuth sign-in) | independent controller | `src/auth.ts` (`azure-ad`) | **yes** — `MICROSOFT_CLIENT_ID`/`_SECRET`/`_TENANT_ID` present (measured by env-var name, 2026-12-21) | n/a / **TO CONFIRM** | **TO CONFIRM** |
 | X9 | **Browser push services** (Web Push via VAPID — Google FCM, Mozilla, Apple) | processor-like transport | `src/lib/notifications/web-push.ts` | **TO CONFIRM** `VAPID_*` | none possible per vendor — **lawyer** | varies |
 | X10 | **Stripe** | processor (billing) | `src/lib/stripe.ts` | **no** — no `STRIPE_*` var (measured by env-var name, 2026-12-21); self-hosted billing mode, no data sent. Not an active processor | n/a | n/a |
-| X11 | **OpenRouter** or another OpenAI-compatible LLM endpoint | processor | `src/app-layer/ai/llm-client.ts`, `provider/openai-compatible-provider.ts` | **no** — `OPENROUTER_API_KEY` absent and `AI_BACKEND=claude` (measured by env-var name, 2026-12-21). Not an active processor | n/a | n/a |
+| X11 | **OpenRouter** or another OpenAI-compatible LLM endpoint | processor | `src/app-layer/ai/provider/openai-compatible-provider.ts` | **no** — `AI_BACKEND=claude` (measured by env-var name, 2026-12-21). Not an active processor. **Until 2026-12-22 it was a recipient nonetheless**: the assistant's route table failed over to openrouter.ai on an Anthropic failure and posted the prompt with a placeholder key before the 401. Since #3766 no route names one — every route fails over to another Claude model, and the local `ollama` target is refused unless `AI_BASE_URL` is this machine or network — and `tests/unit/ai-routing-contracted-provider.test.ts` holds the table to that | n/a | n/a |
 | X12 | **MapTiler** (basemap tiles) | recipient of IP address via the browser | `src/lib/geo/basemap-style.ts` | **yes** — `NEXT_PUBLIC_MAPTILER_KEY` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | Switzerland — **TO CONFIRM** |
 | X13 | **Have I Been Pwned** (password range API) | recipient of a 5-character SHA-1 prefix only (k-anonymity) | `checkPasswordAgainstHIBP` | yes by code; **TO CONFIRM** whether a prefix is personal data at all (**lawyer**) | n/a | **TO CONFIRM** |
 | X14 | **Google Earth Engine** | processor (parcel geometry, not person data) | `GEE_*` | **yes** — `GEE_PROJECT_ID`, `GEE_SERVICE_ACCOUNT_KEY` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | USA |
@@ -86,10 +86,10 @@ them) or for ever.
 |---|---|
 | Subjects | users |
 | Categories | name, email (+ blind-index hash), password hash, UI language, OAuth linkage, passkeys, sessions (`UserSession`, including IP address and user agent), suspension and deletion timestamps |
-| Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `PasswordResetToken`, `OrgMembership` |
+| Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `PasswordResetToken`, `OrgMembership`, `UserSession`, `NativeRefreshToken`, `NativeAuthCode`, `UserMfaEnrollment`, `UserIdentityLink` |
 | Basis | Art 6(1)(b) — **lawyer** |
 | Recipients | X1, X3/X4 (verification and reset mail), X6/X7/X8 (sign-in) |
-| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). **Expired and revoked `UserSession` rows (IP, user agent) are swept by no job** — they stay until the account is erased (gap G-08) |
+| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). Expired and revoked `UserSession` rows (IP, user agent) are deleted 90 days after they ended by `personal-data-retention` (OD67), except an unrevoked one while a phone still receives notifications through it, which runs as a dry run until `privacy.retention-sessions` is on; until then they stay until the account is erased (G-08). At erasure every session is revoked and its IP and user agent cleared, but the row is kept: the session check reads a missing row as not revoked |
 | Transfers | X6/X7/X8 — **TO CONFIRM** |
 
 ### P2 — Farm records (tenant data)
@@ -99,8 +99,8 @@ them) or for ever.
 | Subjects | farm members; third parties named in records (lessors, workers) |
 | Categories | journal, parcels, leases (`lessorName`/`lessorEik` encrypted), tasks, documents and photos, contracts |
 | Basis | Art 6(1)(b) for the farm's own use; the farm's own legal duties (БАБХ ДНЕВНИК) — **lawyer** |
-| Recipients | X1; X6 if the farm connects Google Drive |
-| Retention | while the farm exists; evidence retention per `retentionUntil` (`jobs/retention.ts`); **no general deletion on account erasure** — authorship becomes unattributable |
+| Recipients | X1; X6 if the farm connects Google Drive. A Google or SharePoint connection holds the grant of the person who authorised it; at that person's erasure it is switched off and the credential deleted (the farm's admin reconnects with their own account). The grant itself at Google or Microsoft is revoked by the person in their own account; we no longer hold a token for it |
+| Retention | while the farm exists; evidence retention per `retentionUntil` (`jobs/retention.ts`); **no general deletion on account erasure** — authorship becomes unattributable. **The treatment diary keeps a member's certificates:** at erasure their certificate numbers and agronomist name are copied into the diary entries of treatments they carried out (of any status, so a reopened line keeps them), then cleared from the membership; the farm must keep that register. A done treatment line with no diary entry at all (a farm with the journal off) keeps the copy on the line itself. The person's name typed as ANOTHER member's agronomist stays: it is free text on that member's row, with no id to match |
 | Transfers | X6 only on opt-in |
 
 ### P3 — Direct messages
@@ -159,7 +159,7 @@ them) or for ever.
 | Categories | one image (metadata stripped, downscaled), locale; `AiUsageEvent` (token counts, model, random correlation id, `userId`) |
 | Basis | Art 6(1)(b) at the user's request — **lawyer**. Not sent until the person has agreed on the one-time AI screen (`User.aiConsentAt`, versioned; withdrawable on `/account/profile`) |
 | Recipients | X2 |
-| Retention | photo and hint: not stored. `AiUsageEvent`: **no automated deletion** — **TO CONFIRM** intended period |
+| Retention | photo and hint: not stored. `AiUsageEvent`: the person (`userId`) is cleared 12 months after the event; the row and its token totals stay as the farm's budget record (OD70), and the person's id is removed at erasure. Dry run until `privacy.retention-ai-usage` is on |
 | Transfers | USA via X2 — **TO CONFIRM** mechanism |
 
 ### P8 — AI assistant, memory and document readers
@@ -167,10 +167,10 @@ them) or for ever.
 | | |
 |---|---|
 | Subjects | users; persons named in invoices or documents |
-| Categories | prompts, farm context, assistant memory facts (`AssistantMemoryFact`, exported and erased), invoice images |
-| Basis | Art 6(1)(b) — **lawyer**. Every person-facing AI route, and memory extraction, waits for the one-time AI consent (`User.aiConsentAt`, versioned; withdrawable) |
+| Categories | the question and what the person hands a feature (photo without location data, invoice; for a warning explanation the block's crops, recent weather and the forecast for today and tomorrow, the hours still suitable for spraying, and the warning with its reasons); excerpts of shared-catalogue articles. **With the second switch only:** farm records the assistant reads through its tools (diary, tasks, costs, blocks and stores, grain stocks and «Калкулатор» figures, Exchange listings, field risks), earlier conversations, assistant memory facts (`AssistantMemoryFact`, exported and erased), the screen the person is on, the farm's own knowledge-base articles, and the field briefing made when «Табло» opens (block names, crops, areas, satellite readings, yields, task and diary counts, matching articles) |
+| Basis | Art 6(1)(b) — **lawyer**. Two per-person switches, both off until turned on and both withdrawable (owner ruling 2026-12-22): «Функции с ИИ» (`User.aiConsentAt` + `aiConsentVersion`) gates every person-facing AI route; «Асистентът да вижда данните на стопанството» (`User.aiExtraDataConsentAt` + `aiExtraDataConsentVersion`, valid only with the first) gates every category marked above, and memory extraction, which re-reads both just before each conversation is sent. Both count only under the current `AI_CONSENT_VERSION` |
 | Recipients | X2 (`AI_BACKEND=claude` in production) |
-| Retention | memory facts until erased; usage ledger **no automated deletion** |
+| Retention | memory facts until the person deletes one («Изтрий» deletes the row; a replaced version is deleted when the newer one is written) or the account is erased; conversations the person deleted are deleted, text included, at once. `AiUsageEvent`: the person (`userId`) is cleared 12 months after the event, and the row and its token totals stay (OD70); the person's id is removed at erasure; dry run until `privacy.retention-ai-usage` is on. Points and conversations hidden before 2026-12-22 are removed by `personal-data-retention`, dry run until `privacy.retention-assistant-tombstones` is on |
 | Transfers | USA via X2 — mechanism **TO CONFIRM** |
 
 ### P9 — Trust & safety: notices, moderation, statements, suspension
@@ -182,7 +182,7 @@ them) or for ever.
 | Registry models | `ContentReport` (RETAIN_AND_EXPORT), `StatementOfReasons` (RETAIN_AND_EXPORT), `PlatformAuditLog` (RETAIN_ONLY) |
 | Basis | Art 6(1)(c) — DSA Arts 16, 17, 23 |
 | Recipients | the moderator — the managing director / owner of Агрент ООД, alone (OD35); X3/X4 for statements and the count-only triage alert; competent authorities on order |
-| Retention | **6 years** (OD34) for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, including past erasure under Art 17(3)(b). **Not yet enforced** — no deletion job exists (#3676) |
+| Retention | **6 years** (OD34) for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, including past erasure under Art 17(3)(b). Enforced by the daily job `dsa-record-retention` (#3676), which deletes a whole case (notice, snapshot, score, actions, statements) once every part is past six years. It KEEPS, and counts, a case whose notice is undecided, whose statement of reasons was never delivered, or whose decision is still in force: content still removed or auto-hidden, or an account still suspended. Permanent removals and terminations stay in force, so those records are kept for as long as that lasts |
 | Transfers | none beyond email |
 
 ### P10 — Notice scoring (shadow) — OFF by OD32
@@ -207,7 +207,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Registry models | `PersonPushDeferral` (ERASE_ONLY) |
 | Basis | Art 6(1)(b) |
 | Recipients | X3/X4, X7, X9 |
-| Retention | deferrals until the 06:00 summary; outbox **TO CONFIRM** |
+| Retention | deferrals until the 06:00 summary; outbox copies deleted 90 days after sending or final failure, never while pending (OD70), dry run until `privacy.retention-email-copies` is on. At erasure: push subscriptions, in-app notifications and settings are deleted, and every outbox row to the person's address (exact match, platform-audience mail excluded). **Not reached by erasure:** copies of the person's words in OTHER people's notifications and mail — a seller's bell and e-mail quote a buyer's enquiry text, and bells written before 2026-12-22 to a buyer's admins quote the seller's contact (no longer written). The e-mail copies are outbox rows and go with them (90 days); the in-app notifications have no retention yet, proposed: deleted 12 months after creation **TO CONFIRM** |
 | Transfers | X7/X9 |
 
 ### P12 — Usage telemetry
@@ -239,7 +239,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Categories | tenant `AuditLog` (hash-chained), `OrgAuditLog`, `PlatformAuditLog` |
 | Basis | Art 6(1)(c)/(f) — **lawyer** |
 | Recipients | X1; SIEM stream only if configured (opaque actor id, no free text) |
-| Retention | **no automated deletion**; never rewritten on erasure |
+| Retention | **no automated deletion**; never rewritten on erasure. Member, custom-role, invitation and farm-creation rows hold the e-mail address of the member, invitee or owner in their details, and those stay after an erasure; stopping new ones is a separate change, not yet done |
 
 ### P15 — Insurance and supplier leads
 
@@ -269,7 +269,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Categories | the database only: a nightly `pg_dump`, plus the continuous WAL archive (P11.3). Neither contains the encryption key file, and uploaded files are not backed up. No disk snapshot exists (owner ruling 2026-12-21) |
 | Recipients | X1 |
 | Retention | dumps 30 days (`gs://agrent-db-backups-hazel` lifecycle); WAL archive 7–14 days plus 30-day soft-delete (`gs://agrent-wal-hazel`) — `docs/backup-restore.md` |
-| Transfers | `eu` multi-region |
+| Transfers | `eu` multi-region. The monthly restore drill reads both backups INSIDE Google Cloud, as a Cloud Build in `europe-west1` (owner ruling 2026-12-22). Until that change it downloaded them onto a GitHub-hosted runner, whose location GitHub chooses: GitHub was a recipient of backup data that this record did not name. It receives only the drill's status and a result object of names, times and counts now — `docs/backup-restore.md`, "Where the drill runs" |
 
 ## Security measures (Art 30(1)(g)), by reference
 

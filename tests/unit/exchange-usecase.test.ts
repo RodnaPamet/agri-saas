@@ -12,8 +12,14 @@
  * passthrough that hands a stub `db` to the usecase callback.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const mockDb = {} as any;
+const mockDb = {
+    // `createInquiry` asks both block tables. No row by default: nobody is
+    // blocked. The real queries run in
+    // tests/integration/exchange-inquiry-honours-blocks.test.ts.
+    exchangeBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+    userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+} as any;
 // The seller-tenant db handle handed to withTenantDb — the seller-context
 // membership READ and the notification WRITE both flow through it (both are
 // RLS-forced tables under the seller's tenant, not the inquirer's).
@@ -123,7 +129,7 @@ import {
     respondToInquiry,
     updateListingFields,
 } from '@/app-layer/usecases/exchange';
-import { assertWithinLimit } from '@/lib/billing/entitlements';
+import { assertNotPastDueRestricted, assertWithinLimit } from '@/lib/billing/entitlements';
 import type { UpdateListingBody } from '@/app-layer/schemas/exchange.schemas';
 import { forbidden } from '@/lib/errors/types';
 import { Prisma } from '@prisma/client';
@@ -132,6 +138,9 @@ import { join } from 'node:path';
 import { makeRequestContext } from '../helpers/make-context';
 
 const assertWithinLimitMock = assertWithinLimit as jest.MockedFunction<typeof assertWithinLimit>;
+
+const assertNotPastDueRestrictedMock =
+    assertNotPastDueRestricted as jest.MockedFunction<typeof assertNotPastDueRestricted>;
 
 const repo = ExchangeRepository as jest.Mocked<typeof ExchangeRepository>;
 
@@ -217,6 +226,16 @@ describe('createInquiry guards', () => {
                 inquirerUserId: 'user-1',
             }),
         );
+    });
+
+    it('is withheld from a farm whose payment lapsed, like every exchange write', async () => {
+        repo.getListing.mockResolvedValue(listing({ sellerTenantId: otherTenantId, status: 'ACTIVE' }));
+        assertNotPastDueRestrictedMock.mockRejectedValueOnce(forbidden('past due'));
+        await expect(
+            createInquiry(meCtx, { listingId: 'lst-1', message: 'interested' }),
+        ).rejects.toThrow('past due');
+        expect(assertNotPastDueRestrictedMock).toHaveBeenCalledWith(meCtx, 'exchange', mockDb);
+        expect(repo.createInquiry).not.toHaveBeenCalled();
     });
 
     it('a duplicate inquiry (P2002 unique violation) surfaces a friendly conflict', async () => {
@@ -370,6 +389,20 @@ describe('respondToInquiry (seller-only)', () => {
         );
     });
 
+    it('the buyer\'s accept notification carries NO seller contact — it links to the listing', async () => {
+        // The contact used to be copied into every buyer admin's bell, where
+        // the seller's erasure cannot reach it (screening, 2026-12-22).
+        membershipFindMany.mockResolvedValue([{ userId: 'buyer-admin', tenant: { slug: 'buyer' } }]);
+        repo.getInquiry.mockResolvedValue(inq() as never);
+        repo.updateInquiryStatus.mockResolvedValue({ id: 'inq-1', status: 'ACCEPTED' } as never);
+        await respondToInquiry(meCtx, 'inq-1', 'ACCEPTED');
+        expect(notificationCreateMany).toHaveBeenCalledTimes(1);
+        const rows = (notificationCreateMany.mock.calls[0][0] as { data: Array<{ message: string; linkUrl: string }> }).data;
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.message).not.toContain('+359 88 000 0000');
+        expect(rows[0]!.linkUrl).toContain('listing-lst-1');
+    });
+
     it('a DECLINE writes a NULL consent stamp — a refusal never shares anything', async () => {
         repo.getInquiry.mockResolvedValue(inq() as never);
         repo.updateInquiryStatus.mockResolvedValue({ id: 'inq-1', status: 'DECLINED' } as never);
@@ -435,7 +468,7 @@ describe('respondToInquiry (seller-only)', () => {
         expect(repo.updateInquiryStatus).toHaveBeenCalledWith(mockDb, 'inq-1', 'DECLINED', null);
     });
 
-    it('notifies the BUYER on accept — in the BUYER’s tenant context, contact in the body', async () => {
+    it('notifies the BUYER on accept — in the BUYER’s tenant context, pointing at the listing for the contact', async () => {
         repo.getInquiry.mockResolvedValue(inq() as never);
         repo.updateInquiryStatus.mockResolvedValue({ id: 'inq-1', status: 'ACCEPTED' } as never);
         membershipFindMany.mockResolvedValue([{ userId: 'buyer-admin', tenant: { slug: 'buyer' } }]);
@@ -445,7 +478,7 @@ describe('respondToInquiry (seller-only)', () => {
         expect(withTenantDbCalls).toEqual(['tenant-7']);
         const notif = notificationCreateMany.mock.calls[0][0] as { data: Array<Record<string, unknown>> };
         expect(notif.data[0]).toMatchObject({ tenantId: 'tenant-7', userId: 'buyer-admin' });
-        expect(String(notif.data[0].message)).toContain('+359 88 000 0000');
+        expect(String(notif.data[0].message)).toMatch(/Open the listing/);
     });
 
     it('notifies the BUYER on decline too — WITHOUT any contact', async () => {

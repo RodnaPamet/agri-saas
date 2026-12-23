@@ -4,7 +4,7 @@
  * Fetches weekly cereal + oilseed prices from the European Commission's open
  * AGRI-food API (https://api.tech.ec.europa.eu/agrifood/api — the legacy
  * www.ec.europa.eu/agrifood/api host now 302-redirects here). Contract mirrors the
- * SoilGrids client: one GET per call, an AbortController timeout, a throw on
+ * SoilGrids client: one GET per call, one deadline for the whole request, a throw on
  * any non-2xx, a base-URL override for tests, and an injectable `fetch`.
  *
  * TWO endpoints, TWO record shapes (verified by smoke-testing from prod — the
@@ -100,18 +100,12 @@ interface RawOilseedRecord {
 
 async function getJson(url: string, opts: EcFetchOptions): Promise<unknown> {
     const doFetch = opts.fetchImpl ?? fetch;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? FETCH_TIMEOUT_MS);
-    let response: Response;
-    try {
-        response = await doFetch(url, {
-            method: 'GET',
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-        });
-    } finally {
-        clearTimeout(timer);
-    }
+    // Not a timer cleared once headers arrive: the deadline covers the body too.
+    const response = await doFetch(url, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS),
+    });
     if (!response.ok) {
         const errorText = await response.text().catch(() => 'unknown');
         throw new Error(`EC AGRI-food error ${response.status}: ${errorText.slice(0, 200)}`);

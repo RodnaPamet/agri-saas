@@ -890,6 +890,10 @@ model LeasePayment {
   unit       String?
   paidAt     DateTime
   note       String?
+  /// The caller's `Idempotency-Key`: a re-send returns THIS row instead of
+  /// recording a second one. Null for a write without one. See
+  /// `CostEntry.clientMutationId`.
+  clientMutationId String?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   deletedAt  DateTime?
@@ -897,6 +901,7 @@ model LeasePayment {
   tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   lease  ParcelLease @relation(fields: [leaseId, tenantId], references: [id, tenantId], onDelete: Cascade)
 
+  @@unique([tenantId, clientMutationId])
   @@index([tenantId, leaseId])
   // Roll aggregation scans a tenant's payments for a season.
   @@index([tenantId, seasonYear])
@@ -1253,6 +1258,15 @@ model OperationParcel {
   status               ParcelOperationStatus @default(PENDING)
   completedAt          DateTime?
   completedByUserId    String?
+  /// The certificate columns the ДНЕВНИК printed for this line, saved here
+  /// by account ERASURE only, for a done line with no journal entry to hold
+  /// them (a farm with the journal off, or a line completed before entries
+  /// existed). Erasure clears the applicator's membership, so without this the
+  /// line would print blank afterwards. `{ operatorCertNo, agronomistName,
+  /// agronomistCertNo }`, values copied as they printed. The diary reads it
+  /// after the entry's own snapshot and before the membership. Nothing else
+  /// writes it.
+  certificatesJson     Json?
   /// Карантинен срок in days AS IT APPLIED ON THE DAY this line was marked
   /// done, captured per line rather than re-read from the product (#1775).
   ///

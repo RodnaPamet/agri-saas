@@ -38,6 +38,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { prisma } from '@/lib/prisma';
 import { quietWindowBounds } from '@/lib/notifications/quiet-hours';
 import { resolveDelivery } from '@/app-layer/notifications/resolve-delivery';
+import { findActiveRecipient } from '@/app-layer/notifications/active-recipients';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { sendWebPushToUser } from '@/lib/notifications/web-push';
@@ -67,7 +68,7 @@ export async function runPushSummary(payload: PushSummaryPayload): Promise<PushS
     const ctx = makeSystemCtx(tenantId, recipientUserId);
     const { start, end } = quietWindowBounds(nightKey);
 
-    const { count, preference, devices } = await runInTenantContext(ctx, async (db) => {
+    const { member, count, preference, devices } = await runInTenantContext(ctx, async (db) => {
         const n = await db.notification.count({
             where: {
                 userId: recipientUserId,
@@ -78,6 +79,7 @@ export async function runPushSummary(payload: PushSummaryPayload): Promise<PushS
                 read: false,
             },
         });
+        const recipient = await findActiveRecipient(db, tenantId, recipientUserId);
         const pref = await db.userNotificationPreference.findUnique({
             where: { userId_tenantId: { userId: recipientUserId, tenantId } },
             select: { delivery: true },
@@ -90,11 +92,20 @@ export async function runPushSummary(payload: PushSummaryPayload): Promise<PushS
         const countOf = (pl: 'WEB' | 'IOS') =>
             rows.find((r) => r.platform === pl)?._count._all ?? 0;
         return {
+            member: recipient !== null,
             count: n,
             preference: pref?.delivery ?? null,
             devices: { web: countOf('WEB'), ios: countOf('IOS') },
         };
     });
+
+    // Asked again at SEND time, whoever enqueued this: a job can wait out a
+    // night or a backlog, and a person removed in between must not be sent the
+    // farm's content.
+    if (!member) {
+        logger.info('push.summary_suppressed', { component: 'push', nightKey, reason: 'not-a-member' });
+        return { count: 0, delivered: 0 };
+    }
 
     if (count === 0) {
         logger.info('push.summary_empty', {

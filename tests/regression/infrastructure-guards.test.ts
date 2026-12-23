@@ -293,7 +293,12 @@ describe('Infrastructure Regression Guards', () => {
             // request, the period the privacy notice states.
             // 47 -> 48 by #3703: `dsa-recipient-count`, 04:05 UTC daily —
             // records each closed month's active accounts for DSA Art 24(3).
-            expect(SCHEDULED_JOBS).toHaveLength(48);
+            // 48 -> 49 by #3676: `dsa-record-retention`, 04:40 UTC daily —
+            // ends DSA trust & safety records six years on (owner, 2026-12-21).
+            // 49 -> 50: `personal-data-retention`, 04:35 UTC daily — sessions,
+            // e-mail copies and AI usage (owner, 2026-12-22); a dry run until
+            // its own `privacy.retention-*` flag is on.
+            expect(SCHEDULED_JOBS).toHaveLength(50);
         });
 
         test('scheduled job names match expected set', () => {
@@ -342,6 +347,8 @@ describe('Infrastructure Regression Guards', () => {
                 // #3703 — DSA Art 24(3): each closed month's distinct active
                 // accounts, recorded before the usage events age out.
                 'dsa-recipient-count',
+                // #3676 — DSA trust & safety records end six years on.
+                'dsa-record-retention',
                 // #3654 — daily 07:30 Sofia: the ЕПОРД notice question for
                 // planned sprayings 3–15 days ahead.
                 'epord-reminder',
@@ -412,6 +419,8 @@ describe('Infrastructure Regression Guards', () => {
                 // notices awaiting triage. Silent while the address is unset.
                 'notice-triage-alert',
                 'notification-dispatch',
+                // Owner, 2026-12-22 — personal-data retention (dry run first).
+                'personal-data-retention',
                 // Retention for promotion leads (contact PII): soft-delete past
                 // the window, then purge past the grace. Scheduled because the
                 // privacy notice states a deletion period — a sweep nobody runs

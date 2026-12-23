@@ -326,8 +326,13 @@ drill is what notices that.
 disk that is not the database. `.env` (and with it `DATA_ENCRYPTION_KEY`, the
 #2357 question), uploads, Redis, and the compose files are not covered, except
 that the repo is canonical for compose.
-Restores are drilled monthly by `.github/workflows/restore-test.yml`, in the
-RUNNER rather than on a VM, in two legs: `infra/scripts/restore-test-dump.sh`
+Restores are drilled monthly by `.github/workflows/restore-test.yml`, which
+SUBMITS `infra/restore-drill/cloudbuild.yaml` as a regional Cloud Build in
+europe-west1 and waits (owner ruling 2026-12-22: the backups do not leave the
+EU, and a GitHub-hosted runner is wherever GitHub puts it). The runner gets a
+status and a small result object naming its own build id, never the log or a
+row; it fails on anything but SUCCESS plus that object. Two legs:
+`infra/scripts/restore-test-dump.sh`
 (newest dump + globals into the production image) and
 `infra/scripts/restore-test-pitr.sh` (newest base backup + every archived WAL
 segment, which fails unless recovery fetched through the archive's newest
@@ -695,19 +700,23 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
 [`docs/rate-limiting.md`](docs/rate-limiting.md).
 
 - **Mutation tier** — `API_MUTATION_LIMIT` (60/min) on POST/PUT/DELETE/PATCH
-  for every route wrapped in `withApiErrorHandling`, keyed `(IP, userId)` BY
+  for every route wrapped in `withApiErrorHandling`, keyed on the PERSON BY
   DEFAULT. The wrapper resolves the userId itself; `getUserId` is an OVERRIDE
   for the rare route whose budget should be bounded by a TARGET user. Stricter
   presets (`LOGIN_LIMIT`, `SIGNUP_LIMIT`, `API_KEY_CREATE_LIMIT`,
   `EMAIL_DISPATCH_LIMIT`) are applied per route.
-- **`getBucket` caps a SHARED resource** and REPLACES the `(IP, userId)` portion
+  **The signed-in key carries NO IP**, on the read tier either: a phone changes
+  address all day and each change was a fresh budget. The IP keys only a
+  signed-out caller. Do not add a per-IP ceiling for signed-in traffic —
+  carrier NAT puts thousands of subscribers behind one address.
+- **`getBucket` caps a SHARED resource** and REPLACES the per-caller portion
   of the key — appending it keeps the per-caller split and changes nothing.
   Reach for it when the cost lands on somebody ELSE. **Derive the bucket from
   the URL**: the resolver runs BEFORE the handler, so a database read there is
   work an abusive caller can compel inside the check meant to stop them. It
   fails CLOSED onto the per-caller key.
 - **Read tier** — `API_READ_LIMIT` (120/min) at the Edge for tenant-scoped
-  **GETs AND HEADs**, keyed `(IP, userId, tenantSlug)`. Health probes and
+  **GETs AND HEADs**, keyed `(userId, tenantSlug)`. Health probes and
   `/api/docs` are excluded: operators must keep monitoring access during an
   attack.
   **HEAD is charged since #3315, and the method rule lives in ONE place** —
@@ -730,7 +739,10 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
   holds the count of routes exporting their own `HEAD` at zero — #3310's
   cadastre 405 was a stopgap for this class and was retired by the fix.
 - **Auth tier** — tiered per-endpoint at the Edge, keyed `(IP, ua-hash)`
-  because it runs pre-authentication.
+  because it runs pre-authentication. The caller writes the User-Agent,
+  so a second counter caps ONE IP at ten times the tier.
+- **An in-memory counter is written with `putCounter`** (`bounded-store.ts`),
+  never `map.set`, so no key a caller invents can grow a Map for ever.
 - **Storage is Upstash with an in-process Map fallback**, degrading
   fail-to-local on a Redis error, never fail-open. **The Map is only correct on
   a single node** — behind a load balancer the real limit is `N × preset`, and
@@ -784,11 +796,11 @@ Three seams keep a PWA relaunch cheap on rural LTE — see
     decode, no DB) and passes it down; it namespaces a cache key and is
     never a credential.
   - **Bump `SWR_CACHE_VERSION` to erase what is already on devices.** The
-    24h TTL only fires when that namespace is hydrated, and the IndexedDB
-    tier has no delete path at all, so a phone that never revisits a page
-    keeps its bucket indefinitely. `parseBucket` drops a wrong-version
-    bucket wholesale — that constant is the only lever that removes bytes
-    already written.
+    24h TTL only fires when that namespace is hydrated. `parseBucket` drops
+    a wrong-version bucket wholesale. The IndexedDB tier is aged by the
+    retention sweep and emptied by a sign-out (`purgePersistentCaches`),
+    which also stops every writer: leaving the page fires `pagehide`, and
+    the flush would otherwise put back what the purge removed.
 - **Conditional revalidation.** Every hot list-read GET returns a weak
   ETag via `jsonWithETag(req, payload)` from `src/lib/http/etag.ts`
   (honors `If-None-Match` → 304). Wired into journal / farm-tasks /
@@ -838,6 +850,10 @@ evict. The rules, each of which has cost something to learn:
   by `res.ok` alone. Park through `parkIfStillQueued`, because `store.update`
   is an upsert and the page and service worker drain the same queue. A
   `refused` park MUST be surfaced with a per-item discard.
+  A 403 stops the pass only for a code in `SESSION_REFUSAL_CODES` or when no
+  code can be read; any other coded 403 is `refused` and the pass goes on. A new
+  403 about the session or account joins that list and its copy in
+  `public/sw.js` (`outbox-session-refusals-mirror-the-sw`).
 - **A 2xx is delivery for every write but one.** `POST /journal/treatments` is
   RESUMABLE rather than atomic — the per-parcel mark writes each ДНЕВНИК entry
   — so it can answer 201 having recorded fewer parcels than were sent. An item
@@ -917,6 +933,10 @@ that gets lost, sold or handed to another worker. Two rules:
   routine sweep can run on the very launch Android handed over a photo, so it
   removes only entries older than `SHARE_STASH_MAX_AGE_MS` (1h); a sign-out
   purge removes the bucket.
+- **Every way a session ends here purges**: `signOutAndPurge` for a sign-out
+  (`<SignOutButton>` on a server-rendered page; there is no server-side
+  `signOut`), and `await purgeDeviceCaches()` before a screen that revoked its
+  own session navigates to `/login`. `sign-out-purges` holds both.
 - **The sweep NEVER touches the outbox** — that is what makes it safe. An
   earlier design purged the queue too, and every serious failure it had came
   from that: clearing the manifest without the queue is exactly the shape the
@@ -1250,13 +1270,20 @@ person, tenant access needs an explicit grant.
   `admin.owner_management`). **Any `switch` on `Role` MUST give MECHANISATOR an
   explicit arm** — the switch in `getPermissionsForRole` ends
   `case 'READER': default:`, so a missing arm silently grants the restricted
-  machine-operator persona a view of every screen. Its real confinement is the
-  middleware lockdown in `src/middleware.ts` + `isOperatorAllowedPath`, and it
-  is never an SSO-mappable target.
+  machine-operator persona a view of every screen. Its real confinement is
+  `isOperatorAllowedPath`, asked TWICE: by the middleware from the claim, and
+  by `getTenantCtx` / `getTenantServerContext` from the membership row
+  (`src/lib/auth/session-holds.ts`), which also re-ask the access-key, terms
+  and age holds. It is never an SSO-mappable target.
 - **Membership creation is EXPLICIT and allowlisted.** Only the modules listed
   in `tests/guardrails/no-auto-join.test.ts` may write a `TenantMembership`
   row, each with a written reason; any site not on that list fails CI. There is
-  no auto-join path: no invite ⇒ no membership.
+  no auto-join path: no invite ⇒ no membership. **An ORGANIZATION is no
+  exception**: `POST /api/org/{slug}/members` issues the same `OrgInvite` as
+  `/invites` and writes no `User`, `OrgMembership` or `TenantMembership` until
+  the person accepts, because an ORG_ADMIN is also placed in every farm under
+  the org. The answer and the org ledger are the same whether or not the
+  address has an account.
 - **The tenant-access gate reads `memberships[]`, never the single
   `tenantSlug` claim** — that claim is the oldest membership, kept for
   backward compatibility, and gating on it denies a legitimate member of a
@@ -1295,7 +1322,10 @@ person, tenant access needs an explicit grant.
   pending, and its flag lookup fails OPEN — the population is accounts already
   consented and let in. `isAgeConfirmationAllowedPath` is DERIVED from the
   terms allowlist plus `/confirm-age` and `/access-key`, so sign-out, deletion
-  cancel/export, the policy pages and `/api/auth/*` stay reachable. The Terms
+  cancel/export, the policy pages and `/api/auth/*` stay reachable. All three
+  hold pages mount `HeldAccountExits` — the account page's own export and
+  deletion sections — and the allowlists carry `/api/account/deletion/farms`
+  and `/deletion/handover` with them, so a held person can leave from the web. The Terms
   clause carries its own «awaiting legal review» notice (OD10), and
   `TERMS_VERSION` moved to `2026-12-21-draft`.
 
@@ -1319,9 +1349,9 @@ All structured logging, tracing, and metrics flow through `src/lib/observability
 
 NextAuth v4.24.15 (stable) is configured in `src/auth.ts`. Providers: Google OAuth, Microsoft Entra ID (via the v4 `azure-ad` provider — same OAuth endpoints, Microsoft renamed the product), Apple (native), and Credentials.
 
-**The web does NOT offer «Вход с Microsoft» (owner ruling 2026-12-21).** Production's Entra app admits a single directory (#2140), so most farmers who tapped it failed. Only the BUTTON is gone: the provider is still registered, and Entra provider rows, group mappings and sign-in role sync keep working. `oauth-buttons-match-registered-providers` records it as deliberately hidden and fails if the button returns without a ruling.
+**The web does NOT offer «Вход с Microsoft» (owner ruling 2026-12-21).** Production's Entra app admits a single directory (#2140), so most farmers who tapped it failed. Only the BUTTON is gone: the provider is still registered and the Entra provider rows and group mappings are kept. **But nothing starts a Microsoft sign-in while the button is hidden**: the native handoff (`/api/auth/native/start`) redirects to `/login`, which no longer offers it. Reverting the change brings it back. `oauth-buttons-match-registered-providers` records it as deliberately hidden and fails if the button returns without a ruling.
 
-**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync keep working — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, a password would bypass the group gate, which is checked only at an Entra sign-in. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
+**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **A farm's own provider is trusted only inside that farm**, which is what has to stay true before the flag goes on: it links or creates people only in an email domain the farm proved by DNS (`verifiedDomains`), it never writes `User.emailVerified`, and its session (`UserSession.ssoTenantId`) ends once the person reaches beyond that farm and cannot add a passkey or change the password (`src/lib/auth/sso-session-origin.ts`). **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync are kept (though since 2026-12-21 the web offers no Microsoft sign-in to reach them, see above) — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, the group gate's verdict (`TenantMembership.entraGateDeniedAt`, enforced per farm by `lib/auth/entra-gate.ts` on every request) is refreshed only at an Entra sign-in, so a password would let the last one go stale. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
 
 **Bounded JWT membership payload.** The JWT is a fixed-size cookie credential — `memberships[]` / `orgMemberships[]` are capped at `MAX_JWT_MEMBERSHIPS` (50) in the `jwt` callback. Over the cap, `membershipsTruncated` / `orgMembershipsTruncated` is set and the middleware's `checkTenantAccess` / `checkOrgAccess` defers a slug-miss to the authoritative DB-backed server gate (`TenantLayout` / `getTenantCtx`) instead of denying. UI that needs the COMPLETE list (the `/tenants` picker) does its own server-side DB lookup — the JWT list is a bounded fast-path, not the source of truth. Old sessions (pre-cap, no flag) degrade gracefully: an absent flag reads as `false`, so they behave exactly as before until natural re-mint. Locked by `tests/guardrails/jwt-membership-bound.test.ts`.
 
@@ -1360,11 +1390,19 @@ await fetch('/api/auth/session', {
 POST whenever a body is present (`client/_utils.ts`). A form-encoded body is
 silently rejected and the re-mint does nothing.
 
+**A person may OWN at most 10 farms at once** (`MAX_FARMS_PER_PERSON`,
+`farm-limit.ts`), counted under a per-person advisory lock in the transaction
+that writes the OWNER row, on `POST /api/me/farms` and
+`POST /api/org/{slug}/tenants` alike: `403 FARM_LIMIT_REACHED`. Both spend one
+`FARM_CREATE_LIMIT` (10/hour per person). The platform console is not bound by
+the ceiling. A third door that makes a caller OWNER of a new farm calls
+`assertFarmCapacityOnTx` too.
+
 **Any write that grants a membership owes this call**, awaited, before the UI
 offers the new tenant. The sign-up walk is immune only by accident — it ends in
 `signIn`, which mints a token after the membership exists.
 
-**Compat shims.** `auth()` returns `Session | null` and `signOut({ redirectTo })` redirects to `/api/auth/signout?callbackUrl=…`. Both keep the 15+ server-component import sites stable across the v5→v4 migration.
+**Compat shim.** `auth()` returns `Session | null`, which keeps the 15+ server-component import sites stable across the v5→v4 migration. The `signOut` shim is gone: a server cannot clear a device.
 
 **`auth()` stopped being a bare alias for `getServerSession(authOptions)` in #601.** It tries the COOKIE first and returns that session unchanged when one resolves — the web path is bit-for-bit as before — and only with no cookie falls back to `resolveBearerSession()` from `@/lib/auth/native/bearer-principal`. That fallback exists because native clients hold a NON-COOKIE session: `getToken()` accepts an `Authorization: Bearer` header, so middleware authorises a bearer unchanged, but `getServerSession()` reads `sessionStore.value` — cookies ONLY — so without it a bearer clears the Edge and then 401s at `requirePermission → getTenantCtx → getSessionOrThrow → auth()`, the chain every `/api/t/**` route runs. `resolveBearerSession` reuses the same `getToken` locator and the same `authOptions.callbacks.session` shaper, so the two paths cannot disagree on claims; a bearer principal deliberately carries no `email`.
 
@@ -1379,6 +1417,19 @@ So do NOT reach for `getServerSession(authOptions)` on anything a native client 
 ### Background Jobs (BullMQ)
 
 Job definitions are in `src/app-layer/jobs/`. The BullMQ worker dispatches through `executorRegistry.execute(name, payload, ctx)` from `src/app-layer/jobs/executor-registry.ts`, which gives fault isolation and `recordJobMetrics` but **no context and no span** — instrumentation is the executor's own responsibility, as that registry's docblock says. Most executors (**29 of the 67 registered executors**, measured 2026-11-17) therefore wrap their body in `runJob(name, fn, { tenantId })` from `@/lib/observability/job-runner`, which mints a fresh `jobRunId`, opens a NEW observability context (`runWithRequestContext({ requestId: jobRunId, route: 'job:<name>', … })` — `asyncLocalStorage.run` REPLACES the store, it never merges) and wraps the body in a `traceOperation('job.<name>')` span with metrics and Sentry capture. Nothing is inherited from the enqueuing request — in a worker process there is no such context to inherit — and the app-layer `RequestContext` that usecases and repositories take is likewise SYNTHESIZED per job, from the payload's `tenantId` plus an ACTIVE membership (`buildJobContext` / `buildCtx`) or as an explicit system context (`makeSystemCtx`). A new job wraps itself in `runJob` and builds its own context; no job calls `traceUsecase`. **That ratio is a TIMESTAMP, not a spec** — it read "26 of the 45 job modules" until 2026-11-17, when the real figures were 29 and 67, so the drift had gone unnoticed for long enough that the denominator was out by half. `grep -c 'executorRegistry.register(' src/app-layer/jobs/executor-registry.ts` and `grep -l 'runJob(' src/app-layer/jobs/*.ts` are the authority; do not re-derive either number from this sentence. Note the stale "45" was close to the SCHEDULED job count, which is a different population — a job module needs no schedule and several are enqueued on demand.
+
+**A custom BullMQ `jobId` is built with `jobIdFor(kind, ...parts)`** from
+`@/app-layer/jobs/job-id` (re-exported by `queue.ts`), never a template.
+BullMQ 6 throws `Custom Id cannot contain :` for a colon id that does not split
+into exactly three parts. Until 2026-12-22, `push-summary`'s four-part id threw
+for every quiet-hours farm notification, so there was no push and no 06:00
+summary. `sync-pull`'s five-part id meant no webhook-triggered pull was ever
+queued. Both stayed green because the unit suites mock the queue.
+
+`jobIdFor` joins its parts with `/` and hashes any part that is not a plain
+token. `enqueue` refuses any colon id, naming the job.
+`bullmq-job-ids-built-by-helper` derives the call sites, and
+`bullmq-real-api.test.ts` adds each real id twice to a real Queue.
 
 ### Knowledge-base / RAG seeding
 
@@ -1427,7 +1478,12 @@ choosing it would make OpenAI an external recipient of chunk text and
 questions. The question path waits at most `QUERY_EMBED_TIMEOUT_MS` (3 s, one
 attempt) for its query embedding and then answers keyword-only: the SDK's
 default of 10 minutes and 2 retries would otherwise hold every advisor
-question behind a hung TEI. Ingestion keeps the SDK defaults. e5's `query: ` /
+question behind a hung TEI. **The vector branch's rollback is the runtime flag
+`ai.keyword-only-retrieval`** (A5, owner decision 2026-12-22): turned ON (a row
+with no cohorts), `retrieve()` skips the embedding exactly as with no backend
+configured, within the flag cache's 30 s, with no env edit and no recreate.
+No row means vectors on, so it is in `DELIBERATELY_ROWLESS_FLAG_KEYS`, and a
+lookup that fails reads as off. Ingestion keeps the SDK defaults. e5's `query: ` /
 `passage: ` prefixes are `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`,
 applied by `asEmbeddingQueries` in retrieval alone and `asEmbeddingPassages`
 in both ingest paths; `tests/guards/embedding-prefix-sides.test.ts` makes a
@@ -1450,8 +1506,15 @@ The codebase has two billing modes, decided by a single env var:
     `src/lib/billing/entitlements.ts`. **`ai_tokens` is the exception**:
     it is a monthly SUM, not a row count, so it is enforced at the
     MODEL-CALL boundary instead — `assertAiBudget(ctx)` in
-    `src/app-layer/ai/budget.ts`, called unconditionally by
-    `completeWithRouting` in `src/app-layer/ai/routing.ts`. It reads the
+    `src/app-layer/ai/budget.ts`, reached through `withAiBudget`
+    (`budget-reservation.ts`), which every completion path uses:
+    `completeWithRouting`, invoice scan, photo hint and the agronomy copilot. The wrapper reserves
+    an estimate in Redis for the length of the call, so calls started together
+    count each other (`AI_BUDGET_IN_USE`, 409; a lost reservation expires in 5
+    minutes; no Redis means the ledger check alone). The same gate also holds
+    ALL farms together to `AI_DEPLOYMENT_TOKENS_MONTHLY` (default 50M,
+    `AI_DEPLOYMENT_LIMIT_REACHED`, 503, watched as
+    `capabilities.aiDeploymentBudget`). It reads the
     SAME `PLAN_LIMITS` row via `getLimit` + `getAiTokensUsedThisMonth`
     (never a second limits table), but throws
     `codedForbidden('AI_BUDGET_EXCEEDED', …, { plan, limit, used })` — NOT
@@ -1462,9 +1525,12 @@ The codebase has two billing modes, decided by a single env var:
     `BillingAccount` row resolve to `FREE`.
 
   • `STRIPE_SECRET_KEY` unset/empty → **self-hosted mode**.
-    Every tenant resolves to `ENTERPRISE`, and three of the four
-    per-resource limits are unlimited. No DB query happens for plan
-    resolution.
+    Every tenant resolves to `ENTERPRISE`, and `user` and `location` are
+    unlimited. `ai_tokens` and `exchange_listing` keep a mode-scoped
+    ceiling in `getLimit`: the listing one is `EXCHANGE_MAX_ACTIVE_LISTINGS`,
+    default **100** ACTIVE per farm, because the marketplace feed is shared
+    and nothing else bounded one farm's share of it. No DB query happens for
+    plan resolution.
     **`ai_tokens` is NOT unlimited here any more (#2666).** It was,
     and that was the defect: the declared caps bound nobody, so the
     only live bound on assistant spend was a per-minute burst limit.
@@ -1489,12 +1555,14 @@ The codebase has two billing modes, decided by a single env var:
 The decision is read once at module load. Four resources are gated
 today — `user` (FREE 3 / working tiers 25), `location` (5 / 50),
 `exchange_listing` (5 / 50) and `ai_tokens` (a monthly token budget:
-50k / 1M / 5M) — with ENTERPRISE unlimited on three of the four and
-CAPPED on `ai_tokens` in self-hosted mode (see above). The fifth,
+50k / 1M / 5M) — with ENTERPRISE unlimited on SaaS and CAPPED on
+`ai_tokens` and `exchange_listing` in self-hosted mode (see above). The fifth,
 `practice`, went with the GRC teardown.
 Adding a new gated resource is a one-line change in `PLAN_LIMITS`,
 a `switch` arm in `getCurrentCount`, and one
-`await assertWithinLimit(ctx, '<resource>')` call at the create-site.
+`await assertWithinLimit(ctx, '<resource>', db)` call at the create-site,
+inside the create's transaction: the gate takes a per-(tenant, resource)
+advisory lock there, which is what makes the cap exact under concurrency.
 
 **A failed payment is a SECOND, separate gate, and it is not a plan (#1325).**
 `BillingAccount.status = 'PAST_DUE'` keeps full access for **14 days**
@@ -2539,7 +2607,7 @@ nature is exempted in `public-routes-self-authenticate` instead.
 
 **`PUBLIC_NOTICE_LIMIT` is 10/min per IP** — a tuning choice, not a new
 mechanism. `withApiErrorHandling` already defaults every mutation to
-`API_MUTATION_LIMIT` (60/min) keyed on `(IP, userId)` with the userId NULL when
+`API_MUTATION_LIMIT` (60/min) keyed on the person, or on the IP when
 anonymous. 10 rather than 60 because the harm is a flood burying real notices
 in the triage queue; not lower, because carrier-grade NAT puts a village behind
 one IPv4 and a genuine burst about one bad listing is what an incident looks
@@ -2583,7 +2651,8 @@ silence). `amIBlockedByAnyOf` is one-directional and governs visibility (the
 blocked party loses sight, the blocker does not). Both live beside `isBlocked`
 in `exchange-messaging.ts`, and the visibility check sits in `requireParty` —
 the choke point every thread read and write reaches — so one check covers five
-paths instead of five that drift.
+paths instead of five that drift. `createInquiry` is contact WITHOUT a thread,
+so it asks both block tables itself, with `openExchangeThread`'s two answers.
 
 **The thread list filters IN THE QUERY, not after.** That query takes
 `limit + 1` rows to learn whether another page exists, so a post-filter would
@@ -2761,6 +2830,41 @@ route, never a second decision.
 would have been unreachable while looking perfectly implemented — the seventh
 instance of that shape in this repo. Every `admin/*` platform route is
 enumerated there individually for the same reason.
+
+### #3758 — a moderator can OPEN the saved copy, one notice at a time
+
+`ReportSnapshot` was written by every notice and read by nothing until
+2026-12-22 (owner ruling on #3758, part 1). It is read now through
+`openNoticeEvidence` (`usecases/moderation-evidence.ts`), behind two doors:
+`GET /api/admin/moderation/notices/{noticeId}/snapshot` (platform key) and its
+session twin under `/api/t/{slug}/admin/moderation/…` (`admin.manage` +
+`assertPlatformSupport`), which the «Сигнали» console calls from «Отвори
+запазеното копие». `no-store`; never the reporter, never the conversation.
+
+**The audit entry is the control, so it is written FIRST and the text is
+withheld without it.** `MODERATION_EVIDENCE_OPENED` (notice id, subject kind,
+`moderatorRefFor` — never the text or the subject id) is appended before
+anything is returned, and a failed append is 503
+`MODERATION_EVIDENCE_UNRECORDED`. That is the OPPOSITE of `actOnNotice`'s
+best-effort append, deliberately: there the write has already committed;
+here the read has not happened yet, and an unrecorded read of a private
+message is what the entry exists to prevent. The queue still ships no bodies.
+A copy this server cannot decrypt goes through `readableOrNull` and answers
+`not_captured` / `COPY_UNREADABLE`, never the `v1:` envelope as the words.
+
+**The console's SESSION door admits a PERSON, never a farm API key.** Every
+`/api/t/{slug}/admin/moderation/*` handler calls `assertModerationConsolePerson`
+(`@/lib/auth/moderation-console-gate`): `assertPlatformSupport`, then a 403
+`API_KEY_FAMILY_NOT_ENABLED` for any `ctx.apiKeyId`. An `iflk_` key on the
+platform farm with `*` resolves to `admin.manage`, and would otherwise record
+its decisions as `user:<the key's creator>`. Machine access is the keyed door.
+`moderation-console-api-key-refused` derives every handler in that directory.
+
+**And the console calls `useTenantApiUrl()`'s builder; it never interpolates
+it.** All five action buttons once requested `` `${apiUrl}/…` ``, which
+stringifies the function's source, so none reached a route while the queue
+(an SWR read) looked fine. `tenant-api-url-is-called` refuses that for every
+binding of the hook.
 
 ### P5.4b — statement dispatch, where the recipient's language is only knowable at send time
 
@@ -2976,7 +3080,8 @@ carries no user — and delete the rowless entry in the same change.
 ### P5.9 — suspension, and why the check is in `getSessionOrThrow` of all places
 
 `User.suspendedAt` is read on every authenticated request but ONE, so a suspension takes
-effect on the next one (#1600). Policy in `src/lib/auth/suspension.ts`, the
+effect on the next one (#1600), and `verifyApiKey` reads it for a key's creator,
+together with their ACTIVE admin membership. Policy in `src/lib/auth/suspension.ts`, the
 platform verbs in `src/app-layer/usecases/account-suspension.ts`.
 
 **It closes #1635, which is the thing to understand first.**
@@ -3143,8 +3248,8 @@ had to be fixed in the same change.
 
 ### P5.6a — one registry for export and erasure, derived from the DMMF
 
-`src/lib/privacy/personal-data-registry.ts` classifies every tenantless
-person-naming column (#1597). `GET /api/account/export` is its first consumer;
+`src/lib/privacy/personal-data-registry.ts` classifies every person-naming
+column (#1597). `GET /api/account/export` is its first consumer;
 the erasure is the second.
 
 **ONE registry, two consumers, and that is the whole design.** A column
@@ -3154,20 +3259,68 @@ drift, so there is one, and each entry carries a `Disposition` both consumers
 read: `ERASE_AND_EXPORT`, `ERASE_ONLY`, `RETAIN_AND_EXPORT`, `RETAIN_ONLY`.
 
 **It is DERIVED-complete.** `tests/guards/personal-data-registry-complete.test.ts`
-walks `Prisma.dmmf.datamodel.models` and fails when a tenantless model gains a
+walks `Prisma.dmmf.datamodel.models` and fails when a model gains a
 person-naming column that nobody has classified — which is what #1597 asked
 for, because pseudonymisation is an UPDATE across enumerated columns rather
 than a cascade and "a new table holding a person id is a new place to forget".
-Measured: **67 models carry a person column, 18 tenantless** (this registry's
-population) and **49 tenant-scoped** (farm records, out of scope). The guard
-prints both so the split is visible rather than implied.
+The guard prints its populations; do not re-derive them from here.
+
+**The tenant-scoped half is classified too, since 2026-12-22.** This said the
+tenant-scoped models were all "farm records, out of scope", and that was the
+gap: a person's assistant conversations, sessions (IP, user agent), device
+push tokens, e-mail outbox rows and AI usage attribution all sat on
+tenant-scoped tables and survived erasure. `TENANT_SCOPED_PERSONAL_DATA` in the
+same file now classifies every tenant-scoped person column as `DELETE_ROW`,
+`NULL_COLUMN` or `KEEP` (a farm record, with its reason), `eraseAccount`
+iterates it, and §7 of the guard derives that population from the DMMF in both
+directions. `NotificationOutbox` holds an ADDRESS, not a person id, so the
+derivation cannot see it: erasure deletes it by the e-mail read before the
+tombstone. `TenantMembership` is `END_MEMBERSHIP` (owner ruling 2026-12-22,
+"copy to the diary, then remove"): the ДНЕВНИК prints a spray line's
+certificates with `lineCertificates` (`farm-record-diary.ts`, #3803) — a value
+saved with the treatment never changes, and an absent or null one (null means
+"not in the app that day", owner decision on #3801) is filled from the
+applicator's CURRENT membership, the agronomist's name and number as one pair;
+the applicator is the assignee, else whoever completed the line last
+(`completedByUserId`, #3809). So erasure first
+rewrites each of the person's register entries to hold what
+`lineCertificates` prints for it now — the same function, never a second copy
+of the rule — then clears `agronomistName` and both certificate numbers and
+sets every membership REMOVED, except a farm's only ACTIVE OWNER, whose row
+stays ACTIVE (cleared), because the last-OWNER trigger would otherwise block
+the erasure for ever. What prints before the erasure prints after it. A
+done treatment line with NO journal entry (a farm with the journal off) gets
+the copy on the line itself — `OperationParcel.certificatesJson`, written by
+erasure only and read by the diary after an entry's snapshot and before the
+membership; the outcome counts it as `diary.linesFilled`. The copy is frozen:
+re-completing or correcting an erased person's line keeps the certificates of
+the prior snapshot, else the line's saved copy, else a sibling's, rather than
+writing nulls over them. The copy reaches lines of ANY status, so a reopened line completed
+again after the erasure keeps them too.
+
+**Erasure takes the `User` row lock first** (`lockUserRow`, `SELECT … FOR
+UPDATE`) and re-reads the request and the 30-day cutoff under it;
+`cancelAccountDeletion` and `liftSuspension` take the same lock first, so a
+cancel that lands during the sweep is never overwritten. Per farm where THIS
+run changed something it appends one `MEMBER_ACCOUNT_ERASED` audit row on the
+same transaction, last and in farm-id order (ids and counts only; a farm left
+long ago with nothing held gets none), and a farm left with no other USABLE
+owner (ACTIVE, not suspended, not erased — the suspension takedown's rule) has
+its public page withdrawn (`FarmBrand` unpublished, `PublicFarmProfile`
+deleted). Google and SharePoint connections the person authorised (their
+`INTEGRATION_CONNECTION_CREATED` row names them) are switched off and their
+credential cleared, and the note on the access key they redeemed is cleared. An
+organisation left without an `ORG_ADMIN` is counted, not prevented — no
+trigger exists for organisations (#3797). Notifications and mail written TO
+OTHER PEOPLE that quote the erased person are not reached; the buyer's
+accept notification no longer copies the seller's contact for that reason.
 
 **The person column is matched by SUFFIX, not by a list of spellings.** The
 schema uses at least seven — `reporterUserId`, `blockerUserId`, `blockedUserId`,
 `recipientUserId`, `inquirerUserId`, `senderUserId`, `actorUserId` — and a list
 of them is the thing that goes stale.
 
-**Farm records are out of scope deliberately.** A journal entry naming a farmer
+**Farm records are kept deliberately.** A journal entry naming a farmer
 is authorship; the record belongs to a farm with its own retention duty (БАБХ
 ДНЕВНИК), and a farmer's own compliance diary is not theirs to take away from
 the farm. The boundary is stated in the export response's `notIncluded` rather
@@ -3251,12 +3404,25 @@ which **Prisma 7 no longer emits**, so the property was `undefined` for every
 field and the probe returned the same answer whatever it was asked. A uniform
 answer across every input is the tell.
 
-**Hence two actions, and the registry says which applies where.**
-`DELETE_ROW` where the row has no meaning without the person (credentials,
-cohort memberships, social blocks). `PSEUDONYMISE_COLUMN` where the row is also
-somebody ELSE's record — a listing the farm still sells, a conversation the
-counterparty is still in. The guard asserts every PSEUDONYMISE target carries a
-tenant column, which is what makes "somebody else's record" checkable.
+**Hence two actions on the TENANTLESS list, and the registry says which
+applies where.** `DELETE_ROW` where the row has no meaning without the person
+(credentials, cohort memberships, social blocks). `PSEUDONYMISE_COLUMN` where
+the row is also somebody ELSE's record — a listing the farm still sells, a
+conversation the counterparty is still in. The guard asserts every PSEUDONYMISE
+target carries a tenant column, which is what makes "somebody else's record"
+checkable. **The tenant-scoped list (2026-12-22) has five**: `DELETE_ROW`,
+`NULL_COLUMN`, `KEEP`, and two that apply to one model each — `REVOKE_SESSION`
+(`UserSession`: revoked and stripped of IP and user agent but KEPT, because the
+session check reads a missing row as not revoked) and `END_MEMBERSHIP`
+(`TenantMembership`, below). Address-keyed rows (outbox, invitations,
+verification tokens) are deleted by EXACT lower-cased equality in SQL — never
+`mode: 'insensitive'`, which compiles to ILIKE where `_` and `%` match other
+people's addresses. `address-matching-and-erased-recipients` holds that, and
+that no recipient read — in a job, the notification code or a usecase picking
+OWNER/ADMIN members — returns an erased account. Audit rows still carry
+member and invitee addresses after an erasure; that is a known gap, fixed
+separately with read-time resolution. An erased account is refused by
+`isAccountSuspended` (cookie and bearer) and by `/api/auth/me`.
 
 **The pseudonym is per-user and RANDOM, not a shared `deleted-user`.**
 `ExchangeThread` carries `@@unique([listingId, inquirerUserId])`, so two deleted
@@ -3308,6 +3474,35 @@ here is "telling people their data was erased when it was not". It also pins
 `{graceDays}` as an interpolation rather than a literal, so the notice and the
 sweep cannot disagree about the date.
 
+**A sole owner is offered a handover first (owner decision 2026-12-22, #3792).**
+The only owner's membership row survives erasure (#3784 keeps it), so the
+farm is left with no owner anybody can sign in as. An administrator can still
+invite people and change roles, but nobody can appoint an owner.
+
+`GET /api/account/deletion/farms` lists every farm where the caller is the only
+USABLE owner. A suspended, leaving or erased co-owner does not count.
+`POST /api/account/deletion/handover` makes a colleague owner and the caller
+ADMIN. Four things hold that are easy to get wrong:
+- **The promotion clears `customRoleId`.** A custom role would replace the
+  OWNER role's rights. #3795 is the same gap in the two older promote paths.
+- **Both membership rows are locked FOR UPDATE in id order** before the checks,
+  so two handovers at once leave one owner.
+- **The farm's second factor is checked per farm** against the context's
+  `mfaPendingTenantIds`, because a native bearer passes `getUserCtx` while still owing a farm's code
+  (#3199).
+- **A handover is permanent.** Cancelling the deletion does not undo it, and
+  the web confirms it in a dialog that says so.
+- **A farm whose factor is owed is flagged `needsSecondFactor`**, with no
+  candidates, so a client asks for the code rather than saying nobody can take
+  over. Presenting it works during the freeze (below).
+
+The web screen (`DeleteAccountSection`, `/account/security`) renders the
+notice's own `privacy.delete*` paragraphs, so the two cannot drift. Its confirm
+is a typed word, because SSO and OAuth accounts have no password. A failed farms
+check never blocks the deletion, and a 2xx request is never reported as "not
+recorded". See
+`docs/implementation-notes/2026-12-22-sole-owner-handover.md`.
+
 ### #1655 — the freeze the privacy notice was already promising
 
 `privacy.deleteRequest` tells people, in both locales, that asking to be
@@ -3353,6 +3548,15 @@ assistant memory). The inversion of risk is handled by
 `privacy-notice-freeze-is-enforced`, which derives every account mutation from
 the filesystem and requires each to be exempt there or named as deliberately
 frozen, so a new account route fails CI until somebody decides.
+
+**Three FARM routes are open too, and only those three (#3792):** POST on
+`/api/t/{slug}/security/mfa/challenge/verify`, `/enroll/start` and
+`/enroll/verify`. These are anchored, with one segment for the slug. A
+person who asked to be deleted, signs back in, and whose farm REQUIRES a
+factor, must present it before the cancel or the handover will run, since
+both refuse `MFA_REQUIRED`. Freezing the code step trapped them. The farm's
+MFA policy and removing an enrolment stay frozen.
+`tests/unit/frozen-owed-factor-can-cancel.test.ts` runs the whole way out.
 
 **`status: 'ACTIVE'` in the suppression's `where` is the correctness argument.**
 The restore clears every row the column marks, so the suppression must mark only
@@ -3633,6 +3837,64 @@ the reversible direction; widening later is additive.
 opened — waiting for an answer is not owing one — and `null` on an exchange
 row, because the exchange has no request state and `false` there would read as
 "already answered".
+
+### Who a DM is from — one attribution rule for channels and DMs (2026-12-22)
+
+Owner ruling 2026-12-22: a direct message, its header and its inbox row show
+the sender's PUBLISHED `PersonProfile.displayName` plus the farm they speak AS
+in that conversation, or the farm alone, or a neutral «Потребител» / "Member".
+**Never `User.name`**, never an id and never an empty header. The DM push stays
+neutral, so it needs no rule.
+
+**There is one spelling, `usecases/person-attribution.ts`.** It holds the
+published-name read, the farm-name reads (registered and published), the
+`farmLabel` rule and the acting-farm check (ACTIVE
+membership of a live tenant, else `NOT_A_MEMBER_OF_THAT_FARM`). Channels'
+author line delegates to it. A third surface that names a person calls it; it
+does not copy it. `PersonProfile` has RLS DISABLED, so `published: true` is the
+only thing withholding a name.
+
+**A farm is NAMED by its PUBLISHED public name, not `Tenant.name`.** The
+registered name of a sole trader is often the person's own (OD2), and the
+public page withholds it on purpose. So `farmLabel` in the shared module takes
+an explicit `writerSpokeAsFarm`: the published name whenever the page is live
+(`FarmBrand.published` AND a `PublicFarmProfile` row), else the registered name
+only for a person who has WRITTEN in that conversation, else null. A recipient
+reached through a handle who has not answered is never shown by the registered
+name, including after the page is withdrawn. Channels keep showing the
+registered name; their author always wrote as that farm.
+
+**`counterparty.userId` is null while you opened the conversation and the
+other person has not written.** Otherwise a handle gives a stranger the
+owner's id, and with it their avatar. A block takes its target from a message.
+
+**A person awaiting deletion has no published name.** `resolvePublishedNames`
+filters on `deletionRequestedAt: null`, which covers channels and DMs alike. The
+#1655 notice says they stop being visible at once, and cancelling restores the
+name.
+
+**The farm is `ConversationParticipant.farmTenantId`, and the first write wins.**
+- At open, the opener's farm comes from the optional `tenantSlug`. The
+  recipient's farm is the farm whose handle was used.
+- On a send (text or photo), the caller's OWN row is filled only while it is
+  NULL. `recordActingFarmOnce` writes with `farmTenantId: null` in the `where`,
+  and that is the whole rule.
+- Reopening the pair through another handle, or as another farm, changes
+  neither row. Nothing overwrites a recorded farm, so a person who leaves a
+  farm is not relabelled.
+
+**The identities are read PRIVILEGED, after visibility.**
+`conversation_participant_select` admits the caller's own row only, so the
+other person's farm needs the global client. `resolveConversationIdentities`
+therefore runs only on conversations the caller is already allowed to see:
+after `assertMaySeeConversation`, or the inbox's own block-filtered query. A
+blocked person's responses are unchanged. It takes a FIXED three statements
+per inbox page, never one per row, and
+`tests/integration/dm-sender-identity.test.ts` counts that at the driver.
+
+**A deleted DM keeps `sender`**, unlike a hidden channel post's `author`. The
+header already names the other person, so withholding it would hide nothing.
+Erasure NULLs `farmTenantId` (`clearAuthoredMedia`), and the export carries it.
 
 ### P8.3 — the chat primitives, and the row list that makes windowing possible
 
@@ -3984,6 +4246,81 @@ The dashboard card links to `/admin/public-profile` rather than publishing.
 because every publish write is `assertCanAdmin`, and for a flag that is off,
 because a prompt toward a dark surface advertises it. Funnel counters:
 `profile_prompt_shown`, `profile_published` — no ids.
+
+### The public-profile logo — and no photographs, by one constant
+
+The editor at `/admin/public-profile` uploads a LOGO (`PublicProfileLogoField`)
+and nothing else. **OD53** (2026-12-21, `docs/adr/0002`) ruled that farm images
+ship with consent v3. Asked afterwards whether that text should name the logo
+and photographs, the owner answered on 2026-12-22: **"Only the logo, no photos
+for now".** The
+upload is the existing `POST /farm-brand/media` (scanned, EXIF/GPS stripped,
+raster only), then `PUT /farm-brand` with `logoMediaHash` alone. Removal goes
+through the undo toast. Logo writes run one at a time, and the removal's
+commit re-reads the current logo when it runs, so a logo saved during the
+window survives its predecessor's removal. A new logo whose save FAILS does
+not cancel that removal, because the old logo is still public.
+
+**The upload refuses what it could not publish safely**, before anything is
+written: multi-page/animated images (`IMAGE_ANIMATED_NOT_ALLOWED` — the
+stripper passes those through unstripped), `INFECTED` (`UPLOAD_INFECTED`), an
+unservable verdict (`UPLOAD_SCANNER_UNAVAILABLE`) and `SKIPPED`, which means
+nothing scanned the bytes (`UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE`, the rule
+`scanOrRefuse` applies to a public surface). Production runs
+`AV_SCAN_MODE=strict` with ClamAV. Both readers select only servable scan
+statuses. The logo is published as its 440px thumbnail.
+
+**`images.unoptimized` is load-bearing.** With the optimiser on,
+`/_next/image?url=/api/public/media/{hash}` cached a copy for up to a year
+that outlived the logo's withdrawal. Both media routes answer `no-cache` with
+the hash ETag, and the 304 comes only after the authorising read.
+`next-image-optimizer-disabled` holds the setting.
+
+**Photographs are off by ONE constant, `FIRST_CONSENT_VERSION_NAMING_PHOTOS`
+(`null`) in `src/lib/public-profile/consent.ts`.** While it is `null`:
+- `projectionPayload` publishes `photoMediaHashes: []` under EVERY consent
+  version, so `/api/public/media` serves no photograph;
+- `PUT /farm-brand` REFUSES a non-empty `photoMediaHashes` with
+  `FARM_BRAND_PHOTOS_UNAVAILABLE`. It refuses rather than stores-and-withholds,
+  because a 200 would tell a client its photograph is on the page. `[]` is
+  accepted and clears stored ones;
+- rows that already hold photo hashes keep them, unpublished, and the draft
+  reports them with no URL.
+
+Turning photographs on means setting that constant to the version of a NEW
+consent text that names them, in the same change that writes the text and bumps
+`CONSENT_TEXT_VERSION`. Never set it on its own. The gallery mechanism (thumbnails,
+order, the eager first row) is intact and pinned by tests that switch the
+constant on locally. `scripts/seed-lighthouse-media.mjs` seeds the logo and
+no photographs, the page the product serves; the ceiling comes back with them.
+
+A consent `textVersion` NEWER than `CONSENT_TEXT_VERSION` is refused
+(`FARM_BRAND_CONSENT_VERSION_UNKNOWN`): it would pre-approve whatever a future
+text names. An OLDER one is still recorded, truthfully, and withholds the logo.
+
+**`CONSENT_TEXT_VERSION` is `v3`, and the logo crosses only under v3 or later.**
+v1 and v2 never named it. `projectionPayload` withholds it unless
+`consentCoversLogo(consentTextVersion)` holds. The check runs in the one
+projection writer, so no client can publish a logo under an older agreement. A
+v2 farm stays PUBLISHED with its text and without its logo. Nobody is
+unpublished by the bump. The draft reports `logoWithheld`, and the editor offers
+the consent panel. Recording consent on a published farm REPROJECTS at once, so
+v3 brings the logo back with no publish call. Re-consenting to an older text
+takes it down again.
+
+**The editor previews through `GET /farm-brand/media/{hash}`, not the public
+route.** `/api/public/media/{hash}` answers only for a hash a PUBLISHED
+projection references. Through it, a just-uploaded logo, an unpublished page and
+a withheld logo would all show as broken boxes. The owner route authorises by
+OWNERSHIP (tenant RLS plus an explicit `tenantId`, `domain: farm-media`,
+`STORED`). It is scan-gated and raster-only, and it answers `private, no-cache`.
+Another farm's hash and a made-up one get the same 404.
+
+**Rollback:** the code before #3802 publishes both columns whatever the consent
+says, so before a revert clear every stored `photoMediaHashes` and the
+`logoMediaHash` of every farm whose `consentTextVersion` is below `v3`. The SQL
+is in `docs/implementation-notes/2026-12-22-public-profile-logo.md`.
+
 ### #2772 — the share kit, and why a listing shares its FARM's page
 
 Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver; do not
@@ -4052,7 +4389,7 @@ must never be confused. Note:
 | grants | **nothing** | a МЕХАНИЗАТОР membership of the inviter's farm |
 | link | `/r/{code}`, one per PERSON, safe to post in a Viber group | `/invite/{token}`, one per invitee, single-use, 7 days, email-bound |
 | mechanism | `ReferralCode` (new) | the EXISTING `TenantInvite` via `POST /admin/members` |
-| access key | still needed — the page collects a phone number for staff to call | not needed: redeeming a MECHANISATOR invite already stamps `accessGrantedAt` (#3463) |
+| access key | needed until `auth.open-registration` is on — then the page leads to `/start` (read per request, so a rollback restores the key page) and the call-back form is secondary | not needed: redeeming a MECHANISATOR invite already stamps `accessGrantedAt` (#3463) |
 | who may send | anybody with the flag | `admin.members` holders only |
 
 **The farm-owner invitation grants nothing**: no `TenantMembership`, no
@@ -4081,12 +4418,56 @@ farm, best-effort, never for one's own code, recording `farmTenantId`. The flag
 is resolved for the code's OWNER, not the anonymous visitor — a cohort row
 answers off for a null user.
 
+**The attribution cookie has TWO writers and one helper** (`setReferralCookie`,
+`src/lib/referrals/cookie.ts`): the beacon, and `GET /r/{code}/start` — the
+page's «Регистрирайте стопанство» link, which sets the cookie and 303s to
+`/start` so a tap before the beacon's script has run still credits the
+inviter. The redirect counts NO open (the beacon alone counts «Отворили») and
+sets the cookie for any well-formed code, like the beacon; liveness and one's
+own code are refused at attribution. Staff-facing copy says «Заявки за
+обаждане», not «за достъп»: once registration is open a lead may want a call,
+not a key.
+
+### P10.4 — two person blocks on «Табло», and why prices and today's work are NOT among them
+
+«Чакат отговор» and «Активни теми» sit at the top of the existing dashboard,
+served by ONE read, `GET /api/t/{slug}/dashboard/home` (`getHomeBlocks`), for
+the web and iOS. They are not a nav destination; «Табло» is the screen's name
+(«Начало» was only the roadmap's working name). No "followed farms". Note:
+`docs/implementation-notes/2026-12-21-p10-4-home-blocks.md`.
+
+**A price block and a «Днес в стопанството» block were built and REMOVED
+before merge** (owner ruling 2026-12-22). «Табло» already shows prices in
+`MarketTrendsWidget` and today's work in `MyFarmTasksCard` /
+`RecentJournalCard`. The copies read from different sources, so a farmer could
+see two different wheat prices, or "3 tasks today" under a greeting saying
+there are none. They were also taken out of the PAYLOAD, not only the page:
+removing a field after iOS decodes it is a breaking change. Extend the
+existing card; do not add a second.
+
+**Every block carries a `state`, and a failing block never fails the read.**
+`off` (a flag says the block does not exist for this person — render NOTHING),
+`unavailable` (could not read; logged) and `ok`. Only an `ok` with an empty
+list may render as "nothing here".
+
+**Two contexts.** DMs and channels are person-scoped (`app.user_id`, #1664), so
+the route resolves a `UserContext` beside the tenant one; an API key is not a
+person and gets both blocks `off` rather than a refused read. The DM block
+depends on NO module (P8.4) — only `social.direct-messages`. Top threads gates
+on `social.channels` and reads ONLY channels the person has joined (unbanned,
+not archived): it never suggests one, which is P9.2's rule.
+
+**Not persisted, `no-store`.** The DM block carries another person's words, so
+`/dashboard/home` is not in `PERSISTABLE_PATHS`. The MECHANISATOR persona never
+reaches it: `/dashboard/` is outside `isOperatorAllowedPath`, and the usecase
+refuses the role too.
+
 ### P10.8 — «Предположение на ИИ», and why the photo is never stored
 
 `POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from
 ONE crop photo; `GET` answers `{ available }`. Behind `ai.photo-hint` (default
 OFF), `knowledge.view`, `PHOTO_HINT_LIMIT` (10/hour per caller) and the farm's AI
-budget — `assertAiBudget`, which already carries OD11, so an unverified farm gets
+budget — `withAiBudget`, whose gate already carries OD11, so an unverified farm gets
 `AI_BUDGET_REQUIRES_VERIFIED_FARM` before any scan or model call. Entry point: the
 journal list header. Note: `docs/implementation-notes/2026-12-20-p10-8-ai-photo-hint.md`.
 
@@ -4122,9 +4503,9 @@ before any test, on EBADPLATFORM (measured). A
 `classify-photo` job still queued in Redis at deploy finds no executor and
 fails once, harmlessly — the photo and entry were never touched by it.
 
-### AI consent — asked once, per person, before any AI feature
+### AI consent — two switches, per person, before any AI feature
 
-Owner ruling 2026-12-21 (App Store 5.1.2(i)). `User.aiConsentAt` +
+Owner rulings 2026-12-21 and 2026-12-22 (App Store 5.1.2(i)). `User.aiConsentAt` +
 `aiConsentVersion`; `GET`/`POST`/`DELETE /api/account/ai-consent`; the same
 state on `/api/auth/me` as `user.aiConsent`. Until the person has agreed under
 the CURRENT `AI_CONSENT_VERSION`, every route that sends their data to the
@@ -4140,6 +4521,36 @@ exemption needs a reason saying the route sends no person's data. On the web,
 call `ensure()` from `useAiConsentGate()` before the request, so the refusal
 arrives as a question. Platform jobs over public text are out of scope; the
 list is in `docs/implementation-notes/2026-12-21-ai-consent.md`.
+
+**The SECOND switch, «Асистентът да вижда данните на стопанството» (2026-12-22),
+is enforced on the server.** `User.aiExtraDataConsentAt` + `…Version`, counted
+only while the first is current, toggled by `POST`/`DELETE
+/api/account/ai-consent/extra-data` (or `extraData` on the parent `POST`).
+`assertAiConsent` returns `{ extraData }` from the same read, and while it is
+false the assistant route sends the question alone: every tool marked
+`farmData: true` in `ASSISTANT_TOOLS` is neither offered nor run
+(`toolDefs(access)` / `runTool(…, access)`; the field is REQUIRED, so a new
+tool must answer), and no profile, window or screen context is READ, not merely
+dropped. `agrent_services` goes static (no module gate read) and a failing
+basic tool reports one fixed sentence, so nothing of the farm's configuration
+reaches the model either. The knowledge answer searches the farm's OWN
+articles only with switch 2 (`retrieve`'s `includeOwn`). The FIELD BRIEFING
+needs both switches — it is made automatically from the farm's records when
+«Табло» opens — and refuses `403 AI_EXTRA_DATA_CONSENT_REQUIRED` (a code of its
+own, via `assertAiExtraDataConsent`) when only the first is on; the card
+invites the second switch with its own words. `memory-extract` requires both switches in
+its queue SQL AND re-reads them just before each conversation is sent. The
+`POST` REQUIRES a boolean `extraData` and the web sends `AI_CONSENT_TEXT_VERSION`
+— the version of the words in its own bundle, held equal to the server's by
+`tests/unit/ai-consent-text-version.test.ts` — so a page left open across a
+deploy cannot echo the new version over the old text; it shows «Презаредете
+страницата». The 2026-12-21 text said
+«Само това, което изпращате», which was false of the assistant — that is why
+the version moved and everybody is asked again. An installed iPhone build sends
+its OWN wording's version, so it gets `AI_CONSENT_VERSION_MISMATCH` and asks
+for an update rather than recording old words as new consent. Both switches
+start OFF on the screen; never pre-tick either. Note:
+`docs/implementation-notes/2026-12-22-ai-consent-two-switches.md`.
 
 ### P11.5 — the Android share target, the icon badge and «Какво ново»
 
@@ -4183,6 +4594,67 @@ version — the release workflow bumps that on every merge. Seen-state is per
 user per device in localStorage, and NO record means a first install: the
 latest id is recorded silently and nothing is shown. So switching the flag on
 shows nobody the CURRENT entry; the next one you add is the first anybody sees.
+
+### A moderator can take a farm page down — and a takedown is an OVERRIDE, not `published: false`
+
+Owner ruling 2026-12-21, pre-launch. A `PROFILE` notice names a public farm page
+by its **HANDLE** (the only id `/f/{handle}` carries), filed anonymously from the
+page's own «Сигнализирай» link. `captureSnapshot` copies the PUBLISHED projection
+through `readPublicFarmProfile` — never `FarmBrand`, whose draft and eye-toggled
+fields a notifier never saw. `PROFILE` is in `REMOVABLE_SUBJECT_KINDS`;
+`CONTENT_REMOVED` sets `FarmBrand.removedByModerationAt` and withdraws the
+projection in the decision's transaction, and every ACTIVE OWNER gets their own
+Art 17 statement (`resolveContentRecipients`, plural — the singular is the oldest
+owner). Note: `docs/implementation-notes/2026-12-22-profile-takedown.md`.
+
+**The hold is a column BESIDE the owner's switch, never a write to it.** While it
+is set `projectFarmBrand` withdraws rather than projects — a content edit of a
+published farm reprojects, and must not bring the page back — and
+`setFarmBrandPublication(true)` refuses `FARM_BRAND_REMOVED_BY_MODERATION`. A
+restore clears it and reprojects ONLY if `published` is still true, so it never
+publishes a page the owner withdrew meanwhile. **Any read that gates on
+`FarmBrand.published: true` must also require `removedByModerationAt: null`** —
+`farm-brand-readers-respect-moderation` holds that, because those reads show a
+farm's public name to other farms.
+
+**Automatic withdrawal is `unpublish: true`** (`withdrawFarmPublicationOnTx`, on
+the caller's transaction): a farm soft-deleted (`deleteTenantUnderOrg`), and a
+farm left with no ACTIVE OWNER who is neither suspended nor leaving. That second
+case is `withdrawPagesWithoutAccountableOwnerOnTx`, called by `suspendAccountOnTx`
+and, since 2026-12-22, by `requestAccountDeletionOnTx`, so #1655's "stops being
+visible straight away" covers the farm page too. A co-owner in good standing
+keeps the page up (one rule, `farmsLeftWithoutAccountableOwnerOnTx`, shared
+with the erasure: a co-owner who is suspended, leaving or erased does not
+count). Each such takedown writes `FARM_PUBLIC_PAGE_WITHDRAWN` to the FARM's
+trail with its `reason` and no person, in a savepoint on the caller's
+transaction. Lifting a suspension or cancelling a deletion does not republish,
+and the cancel route's spec says so. The logo goes with the page in every case,
+because `/api/public/media` serves a hash only while a projection references
+it. `withdrawFarmPublicationOnTx` takes the `FarmBrand` row lock
+`projectFarmBrand` takes before it reads `projectedHandle`, so a publish under
+a new address cannot slip past it.
+
+**A notice names a HANDLE; a decision acts on the FARM.** The handle is the
+owner's to change and, once freed, another farm's to claim, so capture pins the
+`FarmBrand.id` it named (`ReportSnapshot.resolvedSubjectId`) and
+`resolveNoticeTarget` hands THAT to removal, restore and the statement
+recipients — the `ModerationAction.subjectId` of a PROFILE decision is a
+FarmBrand id, never a handle. A notice whose page was not live at capture has no
+pin and refuses `MODERATION_SUBJECT_GONE` rather than resolving the handle now.
+`claimFarmBrandHandle` also refuses a rename during a hold, so the address
+cannot pass to another farm during an appeal. The moderation queue shows the
+pinned farm's CURRENT name and address (`QueuedNotice.farm`) and flags
+`handleChanged`, so a moderator does not judge whatever now answers at the
+reported address. `projectFarmBrand` takes the FarmBrand row `FOR UPDATE`
+before reading it: an owner's save overlapping a takedown otherwise re-created
+the public page after the takedown committed.
+
+**A `'use client'` module exports COMPONENTS to the server, nothing else.** The
+report form's reason list was first imported into `/f/[handle]/page.tsx` from
+that form, arrived as a client-reference proxy, and `.map` 500'd every public
+farm page — invisible to `tsc` and jest, caught only by the Lighthouse leg.
+`server-imports-no-client-values` holds the general rule for `src/app` and
+`src/app-layer`; it also found the journal page's `JOURNAL_PAGE_SIZE`.
 
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
@@ -4323,14 +4795,24 @@ thing.
 
 ### «Моите устройства» — the ONE route that can revoke a single session
 
-`GET`/`DELETE /api/account/sessions` (#3271). Every other revocation path in
-this API works by incrementing `User.sessionVersion`, which every session check
-compares against — a single counter per person, so the smallest thing those
-routes can revoke is *all of this person's sessions, in every farm*.
+`GET`/`DELETE /api/account/sessions` (#3271). A person's other way to sign out
+stamps `revokedAt` on every live `UserSession` row and increments
+`User.sessionVersion`, a single counter per person, so the smallest thing it
+can revoke is *all of this person's sessions, in every farm*. **Both halves are
+load-bearing**: a phone is checked by its row alone, so a counter bump without
+the rows leaves it signed in, and `trigger === 'update'` keeps the version a
+cookie was minted with, so re-reading claims cannot renew a revoked one.
 `security/sessions/revoke-current` does exactly that **despite its name**, and
 it is the route a client developer reaches for to build "sign out this device".
 So the remedy for a lost phone also signed somebody out of the phone in their
 hand.
+
+**A FARM never moves that counter.** `revoke-user` / `revoke-all` stamp the
+`UserSession` rows signed in against the farm that asks, plus every row of a
+member who belongs to no other live farm. Anybody can create a farm and invite
+a person into it, so a platform-wide revoke would let one farm sign a person
+out of another. The cost: a session started in another farm of theirs stays,
+and removing the member is what cuts access here.
 
 **This pair is row-level: it stamps `UserSession.revokedAt` and does NOT touch
 `sessionVersion`.** That is the whole mechanism — `verifyAndTouchSession` runs
@@ -4376,6 +4858,12 @@ which re-fires the effect that calls it — an unbounded refetch loop on a
 security screen. State holds a discriminant (`'load' | 'revoke' | null`); the
 render holds the copy. Found by the rendered test, where fetch was called three
 times before a single click.
+
+**Ending a phone's session stops its push too.** An APNs `PushSubscription`
+names the session that registered it (`userSessionId`, re-linked on every
+launch), and the sender skips and removes a row whose session is revoked or
+gone. NULL (a row older than the column) keeps receiving, and so does a session
+merely past its idle date. Web Push rows carry no link.
 
 **Still open: `revoke-user`'s `targetUserId` is optional**, so omitting it
 revokes the CALLER and reports success — #3419, which is a contract narrowing
@@ -4455,7 +4943,9 @@ three new settlement fetches per request, three in flight across the
 deployment, one job per ЕКАТТЕ, a ten-minute negative cache. A second spelling
 of that loop is a second set of bounds on a public portal, and the one that
 gets relaxed is whichever its author was reading — #1664 is this repo's
-instance of that shape.
+instance of that shape. The ownership register (`requestCadastreOwners`) is a
+third caller of the same claim, under an `owners:` member, so all КАИС
+downloads a request can cause share the three slots.
 
 `tests/guards/cadastre-overlay-never-answers-silently.test.ts` holds both
 halves: the route has exactly ONE response site and it requires a status, and
@@ -5267,6 +5757,66 @@ fails on it. Recipient languages are ONE `in:` read; a per-recipient lookup is
 the N+1 the push half's docblock names, and it fails the test too. Measured:
 8 statements for an ordinary post, 14 with five mentions, at either size.
 
+**At most ONE push per person per channel per 30 seconds** (owner ruling
+2026-12-21): `claimChannelPushSlot` in `src/lib/channels/push-throttle.ts`
+takes a `SET … EX 30 NX` key per (recipient, channel) on the DURABLE Redis
+before `person-push-send` is enqueued. The SSE frame is never throttled, and
+the claim fails OPEN (no Redis, an error, or >250 ms) — a missed throttle costs
+one extra push, a failed push costs the message. Banner replacement
+(`collapseKey`) and `CHANNEL_POST_LIMIT` were the only bounds before it.
+
+**A held event is HELD, never dropped.** The first version skipped it, so «A
+mentions you at 0 s, B answers your question at 8 s» never told you about B.
+A held event is noted in a per-window Redis set, with its reason. Its own
+`person-push-send` runs `throttled: true`: at night it writes its
+`PersonPushDeferral` row; by day it sends nothing.
+
+ONE `channel-push-trailing` per (person, channel, window) runs after the window
+closes. Its id comes from `jobIdFor`, and the id is what dedupes it. The job:
+- reads the set without clearing it;
+- re-checks mute, ban, block (`blockedAmong`), post visibility and the read
+  cursor (`lastReadAt`) — for TOP-LEVEL posts only, since the feed never shows
+  replies;
+- drops a post that already has a deferral row: it belongs to the 06:00
+  summary, so a window straddling 06:00 does not tell the person twice;
+- in quiet hours, writes the deferral rows still missing, through
+  `holdPersonPushes` (the one writer). This covers a window held before 22:00
+  that closes after it;
+- otherwise claims the NEXT window under an id derived from the one it
+  drains, and sends «Има още за Вас в {channel}» linking to «За Вас».
+- **If a fresh event already opened that window, it CARRIES its posts into
+  it** — notes them there and schedules that window's trailing job, throwing
+  if either fails. That event's push named only ITS post; standing down
+  instead lost a reply held between two mentions (0 s / 8 s / 30.2 s), which
+  main had pushed.
+
+It clears only the members it READ (SREM, never DEL), and only after acting.
+An unreadable set throws and the job retries (3 attempts); the set lives 24
+hours, because an expired one reads as "nothing held" and the job would
+succeed having told nobody. **A window id is never proof of a send**: a
+failed send gives its window back, so a successful send writes a SENT
+marker (2 h) for the drained window, and every run checks it before
+anything else. Each attempt claims under its own id (`<drained>.t.<hex>`):
+an open window that is an earlier attempt without a marker means "nobody was
+told, send"; the drained window itself still open means the job ran early,
+and it throws. The carry is one SADD and throws if its target window closed
+before it was written. Worker-side Redis calls wait 5 s, not 250 ms. A send
+that meets quiet hours at the 22:00 instant throws, so the retry writes the
+deferral rows. At
+night the summary is enqueued even when every row exists (the id dedupes it).
+One post can carry two rows (its own throttled send and the trailing job), so
+the summary counts DISTINCT posts.
+
+Recipients are handled IN PARALLEL, each in its own try/catch — a sequential
+loop made a Redis outage cost every recipient's 5 s command timeout in turn:
+- one failure costs nobody else their push;
+- a recipient whose push was not enqueued gives its window back;
+- a held event whose note or trailing job cannot be written, or whose note
+  landed after its window closed, is sent as an ordinary push instead (fail
+  open).
+
+`tests/integration/channel-push-throttle.test.ts` executes all of this.
+
 `tests/load/channel-feed.js` refuses a production `BASE_URL` in `setup()`.
 Measured p95 262.3ms over 13,935 trips against 2,000 members, on the load-test
 workflow's runner. Runbook: `tests/load/README.md`. Note:
@@ -5553,9 +6103,8 @@ mechanism.
   `checkWebhookUrl` (structural — scheme + literal host) and
   `assertPublicAddress` (resolves DNS with `{ all: true }`, refuses if ANY
   address is private, bounded at 2s, fails CLOSED on a resolve error, per-host
-  cached). Web Push additionally uses `checkPushEndpoint`, which adds a
-  single-label-host rejection — `https://redis/` resolves inside the compose
-  network, and the host-less `https:///path` form parses to one.
+  cached). Web Push additionally uses `checkPushEndpoint`, an ALLOWLIST of the
+  known push services (FCM, Mozilla, WNS, Apple), at subscribe AND at send.
   **`isPrivateAddress` returns false for anything that is not an IP literal**,
   and that is deliberate: it used to match `startsWith('fc')` on a raw
   hostname, so it classified `fcm.googleapis.com` — every Chrome/Android push
@@ -5567,8 +6116,8 @@ mechanism.
   URL the caller chose while the responder chooses where the request lands.
   Use `fetchPublicUrl` from `@/lib/security/safe-fetch`, which takes the
   redirect loop back (`redirect: 'manual'`) and re-runs both layers per hop.
-  `web-push` did not need this — it uses raw `https.request` and treats any
-  non-2xx as an error, so there is no `Location` handling to abuse.
+  Web Push goes through it too: `web-push` only BUILDS the request, because its
+  own sender has no total deadline and buffers the response without a cap.
   **`maxRedirects: 0` for any request whose BODY carries a credential**: the
   OIDC token exchange POSTs `client_secret`, and following a redirect would
   re-send it to a host the responder named (#708).
@@ -5589,7 +6138,7 @@ mechanism.
   `select`**: `token` is a bearer credential, a bare `include` returns it, and
   the org list served it into a page's RSC payload for as long as #1450's fix
   covered only the farm one.
-- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table.
+- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`.
 - **Audit verbs: domain verbs are the deliberate majority, not a wart.**
   `AuditEventPayload.action` is a bare `string` with no enum, no registry
   and no guard, so the convention is the only thing holding it. Measured
@@ -5641,6 +6190,21 @@ mechanism.
   sites — record-backed) and
   `tests/guards/upload-route-scan-reachability.test.ts` (from API routes that
   read `formData()` and handle a `File` — every class, including record-less).
+- **A stored file is counted, budgeted and cleaned up.** Every `FileRecord` is
+  minted through `FileRepository.createPending`, which refuses
+  `413 STORAGE_QUOTA_EXCEEDED` past the farm's ceiling
+  (`TENANT_STORAGE_LIMIT_BYTES`, default 5 GiB, both billing modes) under a
+  per-farm lock. Check what the request names BEFORE writing bytes, wrap the
+  recording transaction in `recordingStoredObjects(tenantId, [pathKey], …)` so a
+  refused or rolled-back write leaves no object, and give the route
+  `UPLOAD_LIMIT` (120/hour) with its own scope. PDFs and KML are parsed in a
+  bounded child process (`src/lib/isolation/run-isolated.ts`) and image decodes
+  take a slot from `withHeavyDecodeSlot`, never inside a transaction: one slot per
+  person, and a request that waits 25 s is answered `503 SERVER_BUSY` with
+  `Retry-After` (a job waits on). Take it outside a `catch` that means
+  "unreadable file". Photos and recordings in messages and channels have no
+  `FileRecord`: `person-media-quota.ts` holds each PERSON to 1 GiB of them.
+  `tests/guards/uploads-are-bounded.test.ts` derives all four populations.
 - **i18n**: UI strings go through `next-intl`. Message files are in
   `messages/`. Server components use `getTranslations()`, client components
   use `useTranslations()`. **Every user-facing string is added to BOTH
@@ -6480,18 +7044,15 @@ happens. The pending state lives at module scope (NOT in component
 state) so commits survive client-side navigation, mirroring Gmail's
 "undo send" UX.
 
-**16 files call `useToastWithUndo()`; the ratchet grades 5 of them.** The
-guard iterates a hand-written `SITE_CONTRACTS` and never derives its
-population, so it answers "are these five still wired" rather than "is every
-destructive flow wired" — its own docblock says as much. The five under
-contract are farm-task link removal (task detail), exchange-listing withdraw
-(My Listings), lease removal (Rent), asset delete (asset detail) and the
-journal row swipe-to-withdraw (#2175). The other eleven — grain yield, costs,
-contracts, deliveries, journal photos, journal detail, admin members, the two
-integration cards, Entra group mappings, `AttachedEvidencePanel` — are wired
-and UNGRADED. (The four GRC sites this list used to name —
-`TraceabilityPanel`, practice-evidence and practice-requirement unlink,
-vendor document removal — went with the teardown.)
+**35 files call `useToastWithUndo()`; the ratchet grades 8 of them** (measured
+2026-12-22 — this line said 16 and 5 until then). The guard iterates a
+hand-written `SITE_CONTRACTS` and never derives its population, so it answers
+"are these still wired" rather than "is every destructive flow wired" — its
+own docblock says as much. The eight under contract are farm-task link removal
+(task detail), exchange-listing withdraw (My Listings), lease removal (Rent),
+asset delete (asset detail), cost-entry delete, the journal row
+swipe-to-withdraw (#2175), the events console's delete (#3078) and the
+public-profile logo removal (#3802). The rest are wired and UNGRADED.
 
 **#2193 proposes deriving that population.** Until it lands this list is
 MEASURED (2026-10-23) rather than complete by construction, so the COUNT is

@@ -3,7 +3,8 @@
  *
  *   POST /api/org/[orgSlug]/tenants
  *     create a new tenant inside the org. Caller must be ORG_ADMIN
- *     (canManageTenants). Creator becomes OWNER of the new tenant.
+ *     (canManageTenants), and `social.farm-registration` must be on for
+ *     them (404 otherwise). Creator becomes OWNER of the new tenant.
  *     `provisionAllOrgAdminsToTenant` fans AUDITOR rows to the OTHER
  *     ORG_ADMINs (the creator already has OWNER, which the
  *     unique constraint preserves).
@@ -20,6 +21,8 @@ import { withValidatedBody } from '@/lib/validation/route';
 import { CreateOrgTenantInput } from '@/app-layer/schemas/organization.schemas';
 import { createTenantUnderOrg } from '@/app-layer/usecases/org-tenants';
 import { forbidden } from '@/lib/errors/types';
+import { assertFeatureEnabled } from '@/lib/feature-flags';
+import { FARM_CREATE_LIMIT } from '@/lib/security/rate-limit';
 
 interface RouteContext {
     params: Promise<{ orgSlug: string }>;
@@ -33,6 +36,12 @@ export const POST = withApiErrorHandling(
             if (!ctx.permissions.canManageTenants) {
                 throw forbidden('You do not have permission to create tenants in this organization');
             }
+
+            // A farm is a farm whichever door it is created through, so this
+            // follows the same switch as `POST /api/me/farms`. Without it,
+            // closing registration would leave this one open. After the
+            // permission check, so a non-admin still learns nothing new.
+            await assertFeatureEnabled('social.farm-registration', ctx.userId);
 
             const result = await createTenantUnderOrg(ctx, {
                 name: body.name,
@@ -48,6 +57,8 @@ export const POST = withApiErrorHandling(
             );
         },
     ),
+    // One allowance with `POST /api/me/farms`: both create a farm.
+    { rateLimit: { config: FARM_CREATE_LIMIT, scope: 'farm-create' } },
 );
 
 export const GET = withApiErrorHandling(

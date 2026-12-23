@@ -17,7 +17,7 @@
  * total counts each field once.
  */
 import type { RequestContext } from '../types';
-import { assertCanRead } from '../policies/common';
+import { assertCanRead, assertNotWithheld } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { fieldSettlement } from './cadastre-search';
 
@@ -83,6 +83,7 @@ export async function getFieldsByDistrict(
     options: { year?: number; now?: Date } = {},
 ): Promise<FieldsByDistrict> {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'reports.view');
     const currentYear = currentHarvestYear(options.now);
     const year = options.year ?? currentYear;
 

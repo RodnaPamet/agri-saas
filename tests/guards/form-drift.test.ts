@@ -46,6 +46,11 @@ const EXEMPT_FILES = new Set<string>([
     // removed) — so the reference is now <RadioGroup> itself. Held out
     // of this PR to keep the diff bounded; a later PR rewires them.
     'src/app/org/[orgSlug]/(app)/members/MembersTable.tsx',
+    // The «Сигнализирай» form on the anonymous public farm page `/f/{handle}`.
+    // `<RadioGroup>` is Radix, and `check-public-chunk-payload.mjs` fails the
+    // Lighthouse `public-farm` leg when a provider-only library reaches that
+    // page — so native radios in a fieldset are the constraint, not drift.
+    'src/components/public-profile/PublicProfileReport.tsx',
 ]);
 
 const CARD_CLASS_RE = new RegExp('className="card[ "]');

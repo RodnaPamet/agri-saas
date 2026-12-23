@@ -86,7 +86,7 @@ describe('verifyMfaChallenge', () => {
         mockFindUnique.mockResolvedValue(null);
         await expect(
             verifyMfaChallenge('user-1', 'tenant-1', '000000', 3),
-        ).rejects.toThrow(/MFA not configured/);
+        ).rejects.toMatchObject({ code: 'MFA_NOT_CONFIGURED', status: 400, message: expect.stringMatching(/MFA not configured/) });
         expect(mockVerify).not.toHaveBeenCalled();
         expect(mockLogEvent).not.toHaveBeenCalled();
     });
@@ -98,7 +98,7 @@ describe('verifyMfaChallenge', () => {
         mockFindUnique.mockResolvedValue({ ...enrollmentRow, isVerified: false });
         await expect(
             verifyMfaChallenge('user-1', 'tenant-1', '123456', 3),
-        ).rejects.toThrow(/MFA not configured/);
+        ).rejects.toMatchObject({ code: 'MFA_NOT_CONFIGURED', status: 400, message: expect.stringMatching(/MFA not configured/) });
         expect(mockVerify).not.toHaveBeenCalled();
     });
 

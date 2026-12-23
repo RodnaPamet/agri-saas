@@ -18,14 +18,24 @@
  *                          └──▶ sendEmail with URL containing raw token
  *
  *   email click ──▶ GET /api/auth/verify-email?token=<raw>
- *                          │
- *                          ▼
- *                  consumeEmailVerification
- *                     │  SHA-256(raw) → hash
- *                     │  find token row; reject if missing / expired
- *                     │  delete row (single-use)
- *                     │  user.emailVerified = now()
- *                     └─▶ returns { ok, userId?, email? }
+ *                          │  readEmailVerification: looks, writes nothing
+ *                          ├─▶ account WITH a password → /reset-password
+ *                          └─▶ account without one → a confirm button on /login
+ *
+ *   password submitted ──▶ POST /api/auth/reset-password
+ *                          └─▶ exchangeVerificationForPasswordReset: deletes the
+ *                              row and mints a reset token; using that is what
+ *                              confirms the address
+ *   button pressed ──▶ POST /api/auth/verify-email
+ *                          └─▶ consumeEmailVerification: deletes the row and
+ *                              sets emailVerified
+ *
+ * The link itself changes nothing because the first thing to open it is often
+ * a mail scanner, and a link spent by the scanner is "invalid" for the person.
+ *
+ * The password branch exists because the password on an unverified account was
+ * typed before anybody proved the address, so confirming the address must not
+ * be what makes it work. The person chooses their password after the proof.
  *
  * No raw token touches the logger — only the hash. Audit events fire
  * via `security-events.ts` so verification activity lands in the same
@@ -36,6 +46,7 @@ import crypto from 'node:crypto';
 
 import prisma from '@/lib/prisma';
 import { getAppBaseUrl } from './app-base-url';
+import { mintPasswordResetToken } from './password-management';
 import { sendEmail } from '@/lib/mailer';
 import { logger } from '@/lib/observability/logger';
 import { recordVerificationEmailDelivery } from '@/lib/observability/metrics';
@@ -220,84 +231,105 @@ export async function issueEmailVerification(
     }
 }
 
-// ── Consume ────────────────────────────────────────────────────────────
+// ── Read and consume ───────────────────────────────────────────────────
+
+export type VerificationLink =
+    | {
+          ok: true;
+          userId: string;
+          email: string;
+          /**
+           * What the person has left to do: choose a password (the account has
+           * one from before this proof), confirm with a button (it has none),
+           * or nothing (the address is confirmed already).
+           */
+          next: 'choose_password' | 'confirm' | 'done';
+      }
+    | { ok: false; reason: 'invalid' | 'expired' };
+
+/**
+ * What a verification link would do. Writes nothing, so a mail scanner that
+ * opens the link leaves it working.
+ *
+ * `invalid` (never issued, or used) and `expired` are both shown to the person:
+ * "your link expired" is useful, and 256-bit tokens cannot be guessed at.
+ */
+export async function readEmailVerification(rawToken: string): Promise<VerificationLink> {
+    const raw = (rawToken ?? '').trim();
+    if (!raw) return { ok: false, reason: 'invalid' };
+
+    const record = await prisma.verificationToken.findUnique({
+        where: { token: hashToken(raw) },
+    });
+    if (!record) return { ok: false, reason: 'invalid' };
+    if (record.expires.getTime() < Date.now()) return { ok: false, reason: 'expired' };
+
+    const user = await prisma.user.findFirst({
+        where: { emailHash: { in: hashForLookupCandidates(record.identifier) } },
+        select: { id: true, email: true, emailVerified: true, passwordHash: true },
+    });
+    // The account was deleted between issue and verify.
+    if (!user) return { ok: false, reason: 'invalid' };
+
+    return {
+        ok: true,
+        userId: user.id,
+        email: user.email,
+        next: user.emailVerified ? 'done' : user.passwordHash ? 'choose_password' : 'confirm',
+    };
+}
+
+/** Delete the row, reporting whether THIS call did it: the single-use claim. */
+async function claimVerification(rawToken: string): Promise<boolean> {
+    const claimed = await prisma.verificationToken.deleteMany({
+        where: { token: hashToken(rawToken.trim()), expires: { gt: new Date() } },
+    });
+    return claimed.count === 1;
+}
 
 export type ConsumeResult =
     | { ok: true; userId: string; email: string }
     | { ok: false; reason: 'invalid' | 'expired' };
 
 /**
- * Consume a raw verification token. Returns a typed result; callers
- * decide how to shape the response.
- *
- *   - ok=true  → User.emailVerified has been set to NOW(); the token row
- *                is deleted; the caller can proceed to log the user in
- *                automatically or redirect to /login.
- *   - invalid  → token hash wasn't found in the DB (never issued, or
- *                already consumed). Indistinguishable at the DB layer
- *                from "the token was valid but has been purged".
- *   - expired  → row existed but `expires < now`. Row is deleted to
- *                prevent a second attempt at the same link from
- *                succeeding if the clock drifts.
- *
- * `invalid` and `expired` are both user-facing — the verify endpoint
- * surfaces them because knowing "your link expired" is a legitimately
- * useful UX message that isn't a meaningful enumeration vector (an
- * attacker guessing 256-bit tokens is already past any other practice).
+ * Spend a verification token on an account that has NO password, which is what
+ * sets `emailVerified`. An account with an earlier password is refused here and
+ * keeps its link: it goes through {@link exchangeVerificationForPasswordReset}.
  */
-export async function consumeEmailVerification(
+export async function consumeEmailVerification(rawToken: string): Promise<ConsumeResult> {
+    const link = await readEmailVerification(rawToken);
+    if (!link.ok) return link;
+    if (link.next === 'choose_password') return { ok: false, reason: 'invalid' };
+    if (!(await claimVerification(rawToken))) return { ok: false, reason: 'invalid' };
+
+    if (link.next === 'confirm') {
+        await prisma.user.updateMany({
+            // Asked again in the write: a password set since the read belongs
+            // to the other path.
+            where: { id: link.userId, emailVerified: null, passwordHash: null },
+            data: { emailVerified: new Date() },
+        });
+        await recordEmailVerified({ userId: link.userId, email: link.email });
+    }
+    return { ok: true, userId: link.userId, email: link.email };
+}
+
+/**
+ * Turn a verification token into the reset token that sets the first password
+ * chosen after the proof. Null when `rawToken` is not one, so the caller goes
+ * on to treat it as an ordinary reset token.
+ *
+ * Only for an unverified account that HAS a password. One without signs in some
+ * other way, and an emailed confirmation must not give it a second.
+ */
+export async function exchangeVerificationForPasswordReset(
     rawToken: string,
-): Promise<ConsumeResult> {
-    const raw = (rawToken ?? '').trim();
-    if (!raw) return { ok: false, reason: 'invalid' };
-
-    const tokenHash = hashToken(raw);
-
-    const record = await prisma.verificationToken.findUnique({
-        where: { token: tokenHash },
-    });
-    if (!record) return { ok: false, reason: 'invalid' };
-
-    if (record.expires.getTime() < Date.now()) {
-        await prisma.verificationToken
-            .delete({ where: { token: tokenHash } })
-            .catch(() => undefined);
-        return { ok: false, reason: 'expired' };
-    }
-
-    const identifier = record.identifier;
-    const user = await prisma.user.findFirst({
-        where: { emailHash: { in: hashForLookupCandidates(identifier) } },
-        select: { id: true, email: true, emailVerified: true },
-    });
-    if (!user) {
-        // Token points at a user that no longer exists — e.g. account
-        // deleted between issue and verify. Clean up and report invalid.
-        await prisma.verificationToken
-            .delete({ where: { token: tokenHash } })
-            .catch(() => undefined);
-        return { ok: false, reason: 'invalid' };
-    }
-
-    // Single transaction so we never end up with "token deleted but
-    // user not updated" (or vice versa).
-    await prisma.$transaction([
-        prisma.verificationToken.delete({ where: { token: tokenHash } }),
-        // Only write emailVerified if not already set, so repeat clicks
-        // don't shift the verification timestamp around.
-        ...(user.emailVerified
-            ? []
-            : [
-                  prisma.user.update({
-                      where: { id: user.id },
-                      data: { emailVerified: new Date() },
-                  }),
-              ]),
-    ]);
-
-    await recordEmailVerified({ userId: user.id, email: user.email });
-
-    return { ok: true, userId: user.id, email: user.email };
+): Promise<{ resetToken: string } | { expired: true } | null> {
+    const link = await readEmailVerification(rawToken);
+    if (!link.ok) return link.reason === 'expired' ? { expired: true } : null;
+    if (link.next !== 'choose_password') return null;
+    if (!(await claimVerification(rawToken))) return null;
+    return { resetToken: await mintPasswordResetToken(link.userId) };
 }
 
 // ── Maintenance ────────────────────────────────────────────────────────

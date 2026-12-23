@@ -86,6 +86,15 @@ const SITE_CONTRACTS: ReadonlyArray<SiteContract> = [
         name: 'Agriculture event delete (events console)',
         handlers: ['handleDelete'],
     },
+    {
+        // #3802 — removing a farm's public LOGO. The removal takes an image
+        // off a public page, so the window is where a mis-tap is undone; the
+        // deferred commit re-reads the current logo so a newer one is never
+        // the thing it removes.
+        file: 'src/app/t/[tenantSlug]/(app)/admin/public-profile/PublicProfileLogoField.tsx',
+        name: 'Public-profile logo removal (profile editor)',
+        handlers: ['remove'],
+    },
 ];
 
 function loadFile(file: string): string {

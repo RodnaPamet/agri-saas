@@ -56,6 +56,8 @@ jest.mock('@/lib/db-context', () => ({
 }));
 
 jest.mock('@/lib/auth/api-key-auth', () => ({
+    // Real: the grant bound reads what the scopes amount to.
+    scopesToPermissions: jest.requireActual('@/lib/auth/api-key-auth').scopesToPermissions,
     generateApiKey: jest.fn(() => ({
         plaintext: 'inf_key_secret_value_xyz',
         keyHash: 'hashed-blob',

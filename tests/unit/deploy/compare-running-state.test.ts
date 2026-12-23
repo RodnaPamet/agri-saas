@@ -106,6 +106,9 @@ const AGREEING: Entry[] = [
     container('agrent-clamav-1', {}),
 ];
 
+// The interpreter `check-drift.sh` picks: Homebrew's python3 has no PyYAML.
+const PYTHON = spawnSync('python3', ['-c', 'import yaml']).status === 0 ? 'python3' : '/usr/bin/python3';
+
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 
@@ -117,7 +120,7 @@ function run(inspect: unknown, compose = COMPOSE, script = SCRIPT) {
         path.join(dir, 'inspect.json'),
         typeof inspect === 'string' ? inspect : JSON.stringify(inspect),
     );
-    const r = spawnSync('python3', [script, `${dir}/compose.yml`, `${dir}/inspect.json`], {
+    const r = spawnSync(PYTHON, [script, `${dir}/compose.yml`, `${dir}/inspect.json`], {
         encoding: 'utf8',
     });
     return { code: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };

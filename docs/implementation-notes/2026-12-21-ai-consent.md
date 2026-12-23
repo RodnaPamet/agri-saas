@@ -2,6 +2,10 @@
 
 **Commit:** see the PR that adds `src/lib/legal/ai-consent.ts` (Refs #1202).
 
+> **Superseded in part on 2026-12-22**: the text was corrected, a second switch
+> was added and the version moved — see
+> `2026-12-22-ai-consent-two-switches.md`.
+
 Owner ruling 2026-12-21, driven by App Store guideline 5.1.2(i): before a
 person's first use of ANY feature that sends their data to the external AI
 provider, show a one-time screen naming the provider and what is sent, with
@@ -18,7 +22,8 @@ User.aiConsentAt / aiConsentVersion  (per PERSON, additive, nullable)
         │
         ├─ assertAiConsent(ctx.userId) → 403 AI_CONSENT_REQUIRED
         │     on: assistant/stream, knowledge/ask, grain/costs/invoice-scan,
-        │         reports/field-briefing, POST photo-hint
+        │         reports/field-briefing, POST photo-hint,
+        │         locations/{id}/warning-explanation (2026-12-22, #3773)
         │
         └─ memory-extract job: queue SQL joins User and requires current consent
 ```
@@ -61,7 +66,6 @@ them out:
 | `support-scheme-extractor` | public ДФЗ scheme documents |
 | `promotion-leaflet-reader` | supplier leaflets uploaded by the platform operator |
 | `notice-scorer` | flag `moderation.notice-score`, OFF (OD32) |
-| agronomy copilot | signal-triggered farm briefing; no person's words |
 | `embed-chunks` | knowledge corpus; no embeddings backend in production |
 
 `memory-extract` is NOT in this list: it sends a person's own assistant
