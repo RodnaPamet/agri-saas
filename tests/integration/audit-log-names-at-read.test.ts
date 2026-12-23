@@ -34,6 +34,7 @@ const inviteeEmail = `alnr-invitee-${SFX}@example.test`;
 describeFn('member entries are stored by id and read by address', () => {
     let prisma: PrismaClient;
     let tenantId = '';
+    let otherTenantId = '';
 
     beforeAll(async () => {
         prisma = prismaTestClient();
@@ -42,6 +43,10 @@ describeFn('member entries are stored by id and read by address', () => {
 
     afterAll(async () => {
         try {
+            if (otherTenantId) {
+                await prisma.tenantMembership.deleteMany({ where: { tenantId: otherTenantId } });
+                await prisma.tenant.deleteMany({ where: { id: otherTenantId } });
+            }
             if (tenantId) {
                 await prisma.auditLog.deleteMany({ where: { tenantId } });
                 await prisma.tenantInvite.deleteMany({ where: { tenantId } });
@@ -110,6 +115,14 @@ describeFn('member entries are stored by id and read by address', () => {
 
     it('never names somebody who is not a member of this farm', async () => {
         const stranger = await mkUser(strangerEmail);
+        // A member ELSEWHERE: an ACTIVE membership of a second farm, so the
+        // farm filter, not the absence of any membership, is what hides them.
+        otherTenantId = (await prisma.tenant.create({
+            data: { name: `Other ${strangerEmail}`, slug: `other-${stranger.id}` },
+        })).id;
+        await prisma.tenantMembership.create({
+            data: { tenantId: otherTenantId, userId: stranger.id, role: 'EDITOR', status: 'ACTIVE' },
+        });
         const row = { entity: 'TenantMembership', details: `Removed member: user ${stranger.id}` };
         const [out] = await resolveAuditSubjects(prisma, tenantId, [row]);
         expect(out.details).toBe(row.details);

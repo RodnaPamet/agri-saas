@@ -148,7 +148,9 @@ export async function recordLeasePayment(
                 entityName: 'LeasePayment',
                 operation: 'created',
                 summary: `Recorded a rent payment for season ${input.seasonYear}`,
-                leaseId,
+                // Under `after`: the lifecycle schema is strict and has no
+                // `leaseId` of its own (#2109).
+                after: { leaseId },
             },
         });
         return payment;
