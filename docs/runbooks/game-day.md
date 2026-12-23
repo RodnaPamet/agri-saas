@@ -217,11 +217,11 @@ Scenario 6 has no in-session slot; see the
 
 ---
 
-## Scenario 1 — the worker killed, then wedged
+## Scenario 1 — the worker crashed, then wedged
 
 **Hypotheses.**
 
-- *Killed:* `restart: always` brings `agrent-worker` back by itself, the
+- *Crashed:* `restart: always` brings `agrent-worker` back by itself, the
   scheduler re-registers its repeatables before the worker starts, and the
   heartbeat (`capabilities.worker`) keeps beating without a human.
 - *Wedged:* a worker process that is alive but makes no progress keeps its
@@ -242,11 +242,15 @@ notice-triage alert, the launch guard (the launch is closed), card and feed
 jobs. They wait in Redis and resume. The app, the database and playerz are
 untouched. Up to ~15 minutes of delayed background work.
 
-### 1a. Killed — [DESTRUCTIVE] [OWNER GO]
+### 1a. Crashed — [DESTRUCTIVE] [OWNER GO]
+
+Kill the process from the HOST, by its PID. **Not `docker kill`**: Docker
+counts that as a manual stop, so the restart policy does not apply and the
+worker stays `exited` until somebody starts it (measured 2026-12-22).
 
 ```bash
 date -u +%T                                   # record T_kill
-sudo docker kill agrent-worker                # SIGKILL, not a "manual stop"
+sudo kill -9 "$(sudo docker inspect -f '{{.State.Pid}}' agrent-worker)"
 watch -n 5 "sudo docker inspect -f 'restarts={{.RestartCount}} status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}' agrent-worker"
 ```
 
@@ -256,32 +260,32 @@ every 2 minutes, so the first beat is within ~2 min of the scheduler
 finishing. In the watcher, `worker` stays `beating` throughout, because the
 key's TTL outlives the gap.
 
-**If it does not come back** within 2 minutes (a `docker kill` treated as a
-manual stop would leave it `exited`):
+**If it does not come back** within 2 minutes:
 
 ```bash
 cd /opt/agrent && sudo docker compose -f docker-compose.vm.yml up -d --no-deps worker
 ```
 
 `--no-deps`, so compose does not restart `redis` too. Record that the restart
-policy did NOT cover a kill; that is a finding.
+policy did NOT cover a crash; that is a finding.
 
 **Record.** T_kill, T_running, T_healthy, restart count before/after, the
 first `Session done` / job-completion line in `sudo docker logs --since 5m agrent-worker`.
 
 ### 1b. Wedged — [DESTRUCTIVE] [OWNER GO]
 
-Freeze the worker's node process inside the container without killing it.
-PID 1 is `/bin/sh -c "… && node dist/worker.mjs"`, so the target is the
-child:
+Freeze the worker's node process without killing it, from the HOST. Node is
+PID 1 in the container, and a SIGSTOP sent to PID 1 from inside its own
+container is ignored, so `docker exec … kill -STOP` does nothing (measured
+2026-12-22):
 
 ```bash
-sudo docker exec agrent-worker sh -c 'pkill -STOP -f dist/worker.mjs && echo frozen'
+P=$(sudo docker inspect -f '{{.State.Pid}}' agrent-worker)
+sudo cat /proc/$P/cmdline | tr '\0' ' '; echo   # must read: node dist/worker.mjs
+sudo kill -STOP $P
 date -u +%T                                   # record T_wedge
 ```
 
-If the image has no `pkill`, find the PID with
-`sudo docker exec agrent-worker ps -o pid,args` and `kill -STOP <pid>` it.
 Do NOT use `docker pause`: it freezes the healthcheck's view too and tests
 Docker, not the worker.
 
@@ -307,7 +311,7 @@ date -u +%T                                   # record T_restart
 sudo docker restart -t 30 agrent-worker
 ```
 
-The stopped node child cannot handle SIGTERM, so expect Docker to wait the
+The stopped node process cannot handle SIGTERM, so expect Docker to wait the
 full 30 s grace and then SIGKILL. That is the realistic cost of a wedged
 process.
 
@@ -315,7 +319,7 @@ process.
 within ~2–4 min; queued mail and push drain (watch `sudo docker logs -f agrent-worker`).
 
 **Abort / rollback.** At **15 minutes** after T_wedge, or on any global abort:
-`sudo docker exec agrent-worker sh -c 'pkill -CONT -f dist/worker.mjs'`, then
+`sudo kill -CONT $P` (the same PID, from the host), then
 the restart above.
 
 **Record.** T_wedge, T_stale (from the watcher log), T_unhealthy, T_restart,
@@ -866,7 +870,7 @@ Copy into the results note and fill in. Times in UTC.
 | # | scenario | hypothesis held? | key times | measured | signal seen (email / readyz / guard) | surprises | follow-up issue |
 |---|---|---|---|---|---|---|---|
 | 0 | pre-flight | | | disk %, cluster size, playerz count | | | |
-| 1a | worker killed | | T_kill → T_healthy | auto-restart: y/n | | | |
+| 1a | worker crashed | | T_kill → T_healthy | auto-restart: y/n | | | |
 | 1b | worker wedged | | T_wedge → T_stale → T_unhealthy → T_beating | detection gap, emails: 0? | | | |
 | 2a | cache Redis down | | T_down → T_up | error lines before/during, warn count | | | |
 | 2b | durable Redis memory | | T_created → T_email | usedRatio, headroom bytes | | | |

@@ -496,6 +496,12 @@ curl -s https://app.agrent.bg/api/readyz | jq -r .version
 SMOKE_URL=https://app.agrent.bg node scripts/smoke-prod.mjs
 ```
 
+**Rolling back past #3766 breaks invitations already sent.** Since
+`b52b79839` (2026-12-22) an invite row holds a digest of the emailed token.
+An older image looks the token up as it is, so every link sent since then
+answers "invalid" while that image runs. Rolling forward makes them work
+again; if the older image stays, re-send the pending invitations.
+
 **Un-pin deliberately.** A `sha-` pin left in the repo means Watchtower
 never ships anything again and nobody is told. Open an issue when you
 pin, and revert the compose file to `:latest` in the same PR that fixes
