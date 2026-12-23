@@ -344,7 +344,7 @@ export const REFERENCED_FLAG_KEYS = [
  *
  * It also keeps the check's teeth for every other key — a genuinely
  * forgotten launch still turns `state` to `incomplete` and still fails the
- * workflow. The list is four entries and should stay tiny; an entry here is a
+ * workflow. The list is short and should stay so; an entry here is a
  * claim that somebody ruled, with the date.
  *
  * ## When a flag here goes live
@@ -374,13 +374,6 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     // legitimate-interest assessment exists. Delete this entry in the change
     // that inserts the row.
     'moderation.notice-score',
-    // Owner ruling 2026-12-22: each kind of the personal-data retention sweep
-    // stays a dry run until the owner has read its production count and turns
-    // it on. Delete an entry in the change that inserts its row.
-    'privacy.retention-ai-usage',
-    'privacy.retention-assistant-tombstones',
-    'privacy.retention-email-copies',
-    'privacy.retention-sessions',
 ] as const;
 
 /**
