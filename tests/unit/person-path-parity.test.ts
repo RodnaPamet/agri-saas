@@ -60,7 +60,7 @@ import {
     personSurfaceOf,
 } from '../../src/lib/auth/guard';
 import { _clearPublicReadRateLimitMemory } from '../../src/lib/rate-limit/publicReadRateLimit';
-import { PUBLIC_READ_LIMIT } from '../../src/lib/security/rate-limit';
+import { JOIN_STEP_ADDRESS_LIMIT, PUBLIC_READ_LIMIT } from '../../src/lib/security/rate-limit';
 
 const ENV_SNAPSHOT: Record<string, string | undefined> = {
     RATE_LIMIT_MODE: process.env.RATE_LIMIT_MODE,
@@ -293,39 +293,54 @@ describe('§2 — the operator lockdown reaches the SOCIAL half only', () => {
     });
 });
 
-describe('§3 — the public read tier (60/min/IP)', () => {
+describe('§3 — the public read tier, and the joining steps on their own count', () => {
     const INVITE = '/api/invites/tok_abc123';
+    const FARM_PAGE = '/f/ferma-petrovi';
 
-    it('the preset is 60 per minute', () => {
-        expect(PUBLIC_READ_LIMIT.maxAttempts).toBe(60);
-        expect(PUBLIC_READ_LIMIT.windowMs).toBe(60_000);
+    it('farm pages are 60 a minute, joining steps 300 (#3869)', () => {
+        expect(PUBLIC_READ_LIMIT).toEqual({ maxAttempts: 60, windowMs: 60_000 });
+        expect(JOIN_STEP_ADDRESS_LIMIT).toEqual({ maxAttempts: 300, windowMs: 60_000 });
     });
 
-    it('60 pass and the 61st is a 429', async () => {
+    it.each([
+        [FARM_PAGE, PUBLIC_READ_LIMIT.maxAttempts],
+        [INVITE, JOIN_STEP_ADDRESS_LIMIT.maxAttempts],
+        ['/api/org/invite/tok_abc123', JOIN_STEP_ADDRESS_LIMIT.maxAttempts],
+        ['/r/ABCD1234', JOIN_STEP_ADDRESS_LIMIT.maxAttempts],
+    ])('%s: %i pass and the next is a 429', async (path, limit) => {
         // No token is set up: this gate sits inside the public-path branch,
         // BEFORE getToken, so no session of any shape can reach or break it.
-        for (let i = 0; i < PUBLIC_READ_LIMIT.maxAttempts; i++) {
-            const res = await middleware(req(INVITE));
+        for (let i = 0; i < limit; i++) {
+            const res = await middleware(req(path));
             expect(res?.status).not.toBe(429);
         }
-        const blocked = await middleware(req(INVITE));
+        const blocked = await middleware(req(path));
         expect(blocked?.status).toBe(429);
         expect(blocked?.headers.get('Retry-After')).toBeTruthy();
     });
 
-    it('a second IP has its OWN budget', async () => {
+    it('reading farm pages does not use up the way in', async () => {
         for (let i = 0; i < PUBLIC_READ_LIMIT.maxAttempts + 1; i++) {
+            await middleware(req(FARM_PAGE));
+        }
+        expect((await middleware(req(FARM_PAGE)))?.status).toBe(429);
+        expect((await middleware(req(INVITE)))?.status).not.toBe(429);
+    });
+
+    it('a second IP has its OWN budget', async () => {
+        for (let i = 0; i < JOIN_STEP_ADDRESS_LIMIT.maxAttempts + 1; i++) {
             await middleware(req(INVITE));
         }
+        expect((await middleware(req(INVITE)))?.status).toBe(429);
         const other = await middleware(req(INVITE, 'GET', '198.51.100.9'));
         expect(other?.status).not.toBe(429);
     });
 
     it('a POST is NOT limited by this tier', async () => {
-        // An invite acceptance is a mutation and already budgeted by
-        // withApiErrorHandling; double-charging it here would make accepting an
-        // invite fail for a reason nobody could find.
-        for (let i = 0; i < PUBLIC_READ_LIMIT.maxAttempts + 5; i++) {
+        // An invite acceptance is a mutation, budgeted in its handler;
+        // double-charging it here would make accepting an invite fail for a
+        // reason nobody could find.
+        for (let i = 0; i < JOIN_STEP_ADDRESS_LIMIT.maxAttempts + 5; i++) {
             const res = await middleware(req(INVITE, 'POST'));
             expect(res?.status).not.toBe(429);
         }

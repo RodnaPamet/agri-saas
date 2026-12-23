@@ -63,7 +63,6 @@ export const POST = withApiErrorHandling(
         const limited = await limitInviteStep(req, 'invite-redeem', token);
         if (limited) return limited;
 
-
         // Refused for a suspended account (owner ruling, #1652): a moderator
         // suspends somebody and that account could otherwise JOIN A SECOND FARM
         // and carry on there under a fresh membership. The invite is left

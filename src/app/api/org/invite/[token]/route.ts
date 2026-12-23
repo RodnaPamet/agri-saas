@@ -59,7 +59,6 @@ export const POST = withApiErrorHandling(
         const limited = await limitInviteStep(req, 'org-invite-redeem', token);
         if (limited) return limited;
 
-
         // Refused for a suspended account (owner ruling, #1652) — the
         // organisation half of the same hole, recorded the same way (#1656).
         const session = await authRefusingSuspended({
