@@ -299,7 +299,9 @@ export function registerPublicReceiverPaths(registry: OpenAPIRegistry): void {
                     + '(#3347).\n\n'
                     + 'Every outcome is a redirect, including failure, because a browser '
                     + 'is what lands here and a JSON refusal would be rendered as JSON. '
-                    + 'Read the `Location`, never the status: success goes to the farm, a '
+                    + 'Read the `Location`, never the status: success goes to '
+                    + '`/invite/accepted?farm={slug}`, which refreshes the session cookie '
+                    + 'and then opens the farm, a '
                     + 'suspended account and any other failure go back to the invite page '
                     + 'with an `error` parameter, and no session goes to `/login` with a '
                     + '`callbackUrl`.\n\n'
@@ -317,8 +319,8 @@ export function registerPublicReceiverPaths(registry: OpenAPIRegistry): void {
                 status: 303,
                 description: method === 'get'
                     ? 'Redirect to `/invite/{token}`. No body, and no state change.'
-                    : 'Redirect. The `Location` says whether it worked — the farm on '
-                        + 'success, `/invite/{token}?error=<CODE>` on failure. No body.',
+                    : 'Redirect. The `Location` says whether it worked — '
+                        + '`/invite/accepted?farm={slug}` on success, `/invite/{token}?error=<CODE>` on failure. No body.',
             },
             extraResponses: {
                 307: {

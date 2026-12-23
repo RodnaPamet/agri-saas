@@ -1,8 +1,9 @@
 /**
  * Epic D — /api/org/invite/[token]/accept-redirect
  *
- * POST — redeem the org invite and 303 to /org/<slug>. This is the
- *        form-submit target on /invite/org/[token], which already renders a
+ * POST — redeem the org invite and 303 to /invite/accepted, which refreshes
+ *        the session and then opens /org/<slug>. This is the form-submit
+ *        target on /invite/org/[token], which already renders a
  *        `<form … method="POST">`, so the live path is unchanged.
  * GET  — 303 to /invite/org/<token>. It does NOT redeem, since #3347; see the
  *        GET's own docblock below.
@@ -23,6 +24,7 @@ import { authWithSuspension } from '@/lib/auth/session-gate';
 import { recordSuspendedRefusal } from '@/lib/auth/suspended-refusal-audit';
 import { resolvePublicOrigin } from '@/lib/http/request-origin';
 import { redeemOrgInvite } from '@/app-layer/usecases/org-invites';
+import { acceptedInvitePath } from '@/lib/invites/accepted';
 import { INVITE_REDEEM_LIMIT } from '@/lib/security/rate-limit';
 import {
     enforceRateLimit,
@@ -110,8 +112,10 @@ async function handle(
             userEmail: session.user.email,
             requestId: req.headers.get('x-request-id') ?? undefined,
         });
-        const dashUrl = new URL(`/org/${result.organizationSlug}`, origin);
-        return NextResponse.redirect(dashUrl, 303);
+        return NextResponse.redirect(
+            new URL(acceptedInvitePath({ org: result.organizationSlug }), origin),
+            303,
+        );
     } catch (err) {
         const inviteUrl = new URL(`/invite/org/${token}`, origin);
         inviteUrl.searchParams.set('error', inviteErrorCode(err));

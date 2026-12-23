@@ -95,11 +95,11 @@ function assertCanDrillDown(ctx: OrgContext): void {
 // `getPortfolioSummary` and `getPortfolioTenantHealth` both rely on
 // the same two upstream reads:
 //
-//   1. PortfolioRepository.getOrgTenantIds(orgId)
+//   1. PortfolioRepository.getOrgTenantIds(orgId, userId)
 //   2. PortfolioRepository.getLatestSnapshots(tenantIds)
 //
 // Epic E.3 — the cross-usecase deduplication moved to the canonical
-// `getPortfolioData(orgId, options)` helper in
+// `getPortfolioData(orgId, userId, options)` helper in
 // `./portfolio-data.ts`. That helper memoises both reads PER
 // REQUEST (keyed on the AsyncLocalStorage RequestContext via a
 // WeakMap), so multiple usecases composed in the same request — e.g.
@@ -236,7 +236,7 @@ export async function getPortfolioSummary(
     ctx: OrgContext,
 ): Promise<PortfolioSummary> {
     assertCanViewPortfolio(ctx);
-    const base = await getPortfolioData(ctx.organizationId);
+    const base = await getPortfolioData(ctx.organizationId, ctx.userId);
     return projectPortfolioSummary(ctx, base);
 }
 
@@ -246,7 +246,7 @@ export async function getPortfolioTenantHealth(
     ctx: OrgContext,
 ): Promise<TenantHealthRow[]> {
     assertCanViewPortfolio(ctx);
-    const base = await getPortfolioData(ctx.organizationId);
+    const base = await getPortfolioData(ctx.organizationId, ctx.userId);
     return projectPortfolioTenantHealth(base);
 }
 
@@ -413,7 +413,7 @@ export async function getOverdueEvidenceAcrossOrg(
     ctx: OrgContext,
 ): Promise<OverdueEvidenceRow[]> {
     assertCanDrillDown(ctx);
-    const { tenants } = await getPortfolioData(ctx.organizationId, {
+    const { tenants } = await getPortfolioData(ctx.organizationId, ctx.userId, {
         includeSnapshots: false,
     });
     const integrity = await checkAuditorFanOutIntegrity(ctx, tenants);
@@ -480,7 +480,7 @@ export async function getPortfolioTrends(
     // Trends only needs the tenantIds; skip the snapshots fetch.
     // In-request memoisation still hits when the trends usecase runs
     // alongside summary/health (e.g. inside getPortfolioOverview).
-    const { tenants } = await getPortfolioData(ctx.organizationId, {
+    const { tenants } = await getPortfolioData(ctx.organizationId, ctx.userId, {
         includeSnapshots: false,
     });
     const tenantIds = tenants.map((t) => t.id);
@@ -535,7 +535,7 @@ export async function getPortfolioOverview(
     // for cross-usecase deduplication paths like the CSV export
     // route which composes 5 separate usecases; here we already
     // have the shape we want.)
-    const tenants = await PortfolioRepository.getOrgTenantIds(ctx.organizationId);
+    const tenants = await PortfolioRepository.getOrgTenantIds(ctx.organizationId, ctx.userId);
     const tenantIds = tenants.map((t) => t.id);
 
     const [snapshots, trendRows] = await Promise.all([
@@ -644,7 +644,7 @@ export async function listOverdueEvidenceAcrossOrg(
     assertCanDrillDown(ctx);
     const limit = clampPageLimit(input.limit);
     const cursor = decodeJson<EvidenceCursor>(input.cursor);
-    const { tenants } = await getPortfolioData(ctx.organizationId, {
+    const { tenants } = await getPortfolioData(ctx.organizationId, ctx.userId, {
         includeSnapshots: false,
     });
     const now = new Date();

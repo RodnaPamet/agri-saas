@@ -173,9 +173,8 @@ describe('POST /api/invites/[token]/accept-redirect', () => {
             { params },
         );
         expect(redeemInvite).toHaveBeenCalled();
-        expect(new URL(res.headers.get('location')!).pathname).toBe(
-            '/t/ferma-ivanov/dashboard',
-        );
+        const location = new URL(res.headers.get('location')!);
+        expect(`${location.pathname}${location.search}`).toBe('/invite/accepted?farm=ferma-ivanov');
     });
 
     it('and the GET redeems NOTHING — #3347', async () => {

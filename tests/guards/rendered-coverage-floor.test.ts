@@ -489,7 +489,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // and the pending state with its cancel; and `account-data-export` —
 // «Изтеглете данните си»: the file under the server's name, one request per
 // press, and the rate-limit, failure and signed-out lines, at both viewports.
-const RENDERED_TEST_FLOOR = 319;
+// 319 → 320: `invite-accepted-refresh` — an accepted invitation opens the farm
+// only after the session was refreshed, and offers another try when it was not.
+const RENDERED_TEST_FLOOR = 320;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

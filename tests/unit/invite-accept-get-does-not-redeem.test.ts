@@ -107,13 +107,16 @@ describe('GET does not redeem — #3347', () => {
         const tRes = await tenant.POST(
             req('POST', `/api/invites/${TOKEN}/accept-redirect`), params);
         expect(redeemInvite).toHaveBeenCalledTimes(1);
-        expect(tRes.headers.get('location')).toContain('/t/farm/dashboard');
+        expect(tRes.status).toBe(303);
+        // The session is refreshed there before the farm is opened.
+        expect(tRes.headers.get('location')).toContain('/invite/accepted?farm=farm');
 
         const org = await import('@/app/api/org/invite/[token]/accept-redirect/route');
         const oRes = await org.POST(
             req('POST', `/api/org/invite/${TOKEN}/accept-redirect`), params);
         expect(redeemOrgInvite).toHaveBeenCalledTimes(1);
-        expect(oRes.headers.get('location')).toContain('/org/org');
+        expect(oRes.status).toBe(303);
+        expect(oRes.headers.get('location')).toContain('/invite/accepted?org=org');
     });
 });
 

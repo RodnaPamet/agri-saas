@@ -1009,7 +1009,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
                     + '**Every outcome is a redirect, including failure**, because a '
                     + 'browser is what lands here and a JSON 403 would be rendered as '
                     + 'JSON:\n\n'
-                    + '  · success → `303` to `/org/{slug}`\n'
+                    + '  · success → `303` to `/invite/accepted?org={slug}`, which refreshes '
+                    + 'the session cookie and then opens `/org/{slug}`\n'
                     + '  · suspended → `303` to '
                     + '`/invite/org/{token}?error=ACCOUNT_SUSPENDED`, and the invite is '
                     + 'left pending\n'
@@ -1037,8 +1038,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
                 status: 303,
                 description: method === 'get'
                     ? 'Redirect to `/invite/org/{token}`. No body, and no state change.'
-                    : 'Redirect. The `Location` says whether it worked — `/org/{slug}` '
-                        + 'on success, `/invite/org/{token}?error=<CODE>` on failure. No '
+                    : 'Redirect. The `Location` says whether it worked — '
+                        + '`/invite/accepted?org={slug}` on success, `/invite/org/{token}?error=<CODE>` on failure. No '
                         + 'body.',
             },
             extraResponses: {
@@ -1109,7 +1110,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             'Any member may read this, whatever their role — and note that reading the '
             + 'LIST is not access to the farms on it. Oldest first, unpaginated.\n\n'
             + 'Soft-deleted farms are excluded, which is why this can be shorter than '
-            + '`counts.tenants` on `GET /api/org/{orgSlug}`.',
+            + '`counts.tenants` on `GET /api/org/{orgSlug}`. A farm whose own access rules '
+            + 'currently hold the caller out is left out too, so the list is per person.',
         tags: TAGS,
         params: OrgParams,
         success: {
