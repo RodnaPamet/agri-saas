@@ -4411,7 +4411,8 @@ must never be confused. Note:
 **The farm-owner invitation grants nothing**: no `TenantMembership`, no
 `AccessKey`, no `accessGrantedAt`, because a link posted in a group is public.
 `/r/{code}` shows the inviter's PUBLISHED `PersonProfile.displayName` (else no
-name — never `User.name`) and asks for a name, phone and explicit consent,
+name — never `User.name`; and no name while a deletion is pending or the
+account is suspended or erased, #3852) and asks for a name, phone and explicit consent,
 which becomes a tenantless `ReferralLead` (global KEK, bypass-only RLS). Staff
 are the platform tenant's ACTIVE OWNER/ADMINs: `referral-lead-alert` mails them
 a COUNT every 10 minutes and they work the list at `/admin/referral-leads`
