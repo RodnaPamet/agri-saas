@@ -810,6 +810,45 @@ describe('CancelErasure on /suspended', () => {
         expect(calls('DELETE', '/api/account/deletion')).toHaveLength(0);
     });
 
+    it('the code step takes focus, announces itself, submits on Enter, and moves focus to the next farm', async () => {
+        const user = userEvent.setup();
+        let owed = ['t-other'];
+        serve([], {
+            [VERIFY('strict')]: () => respond(200, { success: true }),
+            [VERIFY('other')]: () => respond(200, { success: true }),
+            'POST /api/auth/session': () => {
+                const answer = respond(200, { user: { mfaPendingTenantIds: owed } });
+                owed = [];
+                return answer;
+            },
+        });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[STRICT, OTHER]} contactEmail={null} />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        const field = screen.getByLabelText('suspended.erasure.codeLabel');
+        await waitFor(() => expect(field).toHaveFocus());
+        expect(screen.getByText('suspended.erasure.codeNeeded:Строго')).toHaveAttribute('role', 'status');
+        // Enter, not a click.
+        await user.keyboard('111111{Enter}');
+        expect(await screen.findByText('suspended.erasure.codeNeeded:Друго')).toHaveAttribute('role', 'status');
+        await waitFor(() => expect(screen.getByLabelText('suspended.erasure.codeLabel')).toHaveFocus());
+        await user.keyboard('222222{Enter}');
+        expect(await screen.findByText('suspended.erasure.cancelled')).toBeInTheDocument();
+        expect(calls('POST', '/api/t/strict/security/mfa/challenge/verify')).toHaveLength(1);
+        expect(calls('POST', '/api/t/other/security/mfa/challenge/verify')).toHaveLength(1);
+    });
+
+    it('too many attempts says how long to wait, not to try again', async () => {
+        const user = userEvent.setup();
+        serve([], { [VERIFY('strict')]: () => respond(429, { success: false, retryAfterMs: 42_500 }) });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[STRICT]} contactEmail={null} />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        await user.type(screen.getByLabelText('suspended.erasure.codeLabel'), '123456');
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.codeSubmit' }));
+        expect(await screen.findByText('suspended.erasure.codeWait:43')).toBeInTheDocument();
+        expect(screen.queryByText('suspended.erasure.codeWrong')).not.toBeInTheDocument();
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(0);
+    });
+
     it('a cancel refused on a stale cookie re-mints and retries once', async () => {
         const user = userEvent.setup();
         let refusals = 1;

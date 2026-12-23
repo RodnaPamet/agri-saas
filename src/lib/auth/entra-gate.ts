@@ -13,7 +13,7 @@
  * one mapping, so switching the gate off lets everybody back in at once. OWNER
  * is never held: a wrong mapping must not lock a farm out of itself.
  */
-import type { Role } from '@prisma/client';
+import type { Prisma, Role } from '@prisma/client';
 
 import prisma from '@/lib/prisma';
 import { parseEntraConfig } from '@/app-layer/schemas/entra-provider.schemas';
@@ -24,13 +24,21 @@ export interface GateVerdictRow {
     entraGateDeniedAt: Date | null;
 }
 
-/** The farms, of the memberships given, whose gate holds that member out. */
-export async function farmsHeldByEntraGate(rows: readonly GateVerdictRow[]): Promise<Set<string>> {
+/**
+ * The farms, of the memberships given, whose gate holds that member out.
+ *
+ * `db` is the caller's transaction when it has one, so a check made under a
+ * lock reads on that connection rather than taking a second (#1191).
+ */
+export async function farmsHeldByEntraGate(
+    rows: readonly GateVerdictRow[],
+    db: Pick<Prisma.TransactionClient, 'tenantIdentityProvider'> = prisma,
+): Promise<Set<string>> {
     const denied = rows.filter((r) => r.entraGateDeniedAt && r.role !== 'OWNER').map((r) => r.tenantId);
     // Nearly every request ends here, with no query.
     if (denied.length === 0) return new Set();
 
-    const gated = await prisma.tenantIdentityProvider.findMany({
+    const gated = await db.tenantIdentityProvider.findMany({
         where: {
             tenantId: { in: denied },
             type: 'ENTRA_ID',

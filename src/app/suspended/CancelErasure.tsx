@@ -22,7 +22,7 @@
  * cancels once nothing is owed. A farm whose code was never set up cannot be
  * answered from here, so the page names a contact instead of a dead button.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getCsrfToken } from 'next-auth/react';
 import { useTranslations } from 'next-intl';
 
@@ -91,7 +91,18 @@ export function CancelErasure({
     // The code step opens only once the person asked to cancel.
     const [asking, setAsking] = useState(false);
     const [code, setCode] = useState('');
-    const [codeError, setCodeError] = useState<'wrong' | 'failed' | null>(null);
+    // `wait` carries whole seconds from the verify route's `retryAfterMs`:
+    // a rate-limited person is told how long, never to try again at once.
+    const [codeError, setCodeError] = useState<'wrong' | 'failed' | { wait: number } | null>(null);
+    const codeInput = useRef<HTMLInputElement>(null);
+
+    // Focus the code field when the step opens and again for each next farm,
+    // so a keyboard or screen-reader user lands where the answer goes. The
+    // slug is derived the way `current` is below, before any early return.
+    const currentSlug = asking && owing.every((f) => f.canPresent) ? owing[0]?.slug ?? null : null;
+    useEffect(() => {
+        if (currentSlug) codeInput.current?.focus();
+    }, [currentSlug]);
 
     if (state === 'cancelled') {
         return (
@@ -162,7 +173,12 @@ export function CancelErasure({
                 body: JSON.stringify({ code }),
             });
             if (res.status === 401) return setState('signedOut');
-            const body = (await res.json().catch(() => null)) as { success?: unknown } | null;
+            const body = (await res.json().catch(() => null)) as { success?: unknown; retryAfterMs?: unknown } | null;
+            if (res.status === 429) {
+                const ms = typeof body?.retryAfterMs === 'number' && body.retryAfterMs > 0 ? body.retryAfterMs : 60_000;
+                setCodeError({ wait: Math.ceil(ms / 1000) });
+                return setState('idle');
+            }
             if (!res.ok || body?.success !== true) {
                 setCodeError(res.ok ? 'wrong' : 'failed');
                 return setState('idle');
@@ -203,10 +219,20 @@ export function CancelErasure({
                     )}
                 </p>
             ) : current ? (
-                <div className="space-y-compact">
-                    <p className="text-sm text-content-default">{t('codeNeeded', { farm: current.name })}</p>
+                <form
+                    className="space-y-compact"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        if (state !== 'busy' && code.length === 6) void presentCode();
+                    }}
+                >
+                    {/* Announced when the step opens and for each next farm. */}
+                    <p role="status" className="text-sm text-content-default" id="suspended-cancel-code-instruction">
+                        {t('codeNeeded', { farm: current.name })}
+                    </p>
                     <FormField label={t('codeLabel')} className="w-full min-w-0">
                         <Input
+                            ref={codeInput}
                             id="suspended-cancel-code"
                             inputMode="numeric"
                             autoComplete="one-time-code"
@@ -216,8 +242,8 @@ export function CancelErasure({
                         />
                     </FormField>
                     <Button
+                        type="submit"
                         variant="secondary"
-                        onClick={presentCode}
                         disabled={state === 'busy' || code.length !== 6}
                         id="suspended-cancel-code-submit"
                     >
@@ -225,10 +251,14 @@ export function CancelErasure({
                     </Button>
                     {codeError ? (
                         <p role="status" className="text-xs text-content-error">
-                            {codeError === 'wrong' ? t('codeWrong') : t('failed')}
+                            {codeError === 'wrong'
+                                ? t('codeWrong')
+                                : codeError === 'failed'
+                                  ? t('failed')
+                                  : t('codeWait', { seconds: codeError.wait })}
                         </p>
                     ) : null}
-                </div>
+                </form>
             ) : (
                 <Button variant="secondary" onClick={start} disabled={state === 'busy'} id="suspended-cancel-erasure">
                     {t('cancel')}

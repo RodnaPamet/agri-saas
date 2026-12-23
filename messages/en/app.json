@@ -7580,6 +7580,7 @@
             "codeLabel": "Code from the app",
             "codeSubmit": "Confirm the code",
             "codeWrong": "That code is not right. Please try again.",
+            "codeWait": "Too many attempts. Wait {seconds} seconds, then enter a new code.",
             "codeNotSetUp": "“{farm}” asks for a code and you have not set up an authenticator app, so the deletion cannot be cancelled from here. Write to us and we will cancel it:",
             "codeNotSetUpNoAddress": "“{farm}” asks for a code and you have not set up an authenticator app, so the deletion cannot be cancelled from here. Contact us and we will cancel it:",
             "privacyLink": "contact details"
