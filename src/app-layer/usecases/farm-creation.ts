@@ -23,12 +23,12 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 
+import { ownedFarmBySlugEnding } from '@/app-layer/usecases/my-farms';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
 import { toSlug } from '@/lib/bg-transliterate';
 import { assertUsableEik } from '@/lib/farm-identity/eik-input';
 import { hashForLookup } from '@/lib/security/encryption';
 import { runInTenantContext } from '@/lib/db-context';
-import { prisma } from '@/lib/prisma';
 import { codedBadRequest } from '@/lib/errors/types';
 import { getPermissionsForRole } from '@/lib/permissions';
 import { FARM_NAME_MAX } from '@/lib/schemas/farm-limits';
@@ -122,20 +122,6 @@ function suffixForKey(userId: string, key: string): string {
     return createHash('sha256').update(`farm-create:${userId}:${key}`).digest('hex').slice(0, 8);
 }
 
-/** The farm an earlier attempt with the same key made for this person, if any. */
-async function farmMadeWith(userId: string, suffix: string): Promise<CreateFarmResult['farm'] | null> {
-    const row = await prisma.tenantMembership.findFirst({
-        where: {
-            userId,
-            role: 'OWNER',
-            status: 'ACTIVE',
-            tenant: { deletedAt: null, slug: { endsWith: `-${suffix}` } },
-        },
-        select: { tenant: { select: { id: true, slug: true, name: true } } },
-    });
-    return row?.tenant ?? null;
-}
-
 export async function createFarmForUser(
     creator: FarmCreator,
     input: CreateFarmInput,
@@ -207,7 +193,7 @@ export async function createFarmForUser(
     const keySuffix = key ? suffixForKey(creator.userId, key) : null;
 
     let created: { tenant: { id: string; slug: string; name: string } } | null = null;
-    const earlier = keySuffix ? await farmMadeWith(creator.userId, keySuffix) : null;
+    const earlier = keySuffix ? await ownedFarmBySlugEnding(creator.userId, `-${keySuffix}`) : null;
     if (earlier) created = { tenant: earlier };
     let lastError: unknown = null;
     for (let attempt = 0; attempt < SLUG_ATTEMPTS && created === null; attempt += 1) {
@@ -228,7 +214,7 @@ export async function createFarmForUser(
             if (!isUniqueViolation(err)) throw err;
             lastError = err;
             // Two attempts of one creation at once: the other one made it.
-            const other = keySuffix ? await farmMadeWith(creator.userId, keySuffix) : null;
+            const other = keySuffix ? await ownedFarmBySlugEnding(creator.userId, `-${keySuffix}`) : null;
             if (other) {
                 created = { tenant: other };
                 break;
