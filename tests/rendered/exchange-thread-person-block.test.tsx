@@ -34,6 +34,8 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 import { ThreadClient } from '@/app/t/[tenantSlug]/(app)/exchange/threads/[threadId]/ThreadClient';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
+import { restoreViewport, setViewport, type Viewport } from './viewport';
+
 function mount(opts: { exchangeBlocked: boolean; personBlocked: boolean; enabled?: boolean }) {
     thread.mockReturnValue({
         id: 'th1', listingId: 'l1', listingCommodity: 'Wheat', role: 'inquirer',
@@ -59,21 +61,26 @@ function mount(opts: { exchangeBlocked: boolean; personBlocked: boolean; enabled
     );
 }
 
-beforeEach(() => { apiGet.mockReset(); });
+const VIEWPORTS: Viewport[] = ['mobile', 'desktop'];
 
-it('offers to lift a person block I made, though the farm is not refusing me', async () => {
-    mount({ exchangeBlocked: false, personBlocked: true });
-    expect(await screen.findByRole('button', { name: 'trustSafety.blockPerson.unblockTrigger' })).toBeInTheDocument();
-});
+describe.each(VIEWPORTS)('the person block on a thread header (%s)', (viewport) => {
+    beforeEach(() => { setViewport(viewport); apiGet.mockReset(); });
+    afterEach(restoreViewport);
 
-it('offers to block when only the EXCHANGE block is set', async () => {
-    mount({ exchangeBlocked: true, personBlocked: false });
-    await screen.findByRole('button', { name: 'trustSafety.blockPerson.trigger' });
-    expect(apiGet).toHaveBeenCalledWith('/api/social/blocks');
-    expect(screen.queryByRole('button', { name: 'trustSafety.blockPerson.unblockTrigger' })).toBeNull();
-});
+    it('offers to lift a person block I made, though the farm is not refusing me', async () => {
+        mount({ exchangeBlocked: false, personBlocked: true });
+        expect(await screen.findByRole('button', { name: 'trustSafety.blockPerson.unblockTrigger' })).toBeInTheDocument();
+    });
 
-it('asks for nothing while the flag is off', () => {
-    mount({ exchangeBlocked: false, personBlocked: true, enabled: false });
-    expect(apiGet).not.toHaveBeenCalled();
+    it('offers to block when only the EXCHANGE block is set', async () => {
+        mount({ exchangeBlocked: true, personBlocked: false });
+        await screen.findByRole('button', { name: 'trustSafety.blockPerson.trigger' });
+        expect(apiGet).toHaveBeenCalledWith('/api/social/blocks');
+        expect(screen.queryByRole('button', { name: 'trustSafety.blockPerson.unblockTrigger' })).toBeNull();
+    });
+
+    it('asks for nothing while the flag is off', () => {
+        mount({ exchangeBlocked: false, personBlocked: true, enabled: false });
+        expect(apiGet).not.toHaveBeenCalled();
+    });
 });

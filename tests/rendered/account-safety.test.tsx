@@ -28,6 +28,8 @@ jest.mock('next/navigation', () => ({
 import { BlockedPeople } from '@/app/account/safety/BlockedPeople';
 import { MyReports } from '@/app/account/safety/MyReports';
 
+import { restoreViewport, setViewport, type Viewport } from './viewport';
+
 function mount(ui: React.ReactNode) {
     return render(
         <NextIntlClientProvider locale="en" messages={readCatalogue('en')}>
@@ -76,7 +78,12 @@ describe('«Моите сигнали»', () => {
     });
 });
 
-describe('«Блокирани»', () => {
+// The confirmation is a dialog on desktop and a bottom sheet on a phone.
+const VIEWPORTS: Viewport[] = ['mobile', 'desktop'];
+describe.each(VIEWPORTS)('«Блокирани» (%s)', (viewport) => {
+    beforeEach(() => setViewport(viewport));
+    afterEach(restoreViewport);
+
     it('lists each person, unblocks the one chosen, and reads the list again', async () => {
         apiGet
             .mockResolvedValueOnce({ blocks: [

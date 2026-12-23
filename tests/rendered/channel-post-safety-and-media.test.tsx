@@ -273,13 +273,13 @@ describe('«Изтрий» on your own posts (#3853)', () => {
     it('«Отмени» and a failed delete both bring the post back; only the failure says so', () => {
         mountFeed([post({ id: 'mine', authorUserId: 'u-me', body: 'моя' })]);
         fireEvent.click(screen.getByRole('button', { name: DELETE }));
-        act(() => undo().undoAction());
+        act(() => { undo().undoAction(); });
         expect(screen.getByText('моя')).toBeInTheDocument();
         expect(toastError).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', { name: DELETE }));
         expect(screen.queryByText('моя')).toBeNull();
-        act(() => triggerUndo.mock.calls[1][0].onError(new Error('boom')));
+        act(() => { triggerUndo.mock.calls[1][0].onError(new Error('boom')); });
         expect(screen.getByText('моя')).toBeInTheDocument();
         expect(toastError).toHaveBeenCalledWith('channels.postDeleteFailed');
     });
