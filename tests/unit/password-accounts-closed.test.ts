@@ -50,6 +50,7 @@ for (const section of ['ChangePasswordForm', 'DataExportSection', 'DeleteAccount
     jest.doMock(`@/app/account/security/${section}`, () => ({ [section]: { section } }));
 }
 
+import { blankNonCode } from '../helpers/blank-non-code';
 import { collectTrackedFiles } from '../helpers/collect-files';
 
 const ROUTES = {
@@ -131,10 +132,11 @@ describe('the routes that give an account a password', () => {
         // Each of these gives nobody a first password: changing one needs the
         // current one, and the seed runs only against staging.
         const ELSEWHERE = ['src/app/api/auth/change-password/route.ts', 'src/app/api/staging/seed/route.ts'];
+        const code = (f: string) => blankNonCode(readFileSync(f, 'utf8'));
         const makers = collectTrackedFiles({ roots: ['src/app/api'], extensions: ['.ts'] })
             .map((f) => relative(process.cwd(), f))
-            .filter((f) => /\b(hashPassword|consumePasswordReset|issuePasswordReset|changePassword|passwordHash:)/.test(readFileSync(f, 'utf8')));
-        const unasked = makers.filter((f) => !/\bassertPasswordAccountsOpen\(\)/.test(readFileSync(f, 'utf8')));
+            .filter((f) => /\b(hashPassword|consumePasswordReset|issuePasswordReset|changePassword|passwordHash:)/.test(code(f)));
+        const unasked = makers.filter((f) => !/\bassertPasswordAccountsOpen\(\)/.test(code(f)));
         expect(unasked.sort()).toEqual(ELSEWHERE);
         expect(makers).toHaveLength(ELSEWHERE.length + Object.keys(ROUTES).length);
     });
