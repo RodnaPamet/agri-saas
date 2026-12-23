@@ -807,7 +807,7 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
         model: 'TenantMembership',
         columns: ['userId', 'invitedByUserId'],
         action: 'END_MEMBERSHIP',
-        exported: false,
+        exported: true,
         reason:
             'Owner ruling 2026-12-22, "copy to the diary, then remove". The ДНЕВНИК '
             + 'falls back to the assignee\'s membership for certificates an entry '
@@ -820,7 +820,9 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
             + 'attribution on SOMEBODY ELSE\'s membership and stays. The person\'s '
             + 'name typed as ANOTHER member\'s agronomist (agronomistName on that '
             + 'member\'s row) also stays: it is free text with no id to match, it '
-            + 'prints on that member\'s treatments, and the farm must keep the register.',
+            + 'prints on that member\'s treatments, and the farm must keep the register. '
+            + 'Exported (farm name, role, status, dates, certificates and agronomist), '
+            + 'because erasure clears the certificates and this is the person\'s copy.',
     },
     {
         model: 'FarmIdentityClaim',
@@ -895,6 +897,11 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
 export const TENANT_SCOPED_BY_MODEL: ReadonlyMap<string, TenantScopedEntry> = new Map(
     TENANT_SCOPED_PERSONAL_DATA.map((e) => [e.model, e]),
 );
+
+/** Tenant-scoped models whose rows `exportPersonalData` returns. */
+export const EXPORTED_TENANT_SCOPED_MODELS: readonly string[] = TENANT_SCOPED_PERSONAL_DATA
+    .filter((e) => e.exported)
+    .map((e) => e.model);
 
 /** Fast lookup by model name. */
 export const REGISTRY_BY_MODEL: ReadonlyMap<string, PersonalDataEntry> = new Map(

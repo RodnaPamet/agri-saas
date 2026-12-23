@@ -11,7 +11,8 @@ import { useSearchParams } from 'next/navigation';
 import { getCsrfToken } from 'next-auth/react';
 import { signOutAndPurge } from '@/lib/auth/sign-out';
 import { sanitizeRedirectPath } from '@/lib/auth/safe-redirect';
-import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
+import { goToFullPage } from '@/lib/navigation/full-page';
+import { useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { ShieldCheck, KeyRound, AlertTriangle } from 'lucide-react';
@@ -30,6 +31,7 @@ export default function MfaChallengePage() {
     const tc = useTranslations('mfa.challenge');
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
+    const { tenantId } = useTenantContext();
     const searchParams = useSearchParams();
     // Default to /dashboard, not /, because `/t/<slug>/` has no
     // page.tsx (404) and post-MFA navigation would land on a broken
@@ -73,12 +75,21 @@ export default function MfaChallengePage() {
             const res = await fetch(apiUrl('/security/mfa/enroll'));
             if (res.ok) {
                 const data = await res.json();
+                // A hold the cookie still carries after the farm stopped asking
+                // (policy off, enrolment removed): the server says this session
+                // owes nothing here. Re-mint once and go on, but only when the
+                // fresh session confirms it, so a failed re-mint stays on this
+                // page instead of bouncing between here and `next`.
+                if (data.secondFactorOwed === false && (await remintClears(tenantId))) {
+                    goToFullPage(next);
+                    return;
+                }
                 setEnrolled(data.isVerified);
             }
         } catch {
             // Fail silently
         }
-    }, [apiUrl]);
+    }, [apiUrl, next, tenantId]);
 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the setState lands after an await, in a later task, so this is not the synchronous render cascade the rule is about; the loader is an async useCallback whose deps cannot change while mounted, so it runs once
     useEffect(() => { checkEnrollment(); }, [checkEnrollment]);
@@ -118,7 +129,7 @@ export default function MfaChallengePage() {
                 // "There is NO <SessionProvider>"), with a JSON body — a
                 // form-encoded one is silently ignored.
                 await remintSession();
-                window.location.href = next;
+                goToFullPage(next);
             } else {
                 setAttempts(a => a + 1);
                 setCode('');
@@ -222,6 +233,27 @@ export default function MfaChallengePage() {
             </Card>
         </div>
     );
+}
+
+/**
+ * Re-mint, and say whether the fresh session no longer owes this farm's code.
+ * Anything short of a session that says so is "no": the page then stays.
+ */
+async function remintClears(tenantId: string): Promise<boolean> {
+    try {
+        const csrfToken = await getCsrfToken();
+        const res = await fetch('/api/auth/session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ csrfToken, data: {} }),
+        });
+        if (!res.ok) return false;
+        const session = (await res.json()) as { user?: { mfaPendingTenantIds?: unknown } } | null;
+        const owed = session?.user?.mfaPendingTenantIds;
+        return Array.isArray(owed) && !owed.includes(tenantId);
+    } catch {
+        return false;
+    }
 }
 
 /**

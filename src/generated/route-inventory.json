@@ -35,6 +35,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/ai-consent/extra-data",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/assistant-conversations",
       "status": "live",
       "documented": true
@@ -76,6 +81,16 @@
     },
     {
       "path": "/api/account/deletion",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/deletion/farms",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/deletion/handover",
       "status": "live",
       "documented": true
     },

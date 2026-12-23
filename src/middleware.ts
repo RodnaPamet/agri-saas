@@ -36,6 +36,7 @@ import {
     checkTenantAccess,
     checkOrgAccess,
     isOperatorAllowedPath,
+    isOperatorSecondFactorPath,
     isPersonPath,
     isPersonHoldPath,
     isOperatorBlockedPersonPath,
@@ -388,37 +389,71 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
             : null;
 
         const mfaPending = (() => {
-            // `memberships` is capped at MAX_JWT_MEMBERSHIPS, so an incomplete
-            // list must not read as "nothing owed" — and a slug we cannot map
-            // is the same situation. Both fall back to the session-wide
-            // boolean, which holds rather than releases.
-            if (token.membershipsTruncated === true) return token.mfaPending === true;
+            const perTenant = token.mfaPendingTenantIds;
+            // A session minted before this claim existed has no list; it falls
+            // back to the session-wide boolean, which holds rather than
+            // releases.
+            if (!Array.isArray(perTenant)) return token.mfaPending === true;
             // A PERSON path carries no slug, so there is no tenant to test: a
             // factor owed anywhere holds it. That is the session a stolen
             // first factor produces, and someone's own account is what it is
             // most useful against.
             if (!pathSlug) return token.mfaPending === true;
-            if (!pathTenantId) return token.mfaPending === true;
-            // A session minted before this claim existed has no list; it falls
-            // back to the primary-tenant boolean, exactly as before.
-            const perTenant = token.mfaPendingTenantIds;
-            if (!Array.isArray(perTenant)) return token.mfaPending === true;
-            return perTenant.includes(pathTenantId);
+            if (pathTenantId) return perTenant.includes(pathTenantId);
+            // `memberships` is capped at MAX_JWT_MEMBERSHIPS, so a farm past
+            // the cap has a slug this cookie cannot map. The owed LIST is read
+            // from the database for every farm, so it is complete: the one
+            // owing farm the cookie can name by slug is `mfaOwingSlug`, and
+            // any other farm's page and API check the list by id on the server
+            // (`redirectIfSecondFactorOwed`, `assertSecondFactorPresented`).
+            // Holding every farm on the session-wide boolean here would hold
+            // farms that owe nothing.
+            if (token.membershipsTruncated === true) return pathSlug === token.mfaOwingSlug;
+            return token.mfaPending === true;
         })();
 
         if (mfaPending) {
             // Extract tenant slug from path: /t/:slug/... or /api/t/:slug/...
             const segments = pathname.split('/');
             const tIndex = segments.indexOf('t');
-            // A person path carries no slug, so fall back to the session's
-            // primary tenant: the MFA challenge page is tenant-scoped
-            // (`/t/:slug/auth/mfa`) and has no person-scoped equivalent.
+            // A person path carries no slug, so send them to a farm that
+            // actually OWES the code (#3798): `mfaOwingSlug`, which the jwt
+            // callback reads from the database with that list, so it names a
+            // farm past the capped `memberships` claim too. The challenge page is
+            // tenant-scoped (`/t/:slug/auth/mfa`) and has no person-scoped
+            // equivalent.
+            //
+            // It used to be the PRIMARY farm, always. When the primary owed
+            // nothing and another farm did, that page cleared the primary —
+            // or offered to enrol a code it never asked for — the re-mint
+            // still listed the other farm, and `next` led straight back here:
+            // a loop that never offered the farm that owed the code.
+            //
+            // A cookie written before that claim existed falls back to the
+            // first listed membership that owes, then the primary.
+            const owingSlug = (() => {
+                if (typeof token.mfaOwingSlug === 'string' && token.mfaOwingSlug) return token.mfaOwingSlug;
+                if (token.membershipsTruncated === true) return null;
+                const owed = token.mfaPendingTenantIds;
+                if (!Array.isArray(owed) || owed.length === 0) return null;
+                return (token.memberships ?? []).find((m) => owed.includes(m.tenantId))?.slug ?? null;
+            })();
             const tenantSlug = (tIndex >= 0 ? segments[tIndex + 1] : null)
+                ?? owingSlug
                 ?? (token.tenantSlug as string | undefined)
                 ?? null;
 
             if (isApiRoute(pathname)) {
-                return forbiddenJson('MFA_REQUIRED', 'MFA verification required');
+                // Names the farm owed, so a client on a person route (no slug
+                // in the path) knows where to send the code (#3792): the
+                // path's own farm, else the first owing farm. The caller's own
+                // farm, and absent when unknown.
+                const owed = tIndex >= 0 ? segments[tIndex + 1] ?? null : owingSlug;
+                return forbiddenJson(
+                    'MFA_REQUIRED',
+                    'MFA verification required',
+                    owed ? { tenantSlug: owed } : undefined,
+                );
             }
 
             if (tenantSlug) {
@@ -579,7 +614,13 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
         const membership = slug
             ? memberships?.find((m) => m.slug === slug)
             : undefined;
-        if (membership?.role === 'MECHANISATOR' && slug && !isOperatorAllowedPath(pathname, slug)) {
+        if (
+            membership?.role === 'MECHANISATOR' &&
+            slug &&
+            !isOperatorAllowedPath(pathname, slug) &&
+            // The farm's code steps, so an operator can present one (#3798).
+            !isOperatorSecondFactorPath(pathname, slug, req.method)
+        ) {
             if (isApiRoute(pathname)) {
                 return NextResponse.json({ error: 'operator_scope' }, { status: 403 });
             }

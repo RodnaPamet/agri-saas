@@ -49,7 +49,7 @@ import { Prisma } from '@prisma/client';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { EXPORTED_MODELS } from '@/lib/privacy/personal-data-registry';
+import { EXPORTED_MODELS, EXPORTED_TENANT_SCOPED_MODELS } from '@/lib/privacy/personal-data-registry';
 
 import { blankNonCode } from '../helpers/blank-non-code';
 
@@ -161,6 +161,10 @@ const OMITTED_BY_DECISION: Record<string, string> = {
         'P10.5 — the join onto the INVITER, a different person. The landing page shows only the name the inviter chose to PUBLISH; the export does not resolve the code further. It carries the date they registered through a referral, which is the fact about them.',
     'ReferralAttribution.farmTenantId':
         'P10.5 — the farm the invitee registered. It is their own farm, which they already know and which the export\'s farm-membership section describes; the id itself adds nothing to the referral fact.',
+    'TenantMembership.customRoleId':
+        'The id of a custom role the FARM defined, an entity of the farm\'s configuration. The membership\'s role, status, dates and certificates are exported, and the farm\'s name with them.',
+    'TenantMembership.provisionedByOrgId':
+        'The ORGANISATION that provisioned the membership, an entity other people belong to, the same reason as the exchange tenant ids above. Their own organisation memberships are exported in their own collection.',
     'PersonProfile.id':
         'A surrogate key with no meaning outside the database. Their profile\'s CONTENT — display name, about, published state, timestamps — is exported; the row\'s own primary key tells them nothing and `userId` is themselves.',
 };
@@ -238,7 +242,7 @@ describe('the Art 15 export covers every column of an exported model (#2840)', (
      * and so do the three the credential rule exists for — without `User` that
      * rule matches nothing and §5 says so.
      */
-    const POPULATION = [...EXPORTED_MODELS, 'User'];
+    const POPULATION = [...EXPORTED_MODELS, ...EXPORTED_TENANT_SCOPED_MODELS, 'User'];
 
     /** `Model.column` for every scalar or enum column of an exported model. */
     const everyColumn: string[] = [];
@@ -273,6 +277,11 @@ describe('the Art 15 export covers every column of an exported model (#2840)', (
         // it. This is the assertion that fails if somebody "simplifies" the
         // extraction back.
         expect(isSelected('PromotionLead.requestMessage')).toBe(true);
+        // The tenant-scoped exported models are in the population: they fell
+        // out of it once when they moved from the tenantless registry.
+        expect(POPULATION).toEqual(expect.arrayContaining([
+            'AssistantConversation', 'UserInterest', 'UserNotificationPreference', 'TenantMembership',
+        ]));
     });
 
     it('§0b a COMMENTED-OUT or quoted key is not a selected column', () => {

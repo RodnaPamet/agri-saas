@@ -316,7 +316,11 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'whose `Origin` is not this app. Retrying will not help; the request must ' +
                 'originate from the app. A bearer client never receives the second.\n' +
                 '- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete ' +
-                'it and retry; the credential is valid.\n' +
+                'it and retry; the credential is valid. `error.params.tenantSlug` names the ' +
+                'farm to send the code to (`POST /api/t/{tenantSlug}/security/mfa/challenge/verify`) ' +
+                '— the farm in the path on a farm route, the first farm still owed on a person ' +
+                'route — and is absent when the server does not know it. It is always one of the ' +
+                'caller\u2019s own farms.\n' +
                 '- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. ' +
                 '`POST /api/auth/accept-terms` is the way out, and the session must be ' +
                 're-minted afterwards because `termsPending` is a JWT claim.\n' +
@@ -365,9 +369,16 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 '`knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing`, ' +
                 '`locations/{id}/warning-explanation` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent ' +
                 'screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` ' +
-                'with `{ "agree": true, "version": params.currentVersion }`, then retry. ' +
-                '`GET /api/auth/me` carries the same state as `user.aiConsent`, so a client ' +
-                'can ask before the first request rather than after a refusal.\n\n' +
+                'with `{ "agree": true, "version": <the version of the words the client showed>, ' +
+                '"extraData": <the second switch> }`, then retry. A client whose words are older ' +
+                'than `params.currentVersion` must not send that version: it asks the person to ' +
+                'update or reload. `GET /api/auth/me` carries the same state as `user.aiConsent`, ' +
+                'so a client can ask before the first request rather than after a refusal.\n\n' +
+                '- `AI_EXTRA_DATA_CONSENT_REQUIRED` — the caller agreed to AI features but has ' +
+                'not turned on the second switch, «Асистентът да вижда данните на стопанството» ' +
+                '(owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which ' +
+                'exists to send the farm\'s data. Also a question: show the second switch with ' +
+                'its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n' +
                 '- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day ' +
                 'grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is ' +
                 'untouched and nothing was exceeded. The withheld capabilities are exactly ' +

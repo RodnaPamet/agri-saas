@@ -133,7 +133,7 @@ editor preview ── GET /farm-brand/media/{hash} (owner, by ownership)
 - **The draft's `logoUrl` is the thumbnail's URL**, as the page publishes. The
   original's was a 404 on a live page.
 - **Cancelling a deletion does not bring the page back**, deliberately; the
-  cancel route's spec now says so, and a live page's consent panel says the
+  cancel route's spec and the web deletion page now say so, and a live page's consent panel says the
   page STAYS public rather than "before it becomes public".
 - **Production has 0 published pages**, so nobody needs re-asking today.
 

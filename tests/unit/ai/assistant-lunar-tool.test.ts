@@ -34,6 +34,8 @@ jest.mock('@/lib/feature-flags', () => ({
 }));
 
 import { runTool, TOOL_RESULT_MAX_CHARS } from '@/app-layer/ai/assistant/tools';
+/** The second AI switch on: these suites test what the tools do once allowed. */
+const FULL_TOOL_ACCESS = { farmData: true } as const;
 import { LUNAR_TIME_ZONE, lunarRange } from '@/lib/lunar/lunar-day';
 import { CROP_GROUPS, RECOMMENDATIONS, recommendationKey } from '@/lib/lunar/rules';
 import { farmToday } from '@/lib/calendar-day-key';
@@ -60,7 +62,7 @@ interface LunarResult {
 }
 
 async function call(args: string): Promise<{ ok: boolean; content: string }> {
-    const out = await runTool(ctx, 'lunar_calendar', args);
+    const out = await runTool(ctx, 'lunar_calendar', args, FULL_TOOL_ACCESS);
     return { ok: out.ok, content: out.content };
 }
 

@@ -1071,9 +1071,13 @@ export type ForbiddenCode =
  * there is nothing to switch on. If a second cause ever appears it wants this
  * treatment too.
  */
-export function forbiddenJson(code: ForbiddenCode, message: string): NextResponse {
+export function forbiddenJson(
+    code: ForbiddenCode,
+    message: string,
+    params?: Readonly<Record<string, string>>,
+): NextResponse {
     return NextResponse.json(
-        { error: { code, message } },
+        { error: params ? { code, message, params } : { code, message } },
         { status: 403 }
     );
 }
@@ -1170,10 +1174,9 @@ export function checkTenantAccess(
  *     operator's own phone is the one this page measures, so locking them out
  *     of it put the instrument out of reach of its subject. Matched EXACTLY,
  *     not by `/diagnostics/` prefix.
- *   - The second factor: the challenge page, the enrolment page it links to,
- *     and the four routes those two call. The MFA gate sends an operator there,
- *     and this gate sent them back to My work, for ever. Not the farm's MFA
- *     POLICY, which is an administrator's setting.
+ *   - The second factor is NOT here: it is `isOperatorSecondFactorPath`
+ *     below, which needs the METHOD (`DELETE …/enroll` is not a step towards
+ *     presenting a code), so every caller of this gate also asks that one.
  *   - APIs: the queue (`farm-tasks`), the field-operation data + parcel
  *     marking (`field-operations`), task status changes (`tasks`), the
  *     locations data + map tiles (`locations`), and vegetation-index tile
@@ -1208,7 +1211,6 @@ export function isOperatorAllowedPath(pathname: string, slug: string): boolean {
         //   owner 2026-12-21: READ-ONLY for this persona). The path is
         //   allowed; every marker write is `assertCanWrite`, which a
         //   MECHANISATOR (level 1) never passes.
-        if (/^\/api\/t\/[^/]+\/security\/mfa\/(enroll(\/(start|verify))?|challenge\/verify)\/?$/.test(pathname)) return true;
         return /^\/api\/t\/[^/]+\/(farm-tasks|field-operations|tasks|locations|agro|map-markers)(\/|$|\?)/.test(pathname);
     }
     return (
@@ -1230,9 +1232,40 @@ export function isOperatorAllowedPath(pathname: string, slug: string): boolean {
         // eviction this page measures. Everyone who could already open it is an
         // admin somewhere with a connection.
         pathname === `/t/${slug}/diagnostics/offline` ||
-        pathname === `/t/${slug}/diagnostics/offline/` ||
-        [`/t/${slug}/auth/mfa`, `/t/${slug}/security/mfa`].includes(pathname.replace(/\/$/, ''))
+        pathname === `/t/${slug}/diagnostics/offline/`
     );
+}
+
+/**
+ * The second-factor steps a MECHANISATOR may reach in their own farm (#3798).
+ *
+ * A farm that REQUIRES a code requires it of the operator too, so the
+ * operator must be able to reach the steps that present or set one up — and
+ * nothing else beyond the lockdown above. Without them the code page sent
+ * them to `/my-work` and `/my-work` sent them back to the code page: a loop
+ * with no way out. Exactly these, by method:
+ *
+ * - the code page and the enrolment page;
+ * - `POST …/security/mfa/challenge/verify`, `POST …/enroll/start`,
+ *   `POST …/enroll/verify`, and `GET …/enroll` (the code page reads it to know
+ *   whether a code is set up).
+ *
+ * NOT the farm's policy, and NOT removing an enrolment (`DELETE …/enroll`):
+ * neither is a step towards presenting a code. Exact matches, for the reason
+ * `/diagnostics/offline` is exact: a prefix grants routes nobody considered.
+ */
+export function isOperatorSecondFactorPath(pathname: string, slug: string, method: string): boolean {
+    // HEAD is a GET without the body, and Next answers it by running GET.
+    const m = method.toUpperCase() === 'HEAD' ? 'GET' : method.toUpperCase();
+    const page = (p: string) => pathname === p || pathname === `${p}/`;
+    if (m === 'GET' && (page(`/t/${slug}/auth/mfa`) || page(`/t/${slug}/security/mfa`))) return true;
+    const api = `/api/t/${slug}/security/mfa`;
+    if (m === 'POST') {
+        return pathname === `${api}/challenge/verify`
+            || pathname === `${api}/enroll/start`
+            || pathname === `${api}/enroll/verify`;
+    }
+    return m === 'GET' && pathname === `${api}/enroll`;
 }
 
 // ── Org-route gate (mirror of the tenant gate) ───────────────────────

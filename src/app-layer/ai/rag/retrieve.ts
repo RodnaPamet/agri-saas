@@ -79,11 +79,20 @@ import { assertAiSpendAllowed } from '@/app-layer/ai/budget';
 import { isAppError } from '@/lib/errors/types';
 import type { KnowledgeChunkSourceType } from '@prisma/client';
 import { keywordTerms } from '@/app-layer/ai/rag/keyword-terms';
+import { isFeatureEnabled } from '@/lib/feature-flags';
 
 export interface RetrieveOptions {
     query: string;
     /** Include the GLOBAL (tenantId NULL) licensed catalog. Default true. */
     includeGlobal?: boolean;
+    /**
+     * Include this farm's OWN articles (`tenantId = ctx.tenantId`). Default
+     * true. False when the person has not turned on «Асистентът да вижда
+     * данните на стопанството»: the farm's own articles are farm data, and
+     * excerpts of them would go to the AI provider with the question. Then
+     * only the shared catalogue is searched.
+     */
+    includeOwn?: boolean;
     /** Max chunks to return after merge + rank. Default 6. */
     topK?: number;
     /**
@@ -169,6 +178,46 @@ function noteEmbeddingsNotConfigured(): void {
 /** Test seam: forget that the line was written. */
 export function resetEmbeddingsNotConfiguredNoteForTests(): void {
     embeddingsNotConfiguredNoted = false;
+    keywordOnlyFlagNoted = false;
+}
+
+/**
+ * The runtime rollback for the vector branch (A5, owner decision 2026-12-22):
+ * while `ai.keyword-only-retrieval` is ON, a configured embedding backend is
+ * left alone and every question is answered from the keyword branch, exactly
+ * as with no backend configured. Turning vectors off used to mean editing the
+ * env file and recreating the containers; the flag does it within the flag
+ * cache's 30 seconds.
+ *
+ * Resolved with NO user: this is a deployment-wide switch, so a row with
+ * cohorts reads as off (vectors stay on), and no per-question cohort query is
+ * paid. A lookup that fails reads as off too, so a broken flag table never
+ * silently changes how every question is ranked. The recall eval asks the
+ * same function, so it labels the branch `retrieve()` really runs.
+ */
+export const KEYWORD_ONLY_RETRIEVAL_FLAG = 'ai.keyword-only-retrieval';
+
+let keywordOnlyFlagNoted = false;
+
+export async function keywordOnlyFlagOn(): Promise<boolean> {
+    try {
+        return await isFeatureEnabled(KEYWORD_ONLY_RETRIEVAL_FLAG, null);
+    } catch (err) {
+        logger.warn('rag retrieve: keyword-only flag unreadable, vectors stay on', {
+            component: 'rag',
+            error: err instanceof Error ? err.message : String(err),
+        });
+        return false;
+    }
+}
+
+function noteKeywordOnlyFlag(): void {
+    if (keywordOnlyFlagNoted) return;
+    keywordOnlyFlagNoted = true;
+    logger.info('rag retrieve: keyword-only flag on, vector branch skipped', {
+        component: 'rag',
+        flag: KEYWORD_ONLY_RETRIEVAL_FLAG,
+    });
 }
 
 /**
@@ -184,6 +233,9 @@ export async function retrieve(
     if (query.length === 0) return [];
 
     const includeGlobal = opts.includeGlobal !== false;
+    const includeOwn = opts.includeOwn !== false;
+    // Nothing to search — and never an unscoped read.
+    if (!includeGlobal && !includeOwn) return [];
     const topK = Math.max(1, Math.min(opts.topK ?? DEFAULT_TOP_K, 50));
     // Fetch a wider vector candidate set so the merge has material to rank,
     // then trim to topK. (The keyword branch reads `KEYWORD_OVERFETCH`.)
@@ -211,6 +263,10 @@ export async function retrieve(
         // the call could only fail, so it is not attempted — no cache read,
         // no spend check, no per-question WARN. Said once per process.
         noteEmbeddingsNotConfigured();
+    } else if (await keywordOnlyFlagOn()) {
+        // The operator's runtime rollback (see `KEYWORD_ONLY_RETRIEVAL_FLAG`):
+        // no cache read, no spend check, no embed call.
+        noteKeywordOnlyFlag();
     } else {
         try {
             const cacheIdentity = embeddingCacheIdentity();
@@ -268,9 +324,11 @@ export async function retrieve(
     return runInTenantContext(ctx, async (db) => {
         // Defence-in-depth tenant filter (RLS already scopes; we restate it),
         // inlined in both branches' raw SQL for index use.
-        const tenantSql = includeGlobal
-            ? Prisma.sql`("tenantId" = ${ctx.tenantId} OR "tenantId" IS NULL)`
-            : Prisma.sql`"tenantId" = ${ctx.tenantId}`;
+        const tenantSql = !includeOwn
+            ? Prisma.sql`"tenantId" IS NULL`
+            : includeGlobal
+              ? Prisma.sql`("tenantId" = ${ctx.tenantId} OR "tenantId" IS NULL)`
+              : Prisma.sql`"tenantId" = ${ctx.tenantId}`;
 
         // ── (a) Keyword branch ──
         // One ILIKE per term, at most MAX_TERMS of them; no terms (a

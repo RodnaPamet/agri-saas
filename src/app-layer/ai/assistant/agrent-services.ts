@@ -58,8 +58,14 @@ export interface AgrentService {
     /** The web page, tenant-relative (`/farm-risk`); absent for a phone-only service. */
     readonly route?: string;
     /** When the farm cannot open it, it is left out. */
-    readonly gate?: (ctx: RequestContext) => Promise<boolean>;
+    readonly gate?: AgrentServiceGate;
 }
+
+/**
+ * A gate. `perFarm` marks one that reads THIS farm's configuration (its
+ * modules and plan); the others read a deployment-wide or per-person flag.
+ */
+export type AgrentServiceGate = ((ctx: RequestContext) => Promise<boolean>) & { readonly perFarm?: true };
 
 /**
  * Agrent's insurance partner (owner, 2026-11-19). An in-app quote request
@@ -76,7 +82,8 @@ export interface AgrentService {
  */
 export const INSURANCE_PARTNER = 'agrozastrahovane.bg';
 
-const moduleOn = (key: ModuleKey) => (ctx: RequestContext) => isModuleAvailable(ctx, key);
+const moduleOn = (key: ModuleKey): AgrentServiceGate =>
+    Object.assign((ctx: RequestContext) => isModuleAvailable(ctx, key), { perFarm: true as const });
 
 export const AGRENT_SERVICES: readonly AgrentService[] = [
     {
@@ -243,10 +250,16 @@ export interface AgrentServiceRow {
  * answer: offering one screen fewer costs a farmer a question, while a thrown
  * gate would cost them every service the guide describes.
  */
-export async function listAgrentServices(ctx: RequestContext): Promise<AgrentServiceRow[]> {
+export async function listAgrentServices(
+    ctx: RequestContext,
+    opts: AgrentServicesScope = { perFarm: true },
+): Promise<AgrentServiceRow[]> {
     const open = await Promise.all(
         AGRENT_SERVICES.map(async (s) => {
             if (!s.gate) return true;
+            // Without the second switch the guide is the same for every farm:
+            // which modules THIS farm has switched on is farm configuration.
+            if (s.gate.perFarm && !opts.perFarm) return true;
             try {
                 return await s.gate(ctx);
             } catch {
@@ -264,6 +277,16 @@ export async function listAgrentServices(ctx: RequestContext): Promise<AgrentSer
 
 /** The guide's names, for the system prompt: static, so the cached prefix stays one entry. */
 export const AGRENT_SERVICE_NAMES: readonly string[] = AGRENT_SERVICES.map((s) => s.name);
+
+/**
+ * Whether the guide may be narrowed to THIS farm. False when the person has
+ * not turned on «Асистентът да вижда данните на стопанството»: then the guide
+ * is static — no module gate is read and nothing is reported as switched off
+ * here, so two farms get the same answer.
+ */
+export interface AgrentServicesScope {
+    readonly perFarm: boolean;
+}
 
 /** What `agrent_services` answers. */
 export interface AgrentServicesAnswer {
@@ -287,8 +310,9 @@ export interface AgrentServicesAnswer {
 export async function answerAgrentServices(
     ctx: RequestContext,
     names?: readonly string[],
+    scope: AgrentServicesScope = { perFarm: true },
 ): Promise<AgrentServicesAnswer> {
-    const open = await listAgrentServices(ctx);
+    const open = await listAgrentServices(ctx, scope);
     if (!names || names.length === 0) {
         return { rows: open, unavailableHere: [], notOffered: [], linked: false };
     }
@@ -297,7 +321,9 @@ export async function answerAgrentServices(
     const wanted = new Set(names.map(key));
     return {
         rows: open.filter((r) => wanted.has(key(r.name))),
-        unavailableHere: names.filter((n) => known.has(key(n)) && !open.some((r) => key(r.name) === key(n))),
+        unavailableHere: scope.perFarm
+            ? names.filter((n) => known.has(key(n)) && !open.some((r) => key(r.name) === key(n)))
+            : [],
         notOffered: names.filter((n) => !known.has(key(n))),
         linked: true,
     };

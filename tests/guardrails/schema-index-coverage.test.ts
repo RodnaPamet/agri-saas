@@ -426,6 +426,10 @@ const LIST_QUERY_INDEXES: readonly CompositeIndex[] = [
 // curated composite index is needed."
 
 const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
+    UserMfaEnrollment:
+        "Read for ONE person's verified factors across the farms they owe (#3792) — "
+        + "`WHERE userId = ? AND tenantId IN (…) AND type = 'TOTP'`, the leading prefix of "
+        + "@@unique([userId, tenantId, type]), bounded by the person's own farms.",
     // ─── Landscape features (#3575, #3583) ───
     LandscapeFeature:
         "Read one parcel's features at a time — `WHERE tenantId = ? AND parcelId = ? AND status <> 'DELETED'` — "

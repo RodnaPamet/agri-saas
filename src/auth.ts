@@ -131,6 +131,8 @@ declare module 'next-auth' {
             mfaPending?: boolean;
             /** Tenant IDs owing a second factor this session has not presented. */
             mfaPendingTenantIds?: string[];
+            /** Slug of the first farm in the list above, for a refusal to name. */
+            mfaOwingSlug?: string | null;
             /** True when `memberships` was capped, so the list above is incomplete. */
             membershipsTruncated?: boolean;
             /** P3.1 — no recorded terms acceptance; the Edge holds at /accept-terms. */
@@ -183,6 +185,12 @@ declare module 'next-auth/jwt' {
         mfaPending?: boolean;
         /** Tenant IDs owing a second factor this session has not presented. */
         mfaPendingTenantIds?: string[];
+        /**
+         * #3798 — slug of the first farm in `mfaPendingTenantIds`, where a
+         * person path is sent for its code. Read from the database, so it is
+         * known for a farm the capped `memberships` claim does not list.
+         */
+        mfaOwingSlug?: string | null;
         /**
          * #3478 — signed in with a passkey, which counts as the second factor
          * (owner ruling 2026-12-10). Set once at sign-in; every later pass
@@ -1034,6 +1042,39 @@ export const authOptions: NextAuthOptions = {
                     if (token.error === 'MfaDependencyFailure') delete token.error;
                 }
 
+                // ── Every farm, not only the primary (#3798) ──
+                // The check above answers for the PRIMARY farm alone. Without
+                // this, the first cookie knew nothing of another farm that
+                // asks for a code, and the Edge let its pages through until a
+                // later pass re-minted the cookie. A fresh session has
+                // presented nothing, so every farm whose policy asks for a
+                // code is owed — the same rule as every later pass.
+                if (token.mfaByPasskey === true) {
+                    token.mfaPendingTenantIds = [];
+                    token.mfaOwingSlug = null;
+                } else if (token.userId) {
+                    const { resolveMfaRequirementsForTenants } = await import(
+                        '@/lib/auth/mfa-requirement'
+                    );
+                    const verdict = await resolveMfaRequirementsForTenants({
+                        userId: token.userId,
+                        factors: NO_FACTORS,
+                    });
+                    if (verdict.dependencyFailure) {
+                        // As on every later pass: hold only where a farm
+                        // asked to fail closed; otherwise the primary's
+                        // answer above stands and the next pass asks again.
+                        if (verdict.failClosed || token.mfaFailClosed) {
+                            token.mfaPending = true;
+                            token.error = 'MfaDependencyFailure';
+                        }
+                    } else {
+                        token.mfaPendingTenantIds = verdict.pendingTenantIds;
+                        token.mfaOwingSlug = verdict.owingSlug;
+                        if (verdict.pendingTenantIds.length > 0) token.mfaPending = true;
+                    }
+                }
+
                 // ── Epic C.3 — record operational session row ──
                 try {
                     const { recordNewSession } = await import(
@@ -1244,43 +1285,41 @@ export const authOptions: NextAuthOptions = {
             if (byPasskey) {
                 // Every farm's factor was presented at sign-in (#3478).
                 token.mfaPendingTenantIds = [];
+                token.mfaOwingSlug = null;
             } else if (token.userId && !factorsUnavailable) {
-                const membershipTenantIds = (token.memberships ?? [])
-                    .map((m) => m.tenantId)
-                    .filter((id): id is string => typeof id === 'string' && id.length > 0);
+                // Which farms is read from the database (#3798): the
+                // `memberships` claim stops at 50 and still names a farm
+                // the person has left.
+                const { resolveMfaRequirementsForTenants } = await import(
+                    '@/lib/auth/mfa-requirement'
+                );
+                const verdict = await resolveMfaRequirementsForTenants({
+                    userId: token.userId,
+                    factors,
+                });
 
-                if (membershipTenantIds.length > 0) {
-                    const { resolveMfaRequirementsForTenants } = await import(
-                        '@/lib/auth/mfa-requirement'
-                    );
-                    const verdict = await resolveMfaRequirementsForTenants({
-                        userId: token.userId,
-                        tenantIds: membershipTenantIds,
-                        factors,
-                    });
-
-                    if (verdict.dependencyFailure) {
-                        // Leave the previous list in place rather than
-                        // replacing it with an empty one: an empty list reads
-                        // as "nothing owed", so a failed read would RELEASE
-                        // every farm. Same direction as the single-tenant
-                        // block above, which keeps holding on a failure.
-                        if (verdict.failClosed || token.mfaFailClosed) {
-                            token.error = 'MfaDependencyFailure';
-                        }
-                    } else {
-                        token.mfaPendingTenantIds = verdict.pendingTenantIds;
-                        // Keep the session-wide boolean in agreement: it still
-                        // gates PERSON paths, which carry no slug and so have
-                        // no tenant to test. A factor owed anywhere holds
-                        // somebody's own account pages, which is the session a
-                        // stolen first factor produces. BOTH directions: left
-                        // set after the last farm was answered, it would hold
-                        // those pages for the rest of the session.
-                        token.mfaPending = verdict.pendingTenantIds.length > 0;
+                if (verdict.dependencyFailure) {
+                    // Leave the previous list in place rather than
+                    // replacing it with an empty one: an empty list reads
+                    // as "nothing owed", so a failed read would RELEASE
+                    // every farm. Same direction as the single-tenant
+                    // block above, which keeps holding on a failure.
+                    if (verdict.failClosed || token.mfaFailClosed) {
+                        token.error = 'MfaDependencyFailure';
                     }
                 } else {
-                    token.mfaPendingTenantIds = [];
+                    token.mfaPendingTenantIds = verdict.pendingTenantIds;
+                    token.mfaOwingSlug = verdict.owingSlug;
+                    // Keep the session-wide boolean in agreement: it still
+                    // gates PERSON paths, which carry no slug and so have
+                    // no tenant to test. A factor owed anywhere holds
+                    // somebody's own account pages, which is the session a
+                    // stolen first factor produces. BOTH directions: left
+                    // set after the last farm was answered, it would hold
+                    // those pages for the rest of the session. The list is
+                    // complete — read from the database, not the capped
+                    // claim — so "nothing owed" is the whole answer.
+                    token.mfaPending = verdict.pendingTenantIds.length > 0;
                 }
             }
 
@@ -1343,6 +1382,9 @@ export const authOptions: NextAuthOptions = {
                 // `mfaPending` is: `getSession()` narrows the session and
                 // anything not listed is simply unavailable to `getTenantCtx`.
                 session.user.mfaPendingTenantIds = token.mfaPendingTenantIds ?? [];
+                // The farm a `MFA_REQUIRED` on a person route names, so a client
+                // knows where to send the code (#3792). The caller's own farm.
+                session.user.mfaOwingSlug = token.mfaOwingSlug ?? null;
                 // Carried so the gate can tell "no tenant owes one" from "the
                 // list is capped and I cannot see all of them".
                 session.user.membershipsTruncated = token.membershipsTruncated ?? false;

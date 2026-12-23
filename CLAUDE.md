@@ -1479,7 +1479,12 @@ choosing it would make OpenAI an external recipient of chunk text and
 questions. The question path waits at most `QUERY_EMBED_TIMEOUT_MS` (3 s, one
 attempt) for its query embedding and then answers keyword-only: the SDK's
 default of 10 minutes and 2 retries would otherwise hold every advisor
-question behind a hung TEI. Ingestion keeps the SDK defaults. e5's `query: ` /
+question behind a hung TEI. **The vector branch's rollback is the runtime flag
+`ai.keyword-only-retrieval`** (A5, owner decision 2026-12-22): turned ON (a row
+with no cohorts), `retrieve()` skips the embedding exactly as with no backend
+configured, within the flag cache's 30 s, with no env edit and no recreate.
+No row means vectors on, so it is in `DELIBERATELY_ROWLESS_FLAG_KEYS`, and a
+lookup that fails reads as off. Ingestion keeps the SDK defaults. e5's `query: ` /
 `passage: ` prefixes are `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`,
 applied by `asEmbeddingQueries` in retrieval alone and `asEmbeddingPassages`
 in both ingest paths; `tests/guards/embedding-prefix-sides.test.ts` makes a
@@ -3285,11 +3290,13 @@ of the rule — then clears `agronomistName` and both certificate numbers and
 sets every membership REMOVED, except a farm's only ACTIVE OWNER, whose row
 stays ACTIVE (cleared), because the last-OWNER trigger would otherwise block
 the erasure for ever. What prints before the erasure prints after it. A
-treatment line with NO journal entry has nowhere to hold the copy and prints
-blank afterwards; the outcome counts it as `diary.linesWithoutEntry`. The copy
-is frozen: re-completing or correcting an erased person's line keeps the
-certificates of the prior (or a sibling) snapshot rather than writing nulls
-over them. The copy reaches lines of ANY status, so a reopened line completed
+done treatment line with NO journal entry (a farm with the journal off) gets
+the copy on the line itself — `OperationParcel.certificatesJson`, written by
+erasure only and read by the diary after an entry's snapshot and before the
+membership; the outcome counts it as `diary.linesFilled`. The copy is frozen:
+re-completing or correcting an erased person's line keeps the certificates of
+the prior snapshot, else the line's saved copy, else a sibling's, rather than
+writing nulls over them. The copy reaches lines of ANY status, so a reopened line completed
 again after the erasure keeps them too.
 
 **Erasure takes the `User` row lock first** (`lockUserRow`, `SELECT … FOR
@@ -3468,6 +3475,35 @@ here is "telling people their data was erased when it was not". It also pins
 `{graceDays}` as an interpolation rather than a literal, so the notice and the
 sweep cannot disagree about the date.
 
+**A sole owner is offered a handover first (owner decision 2026-12-22, #3792).**
+The only owner's membership row survives erasure (#3784 keeps it), so the
+farm is left with no owner anybody can sign in as. An administrator can still
+invite people and change roles, but nobody can appoint an owner.
+
+`GET /api/account/deletion/farms` lists every farm where the caller is the only
+USABLE owner. A suspended, leaving or erased co-owner does not count.
+`POST /api/account/deletion/handover` makes a colleague owner and the caller
+ADMIN. Four things hold that are easy to get wrong:
+- **The promotion clears `customRoleId`.** A custom role would replace the
+  OWNER role's rights. #3795 is the same gap in the two older promote paths.
+- **Both membership rows are locked FOR UPDATE in id order** before the checks,
+  so two handovers at once leave one owner.
+- **The farm's second factor is checked per farm** against the context's
+  `mfaPendingTenantIds`, because a native bearer passes `getUserCtx` while still owing a farm's code
+  (#3199).
+- **A handover is permanent.** Cancelling the deletion does not undo it, and
+  the web confirms it in a dialog that says so.
+- **A farm whose factor is owed is flagged `needsSecondFactor`**, with no
+  candidates, so a client asks for the code rather than saying nobody can take
+  over. Presenting it works during the freeze (below).
+
+The web screen (`DeleteAccountSection`, `/account/security`) renders the
+notice's own `privacy.delete*` paragraphs, so the two cannot drift. Its confirm
+is a typed word, because SSO and OAuth accounts have no password. A failed farms
+check never blocks the deletion, and a 2xx request is never reported as "not
+recorded". See
+`docs/implementation-notes/2026-12-22-sole-owner-handover.md`.
+
 ### #1655 — the freeze the privacy notice was already promising
 
 `privacy.deleteRequest` tells people, in both locales, that asking to be
@@ -3513,6 +3549,15 @@ assistant memory). The inversion of risk is handled by
 `privacy-notice-freeze-is-enforced`, which derives every account mutation from
 the filesystem and requires each to be exempt there or named as deliberately
 frozen, so a new account route fails CI until somebody decides.
+
+**Three FARM routes are open too, and only those three (#3792):** POST on
+`/api/t/{slug}/security/mfa/challenge/verify`, `/enroll/start` and
+`/enroll/verify`. These are anchored, with one segment for the slug. A
+person who asked to be deleted, signs back in, and whose farm REQUIRES a
+factor, must present it before the cancel or the handover will run, since
+both refuse `MFA_REQUIRED`. Freezing the code step trapped them. The farm's
+MFA policy and removing an enrolment stay frozen.
+`tests/unit/frozen-owed-factor-can-cancel.test.ts` runs the whole way out.
 
 **`status: 'ACTIVE'` in the suppression's `where` is the correctness argument.**
 The restore clears every row the column marks, so the suppression must mark only
@@ -4459,9 +4504,9 @@ before any test, on EBADPLATFORM (measured). A
 `classify-photo` job still queued in Redis at deploy finds no executor and
 fails once, harmlessly — the photo and entry were never touched by it.
 
-### AI consent — asked once, per person, before any AI feature
+### AI consent — two switches, per person, before any AI feature
 
-Owner ruling 2026-12-21 (App Store 5.1.2(i)). `User.aiConsentAt` +
+Owner rulings 2026-12-21 and 2026-12-22 (App Store 5.1.2(i)). `User.aiConsentAt` +
 `aiConsentVersion`; `GET`/`POST`/`DELETE /api/account/ai-consent`; the same
 state on `/api/auth/me` as `user.aiConsent`. Until the person has agreed under
 the CURRENT `AI_CONSENT_VERSION`, every route that sends their data to the
@@ -4477,6 +4522,36 @@ exemption needs a reason saying the route sends no person's data. On the web,
 call `ensure()` from `useAiConsentGate()` before the request, so the refusal
 arrives as a question. Platform jobs over public text are out of scope; the
 list is in `docs/implementation-notes/2026-12-21-ai-consent.md`.
+
+**The SECOND switch, «Асистентът да вижда данните на стопанството» (2026-12-22),
+is enforced on the server.** `User.aiExtraDataConsentAt` + `…Version`, counted
+only while the first is current, toggled by `POST`/`DELETE
+/api/account/ai-consent/extra-data` (or `extraData` on the parent `POST`).
+`assertAiConsent` returns `{ extraData }` from the same read, and while it is
+false the assistant route sends the question alone: every tool marked
+`farmData: true` in `ASSISTANT_TOOLS` is neither offered nor run
+(`toolDefs(access)` / `runTool(…, access)`; the field is REQUIRED, so a new
+tool must answer), and no profile, window or screen context is READ, not merely
+dropped. `agrent_services` goes static (no module gate read) and a failing
+basic tool reports one fixed sentence, so nothing of the farm's configuration
+reaches the model either. The knowledge answer searches the farm's OWN
+articles only with switch 2 (`retrieve`'s `includeOwn`). The FIELD BRIEFING
+needs both switches — it is made automatically from the farm's records when
+«Табло» opens — and refuses `403 AI_EXTRA_DATA_CONSENT_REQUIRED` (a code of its
+own, via `assertAiExtraDataConsent`) when only the first is on; the card
+invites the second switch with its own words. `memory-extract` requires both switches in
+its queue SQL AND re-reads them just before each conversation is sent. The
+`POST` REQUIRES a boolean `extraData` and the web sends `AI_CONSENT_TEXT_VERSION`
+— the version of the words in its own bundle, held equal to the server's by
+`tests/unit/ai-consent-text-version.test.ts` — so a page left open across a
+deploy cannot echo the new version over the old text; it shows «Презаредете
+страницата». The 2026-12-21 text said
+«Само това, което изпращате», which was false of the assistant — that is why
+the version moved and everybody is asked again. An installed iPhone build sends
+its OWN wording's version, so it gets `AI_CONSENT_VERSION_MISMATCH` and asks
+for an update rather than recording old words as new consent. Both switches
+start OFF on the screen; never pre-tick either. Note:
+`docs/implementation-notes/2026-12-22-ai-consent-two-switches.md`.
 
 ### P11.5 — the Android share target, the icon badge and «Какво ново»
 

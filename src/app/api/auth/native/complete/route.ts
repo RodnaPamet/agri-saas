@@ -207,5 +207,10 @@ function owedFarmSlug(token: JWT, pending: readonly string[]): string | null {
         const membership = (token.memberships ?? []).find((m) => m.tenantId === tenantId);
         if (membership?.slug) return membership.slug;
     }
+    // Past the 50-farm cap the owing farm may not be in `memberships` at all.
+    // `mfaOwingSlug` is read from the database with the list, so it names it;
+    // falling to the primary instead sent the person to a code page that could
+    // not clear the farm holding them, and `next` led back here.
+    if (typeof token.mfaOwingSlug === 'string' && token.mfaOwingSlug) return token.mfaOwingSlug;
     return typeof token.tenantSlug === 'string' ? token.tenantSlug : null;
 }

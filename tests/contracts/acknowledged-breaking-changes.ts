@@ -237,6 +237,25 @@ const PROCESSES_RETIREMENT_WHY =
 export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[] = [
     {
         kind: 'property-now-required',
+        schema: 'RecordAiConsentRequest',
+        property: 'extraData',
+        contractVersion: 3,
+        pr: 3789,
+        date: '2026-12-22',
+        why:
+            'Breaking a client that omits `extraData` is the point. Owner ruling 2026-12-22 '
+            + '(the two-switch consent, relayed by the coordinating session): a client showing '
+            + 'the 2026-12-21 words must not be able to record agreement to the 2026-12-22 '
+            + 'ones. The version alone cannot tell them apart, because a web page left open '
+            + 'across the deploy echoes the server\u2019s `currentVersion` from a refusal, '
+            + 'so the old page would post the NEW version over the OLD text. Every client '
+            + 'built for the new text sends a boolean `extraData`; one that does not gets '
+            + '400 `AI_CONSENT_VERSION_MISMATCH`, the refusal that already means \u201creload '
+            + 'and read it again\u201d. A shipped iOS build sends its own 2026-12-21 version '
+            + 'and was already refused.',
+    },
+    {
+        kind: 'property-now-required',
         schema: 'POST /api/t/{tenantSlug}/security/sessions/revoke-user -> request',
         property: 'targetUserId',
         contractVersion: 3,

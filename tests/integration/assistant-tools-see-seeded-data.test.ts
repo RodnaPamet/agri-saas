@@ -139,7 +139,7 @@ describeFn('assistant list tools see a seeded farm', () => {
         async (name) => {
             const tool = ASSISTANT_TOOLS[name];
             expect(tool).toBeDefined();
-            const result = await tool.run(ctx(), {});
+            const result = await tool.run(ctx(), {}, { farmData: true });
             const rows = rowsOf(result);
             // The whole point. #2680's bug produced exactly zero here while
             // every type was satisfied and no error was logged.
@@ -158,7 +158,7 @@ describeFn('assistant list tools see a seeded farm', () => {
         // So: ask the usecase, ask the tool, require the same answer about
         // whether this farm has journal entries.
         const direct = await listLogEntriesPaginated(ctx(), { limit: 20 });
-        const viaTool = rowsOf(await ASSISTANT_TOOLS.list_journal_entries.run(ctx(), {}));
+        const viaTool = rowsOf(await ASSISTANT_TOOLS.list_journal_entries.run(ctx(), {}, { farmData: true }));
 
         const directCount = (direct as { items?: unknown[] }).items?.length ?? 0;
         // Positive control FIRST: if the usecase itself returns nothing the
@@ -203,7 +203,7 @@ describeFn('assistant list tools see a seeded farm', () => {
             select: { id: true },
         });
         try {
-            const rows = rowsOf(await ASSISTANT_TOOLS.list_promotions.run(ctx(), {}));
+            const rows = rowsOf(await ASSISTANT_TOOLS.list_promotions.run(ctx(), {}, { farmData: true }));
             expect(rows.length).toBeGreaterThan(0);
             // Scoped to the row this test created, so another suite's leftover
             // promotion cannot satisfy it.

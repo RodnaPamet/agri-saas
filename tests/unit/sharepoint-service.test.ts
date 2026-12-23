@@ -9,6 +9,7 @@ const mockDb = {
         create: jest.fn(),
         findFirst: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn(),
         delete: jest.fn(),
         findMany: jest.fn(),
     },
@@ -37,6 +38,7 @@ import {
     updateSharePointAllowedSites,
     disconnectSharePoint,
 } from '@/app-layer/integrations/providers/sharepoint/service';
+import { resolveSharePointAccessToken } from '@/app-layer/integrations/providers/sharepoint/token';
 import { Prisma } from '@prisma/client';
 
 const admin = { tenantId: 't1', userId: 'u1', permissions: { canAdmin: true } } as any;
@@ -72,6 +74,24 @@ describe('completeSharePointConnect', () => {
 });
 
 describe('getSharePointClient', () => {
+    it('writes a rotated secret back only onto a connection still enabled and holding one', async () => {
+        // An account erasure that committed mid-refresh switches the connection
+        // off and clears its secret; the rotated token must not restore it.
+        mockDb.integrationConnection.findFirst.mockResolvedValue({
+            id: 'conn1', secretEncrypted: SECRET, configJson: { aadTenantId: 'aad', allowedSiteIds: [] },
+        });
+        (resolveSharePointAccessToken as jest.Mock).mockImplementationOnce(
+            async (_secret: unknown, opts: { persist: (r: unknown) => Promise<void> }) => {
+                await opts.persist({ accessToken: 'AT2', refreshToken: 'RT2', expiresAt: 1 });
+                return { accessToken: 'AT2' };
+            },
+        );
+        await getSharePointClient(admin, 'conn1');
+        expect(mockDb.integrationConnection.update).not.toHaveBeenCalled();
+        const write = mockDb.integrationConnection.updateMany.mock.calls[0][0];
+        expect(write.where).toEqual({ id: 'conn1', isEnabled: true, secretEncrypted: { not: null } });
+        expect(JSON.parse(write.data.secretEncrypted).accessToken).toBe('AT2');
+    });
     it('builds a client from the decrypted secret + config', async () => {
         mockDb.integrationConnection.findFirst.mockResolvedValue({
             id: 'conn1',

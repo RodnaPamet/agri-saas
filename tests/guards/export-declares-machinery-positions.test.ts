@@ -66,7 +66,7 @@ describe('the export declares the machinery position trace (#2969)', () => {
         // entries that were there before this one, or an extraction that
         // stopped matching would pass over almost nothing.
         expect(block).toMatch(/farm records you authored/i);
-        expect(block).toMatch(/credentials and sessions/i);
+        expect(block).toMatch(/credentials \(sign-in links/i);
 
         expect(block).toMatch(/tracker fitted to a farm vehicle/i);
         expect(block).toMatch(/parcels were worked/i);
