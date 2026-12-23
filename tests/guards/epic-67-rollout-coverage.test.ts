@@ -262,6 +262,14 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
      */
     const EXEMPT: ReadonlyArray<{ file: string; reason: string }> = [
         {
+            file: 'src/components/pwa/PushOptIn.tsx',
+            reason:
+                'A switch, not a deletion: the DELETE takes this browser off the farm\'s ' +
+                'alerts, and the button that puts it back appears in the same place. ' +
+                'Holding it for five seconds would keep sending to somebody who has just ' +
+                'asked for silence.',
+        },
+        {
             file: 'src/components/trust-safety/BlockPersonButton.tsx',
             reason:
                 'Its only DELETE is an UN-BLOCK — `DELETE /api/social/blocks` removes a ' +

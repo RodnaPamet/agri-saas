@@ -4894,11 +4894,23 @@ security screen. State holds a discriminant (`'load' | 'revoke' | null`); the
 render holds the copy. Found by the rendered test, where fetch was called three
 times before a single click.
 
-**Ending a phone's session stops its push too.** An APNs `PushSubscription`
-names the session that registered it (`userSessionId`, re-linked on every
-launch), and the sender skips and removes a row whose session is revoked or
-gone. NULL (a row older than the column) keeps receiving, and so does a session
-merely past its idle date. Web Push rows carry no link.
+**Ending a session stops its push too, on a phone and in a browser.** A
+`PushSubscription` names the session that registered it (`userSessionId`), and
+both senders go through `withoutEndedSessions` (`ended-sessions.ts`), which
+skips and removes a row whose session is revoked or gone. NULL (a row older
+than the link) keeps receiving, and so does a PHONE's session merely past its
+idle date. A device belongs to one person: registering it removes everybody else's
+rows. A phone re-links on every launch; a browser does it through
+`<PushSessionSync>` → `POST /api/account/push-device`, which is person-scoped
+because a MECHANISATOR cannot reach the farm route, and never creates a row.
+**A web session past its date, or ended by `policy:expired` or
+`policy:concurrent-limit`, is PAUSED: silent, but not removed**: web sessions last 14 days however much they are used, so
+removing the row would switch alerts off every two weeks with nobody told.
+The retention job removes a web registration together with its session, 90 days
+after it ended.
+Sign-out unsubscribes the browser once the server has confirmed it, so a
+sign-out that fails leaves the alerts on, and `PushOptIn`
+shows the server's answer for this person and farm, never the browser's.
 
 **Still open: `revoke-user`'s `targetUserId` is optional**, so omitting it
 revokes the CALLER and reports success — #3419, which is a contract narrowing

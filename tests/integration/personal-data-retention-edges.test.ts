@@ -158,6 +158,27 @@ describeFn('personal-data retention: the edges', () => {
         expect(await count('UserSession', yesterday.id)).toBe(1);
     });
 
+    it('removes a browser registration with its session, and no other', async () => {
+        const registrations = (sessionId: string) => db.pushSubscription.count({ where: { userSessionId: sessionId } });
+        const gone = await session({ expiresAt: daysAgo(120) });
+        const paused = await session({ revokedAt: daysAgo(120), expiresAt: daysAgo(110) });
+        const recent = await session({ expiresAt: daysAgo(1) });
+        for (const s of [gone, paused, recent]) await push('WEB', s.sessionId);
+        const phone = await session({ expiresAt: daysAgo(120) });
+        await push('IOS', phone.sessionId);
+
+        mockFlag.mockResolvedValue(false);
+        await runPersonalDataRetention({ db, now: NOW });
+        expect(await registrations(gone.sessionId)).toBe(1);
+
+        only(RETENTION_FLAGS.sessions);
+        await runPersonalDataRetention({ db, now: NOW });
+        expect(await registrations(gone.sessionId)).toBe(0);
+        expect(await registrations(paused.sessionId)).toBe(0);
+        expect(await registrations(recent.sessionId)).toBe(1);
+        expect(await registrations(phone.sessionId)).toBe(1);
+    });
+
     it('a FAILED mail is aged from its LATER timestamp', async () => {
         only(RETENTION_FLAGS.emailCopies);
         // Created long ago, last attempted ten days ago: LEAST would delete it.

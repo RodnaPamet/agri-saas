@@ -243,7 +243,7 @@ describe('Command Palette — action commands', () => {
             await Promise.resolve();
         });
         expect(signOutMock).toHaveBeenCalledTimes(1);
-        expect(signOutMock).toHaveBeenCalledWith({ callbackUrl: '/login' });
+        expect(signOutMock).toHaveBeenCalledWith({ callbackUrl: '/login', redirect: false });
     });
 
     it('actions do not render outside a tenant route', () => {
