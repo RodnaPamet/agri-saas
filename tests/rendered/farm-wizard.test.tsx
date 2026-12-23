@@ -12,12 +12,13 @@
  *     a colliding claim is invisible at creation;
  *   * the slug comes from the RESPONSE, since it carries a uniqueness suffix.
  */
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const mockPush = jest.fn();
+let mockQuery = '';
 jest.mock('next/navigation', () => ({
     useRouter: () => ({ push: mockPush }),
-    useSearchParams: () => new URLSearchParams(),
+    useSearchParams: () => new URLSearchParams(mockQuery),
 }));
 
 /**
@@ -390,10 +391,23 @@ describe('the links on the sign-in page', () => {
     it.each([true, false])('offer registration whether or not the password form is hidden (%s)', async (credentialsFormHidden) => {
         expect(await shown({ credentialsFormHidden, registrationOpen: true })).toEqual({
             form: !credentialsFormHidden,
-            register: ['/start'],
+            register: ['/start?signin=1'],
             // A forgotten password is only offered beside a password.
             forgot: credentialsFormHidden ? [] : ['/forgot-password'],
         });
+    });
+
+    it('leave registration out while the phone waits for its sign-in, and carry any other destination', async () => {
+        const config = { credentialsFormHidden: true, registrationOpen: true };
+        try {
+            mockQuery = 'callbackUrl=%2Fapi%2Fauth%2Fnative%2Fcomplete';
+            expect((await shown(config)).register).toEqual([]);
+            cleanup();
+            mockQuery = 'next=%2Fshare';
+            expect((await shown(config)).register).toEqual(['/start?signin=1&next=%2Fshare']);
+        } finally {
+            mockQuery = '';
+        }
     });
 
     it.each([true, false])('do not offer a registration that is closed (form hidden: %s)', async (credentialsFormHidden) => {
@@ -410,7 +424,7 @@ describe('step 1 where passwords are closed', () => {
         mockProviders = { google: {}, apple: {} };
         const { container } = open();
         await userClick(provider === 'google' ? 'continueWithGoogle' : 'continueWithApple');
-        expect(mockSignIn).toHaveBeenCalledWith(provider, { callbackUrl: '/start' });
+        expect(mockSignIn).toHaveBeenCalledWith(provider, { callbackUrl: '/start?signin=1' });
         // No password, e-mail or code anywhere, and nothing was sent to register.
         expect(container.querySelectorAll('input')).toHaveLength(0);
         expect(calls.filter((c) => c.url.includes('/register/'))).toEqual([]);

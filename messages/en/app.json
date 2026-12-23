@@ -948,9 +948,9 @@
                 "submitting": "Submitting…",
                 "failed": "The ЕИК was not sent. Try again.",
                 "state": {
-                    "NONE": "To change it, contact the Agrent team.",
+                    "NONE": "If something is wrong, write to the Agrent team.",
                     "PENDING": "Submitted for review. It will appear here once we confirm it.",
-                    "VERIFIED": "Confirmed. To change it, contact the Agrent team.",
+                    "VERIFIED": "Confirmed. If something is wrong, write to the Agrent team.",
                     "DISPUTED": "It does not match an existing record. Contact the Agrent team."
                 }
             },
@@ -7511,6 +7511,10 @@
         "summary": "{free} unused · {used} used · {revoked} revoked"
     },
     "confirmAge": {
+        "openTitle": "You have already confirmed your age",
+        "opening": "Opening…",
+        "openFailed": "We could not refresh your session. Check your connection and try again.",
+        "openRetry": "Try again",
         "title": "Confirm your age",
         "why": "Agrent is for people aged 18 or older. Your account was created before we asked, so we are asking once now. We do not ask for your date of birth, only that you confirm.",
         "submit": "Confirm and continue",
@@ -7519,6 +7523,10 @@
         "failed": "That did not save. Please try again."
     },
     "acceptTerms": {
+        "openTitle": "You have already accepted the terms",
+        "opening": "Opening…",
+        "openFailed": "We could not refresh your session. Check your connection and try again.",
+        "openRetry": "Try again",
         "title": "Before you continue",
         "why": "Your account was created by signing in with a provider, so we have not yet asked you to accept our terms. We are asking now, because continuing to use the service is not the same as agreeing to anything.",
         "submit": "Accept and continue",
@@ -8122,7 +8130,7 @@
         "ORG_WIDGET_LIMIT_REACHED": "This dashboard already has the maximum number of widgets ({max}). Remove one to add another.",
         "FARM_LIMIT_REACHED": "You already own the maximum number of farms ({max}). If you need another, contact us.",
         "FARM_NAME_NOT_SLUGGABLE": "That farm name cannot be turned into a web address. Try one with Latin or Cyrillic letters in it.",
-        "FARM_EIK_ALREADY_SUBMITTED": "This farm has already submitted its ЕИК. To change it, contact the Agrent team.",
+        "FARM_EIK_ALREADY_SUBMITTED": "This farm has already submitted its ЕИК. If something is wrong, write to the Agrent team.",
         "PASSWORD_ACCOUNTS_CLOSED": "You sign in with Google or Apple. We do not use passwords here.",
         "FARM_NAME_REQUIRED": "A farm name is required.",
         "FARM_NAME_TOO_LONG": "That farm name is too long — at most {max} characters.",

@@ -1,6 +1,5 @@
 'use client';
 import { useEffect, useState, Suspense } from 'react';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { getProviders, signIn } from 'next-auth/react';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
@@ -15,6 +14,7 @@ import { DeletionRequestedNotice } from './DeletionRequestedNotice';
 import { Heading } from '@/components/ui/typography';
 import { AgrentLogoMark } from '@/components/layout/AgrentLogo';
 import { resolveLoginCallback } from '@/lib/auth/safe-redirect';
+import { registerHref } from '@/lib/auth/registration-path';
 /**
  * Reserves the credentials-form footprint while the provider list is
  * still resolving (`credentialsEnabled === null`). The login card is
@@ -64,6 +64,7 @@ function LoginForm() {
         searchParams?.get('callbackUrl') ?? searchParams?.get('next'),
         typeof window === 'undefined' ? '' : window.location.origin,
     );
+    const registration = registerHref(callbackUrl);
     const verifyStatusParam = searchParams?.get('verifyStatus');
     const verifyStatus: VerifyStatus | null =
         verifyStatusParam === 'verified' ||
@@ -521,16 +522,19 @@ function LoginForm() {
                         `social.farm-registration` is off, so an offer made
                         while it is off leads to a 404 — a broken site rather
                         than an unlaunched feature.
-*/}
-                    {!awaitingVerification && registrationOpen ? (
+
+                        A plain link, not next/link: this page is sent only its
+                        own strings, and a client-side navigation would keep
+                        them, so the wizard would show its keys. */}
+                    {!awaitingVerification && registrationOpen && registration ? (
                         <p className="mt-6 text-center text-sm text-content-muted">
                             {t('noAccount')}{' '}
-                            <Link
-                                href="/start"
+                            <a
+                                href={registration}
                                 className="text-content-emphasis underline underline-offset-2 hover:text-[var(--brand-default)]"
                             >
                                 {t('registerLink')}
-                            </Link>
+                            </a>
                         </p>
                     ) : null}
                     {!awaitingVerification && credentialsEnabled ? (

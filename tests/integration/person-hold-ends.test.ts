@@ -32,6 +32,10 @@ jest.mock('@/auth', () => ({
 
 import { authOptions } from '@/auth';
 import AccessKeyPage from '@/app/access-key/page';
+import AcceptTermsPage from '@/app/accept-terms/page';
+import { AcceptTermsForm } from '@/app/accept-terms/AcceptTermsForm';
+import ConfirmAgePage from '@/app/confirm-age/page';
+import { ConfirmAgeForm } from '@/app/confirm-age/ConfirmAgeForm';
 import { AccessKeyForm } from '@/app/access-key/AccessKeyForm';
 import { OpenAccepted } from '@/app/invite/accepted/OpenAccepted';
 import { OPEN_REGISTRATION_FLAG } from '@/lib/auth/access-pending';
@@ -123,5 +127,56 @@ describeFn('the hold at /access-key ends', () => {
         for (const next of [undefined, 'https://evil.example/x']) {
             expect(find(await page(next), OpenAccepted)?.props.destination).toBe('/tenants');
         }
+    });
+});
+
+/**
+ * The same for the terms and the 18+ declaration: accepted on the phone, opened
+ * in a browser whose cookie was written before.
+ */
+describeFn.each([
+    { at: '/accept-terms', claim: 'termsPending', page: AcceptTermsPage, form: AcceptTermsForm },
+    { at: '/confirm-age', claim: 'agePending', page: ConfirmAgePage, form: ConfirmAgeForm },
+] as const)('the hold at $at ends', ({ at, claim, page, form }) => {
+    const open = (next?: string) => page({ searchParams: Promise.resolve({ next }) });
+    let userId: string;
+    let settled: boolean;
+
+    beforeEach(async () => {
+        const user = await prisma.user.create({
+            data: {
+                email: `hold-${randomUUID()}@example.test`,
+                emailVerified: new Date(),
+                accessGrantedAt: new Date(),
+            },
+            select: { id: true },
+        });
+        userId = user.id;
+        settled = false;
+        session.mockImplementation(async () => ({ user: { id: userId, [claim]: !settled } }));
+    });
+
+    it('asks while it is owed', async () => {
+        expect(find(await open('/account/profile'), form)?.props.next).toBe('/account/profile');
+    });
+
+    it('refreshes the session before going on once it has been settled elsewhere', async () => {
+        settled = true;
+        const cookie = { sub: userId, userId, memberships: [], [claim]: true } as unknown as JWT;
+        // The loop: the Edge reads the cookie, so a redirect returns here.
+        expect(await edge(cookie, '/account/profile')).toBe(at);
+
+        const shown = await open('/account/profile');
+        expect(find(shown, form)).toBeNull();
+        expect(find(shown, OpenAccepted)?.props.destination).toBe('/account/profile');
+        expect(find(await open('https://evil.example/x'), OpenAccepted)?.props.destination).toBe('/tenants');
+
+        // What that step makes the server run, and the cookie it writes.
+        await prisma.user.update({
+            where: { id: userId },
+            data: { acceptedTermsAt: new Date(), ageConfirmedAt: new Date() },
+        });
+        const fresh = await jwt({ token: { ...cookie }, trigger: 'update' });
+        expect(await edge(fresh, '/account/profile')).toBeNull();
     });
 });

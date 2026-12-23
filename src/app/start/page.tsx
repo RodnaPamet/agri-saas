@@ -3,9 +3,12 @@ import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { TERMS_VERSION } from '@/lib/legal/terms';
+import { redirectIfSuspended } from '@/lib/auth/suspension-page';
+import { wizardNext, wizardPath } from '@/lib/auth/registration-path';
 import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
 import { FarmWizard } from './FarmWizard';
-import { HOLD_PAGES } from './hold-pages';
+import { holdPage } from './hold-pages';
+import { placeAfterSignIn } from './after-sign-in';
 
 /**
  * `/start` — the six-step front door (P3.8).
@@ -32,6 +35,10 @@ import { HOLD_PAGES } from './hold-pages';
  * SEVERAL farms (owner ruling, relayed on P3.6), so "add another farm" is this
  * same flow minus the registration half — not a separate screen.
  *
+ * Somebody who arrives by SIGNING IN (`signin=1`: from `/login`, or back from
+ * Google or Apple) is not asked to add a farm when they already have one:
+ * `placeAfterSignIn` sends them where they belong.
+ *
  * ── the flag gate is here, not only on the API ──
  *
  * `POST /api/me/farms` calls `assertFeatureEnabled('social.farm-registration')`
@@ -49,7 +56,11 @@ import { HOLD_PAGES } from './hold-pages';
  */
 export const dynamic = 'force-dynamic';
 
-export default async function StartPage() {
+interface PageProps {
+    searchParams: Promise<{ signin?: string | string[]; next?: string | string[] }>;
+}
+
+export default async function StartPage({ searchParams }: PageProps) {
     // The global flag state. A visitor at step 1 has no session, so a
     // cohort-scoped answer would be meaningless here.
     if (!(await isFeatureEnabled('social.farm-registration', null))) {
@@ -58,15 +69,24 @@ export default async function StartPage() {
 
     const session = await auth();
     const signedIn = Boolean(session?.user?.id);
+    const query = await searchParams;
+    const viaSignIn = query.signin === '1';
+    const next = wizardNext(query.next);
+    if (session?.user?.id) await redirectIfSuspended(session.user.id);
     // A signed-in account settles what it owes first, then comes back to add
     // its farm. The Edge holds only farm and person paths and this page is
     // neither, so without this somebody who has just registered with Google
     // fills in the whole wizard and is refused at the end. Same order as the
     // Edge: the key (#3463), the terms with the 18+ declaration, the
     // declaration alone.
-    if (session?.user?.accessPending === true) redirect(HOLD_PAGES.ACCESS_KEY_REQUIRED);
-    if (session?.user?.termsPending === true) redirect(HOLD_PAGES.TERMS_ACCEPTANCE_REQUIRED);
-    if (session?.user?.agePending === true) redirect(HOLD_PAGES.AGE_CONFIRMATION_REQUIRED);
+    const here = viaSignIn ? wizardPath(next) : '/start';
+    if (session?.user?.accessPending === true) redirect(holdPage('ACCESS_KEY_REQUIRED', here));
+    if (session?.user?.termsPending === true) redirect(holdPage('TERMS_ACCEPTANCE_REQUIRED', here));
+    if (session?.user?.agePending === true) redirect(holdPage('AGE_CONFIRMATION_REQUIRED', here));
+    if (viaSignIn && session?.user?.id) {
+        const place = await placeAfterSignIn(session.user, next);
+        if (place) redirect(place);
+    }
 
     // #2782 — the «Публикувайте стопанството си» step. Resolved for the
     // signed-in person when there is one, else globally: a cohort-gated row
@@ -87,6 +107,10 @@ export default async function StartPage() {
             // OD71: with passwords closed, step 1 is Google or Apple, which
             // comes back to this page signed in.
             providersOnly={passwordAccountsClosed()}
+            // Signing in from the wizard comes back here, so that the check
+            // above runs for the account that signed in.
+            returnTo={wizardPath(next)}
+            reloadAfterCode={viaSignIn}
             // Passed down rather than imported in the client component, so
             // what the browser sends back as "the version I displayed" is the
             // version this render actually served. `register/start` refuses

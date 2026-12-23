@@ -203,6 +203,53 @@ describe('a farm refused for an access key', () => {
         await waitFor(() => expect(farmPosts()).toHaveLength(2));
         expect(screen.queryByText('doneTitle')).not.toBeInTheDocument();
     });
+
+    const keyOf = (post: (typeof calls)[number]) =>
+        (post.init as unknown as { headers: Record<string, string> }).headers['Idempotency-Key'];
+
+    it('sends one key for every attempt, so a lost answer cannot make a second farm', async () => {
+        const base = global.fetch as unknown as (u: unknown, i?: unknown) => Promise<object>;
+        let lost = false;
+        global.fetch = jest.fn(async (url: unknown, init?: unknown) => {
+            const answer = await base(url, init);
+            if (String(url).includes('/api/me/farms') && !lost) {
+                lost = true;
+                throw new Error('connection lost');
+            }
+            return answer;
+        }) as unknown as typeof fetch;
+        await createFarm();
+        expect(await screen.findByText('failed')).toBeInTheDocument();
+        fireEvent.click(screen.getByText('finish'));
+        expect(await screen.findByText('doneTitle')).toBeInTheDocument();
+        expect(farmPosts()).toHaveLength(2);
+        expect(keyOf(farmPosts()[0])).toBeTruthy();
+        expect(keyOf(farmPosts()[1])).toBe(keyOf(farmPosts()[0]));
+    });
+
+    const refusal = (error: object) => ({ ok: false, status: 403, json: async () => ({ error }) });
+
+    it('says what to do when a farm still owes its code', async () => {
+        farmsAnswer(refusal({ code: 'MFA_REQUIRED', params: { tenantSlug: 'my-farm' } }));
+        await createFarm();
+        const link = await screen.findByRole('link', { name: 'link' });
+        expect(link.getAttribute('href')).toMatch(/^\/t\/my-farm\/auth\/mfa\?next=/);
+        expect(screen.queryByText('failed')).not.toBeInTheDocument();
+    });
+
+    it("shows the server's sentence while the account is waiting to be deleted", async () => {
+        farmsAnswer(refusal({ code: 'ACCOUNT_DELETION_PENDING', message: 'asked to be deleted' }));
+        await createFarm();
+        expect(await screen.findByText('asked to be deleted')).toBeInTheDocument();
+        expect(screen.queryByText('failed')).not.toBeInTheDocument();
+    });
+
+    it('control: any other refusal keeps the general message', async () => {
+        farmsAnswer(refusal({ code: 'SOMETHING_ELSE', message: 'internal words' }));
+        await createFarm();
+        expect(await screen.findByText('failed')).toBeInTheDocument();
+        expect(screen.queryByText('internal words')).not.toBeInTheDocument();
+    });
 });
 
 /** The accepted-invitation step: the session is refreshed first, then the farm opens. */

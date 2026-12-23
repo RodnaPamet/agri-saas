@@ -55,6 +55,7 @@ import { TermsConsentCheckbox } from '@/components/auth/TermsConsentCheckbox';
 import { AgeDeclarationCheckbox } from '@/components/auth/AgeDeclarationCheckbox';
 import { Heading } from '@/components/ui/typography';
 import { Checkbox } from '@/components/ui/checkbox';
+import { SecondFactorOwedNotice } from '@/components/account/SecondFactorOwed';
 import { holdPageFor } from './hold-pages';
 import { remintSession } from '@/lib/auth/remint-session';
 import { proposedHandle, publishFarmProfile } from '@/lib/public-profile/publish-client';
@@ -83,6 +84,10 @@ export interface FarmWizardProps {
      * the form, and there is no code step.
      */
     providersOnly?: boolean;
+    /** Where signing in from step 1 comes back to. */
+    returnTo?: string;
+    /** After the code step signs in, load `returnTo` rather than carry on here. */
+    reloadAfterCode?: boolean;
     /**
      * The terms version the page is serving (P3.1), passed down rather than
      * imported here so the client cannot disagree with the server about what
@@ -102,7 +107,17 @@ export interface FarmWizardProps {
     usageEventsEnabled?: boolean;
 }
 
-type Refusal = { error?: { code?: string; message?: string } } | null;
+type Refusal = { error?: { code?: string; message?: string; params?: { tenantSlug?: unknown } } } | null;
+
+/** Refusals whose own sentence says what to do; the rest read as a failure to retry. */
+const SPOKEN_REFUSALS = ['FARM_LIMIT_REACHED', 'ACCOUNT_DELETION_PENDING'];
+
+/** `randomUUID` is missing where the page is not served securely. */
+function newCreationKey(): string {
+    return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 /** The body of a refused request, or null when it succeeded or says nothing. */
 async function refusalOf(res: Response): Promise<Refusal> {
@@ -112,6 +127,8 @@ async function refusalOf(res: Response): Promise<Refusal> {
 export function FarmWizard({
     startAtFarmType,
     providersOnly = false,
+    returnTo = '/start?signin=1',
+    reloadAfterCode = false,
     termsVersion,
     publicProfileEnabled = false,
     usageEventsEnabled = false,
@@ -126,6 +143,11 @@ export function FarmWizard({
     const [step, setStep] = useState<Step>(startAtFarmType ? 'type' : 'account');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // A farm still owes its second factor: its slug, or null when unnamed.
+    const [codeOwedBy, setCodeOwedBy] = useState<string | null | undefined>(undefined);
+    // One per wizard: every attempt at this farm carries it, so a creation whose
+    // answer was lost is answered with the farm it made rather than a second.
+    const creationKey = useRef<string | null>(null);
 
     // Step 1
     const [name, setName] = useState('');
@@ -280,12 +302,12 @@ export function FarmWizard({
         [turnstileSitekey],
     );
 
-    /** Leaves the page; the provider brings the person back to `/start`. */
+    /** Leaves the page; the provider brings the person back to `returnTo`. */
     async function continueWith(provider: 'google' | 'apple') {
         setBusy(true);
         setError(null);
         try {
-            await signIn(provider, { callbackUrl: '/start' });
+            await signIn(provider, { callbackUrl: returnTo });
         } catch {
             fail(t('failed'));
         }
@@ -370,6 +392,10 @@ export function FarmWizard({
                 fail(t('failed'));
                 return;
             }
+            if (reloadAfterCode) {
+                window.location.assign(returnTo);
+                return;
+            }
             setStep('type');
         } catch {
             fail(t('failed'));
@@ -381,10 +407,12 @@ export function FarmWizard({
     async function submitFarm() {
         setBusy(true);
         setError(null);
+        setCodeOwedBy(undefined);
         try {
+            const key = (creationKey.current ??= newCreationKey());
             const create = () => fetch('/api/me/farms', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
                 body: JSON.stringify({
                     name: farmName.trim(),
                     // Omitted entirely on the физическо лице path — the
@@ -410,11 +438,16 @@ export function FarmWizard({
                     window.location.assign(holdPage);
                     return;
                 }
+                if (err?.error?.code === 'MFA_REQUIRED') {
+                    const slug = err.error.params?.tenantSlug;
+                    setCodeOwedBy(typeof slug === 'string' && slug ? slug : null);
+                    return;
+                }
                 // The server's sentence is already in the person's language and
-                // names the number; "something went wrong" would invite retries
+                // says what to do; "something went wrong" would invite retries
                 // that can never succeed.
-                const limit = err?.error?.code === 'FARM_LIMIT_REACHED' ? err.error.message : undefined;
-                fail(limit ?? t('failed'));
+                const spoken = SPOKEN_REFUSALS.includes(err?.error?.code ?? '') ? err?.error?.message : undefined;
+                fail(spoken ?? t('failed'));
                 return;
             }
             const data = await res.json();
@@ -612,6 +645,7 @@ export function FarmWizard({
                 )}
 
                 {error && <InlineNotice variant="error">{error}</InlineNotice>}
+                {codeOwedBy !== undefined && <SecondFactorOwedNotice farm={codeOwedBy} anchor="" />}
 
                 <Heading level={1}>{current.title}</Heading>
 

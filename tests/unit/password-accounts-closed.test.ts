@@ -20,7 +20,12 @@ jest.mock('@/lib/auth/password-management', () => ({
     consumePasswordReset: (...a: unknown[]) => consume(...(a as [])),
     accountHasPassword: (...a: unknown[]) => hasPassword(...(a as [])),
 }));
-jest.mock('@/lib/auth/email-verification', () => ({ exchangeVerificationForPasswordReset: async () => null }));
+const verificationMail = jest.fn(async () => undefined);
+jest.mock('@/lib/auth/email-verification', () => ({
+    exchangeVerificationForPasswordReset: async () => null,
+    issueEmailVerification: (...a: unknown[]) => verificationMail(...(a as [])),
+}));
+jest.mock('@/lib/auth/suspension-page', () => ({ redirectIfSuspended: async () => undefined }));
 jest.mock('@/lib/security/password-check', () => ({ checkPasswordAgainstHIBP: async () => ({ breached: false }) }));
 jest.mock('@/lib/http/run-after-response', () => ({ runAfterResponse: (_n: string, fn: () => unknown) => fn() }));
 
@@ -99,6 +104,29 @@ describe('the routes that give an account a password', () => {
         expect(consume).toHaveBeenCalledTimes(1);
     });
 
+    it('nor does anybody get the mail that leads to choosing one', async () => {
+        touched.mockReturnValue({ findFirst: async () => ({ id: 'u1', emailVerified: null }) });
+        const { POST } = await import('@/app/api/auth/verify-email/resend/route');
+        const ask = async () => {
+            const res = await POST(
+                new NextRequest('http://localhost/api/auth/verify-email/resend', {
+                    method: 'POST',
+                    body: JSON.stringify({ email: 'a@example.test' }),
+                }),
+            );
+            await new Promise((r) => setImmediate(r));
+            return { status: res.status, body: await res.json() };
+        };
+        closed('1');
+        const refused = await ask();
+        expect(verificationMail).not.toHaveBeenCalled();
+        closed(undefined);
+        // The caller cannot tell the two apart.
+        expect(await ask()).toEqual(refused);
+        expect(verificationMail).toHaveBeenCalledTimes(1);
+        touched.mockReset();
+    });
+
     it('are all of them: every route that hashes or resets a password asks first', () => {
         // Each of these gives nobody a first password: changing one needs the
         // current one, and the seed runs only against staging.
@@ -121,7 +149,7 @@ describe('the pages', () => {
         expect(Layout({ children: 'form' })).toBe('form');
     });
 
-    const wizardProps = async () => (await (await import('@/app/start/page')).default()).props;
+    const wizardProps = async () => (await (await import('@/app/start/page')).default({ searchParams: Promise.resolve({}) })).props;
 
     it('/start registers with a provider only where passwords are closed', async () => {
         closed('1');

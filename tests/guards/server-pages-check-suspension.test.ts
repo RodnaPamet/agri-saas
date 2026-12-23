@@ -67,10 +67,6 @@ const ALLOWLIST: Readonly<Record<string, string>> = {
         'decide where to send somebody who already has one, and renders nothing ' +
         'about them — so a suspended account is routed onward and met by the ' +
         'gate on whatever it was routed to.',
-    'src/app/start/page.tsx':
-        'Onboarding. Renders no existing farm or person data; a suspended ' +
-        'account has nothing here to be shown, and the writes it leads to are ' +
-        'refused by the API, which IS checked (#1652).',
     'src/app/no-tenant/page.tsx':
         'Informational, for an account with no membership. It shows the signed-in ' +
         'email and a sign-out button, both of which a suspended person needs ' +

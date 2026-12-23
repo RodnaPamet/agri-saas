@@ -99,7 +99,11 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
             userId: ctx.userId,
             userEmail,
         },
-        { name: parsed.data.name, eik: parsed.data.eik ?? null },
+        {
+            name: parsed.data.name,
+            eik: parsed.data.eik ?? null,
+            idempotencyKey: req.headers.get('Idempotency-Key'),
+        },
     );
 
     const response = jsonResponse(result, { status: 201 });

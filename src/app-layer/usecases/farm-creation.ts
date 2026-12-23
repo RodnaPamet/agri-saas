@@ -21,13 +21,14 @@
  * one-farm-per-account guard and a second call is not a conflict. There IS a
  * ceiling on farms owned at once, `FARM_LIMIT_REACHED` — see `farm-limit.ts`.
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
 import { toSlug } from '@/lib/bg-transliterate';
 import { assertUsableEik } from '@/lib/farm-identity/eik-input';
 import { hashForLookup } from '@/lib/security/encryption';
 import { runInTenantContext } from '@/lib/db-context';
+import { prisma } from '@/lib/prisma';
 import { codedBadRequest } from '@/lib/errors/types';
 import { getPermissionsForRole } from '@/lib/permissions';
 import { FARM_NAME_MAX } from '@/lib/schemas/farm-limits';
@@ -85,6 +86,8 @@ export interface CreateFarmInput {
     name: string;
     /** Optional: «Земеделски стопанин — физическо лице» supplies none. */
     eik?: string | null;
+    /** The caller's own name for this creation; every retry of it sends the same. */
+    idempotencyKey?: string | null;
 }
 
 export interface CreateFarmResult {
@@ -105,6 +108,32 @@ const SLUG_ATTEMPTS = 4;
  */
 function candidateSlug(base: string): string {
     return `${base}-${randomBytes(4).toString('hex')}`;
+}
+
+/**
+ * The slug suffix a creation with this key always gets.
+ *
+ * It is what makes a retry recognisable without a table of keys: `Tenant.slug`
+ * is unique, so two attempts of one creation cannot both be stored, and the farm
+ * the first one made can be found by its ending. Per person, so nobody can name
+ * another person's creation.
+ */
+function suffixForKey(userId: string, key: string): string {
+    return createHash('sha256').update(`farm-create:${userId}:${key}`).digest('hex').slice(0, 8);
+}
+
+/** The farm an earlier attempt with the same key made for this person, if any. */
+async function farmMadeWith(userId: string, suffix: string): Promise<CreateFarmResult['farm'] | null> {
+    const row = await prisma.tenantMembership.findFirst({
+        where: {
+            userId,
+            role: 'OWNER',
+            status: 'ACTIVE',
+            tenant: { deletedAt: null, slug: { endsWith: `-${suffix}` } },
+        },
+        select: { tenant: { select: { id: true, slug: true, name: true } } },
+    });
+    return row?.tenant ?? null;
 }
 
 export async function createFarmForUser(
@@ -172,10 +201,17 @@ export async function createFarmForUser(
         );
     }
 
+    // A retry of a creation whose answer was lost gets the farm it made, even
+    // when the person has changed the name in between.
+    const key = input.idempotencyKey?.trim() || null;
+    const keySuffix = key ? suffixForKey(creator.userId, key) : null;
+
     let created: { tenant: { id: string; slug: string; name: string } } | null = null;
+    const earlier = keySuffix ? await farmMadeWith(creator.userId, keySuffix) : null;
+    if (earlier) created = { tenant: earlier };
     let lastError: unknown = null;
     for (let attempt = 0; attempt < SLUG_ATTEMPTS && created === null; attempt += 1) {
-        const slug = candidateSlug(base);
+        const slug = keySuffix && attempt === 0 ? `${base}-${keySuffix}` : candidateSlug(base);
         try {
             const result = await createTenantWithOwner({
                 name,
@@ -191,6 +227,12 @@ export async function createFarmForUser(
             // times under a different slug.
             if (!isUniqueViolation(err)) throw err;
             lastError = err;
+            // Two attempts of one creation at once: the other one made it.
+            const other = keySuffix ? await farmMadeWith(creator.userId, keySuffix) : null;
+            if (other) {
+                created = { tenant: other };
+                break;
+            }
             logger.warn('farm-creation.slug_collision_retry', {
                 component: 'farm-creation',
                 attempt: attempt + 1,
@@ -275,16 +317,20 @@ async function fileIdentityClaim(
     };
 
     try {
-        await runInTenantContext(claimCtx, (db) =>
-            db.farmIdentityClaim.create({
+        await runInTenantContext(claimCtx, async (db) => {
+            // `submitFarmEik`'s lock and rule, one number per farm: a retried
+            // creation may find the claim its first attempt filed.
+            await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`farm-eik:${tenantId}`}))`;
+            if ((await db.farmIdentityClaim.count({ where: { tenantId } })) > 0) return;
+            await db.farmIdentityClaim.create({
                 data: {
                     tenantId,
                     eikHash: hashForLookup(eik, 'eik'),
                     status: 'PENDING',
                     claimedByUserId: creator.userId,
                 },
-            }),
-        );
+            });
+        });
         return 'pending_review';
     } catch (err) {
         // The farm is already committed, so this cannot become a failed

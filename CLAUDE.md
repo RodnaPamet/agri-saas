@@ -1363,7 +1363,14 @@ password-shaped works as before (self-hosted, E2E); the credentials provider and
 stored hashes are untouched. A provider sign-up records the terms and the 18+
 declaration at `/accept-terms`, never before the trip: there is no account yet.
 `/start` sends a person who owes a hold to its page itself, because the Edge
-holds only farm and person paths.
+holds only farm and person paths. `signin=1` on `/start` marks a visit that came through
+signing in (`src/lib/auth/registration-path.ts`): such a person is asked for a
+farm only when they belong to none (`placeAfterSignIn`); without it a signed-in
+person is adding another farm. `/login` links there with a plain `<a>` (a
+client-side navigation keeps `/login`'s strings and the wizard shows its keys)
+and offers no registration during the phone's hand-off.
+`POST /api/me/farms` takes an `Idempotency-Key`: the farm's slug ends in a hash
+of it, so a retry finds the farm the first attempt made.
 
 **Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **A farm's own provider is trusted only inside that farm**, which is what has to stay true before the flag goes on: it links or creates people only in an email domain the farm proved by DNS (`verifiedDomains`), it never writes `User.emailVerified`, and its session (`UserSession.ssoTenantId`) ends once the person reaches beyond that farm and cannot add a passkey or change the password (`src/lib/auth/sso-session-origin.ts`). **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync are kept (though since 2026-12-21 the web offers no Microsoft sign-in to reach them, see above) — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. Not where passwords are closed (OD71): production is, so such a person has no way in until their Google or Apple is linked (#3741). An account with any linked OAuth account stays a no-op — for Entra, the group gate's verdict (`TenantMembership.entraGateDeniedAt`, enforced per farm by `lib/auth/entra-gate.ts` on every request) is refreshed only at an Entra sign-in, so a password would let the last one go stale. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
 
@@ -1419,7 +1426,8 @@ Both invitation `accept-redirect` routes pay it through `/invite/accepted`, whic
 awaits `remintSession()` (`@/lib/auth/remint-session`) before opening the farm or
 organization; a new accept surface redirects there too. A page that finds a person-level hold has ENDED owes it
 as well: the claim is in the cookie, so a redirect meets the Edge's old copy and
-comes back. `/access-key` refreshes in the browser and then goes on (#3847).
+comes back. `/access-key`, `/accept-terms` and `/confirm-age` refresh in the browser and
+then go on (#3847); a new hold page does the same.
 
 **An organization read lists farms PER PERSON.** `getOrgTenantIds(orgId, userId)`
 and `GET /api/org/{slug}/tenants` go through `withoutHeldFarms`

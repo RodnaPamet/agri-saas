@@ -192,6 +192,51 @@ describeFn('P3.6 createFarmForUser', () => {
         expect(membership?.status).toBe('ACTIVE');
     });
 
+    /** A person of their own: how many farms one may own is limited. */
+    async function anotherCreator() {
+        const email = `fc6-${randomUUID()}@example.test`;
+        const user = await verifier.user.create({
+            data: { email, emailHash: hashForLookup(email, 'email') },
+            select: { id: true },
+        });
+        return { requestId: `req-${randomUUID()}`, userId: user.id, userEmail: email };
+    }
+
+    it('a creation repeated with the same key is one farm, with one claim', async () => {
+        const mine = await anotherCreator();
+        const key = randomUUID();
+        const eik = validEik(12);
+        const input = { name: `Повторна ${RUN}`, eik, idempotencyKey: key };
+        const first = await createFarmForUser(mine, input);
+        const again = await createFarmForUser(mine, input);
+        const renamed = await createFarmForUser(mine, { ...input, name: `Друга ${RUN}` });
+        expect(again).toEqual(first);
+        expect(renamed).toEqual(first);
+        expect(await verifier.farmIdentityClaim.count({ where: { tenantId: first.farm.id } })).toBe(1);
+
+        // Controls: another key, and no key, each make a farm.
+        const other = await createFarmForUser(mine, { ...input, idempotencyKey: randomUUID() });
+        const keyless = await createFarmForUser(mine, { name: input.name });
+        expect(new Set([first.farm.id, other.farm.id, keyless.farm.id]).size).toBe(3);
+    });
+
+    it('attempts of one creation at the same time make one farm', async () => {
+        const mine = await anotherCreator();
+        const input = { name: `Едновременна ${RUN}`, eik: validEik(13), idempotencyKey: randomUUID() };
+        // The person's own lock is held until every attempt has looked for an
+        // earlier farm and found none, so the three really do collide.
+        let attempts!: Promise<Awaited<ReturnType<typeof createFarmForUser>>[]>;
+        await verifier.$transaction(async (tx) => {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`farm-owner:${mine.userId}`}))`;
+            attempts = Promise.all(Array.from({ length: 3 }, () => createFarmForUser(mine, input)));
+            await new Promise((r) => setTimeout(r, 700));
+        });
+        const made = await attempts;
+        expect(new Set(made.map((m) => m.farm.id)).size).toBe(1);
+        expect(await verifier.tenantMembership.count({ where: { userId: mine.userId } })).toBe(1);
+        expect(await verifier.farmIdentityClaim.count({ where: { tenantId: made[0].farm.id } })).toBe(1);
+    });
+
     it('a second farm for the same person is allowed', async () => {
         // The multi-farm ruling. A one-farm-per-account guard would fail here,
         // which is the point of asserting it rather than leaving it implied.
