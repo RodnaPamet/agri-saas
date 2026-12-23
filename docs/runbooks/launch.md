@@ -100,6 +100,11 @@ api() {  # api METHOD PATH [JSON]
    `turnstileSitekey`. A success logs nothing, so the log cannot settle this;
    if either is missing, stop and set them (a container recreate, not a
    deploy).
+
+   Then read `https://app.agrent.bg/start` in a private window: it offers
+   sign-up with Google and with Apple and has no password field (OD71). A
+   password field there means the build or the configuration predates that
+   ruling; stop.
 6. **Open it:** `api POST /api/admin/launch '{"mode":"launch"}'` → `201`,
    `launch.state: "open"`, `launch.snapshot` holding the two rows above.
 7. **Verify the flags:** `api GET /api/admin/feature-flags` shows both launch

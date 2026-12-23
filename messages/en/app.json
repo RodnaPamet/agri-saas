@@ -7463,7 +7463,7 @@
         "serviceBody": "Agrent keeps the records a Bulgarian farm has to keep, and some it is useful to keep: the БАБХ journal and its printable form, cadastral parcels and modelled soil, lease and rent registers, grain contracts and storage, and a marketplace for buying and selling.",
         "serviceNoAdvice": "It is a record-keeping tool. It does not give agronomic, veterinary, legal, tax or financial advice, and nothing it calculates or suggests is a substitute for a professional's judgement or for the obligations the law puts on you directly.",
         "accountTitle": "Your account",
-        "accountBody": "You need an account, and one person's account belongs to that person. Keep your password to yourself, and tell us if you think someone else has it.",
+        "accountBody": "You need an account, and one person's account belongs to that person. You sign in with your Google or Apple account, so keep access to it and to your phone safe, and tell us if you think someone else can sign in as you.",
         "accountAccuracy": "The information you give about your farm has to be accurate, because some of it leaves the software: an ЕИК goes into register exports, and a journal entry can become part of a document an inspector reads.",
         "ageTitle": "Minimum age",
         "ageBody": "You must be 18 or older to create an account or to use the service. We do not ask for your date of birth: when you sign up you confirm that you are 18 or older, and we record that you confirmed it and when.",
