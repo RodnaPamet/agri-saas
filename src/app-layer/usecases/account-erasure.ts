@@ -1251,8 +1251,11 @@ async function suppressListingsForDeletion(
  * The rows come back with their original `status` because suppression never
  * touched it — which is the reason the hiding is a separate column and not a
  * fifth `ExchangeListingStatus` value.
+ *
+ * Exported for `liftSuspension`: reversing a closure stops the erasure, so it
+ * owes the same restore this cancel does (#3863).
  */
-async function restoreListingsAfterCancel(tx: TxClient, userId: string): Promise<number> {
+export async function restoreListingsAfterCancel(tx: TxClient, userId: string): Promise<number> {
     const r = await tx.exchangeListing.updateMany({
         where: { sellerUserId: userId, suppressedForDeletionAt: { not: null } },
         data: { suppressedForDeletionAt: null },

@@ -4365,7 +4365,7 @@ exports[`API contract — per-schema snapshots schema: AuthUiConfig 1`] = `
   "properties": {
     "credentialsFormHidden": {
       "type": "boolean",
-      "description": "True means do NOT offer the email/password form. It is a UI instruction, not a capability statement: the Credentials provider stays registered server-side and the backend remains reachable for API clients and tests. A client that reads this as \\"credentials are disabled\\" will report the wrong reason when a sign-in fails."
+      "description": "True means do NOT offer the email/password form, registration by email or a password reset: \`register/start\`, \`register/verify\`, \`forgot-password\` and \`reset-password\` answer 403 \`PASSWORD_ACCOUNTS_CLOSED\`. The Credentials provider itself stays registered. A client that reads this as \\"credentials are disabled\\" will report the wrong reason when a sign-in fails."
     }
   },
   "required": [
@@ -13733,7 +13733,7 @@ exports[`API contract — per-schema snapshots schema: FarmProfile 1`] = `
         "VERIFIED",
         "DISPUTED"
       ],
-      "description": "What the farmer should be told about their ЕИК:\\n\\n- \`NONE\` — no claim has been made. The number shown, if any, predates verification.\\n- \`PENDING\` — claimed, waiting for a staff reviewer. Nothing is wrong; nothing is confirmed either.\\n- \`VERIFIED\` — a reviewer confirmed the number against the Търговски регистър. This is the only state in which \`eik\` is authoritative.\\n- \`DISPUTED\` — the claim collided with an existing verified claim on the same number.\\n\\n**\`DISPUTED\` is not an accusation and must not be worded as one.** It arises from a mistyped digit as readily as from anything else, so render it neutrally and actionably — \\"does not match an existing record, contact the Agrent team\\" — never as a suggestion that the farmer misrepresented themselves.\\n\\nPrecedence when a farm has several claims: VERIFIED, then PENDING, then DISPUTED. PENDING outranks DISPUTED deliberately — a farm whose first claim collided and who has since submitted another should see the one in flight, not the dead one."
+      "description": "What the farmer should be told about their ЕИК:\\n\\n- \`NONE\` — no claim has been made. The number shown, if any, predates verification. With NO number shown, the farm can submit one: \`POST …/admin/farm-profile/eik\`.\\n- \`PENDING\` — claimed, waiting for a staff reviewer. Nothing is wrong; nothing is confirmed either.\\n- \`VERIFIED\` — a reviewer confirmed the number against the Търговски регистър. This is the only state in which \`eik\` is authoritative.\\n- \`DISPUTED\` — the claim collided with an existing verified claim on the same number.\\n\\n**\`DISPUTED\` is not an accusation and must not be worded as one.** It arises from a mistyped digit as readily as from anything else, so render it neutrally and actionably — \\"does not match an existing record, contact the Agrent team\\" — never as a suggestion that the farmer misrepresented themselves.\\n\\nPrecedence when a farm has several claims: VERIFIED, then PENDING, then DISPUTED. PENDING outranks DISPUTED deliberately — a farm whose first claim collided and who has since submitted another should see the one in flight, not the dead one."
     }
   },
   "required": [
@@ -22360,6 +22360,13 @@ exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
         "null"
       ],
       "description": "The reported item's text as captured when the notice was filed — a COPY, so it still reads after the live item was edited, retracted or removed. NULL unless \`state\` is \`captured\`."
+    },
+    "accountIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "User ids of the live accounts that answer for the reported item: a listing's seller, an exchange message's sender, a channel post's author, a farm page's ACTIVE owners. What \`suspendUserId\` takes. Empty for every other kind, and whenever the capture did not read the item."
     }
   },
   "required": [
@@ -22369,7 +22376,8 @@ exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
     "subjectId",
     "capturedAt",
     "captureError",
-    "body"
+    "body",
+    "accountIds"
   ],
   "description": "One notice's saved copy. Never the reporter's identity, never the surrounding conversation."
 }"
@@ -23824,7 +23832,9 @@ exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
         "LISTING",
         "MESSAGE",
         "PROFILE",
-        "THREAD"
+        "THREAD",
+        "DIRECT_MESSAGE",
+        "CHANNEL_POST"
       ]
     },
     "subjectId": {
@@ -23843,7 +23853,7 @@ exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
     },
     "status": {
       "type": "string",
-      "description": "Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read."
+      "description": "Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. \`ACTIONED\` means we acted and \`REJECTED\` that we did not; show either as decided, and never infer WHICH measure was taken, because it is not disclosed. The caller is also mailed once it is decided. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read."
     }
   },
   "required": [
@@ -23855,7 +23865,7 @@ exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
     "detail",
     "status"
   ],
-  "description": "A notice as its own reporter may read it back. Every column of the stored row is here, because the policy that admits the reporter is ROW-level and cannot return a subset — which is why nothing may be added to that table without deciding it is reporter-safe."
+  "description": "A notice as its own reporter may read it back. The policy that admits the reporter is ROW-level and cannot withhold a column, so nothing may be added to that table without deciding it is reporter-safe; the delivery record of the outcome mail is stored there too and is not repeated here."
 }"
 `;
 
@@ -27345,6 +27355,31 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
               },
               "createdAt": {
                 "type": "string",
+                "format": "date-time"
+              },
+              "outcomeNotifiedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When this person was mailed the decision, or null (#3848)."
+              },
+              "outcomeAttempts": {
+                "type": "integer"
+              },
+              "outcomeLastAttemptAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "outcomeFailedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "format": "date-time"
               }
             },
@@ -33610,6 +33645,41 @@ exports[`API contract — per-schema snapshots schema: StreetSlopeResult 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SubmitFarmEikRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "eik": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    }
+  },
+  "required": [
+    "eik"
+  ],
+  "description": "\`eik\` is 9 or 13 digits, sent as a string. Send it in the body only, never in a URL: what a person types here may be their ЕГН."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SubmitFarmEikResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "identityVerification": {
+      "type": "string",
+      "enum": [
+        "pending_review"
+      ],
+      "description": "Always this. The same value \`POST /api/me/farms\` answers for a number submitted at creation."
+    }
+  },
+  "required": [
+    "identityVerification"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SuccessResponse 1`] = `
 "{
   "type": "object",
@@ -37430,6 +37500,24 @@ exports[`API contract — per-schema snapshots schema: WaterStrips 1`] = `
     "widthPending",
     "sources",
     "osmAttribution"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WebPushDeviceSync 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "farms": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Farm ids. Empty when alerts are off in this browser."
+    }
+  },
+  "required": [
+    "farms"
   ]
 }"
 `;

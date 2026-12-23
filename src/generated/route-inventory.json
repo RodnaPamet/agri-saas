@@ -136,6 +136,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/push-device",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/sessions",
       "status": "live",
       "documented": true
@@ -1014,6 +1019,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/admin/farm-profile",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/farm-profile/eik",
       "status": "live",
       "documented": true
     },

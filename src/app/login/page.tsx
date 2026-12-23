@@ -1,6 +1,5 @@
 'use client';
 import { useEffect, useState, Suspense } from 'react';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { getProviders, signIn } from 'next-auth/react';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
@@ -15,6 +14,7 @@ import { DeletionRequestedNotice } from './DeletionRequestedNotice';
 import { Heading } from '@/components/ui/typography';
 import { AgrentLogoMark } from '@/components/layout/AgrentLogo';
 import { resolveLoginCallback } from '@/lib/auth/safe-redirect';
+import { registerHref } from '@/lib/auth/registration-path';
 /**
  * Reserves the credentials-form footprint while the provider list is
  * still resolving (`credentialsEnabled === null`). The login card is
@@ -64,6 +64,7 @@ function LoginForm() {
         searchParams?.get('callbackUrl') ?? searchParams?.get('next'),
         typeof window === 'undefined' ? '' : window.location.origin,
     );
+    const registration = registerHref(callbackUrl);
     const verifyStatusParam = searchParams?.get('verifyStatus');
     const verifyStatus: VerifyStatus | null =
         verifyStatusParam === 'verified' ||
@@ -378,6 +379,12 @@ function LoginForm() {
                         </InlineNotice>
                     )}
 
+                    {/* From a password page or an old password link (OD71). */}
+                    {searchParams?.get('passwords') === 'closed' && (
+                        <InlineNotice variant="info" className="mb-4" icon={null}>
+                            {t('passwordsClosed')}
+                        </InlineNotice>
+                    )}
                     {searchParams?.get('reset') === 'success' && (
                         <InlineNotice variant="success" className="mb-4" icon={null}>
                             {t('passwordReset')}
@@ -502,34 +509,36 @@ function LoginForm() {
                                     {loading ? t('pleaseWait') : t('submitLogin')}
                                 </Button>
                             </form>
+                        </>
+                    ) : null}
 
-                            {/* The legacy in-page register form is gone: it
-                                posted to `/api/auth/register`, which created a
-                                user AND a tenant in one call and recorded no
-                                terms acceptance (#1376). Registration is the
-                                `/start` wizard now.
+                    {/* Outside the password form, and waiting only for the
+                        answer about it: production can hide that form
+                        (`credentialsFormHidden`), and that says nothing about
+                        whether a new farmer may register.
 
-                                Conditional on the flag for the reason the
-                                landing page is: `/start` calls `notFound()`
-                                when `social.farm-registration` is off, so an
-                                offer made while it is off leads to a 404 — a
-                                broken site rather than an unlaunched feature.
-                                With it off, this renders nothing and sign-in is
-                                the only thing on offer, which is honest. */}
-                            {registrationOpen && (
-                                <div className="mt-6 text-center text-sm text-content-muted">
-                                    <span>
-                                        {t('noAccount')}{' '}
-                                        <Link
-                                            href="/start"
-                                            className="text-content-emphasis underline underline-offset-2 hover:text-[var(--brand-default)]"
-                                        >
-                                            {t('registerLink')}
-                                        </Link>
-                                    </span>
-                                </div>
-                            )}
+                        Conditional on the flag for the reason the landing page
+                        is: `/start` calls `notFound()` when
+                        `social.farm-registration` is off, so an offer made
+                        while it is off leads to a 404 — a broken site rather
+                        than an unlaunched feature.
 
+                        A plain link, not next/link: this page is sent only its
+                        own strings, and a client-side navigation would keep
+                        them, so the wizard would show its keys. */}
+                    {!awaitingVerification && registrationOpen && registration ? (
+                        <p className="mt-6 text-center text-sm text-content-muted">
+                            {t('noAccount')}{' '}
+                            <a
+                                href={registration}
+                                className="text-content-emphasis underline underline-offset-2 hover:text-[var(--brand-default)]"
+                            >
+                                {t('registerLink')}
+                            </a>
+                        </p>
+                    ) : null}
+                    {!awaitingVerification && credentialsEnabled ? (
+                        <>
                             {/* Resend verification — shown unconditionally because
                                 the endpoint returns a uniform response regardless
                                 of whether the email is registered / verified / rate-

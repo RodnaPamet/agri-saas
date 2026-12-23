@@ -84,7 +84,7 @@ import {
 } from '@/app-layer/usecases/assistant-conversation';
 import { PageContextSchema, PARCEL_DETAIL_ROUTE } from '@/app-layer/schemas/assistant';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { codedBadRequest } from '@/lib/errors/types';
+import { codedBadRequest, isAppError } from '@/lib/errors/types';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { logger } from '@/lib/observability';
 import { createSseResponse } from '@/lib/realtime/sse';
@@ -544,7 +544,9 @@ export const POST = withApiErrorHandling(
                             ...(status !== undefined ? { providerStatus: status } : {}),
                             error: msg,
                         });
-                        emit(await endingEvent(code));
+                        emit(
+                            await endingEvent(code, isAppError(err) ? err.params : undefined),
+                        );
                         emit({ type: 'done', truncatedAny: false, partialAny: false });
                     } finally {
                         release();

@@ -35,6 +35,8 @@ const describeFn = DB_AVAILABLE ? describe : describe.skip;
 
 const reports: string[] = [];
 const listings: string[] = [];
+const users: string[] = [];
+const tenants: string[] = [];
 const KEY = { kind: 'platform-key', generation: 'current' } as const;
 
 async function makeListing(): Promise<string> {
@@ -93,6 +95,18 @@ describeFn('#3758 — opening a notice’s saved copy', () => {
         if (listings.length) {
             await raw.$executeRawUnsafe(`DELETE FROM "ExchangeListing" WHERE "id" = ANY($1::text[])`, listings);
         }
+        if (tenants.length) {
+            // The last-OWNER trigger refuses a plain delete of the only owner.
+            await raw.$transaction([
+                raw.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`),
+                raw.$executeRawUnsafe(`DELETE FROM "TenantMembership" WHERE "tenantId" = ANY($1::text[])`, tenants),
+                raw.$executeRawUnsafe(`DELETE FROM "FarmBrand" WHERE "tenantId" = ANY($1::text[])`, tenants),
+                raw.$executeRawUnsafe(`DELETE FROM "Tenant" WHERE "id" = ANY($1::text[])`, tenants),
+            ]);
+        }
+        if (users.length) {
+            await raw.$executeRawUnsafe(`DELETE FROM "User" WHERE "id" = ANY($1::text[])`, users);
+        }
         await raw.$disconnect();
     });
 
@@ -117,7 +131,7 @@ describeFn('#3758 — opening a notice’s saved copy', () => {
 
         // Never the reporter: not as a field, not anywhere in the payload.
         expect(Object.keys(ev).sort()).toEqual(
-            ['body', 'captureError', 'capturedAt', 'noticeId', 'state', 'subjectId', 'subjectKind']);
+            ['accountIds', 'body', 'captureError', 'capturedAt', 'noticeId', 'state', 'subjectId', 'subjectKind']);
         expect(JSON.stringify(ev)).not.toContain(reporter);
 
         const rows = await openings(noticeId);
@@ -166,6 +180,70 @@ describeFn('#3758 — opening a notice’s saved copy', () => {
         // the refusal above was the gate and not a broken fixture.
         mockFailAppend = false;
         await expect(openNoticeEvidence({ noticeId, actor: KEY })).resolves.toMatchObject({ body: text });
+    });
+
+    // ── #3850 — the accounts behind the item ─────────────────────────────
+    async function person(over: { pseudonymised?: boolean } = {}) {
+        const id = `u-3850-${randomUUID()}`;
+        await raw.$executeRawUnsafe(
+            `INSERT INTO "User"("id","emailEncrypted","emailHash","updatedAt","pseudonymisedAt")
+             VALUES ($1,$2,$2,NOW(),$3::timestamp)`,
+            id, `enc-${id}`, over.pseudonymised ? new Date().toISOString() : null,
+        );
+        users.push(id);
+        return id;
+    }
+    async function listingBy(seller: string) {
+        const id = await makeListing();
+        await raw.$executeRawUnsafe(`UPDATE "ExchangeListing" SET "sellerUserId" = $2 WHERE "id" = $1`, id, seller);
+        return id;
+    }
+
+    it('names the seller behind a listing, and never the reporter', async () => {
+        const seller = await person();
+        const reporter = await person();
+        const listing = await listingBy(seller);
+        const noticeId = await fileNotice(listing, reporter);
+        await snapshot(noticeId, listing, 'копие');
+        const ev = await openNoticeEvidence({ noticeId, actor: KEY });
+        expect(ev.accountIds).toEqual([seller]);
+    });
+
+    it('names nobody when the notifier could not see the item, or the account is erased', async () => {
+        const listing = await listingBy(await person());
+        const hidden = await fileNotice(listing, `u-r-${randomUUID()}`);
+        await snapshot(hidden, listing, '', 'SUBJECT_NOT_VISIBLE');
+        expect((await openNoticeEvidence({ noticeId: hidden, actor: KEY })).accountIds).toEqual([]);
+
+        const gone = await listingBy(await person({ pseudonymised: true }));
+        const erased = await fileNotice(gone, `u-r-${randomUUID()}`);
+        await snapshot(erased, gone, 'копие');
+        expect((await openNoticeEvidence({ noticeId: erased, actor: KEY })).accountIds).toEqual([]);
+    });
+
+    it('a farm page names the owners of the farm PINNED at capture, not whoever has the address now', async () => {
+        const owner = await person();
+        const tenantId = `t-3850-${randomUUID()}`;
+        await raw.$executeRawUnsafe(
+            `INSERT INTO "Tenant"("id","name","slug","updatedAt") VALUES ($1,$1,$1,NOW())`, tenantId);
+        tenants.push(tenantId);
+        await raw.$executeRawUnsafe(
+            `INSERT INTO "TenantMembership"("id","tenantId","userId","role","status","updatedAt")
+             VALUES ($1,$2,$3,'OWNER','ACTIVE',NOW())`, `tm-${randomUUID()}`, tenantId, owner);
+        const brand = await raw.farmBrand.create({ data: { tenantId }, select: { id: true } });
+
+        const handle = `h-${randomUUID().slice(0, 8)}`;
+        const noticeId = await fileNotice(handle, `u-r-${randomUUID()}`);
+        await raw.$executeRawUnsafe(`UPDATE "ContentReport" SET "subjectKind" = 'PROFILE' WHERE "id" = $1`, noticeId);
+        await prisma.reportSnapshot.create({ data: {
+            reportId: noticeId, subjectKind: 'PROFILE', subjectId: handle, body: 'page',
+            resolvedSubjectId: brand.id,
+        } });
+        expect((await openNoticeEvidence({ noticeId, actor: KEY })).accountIds).toEqual([owner]);
+
+        // No pin: refuse rather than resolve the address today.
+        await raw.$executeRawUnsafe(`UPDATE "ReportSnapshot" SET "resolvedSubjectId" = NULL WHERE "reportId" = $1`, noticeId);
+        expect((await openNoticeEvidence({ noticeId, actor: KEY })).accountIds).toEqual([]);
     });
 
     it('still reads after the live item was deleted — it is a copy', async () => {

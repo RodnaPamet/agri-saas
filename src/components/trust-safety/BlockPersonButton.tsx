@@ -167,20 +167,26 @@ export function BlockPersonDialog({
                 setOpen(typeof next === 'function' ? next(open) : next);
             }}
         >
-            <Modal.Header title={t('title')} />
+            <Modal.Header title={blocked ? t('unblockTitle') : t('title')} />
             <Modal.Body>
                 <div className="flex flex-col gap-tight">
-                    <p className="text-sm text-content-default">{t('body')}</p>
-                    {context === 'channel' && !blocked ? (
-                        <p className="text-sm text-content-default">{t('channelEffect')}</p>
-                    ) : null}
-                    {/* Said to the BLOCKER, the only person who can read
-                        it. The silence is towards the person blocked, not
-                        towards the one doing it. */}
-                    <p className="text-sm text-content-subtle">{t('notTold')}</p>
-                    <p className="text-sm text-content-subtle">
-                        {t('distinctFromExchange')}
-                    </p>
+                    {blocked ? (
+                        <p className="text-sm text-content-default">{t('unblockBody')}</p>
+                    ) : (
+                        <>
+                            <p className="text-sm text-content-default">{t('body')}</p>
+                            {context === 'channel' ? (
+                                <p className="text-sm text-content-default">{t('channelEffect')}</p>
+                            ) : null}
+                            {/* Said to the BLOCKER, the only person who can read
+                                it. The silence is towards the person blocked,
+                                not towards the one doing it. */}
+                            <p className="text-sm text-content-subtle">{t('notTold')}</p>
+                            <p className="text-sm text-content-subtle">
+                                {t('distinctFromExchange')}
+                            </p>
+                        </>
+                    )}
                     {error ? (
                         <p role="alert" className="text-sm text-content-error">
                             {error}
@@ -200,7 +206,7 @@ export function BlockPersonDialog({
                             void act();
                         }}
                     >
-                        {t('confirm')}
+                        {blocked ? t('unblockConfirm') : t('confirm')}
                     </Button>
                 </Modal.Actions>
             </Modal.Footer>

@@ -95,6 +95,14 @@ const SITE_CONTRACTS: ReadonlyArray<SiteContract> = [
         name: 'Public-profile logo removal (profile editor)',
         handlers: ['remove'],
     },
+    {
+        // #3853 — an author's own channel post or reply, on the feed and the
+        // permalink page alike. The words are overwritten and the photograph
+        // destroyed, with no restore, so the window is the whole recovery.
+        file: 'src/app/t/[tenantSlug]/(app)/channels/channel-post-safety.tsx',
+        name: 'Own channel post delete (feed and permalink)',
+        handlers: ['removePost'],
+    },
 ];
 
 function loadFile(file: string): string {
@@ -261,6 +269,14 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
      * from restriction-removal by URL would be guessing.
      */
     const EXEMPT: ReadonlyArray<{ file: string; reason: string }> = [
+        {
+            file: 'src/components/pwa/PushOptIn.tsx',
+            reason:
+                'A switch, not a deletion: the DELETE takes this browser off the farm\'s ' +
+                'alerts, and the button that puts it back appears in the same place. ' +
+                'Holding it for five seconds would keep sending to somebody who has just ' +
+                'asked for silence.',
+        },
         {
             file: 'src/components/trust-safety/BlockPersonButton.tsx',
             reason:

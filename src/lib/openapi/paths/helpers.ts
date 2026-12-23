@@ -407,7 +407,9 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'a higher plan or deleting something, and this description names no ' +
                 'destination for the same reason `PAST_DUE_RESTRICTED` does not.\n' +
                 '- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. ' +
-                'Params: `plan`, `limit`, `used`. It resets at the start of the next ' +
+                'Params: `plan`, `limit`, `used`, and `reason: unverified_farm` when what ' +
+                'was spent is the smaller allowance of a farm that is not verified: ' +
+                'verifying the farm then raises the limit at once. It resets at the start of the next ' +
                 '**UTC** month with nothing to settle, so a client can honestly say ' +
                 '\"next month\" — which is what distinguishes it from the one above, where ' +
                 'waiting changes nothing. UTC is stated because it is not local: for a ' +

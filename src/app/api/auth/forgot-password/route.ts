@@ -25,6 +25,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
 import { runAfterResponse } from '@/lib/http/run-after-response';
+import { assertPasswordAccountsOpen } from '@/lib/auth/password-accounts';
 import { issuePasswordReset } from '@/lib/auth/password-management';
 import { EMAIL_DISPATCH_LIMIT } from '@/lib/security/rate-limit';
 // Declared ONCE in `@/lib/schemas` so this parse and the OpenAPI entry
@@ -33,6 +34,7 @@ import { ForgotPasswordSchema } from '@/lib/schemas';
 
 export const POST = withApiErrorHandling(
     withValidatedBody(ForgotPasswordSchema, async (req, _ctx, body) => {
+        assertPasswordAccountsOpen();
         const requestId = req.headers.get('x-request-id') ?? undefined;
         // After the response, whatever the address — see the module docstring.
         runAfterResponse('password-reset-issue', () =>

@@ -41,6 +41,8 @@ export type OutboundPurpose =
     /** The national launch went back to cohort, or would have (P11.8), to platform staff. */
     | 'launch-rollback'
     | 'statement-dispatch'
+    /** What became of a notice, to the signed-in person who filed it (#3848). */
+    | 'notice-outcome'
     | 'invite'
     | 'inquiry'
     | 'password-reset'

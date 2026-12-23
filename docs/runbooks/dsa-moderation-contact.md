@@ -120,10 +120,19 @@ and it must not be used as one.
 difference is not cosmetic: this file and `CLAUDE.md` said the
 `ModerationAction`, while #1595's exit criterion and the statements route's
 docblock said `StatementOfReasons.deliveredAt`. They measure different duties —
-how fast we DECIDE, and how fast the notifier is ANSWERED (Art 17) — and an
-action taken but never explained leaves the notifier knowing nothing, so
-neither subsumes the other. Both are reported, separately and each with its own
+how fast we DECIDE, and how fast the AFFECTED person is told why (Art 17) — and
+an action taken but never explained leaves them knowing nothing, so neither
+subsumes the other. Both are reported, separately and each with its own
 denominator; see #1595.
+
+**Neither clock measures the REPORTER being told** (this section said it did
+until #3848). That is Art 16(5): once a notice is decided, including with «no
+action», `notice-outcome-dispatch` mails the signed-in reporter within about ten
+minutes, in their language, saying whether we acted and never what was done.
+`ContentReport.outcomeNotifiedAt` holds when. An anonymous notice stored nobody
+to tell. A row with `outcomeFailedAt` set was never delivered and is not
+retried; the reporter can still read the status under «Моите сигнали»
+(`/account/safety`).
 
 ## Reading the saved copy
 
@@ -132,6 +141,12 @@ it, open one notice at a time: «Отвори запазеното копие» 
 console, or `GET /api/admin/moderation/notices/{noticeId}/snapshot` with
 `x-platform-admin-key` (#3758). The answer is the captured text, its capture
 time and its subject — never the reporter, never the conversation around it.
+
+It also lists the accounts behind the item (`accountIds`): a listing's seller,
+an exchange message's sender, a channel post's author, a farm page's active
+owners. «Попълни в решението» puts one in the account field; suspending is
+still your choice of outcome. A direct message's copy names its sender in the
+text. The list is empty when the capture did not read the item.
 
 Every opening is appended to the `moderation` chain of the platform audit log
 (`MODERATION_EVIDENCE_OPENED`: who, which notice, the subject kind — never the

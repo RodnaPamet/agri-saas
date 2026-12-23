@@ -1069,9 +1069,13 @@ export async function listDecisionsWithoutStatement(
  * They are different duties and neither subsumes the other:
  *
  *   - **`decision`** — how fast somebody looked and decided.
- *   - **`answer`** — how fast the notifier was told, which is the Art 17 duty.
- *     An action taken and never explained leaves the notifier knowing nothing,
- *     so a fast `decision` with no `answer` is not a service being delivered.
+ *   - **`answer`** — how fast the AFFECTED person was told why, which is the
+ *     Art 17 duty: the statement of reasons goes to whoever the measure falls
+ *     on. An action taken and never explained leaves them knowing nothing, so
+ *     a fast `decision` with no `answer` is not a service being delivered.
+ *
+ * Neither is the REPORTER being told. That is Art 16(5), and it is
+ * `ContentReport.outcomeNotifiedAt` (#3848), which no clock reads yet.
  *
  * Reporting both is cheaper than choosing, and choosing silently would have
  * made the published figure unfalsifiable — a reader could not tell which

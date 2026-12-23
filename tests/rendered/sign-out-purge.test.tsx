@@ -10,10 +10,10 @@
  */
 import { sweepClientStores } from '@/lib/offline/client-data-retention';
 
-const signOutMock = jest.fn(async (opts?: { callbackUrl?: string }) => {
-    void opts;
-    return undefined;
-});
+type Done = { url: string } | undefined;
+const signOutMock = jest.fn(async (opts?: { callbackUrl?: string }): Promise<Done> => ({
+    url: opts?.callbackUrl ?? '',
+}));
 jest.mock('next-auth/react', () => ({
     signOut: (opts?: { callbackUrl?: string }) => signOutMock(opts),
 }));
@@ -75,12 +75,60 @@ describe('signOutAndPurge', () => {
 
     it('passes the callback url through', async () => {
         await signOutAndPurge({ callbackUrl: '/goodbye' });
-        expect(signOutMock).toHaveBeenCalledWith({ callbackUrl: '/goodbye' });
+        expect(signOutMock).toHaveBeenCalledWith({ callbackUrl: '/goodbye', redirect: false });
     });
 
     it('defaults to /login', async () => {
         await signOutAndPurge();
-        expect(signOutMock).toHaveBeenCalledWith({ callbackUrl: '/login' });
+        expect(signOutMock).toHaveBeenCalledWith({ callbackUrl: '/login', redirect: false });
+    });
+});
+
+describe('push alerts on sign-out', () => {
+    const install = (getRegistration: () => Promise<unknown>) =>
+        Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration } });
+    afterEach(() => {
+        delete (navigator as unknown as { serviceWorker?: unknown }).serviceWorker;
+    });
+
+    it('drops the browser’s subscription once the session is over', async () => {
+        const order: string[] = [];
+        const unsubscribe = async () => void order.push('unsubscribe');
+        install(async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe }) } }));
+        signOutMock.mockImplementationOnce(async () => {
+            order.push('signOut');
+            return { url: '/login' };
+        });
+        await signOutAndPurge();
+        expect(order).toEqual(['signOut', 'unsubscribe']);
+    });
+
+    it('leaves the alerts alone when the sign-out does not go through', async () => {
+        const unsubscribe = jest.fn(async () => true);
+        install(async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe }) } }));
+        signOutMock.mockRejectedValueOnce(new TypeError('offline'));
+        await expect(signOutAndPurge()).rejects.toThrow('offline');
+        signOutMock.mockResolvedValueOnce(undefined);
+        await signOutAndPurge();
+        signOutMock.mockResolvedValueOnce({ url: 'https://app.example.test/api/auth/signout?csrf=true' });
+        await signOutAndPurge();
+        expect(unsubscribe).not.toHaveBeenCalled();
+    });
+
+    it('signs out when the browser refuses, and within the budget when it hangs', async () => {
+        install(async () => {
+            throw new Error('no push here');
+        });
+        await signOutAndPurge();
+        expect(signOutMock).toHaveBeenCalledTimes(1);
+
+        jest.useFakeTimers();
+        install(() => new Promise(() => {}));
+        const done = signOutAndPurge();
+        await jest.advanceTimersByTimeAsync(PURGE_BUDGET_MS + 10);
+        await done;
+        expect(signOutMock).toHaveBeenCalledTimes(2);
+        jest.useRealTimers();
     });
 });
 

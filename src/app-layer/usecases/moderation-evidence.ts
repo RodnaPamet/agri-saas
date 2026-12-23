@@ -42,6 +42,14 @@
  * surrounding conversation: the snapshot is the reported item alone, and this
  * reads nothing else.
  *
+ * ## The accounts behind the item (#3850)
+ *
+ * Suspending an account takes its id, and nothing in the console showed one: a
+ * listing's copy names no seller, a farm page's names no owner. So the answer
+ * carries `accountIds`, resolved by the same function that addresses the Art 17
+ * statement — one rule for "who answers for this". It only offers ids; which
+ * account to act on, and whether, stays the moderator's decision.
+ *
  * The copy is read through the Prisma client, whose extension decrypts it.
  * Raw SQL would return the `v1:`/`v2:` envelope.
  *
@@ -53,6 +61,7 @@ import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
 import { AppError, codedNotFound } from '@/lib/errors/types';
 import { readableOrNull } from '@/lib/db/per-tenant-content';
 import { logger } from '@/lib/observability/logger';
+import { resolveContentRecipients } from './statement-queue';
 import {
     actorUserIdFor,
     moderatorRefFor,
@@ -73,6 +82,8 @@ export type NoticeEvidence =
           capturedAt: Date;
           captureError: null;
           body: string;
+          /** See `accountsBehind`. */
+          accountIds: string[];
       }
     | {
           state: 'not_captured';
@@ -87,6 +98,7 @@ export type NoticeEvidence =
            */
           captureError: string;
           body: null;
+          accountIds: string[];
       };
 
 /** `captureError` when a notice has no snapshot row at all. */
@@ -99,6 +111,37 @@ export const NO_SNAPSHOT = 'NO_SNAPSHOT';
  * leak of the storage format, so it is answered as "no readable copy".
  */
 export const COPY_UNREADABLE = 'COPY_UNREADABLE';
+
+/**
+ * The live accounts that answer for a reported item: a listing's seller, a
+ * message's sender, a post's author, a farm page's ACTIVE owners.
+ *
+ * Empty unless the capture READ the item (or found it already retracted). A
+ * capture refused because the notifier could not see the item must not become a
+ * way to learn who wrote it. A farm page is resolved through the farm pinned at
+ * capture, never through the address, which may have passed to another farm.
+ *
+ * Ids that no longer name a live account are dropped — an erased author's
+ * column holds a pseudonym, and there is nothing left to suspend.
+ */
+async function accountsBehind(
+    notice: { subjectKind: string; subjectId: string },
+    snapshot: { captureError: string | null; resolvedSubjectId: string | null } | null,
+): Promise<string[]> {
+    if (!snapshot) return [];
+    if (snapshot.captureError !== null && snapshot.captureError !== 'SUBJECT_DELETED') return [];
+    const subjectId =
+        notice.subjectKind === 'PROFILE' ? snapshot.resolvedSubjectId : notice.subjectId;
+    if (!subjectId) return [];
+    const ids = await resolveContentRecipients(notice.subjectKind, subjectId);
+    if (ids.length === 0) return [];
+    const live = await prisma.user.findMany({
+        where: { id: { in: ids }, pseudonymisedAt: null },
+        select: { id: true },
+    });
+    const alive = new Set(live.map((u) => u.id));
+    return ids.filter((id) => alive.has(id));
+}
 
 export async function openNoticeEvidence(input: {
     noticeId: string;
@@ -119,7 +162,7 @@ export async function openNoticeEvidence(input: {
     const snapshot = await prisma.reportSnapshot.findFirst({
         where: { reportId: notice.id },
         orderBy: [{ capturedAt: 'desc' }, { id: 'desc' }],
-        select: { capturedAt: true, captureError: true, body: true },
+        select: { capturedAt: true, captureError: true, body: true, resolvedSubjectId: true },
     });
 
     const body =
@@ -153,6 +196,10 @@ export async function openNoticeEvidence(input: {
         );
     }
 
+    // After the entry, like the text: who wrote something is part of what an
+    // opening discloses.
+    const accountIds = await accountsBehind(notice, snapshot);
+
     if (!snapshot || body === null) {
         return {
             state: 'not_captured',
@@ -162,6 +209,7 @@ export async function openNoticeEvidence(input: {
             capturedAt: snapshot?.capturedAt ?? null,
             captureError: !snapshot ? NO_SNAPSHOT : (snapshot.captureError ?? COPY_UNREADABLE),
             body: null,
+            accountIds,
         };
     }
     return {
@@ -172,5 +220,6 @@ export async function openNoticeEvidence(input: {
         capturedAt: snapshot.capturedAt,
         captureError: null,
         body,
+        accountIds,
     };
 }

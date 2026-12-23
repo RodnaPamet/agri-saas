@@ -28,6 +28,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { apiDelete, apiGet, apiPost } from '@/lib/api-client';
 import { ReportButton } from '@/components/trust-safety/ReportButton';
 import { BlockPersonButton } from '@/components/trust-safety/BlockPersonButton';
+import { useOwnBlocks } from '@/components/trust-safety/use-own-blocks';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
@@ -226,6 +227,8 @@ export function ThreadClient({
         [data],
     );
 
+    const ownBlocks = useOwnBlocks(personBlocksEnabled);
+
     const olderCursor = walkedCursor === undefined ? (data?.olderCursor ?? null) : walkedCursor;
 
     const loadOlder = useCallback(async () => {
@@ -291,9 +294,13 @@ export function ThreadClient({
                             <BlockPersonButton
                                 blockedUserId={counterpartyUserId}
                                 enabled={personBlocksEnabled}
-                                // SWR revalidate, the same refresh the
-                                // exchange block uses.
-                                onChanged={() => { void mutate(); }}
+                                // The PERSON block, never `data.blocked`,
+                                // which is the exchange one beside it.
+                                blocked={ownBlocks.isBlocked(counterpartyUserId)}
+                                onChanged={() => {
+                                    ownBlocks.refresh();
+                                    void mutate();
+                                }}
                             />
                         ) : null}
 

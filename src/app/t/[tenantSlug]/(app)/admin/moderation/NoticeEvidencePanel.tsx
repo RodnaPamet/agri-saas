@@ -28,6 +28,8 @@ export interface NoticeEvidenceWire {
     capturedAt: string | null;
     captureError: string | null;
     body: string | null;
+    /** The live accounts behind the item; empty when there is none to offer. */
+    accountIds: string[];
 }
 
 type Failure = 'UNRECORDED' | 'NOT_FOUND' | 'FAILED';
@@ -35,10 +37,13 @@ type Failure = 'UNRECORDED' | 'NOT_FOUND' | 'FAILED';
 export function NoticeEvidencePanel({
     apiUrl,
     noticeId,
+    onUseAccount,
 }: {
     /** `useTenantApiUrl()`'s builder — a FUNCTION, never interpolated as a string. */
     apiUrl: (path: string) => string;
     noticeId: string;
+    /** Fills the account field of this notice's decision. Decides nothing. */
+    onUseAccount: (userId: string) => void;
 }) {
     const t = useTranslations('moderationQueue.evidence');
     const [evidence, setEvidence] = React.useState<NoticeEvidenceWire | null>(null);
@@ -121,6 +126,22 @@ export function NoticeEvidencePanel({
                     {t('notCaptured', { reason: evidence.captureError ?? '' })}
                 </InlineNotice>
             )}
+            {/* #3850 — the ids «Спиране на акаунта» asks for. */}
+            {evidence.accountIds.length > 0 ? (
+                <div className="space-y-tight">
+                    <p className="text-content-muted">{t('accounts')}</p>
+                    <ul className="space-y-tight">
+                        {evidence.accountIds.map((id) => (
+                            <li key={id} className="flex flex-wrap items-center gap-tight">
+                                <span className="break-all">{id}</span>
+                                <Button variant="secondary" onClick={() => onUseAccount(id)}>
+                                    {t('useAccount')}
+                                </Button>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            ) : null}
             <Button
                 variant="ghost"
                 onClick={() => {

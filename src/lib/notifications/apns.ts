@@ -51,6 +51,7 @@ import { createPrivateKey, sign as cryptoSign } from 'node:crypto';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { TransportOutcome, noSend } from './transport-outcome';
+import { withoutEndedSessions } from './ended-sessions';
 import { runInTenantContext } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import type { RequestContext } from '@/app-layer/types';
@@ -167,62 +168,6 @@ interface DeviceRow {
 }
 
 /**
- * Drop the devices whose session has ended, and remove their rows.
- *
- * A phone unregisters itself on «Изход», but not when its session was revoked
- * from another device, or when it was signed out with no signal. The session
- * row is what every one of those paths does write, so it decides here.
- *
- * "Ended" is revoked or gone. A session that merely passed its idle date is
- * NOT ended: that is a phone nobody opened for a while, still in its owner's
- * pocket, and silence is not what they asked for. A row with no session link
- * is left alone.
- *
- * Privileged because `UserSession` is scoped to the farm the person signed in
- * against, which need not be the farm this send is about; the ids come from
- * the recipient's own rows and the query repeats the `userId`. A failed read
- * throws to the caller, which reports a retry rather than sending unchecked.
- */
-async function withoutEndedSessions(userId: string, rows: DeviceRow[]): Promise<DeviceRow[]> {
-    const linked = [...new Set(rows.flatMap((r) => (r.userSessionId ? [r.userSessionId] : [])))];
-    if (linked.length === 0) return rows;
-
-    const live = await runWithoutRls({ reason: 'person-push-devices' }, (db) =>
-        db.userSession.findMany({
-            where: { userId, sessionId: { in: linked }, revokedAt: null },
-            select: { sessionId: true },
-            take: linked.length,
-        }),
-    );
-    const liveIds = new Set(live.map((s) => s.sessionId));
-    const ended = linked.filter((id) => !liveIds.has(id));
-    if (ended.length === 0) return rows;
-
-    try {
-        // By session, never by row id alone: the person may be signing in again
-        // on that phone right now, which moves the row to the new session.
-        const removed = await runWithoutRls({ reason: 'person-push-devices' }, (db) =>
-            db.pushSubscription.deleteMany({
-                where: { userId, platform: 'IOS', userSessionId: { in: ended } },
-            }),
-        );
-        logger.info('apns.removed_signed_out_devices', {
-            component: 'apns',
-            sessions: ended.length,
-            rowsRemoved: removed.count,
-        });
-    } catch (err) {
-        // They are skipped below either way; the next send tries again.
-        logger.warn('apns.prune_failed', {
-            component: 'apns',
-            scope: 'ended-session',
-            error: err instanceof Error ? err.message : String(err),
-        });
-    }
-    return rows.filter((r) => !r.userSessionId || liveIds.has(r.userSessionId));
-}
-
-/**
  * Send to every iPhone the recipient has registered in this tenant.
  *
  * Best-effort and never throws, like `sendWebPushToUser`: a notification is a
@@ -246,7 +191,7 @@ export async function sendApnsToUser(
                 select: { id: true, deviceToken: true, apnsEnvironment: true, userSessionId: true },
             }),
         ) as DeviceRow[];
-        rows = await withoutEndedSessions(recipientUserId, rows);
+        rows = await withoutEndedSessions(recipientUserId, 'IOS', rows);
     } catch (err) {
         logger.warn('apns.device_read_failed', {
             component: 'apns',
@@ -314,7 +259,7 @@ export async function sendApnsToPerson(
                 take: 25,
             }),
         );
-        rows = dedupeByToken(await withoutEndedSessions(recipientUserId, raw as DeviceRow[]));
+        rows = dedupeByToken(await withoutEndedSessions(recipientUserId, 'IOS', raw as DeviceRow[]));
     } catch (err) {
         logger.warn('apns.device_read_failed', {
             component: 'apns',

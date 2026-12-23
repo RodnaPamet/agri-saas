@@ -1338,6 +1338,14 @@ executorRegistry.register('statement-dispatch', async (payload) => {
     return result;
 });
 
+// ── notice-outcome-dispatch ──────────────────────────────────────────
+
+executorRegistry.register('notice-outcome-dispatch', async (payload) => {
+    const { runNoticeOutcomeDispatch } = await import('./notice-outcome-dispatch');
+    const { result } = await runNoticeOutcomeDispatch(payload);
+    return result;
+});
+
 // ── notification-dispatch ────────────────────────────────────────────
 
 executorRegistry.register('notification-dispatch', async (payload) => {

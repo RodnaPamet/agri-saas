@@ -347,6 +347,16 @@ model ContentReport {
   /// all of which live on `ModerationAction`, which denies `app_user` outright.
   alertedAt DateTime?
 
+  /// When the signed-in reporter was told the decision (#3848, DSA Art 16(5)).
+  /// NULL on a decided notice with a reporter IS the queue
+  /// `notice-outcome-dispatch` drains. The three beside it are its retry
+  /// record, the `StatementOfReasons` shape (#2574); a row with
+  /// `outcomeFailedAt` set is no longer retried and was never delivered.
+  outcomeNotifiedAt    DateTime?
+  outcomeAttempts      Int       @default(0)
+  outcomeLastAttemptAt DateTime?
+  outcomeFailedAt      DateTime?
+
   @@index([subjectKind, subjectId])
   @@index([status, createdAt])
   /// P5.8 (#1599) — the alert queue: `WHERE "alertedAt" IS NULL ORDER BY
