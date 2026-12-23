@@ -33,7 +33,7 @@
  * update is signalled, nothing else in this repo would notice, and the
  * production symptom is silent.
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
@@ -49,7 +49,7 @@ jest.mock('next-intl', () => ({
     },
 }));
 
-const mockGetCsrfToken = jest.fn(async () => 'csrf-test-token');
+const mockGetCsrfToken = jest.fn(async (): Promise<string | undefined> => 'csrf-test-token');
 jest.mock('next-auth/react', () => ({
     signIn: jest.fn(async () => ({ error: undefined })),
     getCsrfToken: () => mockGetCsrfToken(),
@@ -59,6 +59,7 @@ jest.mock('@/components/auth/TurnstileWidget', () => ({
     TurnstileWidget: () => null,
 }));
 
+import { OpenAccepted } from '@/app/invite/accepted/OpenAccepted';
 import { FarmWizard } from '@/app/start/FarmWizard';
 import { TERMS_VERSION } from '@/lib/legal/terms';
 
@@ -168,5 +169,87 @@ describe('the session is re-minted after the farm is created', () => {
 
         fireEvent.click(screen.getByText('doneOpen'));
         expect(mockPush).toHaveBeenCalledWith('/t/agrent-platform-83605c04');
+    });
+});
+
+/** The accepted-invitation step: the session is refreshed first, then the farm opens. */
+describe('an accepted invitation (`/invite/accepted`)', () => {
+    const labels = { opening: 'opening', failed: 'failed', retry: 'retry' };
+    const navigate = jest.fn();
+    const fetchMock = jest.fn();
+    const show = () => render(<OpenAccepted destination="/t/farm/dashboard" labels={labels} navigate={navigate} />);
+
+    beforeEach(() => {
+        navigate.mockReset();
+        fetchMock.mockReset();
+        mockGetCsrfToken.mockReset().mockResolvedValue('csrf');
+        global.fetch = fetchMock as unknown as typeof fetch;
+    });
+
+    it('opens the farm only once the refresh has finished', async () => {
+        let finish!: (r: { ok: boolean }) => void;
+        fetchMock.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+        show();
+
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe('/api/auth/session');
+        expect(init).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'application/json' } });
+        expect(JSON.parse(init.body)).toEqual({ csrfToken: 'csrf', data: {} });
+        expect(navigate).not.toHaveBeenCalled();
+
+        finish({ ok: true });
+        await waitFor(() => expect(navigate).toHaveBeenCalledWith('/t/farm/dashboard'));
+        expect(navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['a refused refresh', () => fetchMock.mockResolvedValueOnce({ ok: false })],
+        ['no connection', () => fetchMock.mockRejectedValueOnce(new Error('offline'))],
+        ['no CSRF token', () => mockGetCsrfToken.mockResolvedValueOnce(undefined)],
+    ])('%s says so and offers another try', async (_name, fail) => {
+        fail();
+        show();
+        expect(await screen.findByText('failed')).toBeInTheDocument();
+        expect(navigate).not.toHaveBeenCalled();
+
+        fetchMock.mockResolvedValue({ ok: true });
+        fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+        await waitFor(() => expect(navigate).toHaveBeenCalledWith('/t/farm/dashboard'));
+    });
+
+    it.each([
+        ['the first request', () => mockGetCsrfToken.mockReturnValue(new Promise(() => {})), 0],
+        ['the refresh itself', () => fetchMock.mockReturnValue(new Promise(() => {})), 1],
+    ])('%s never answering ends in another try', async (_name, stall, posts) => {
+        jest.useFakeTimers();
+        try {
+            stall();
+            show();
+            await act(async () => { await jest.advanceTimersByTimeAsync(19_000); });
+            expect(screen.getByText('opening')).toBeInTheDocument();
+
+            await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+            expect(screen.getByRole('button', { name: 'retry' })).toBeInTheDocument();
+            expect(navigate).not.toHaveBeenCalled();
+            expect(fetchMock).toHaveBeenCalledTimes(posts);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it('a first request that answers after the limit starts nothing', async () => {
+        jest.useFakeTimers();
+        try {
+            let answer!: (token: string) => void;
+            mockGetCsrfToken.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+            show();
+            await act(async () => { await jest.advanceTimersByTimeAsync(21_000); });
+            await act(async () => { answer('csrf'); });
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(navigate).not.toHaveBeenCalled();
+        } finally {
+            jest.useRealTimers();
+        }
     });
 });

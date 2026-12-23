@@ -4,7 +4,7 @@
  * Single source of truth for the two reads every portfolio usecase
  * depends on:
  *
- *   1. `PortfolioRepository.getOrgTenantIds(orgId)`     — tenant list
+ *   1. `PortfolioRepository.getOrgTenantIds(orgId, userId)` — tenant list
  *   2. `PortfolioRepository.getLatestSnapshots(ids)`    — snapshot per tenant
  *
  * **Request-scoped memoization.** Within a single HTTP request,
@@ -25,8 +25,8 @@
  * resolved values. A second concurrent caller for the same orgId
  * awaits the in-flight promise instead of issuing a duplicate query.
  *
- * Cross-org safety: the cache entry remembers its `orgId`. A
- * different orgId in the same request scope (rare — one request maps
+ * Cross-org safety: the cache entry remembers its `orgId` and `userId`,
+ * because the tenant list is per person. A different pair in the same request scope (rare — one request maps
  * to one OrgContext) falls through to a fresh fetch.
  *
  * `includeSnapshots: false`: drill-down callers that only need the
@@ -70,6 +70,8 @@ interface CachedEntry {
      * across orgs) bypasses the cache.
      */
     orgId: string;
+    /** The person the tenant list was resolved for. */
+    userId: string;
     tenantsPromise: Promise<OrgTenantMeta[]>;
     /** Lazily populated. `undefined` if no caller has asked for snapshots yet. */
     snapshotsPromise?: Promise<ComplianceSnapshot[]>;
@@ -97,6 +99,7 @@ export function _peekRequestCache(): { orgId: string; hasSnapshots: boolean } | 
 
 export async function getPortfolioData(
     orgId: string,
+    userId: string,
     options: GetPortfolioDataOptions = {},
 ): Promise<PortfolioBaseData> {
     const includeSnapshots = options.includeSnapshots ?? true;
@@ -107,7 +110,7 @@ export async function getPortfolioData(
         const cached = requestCache.get(ctx);
         // Same-request, same-org reuse. Cross-org in one request is
         // rare; we don't try to merge — fresh fetch instead.
-        if (cached && cached.orgId === orgId) {
+        if (cached && cached.orgId === orgId && cached.userId === userId) {
             entry = cached;
         }
     }
@@ -115,7 +118,8 @@ export async function getPortfolioData(
     if (!entry) {
         entry = {
             orgId,
-            tenantsPromise: PortfolioRepository.getOrgTenantIds(orgId),
+            userId,
+            tenantsPromise: PortfolioRepository.getOrgTenantIds(orgId, userId),
         };
         if (ctx) requestCache.set(ctx, entry);
     }

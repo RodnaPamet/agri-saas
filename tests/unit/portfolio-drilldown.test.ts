@@ -85,9 +85,9 @@ function ctxFor(overrides: Partial<OrgContext> = {}): OrgContext {
     };
 }
 
-const tenantA = { id: 't-a', slug: 'alpha', name: 'Alpha Co' };
-const tenantB = { id: 't-b', slug: 'beta', name: 'Beta Co' };
-const tenantC = { id: 't-c', slug: 'gamma', name: 'Gamma Co' };
+const tenantA = { id: 't-a', slug: 'alpha', name: 'Alpha Co', memberships: [] };
+const tenantB = { id: 't-b', slug: 'beta', name: 'Beta Co', memberships: [] };
+const tenantC = { id: 't-c', slug: 'gamma', name: 'Gamma Co', memberships: [] };
 
 beforeEach(() => {
     tenantFindManyMock.mockReset();
@@ -179,6 +179,7 @@ describe('getOverdueEvidenceAcrossOrg fan-out', () => {
             id: `t-${i}`,
             slug: `s-${i}`,
             name: `Tenant ${i}`,
+            memberships: [],
         }));
         tenantFindManyMock.mockResolvedValue(tenants);
         // Each tenant returns 20 rows.

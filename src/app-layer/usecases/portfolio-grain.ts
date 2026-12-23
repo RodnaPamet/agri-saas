@@ -627,7 +627,7 @@ export async function getPortfolioGrainSummary(
 
     // Grain aggregation only needs the tenant list — opt out of the
     // snapshots fetch. The tenant read still memoises in-request.
-    const { tenants } = await getPortfolioData(ctx.organizationId, {
+    const { tenants } = await getPortfolioData(ctx.organizationId, ctx.userId, {
         includeSnapshots: false,
     });
 

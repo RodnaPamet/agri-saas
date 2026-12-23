@@ -51,6 +51,7 @@ export const PAGE_ROUTE_TEMPLATES: readonly string[] = [
     "/f/[handle]",
     "/forgot-password",
     "/invite/[token]",
+    "/invite/accepted",
     "/invite/org/[token]",
     "/library",
     "/library/[slug]",

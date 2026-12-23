@@ -6250,6 +6250,10 @@
         "errorAlreadyAccepted": "This invitation has already been used.",
         "errorEmailMismatch": "This invitation was sent to a different email address. Sign in with that address, or ask for a new invitation.",
         "errorAccountSuspended": "Your account is suspended, so the invitation cannot be accepted yet. It stays valid.",
+        "acceptedTitle": "You have joined",
+        "acceptedOpening": "Opening…",
+        "acceptedFailed": "We could not refresh your sign-in. Your invitation is accepted — check your connection and try again.",
+        "acceptedRetry": "Try again",
         "acceptInvitation": "Accept invitation"
     },
     "noTenant": {

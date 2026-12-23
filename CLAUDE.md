@@ -1401,6 +1401,15 @@ the ceiling. A third door that makes a caller OWNER of a new farm calls
 **Any write that grants a membership owes this call**, awaited, before the UI
 offers the new tenant. The sign-up walk is immune only by accident — it ends in
 `signIn`, which mints a token after the membership exists.
+Both invitation `accept-redirect` routes pay it through `/invite/accepted`, which
+awaits `remintSession()` (`@/lib/auth/remint-session`) before opening the farm or
+organization; a new accept surface redirects there too.
+
+**An organization read lists farms PER PERSON.** `getOrgTenantIds(orgId, userId)`
+and `GET /api/org/{slug}/tenants` go through `withoutHeldFarms`
+(`src/lib/auth/entra-gate.ts`), which leaves out a farm whose Entra gate holds
+the reader out. A new read of an organization's farms does the same;
+`entra-ei3-enforcement` derives them.
 
 **Compat shim.** `auth()` returns `Session | null`, which keeps the 15+ server-component import sites stable across the v5→v4 migration. The `signOut` shim is gone: a server cannot clear a device.
 
