@@ -7,8 +7,8 @@
  * out with no signal. The session row is what every one of those paths does
  * write, so it decides here.
  *
- * "Ended" is revoked or gone. A session that merely passed its idle date is
- * NOT ended: that is a device nobody opened for a while, still its owner's,
+ * "Ended" is revoked or gone. A PHONE's session that merely passed its idle date
+ * is NOT ended: that is a device nobody opened for a while, still its owner's,
  * and silence is not what they asked for. A row with no session link (older
  * than the link) is left alone until the device next opens the app, which
  * links it.
@@ -18,7 +18,8 @@
  * A web session has a fixed length, so a browser in daily use is signed out by
  * `policy:expired` every two weeks, and the oldest one goes when the
  * concurrency cap is reached. Nobody asked for either. Such a browser receives
- * nothing while signed out, but its row stays: when the same person signs in
+ * nothing while signed out, from the moment its date passes and not only once
+ * the next request stamps the reason, but its row stays: when the same person signs in
  * there again, `syncWebPushDevice` moves it to the new session and the alerts
  * resume. Deleting it would switch them off without the person choosing that
  * or being told. If somebody ELSE signs in, the same sync removes the row.
@@ -27,8 +28,14 @@
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { logger } from '@/lib/observability/logger';
 
-/** Written by `session-tracker.ts`; ended by a rule rather than by a person. */
-const PAUSING_REASONS: ReadonlySet<string> = new Set(['policy:expired', 'policy:concurrent-limit']);
+/**
+ * Written by `session-tracker.ts`; ended by a rule rather than by a person.
+ * The retention job keeps the session of a browser paused this way, because a
+ * missing row reads as ended here.
+ */
+export const PAUSING_REASONS = ['policy:expired', 'policy:concurrent-limit'] as const;
+
+const isPausing = (reason: string | null) => (PAUSING_REASONS as readonly string[]).includes(reason ?? '');
 
 /**
  * Drop the devices whose session has ended, and remove their rows.
@@ -49,17 +56,17 @@ export async function withoutEndedSessions<T extends { userSessionId?: string | 
     const known = await runWithoutRls({ reason: 'person-push-devices' }, (db) =>
         db.userSession.findMany({
             where: { userId, sessionId: { in: linked } },
-            select: { sessionId: true, revokedAt: true, revokedReason: true },
+            select: { sessionId: true, revokedAt: true, revokedReason: true, expiresAt: true },
             take: linked.length,
         }),
     );
-    const liveIds = new Set(known.filter((s) => !s.revokedAt).map((s) => s.sessionId));
-    const pausedIds = new Set(
-        platform === 'WEB'
-            ? known
-                  .filter((s) => s.revokedAt && PAUSING_REASONS.has(s.revokedReason ?? ''))
-                  .map((s) => s.sessionId)
-            : [],
+    const now = Date.now();
+    const idsOf = (keep: (s: (typeof known)[number]) => boolean) =>
+        new Set(known.filter(keep).map((s) => s.sessionId));
+    const outOfDate = (s: (typeof known)[number]) => platform === 'WEB' && s.expiresAt.getTime() <= now;
+    const liveIds = idsOf((s) => !s.revokedAt && !outOfDate(s));
+    const pausedIds = idsOf((s) =>
+        s.revokedAt ? platform === 'WEB' && isPausing(s.revokedReason) : outOfDate(s),
     );
     const ended = linked.filter((id) => !liveIds.has(id) && !pausedIds.has(id));
 

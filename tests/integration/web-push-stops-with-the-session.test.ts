@@ -127,10 +127,17 @@ describeFn('web push follows the session that switched it on', () => {
 
     it('a browser whose session ran out is paused, and resumes when the SAME person signs in', async () => {
         const mine = browser();
-        const first = await signIn(me, new Date(Date.now() - 1_000));
+        const first = await signIn(me);
         await register(me, FARM_A, mine, first);
-        // Only past its date: nobody has opened the browser since.
         expect(await sendTo(me, FARM_A)).toEqual([mine]);
+
+        // Past its date and not opened since: already silent, and kept.
+        await prisma.userSession.update({
+            where: { sessionId: first },
+            data: { expiresAt: new Date(Date.now() - 1_000) },
+        });
+        expect(await sendTo(me, FARM_A)).toEqual([]);
+        expect(await rows(mine)).toBe(1);
 
         // Opened: the session check signs it out with `policy:expired`.
         expect((await verifyAndTouchSession(first)).revoked).toBe(true);

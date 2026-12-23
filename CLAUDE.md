@@ -4881,15 +4881,17 @@ times before a single click.
 `PushSubscription` names the session that registered it (`userSessionId`), and
 both senders go through `withoutEndedSessions` (`ended-sessions.ts`), which
 skips and removes a row whose session is revoked or gone. NULL (a row older
-than the link) keeps receiving, and so does a session merely past its idle
-date. A device belongs to one person: registering it removes everybody else's
+than the link) keeps receiving, and so does a PHONE's session merely past its
+idle date. A device belongs to one person: registering it removes everybody else's
 rows. A phone re-links on every launch; a browser does it through
 `<PushSessionSync>` → `POST /api/account/push-device`, which is person-scoped
 because a MECHANISATOR cannot reach the farm route, and never creates a row.
-**A web session ended by `policy:expired` or `policy:concurrent-limit` is
-PAUSED, not removed**: web sessions last 14 days however much they are used, so
+**A web session past its date, or ended by `policy:expired` or
+`policy:concurrent-limit`, is PAUSED: silent, but not removed**: web sessions last 14 days however much they are used, so
 removing the row would switch alerts off every two weeks with nobody told.
-Sign-out unsubscribes the browser inside `PURGE_BUDGET_MS`, and `PushOptIn`
+The retention job keeps such a session row while a registration names it.
+Sign-out unsubscribes the browser once the server has confirmed it, so a
+sign-out that fails leaves the alerts on, and `PushOptIn`
 shows the server's answer for this person and farm, never the browser's.
 
 **Still open: `revoke-user`'s `targetUserId` is optional**, so omitting it

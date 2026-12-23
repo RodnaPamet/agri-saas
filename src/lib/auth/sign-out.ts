@@ -27,9 +27,10 @@
  * timer, at its strongest setting. It clears CACHES: field snapshots,
  * the persistent SWR buckets, and the tenant Cache Storage buckets.
  *
- * It also drops this browser's push subscription, so alerts stop with the
- * sign-out even when the server cannot be told. The next person, or the same
- * one, switches them on again for themselves.
+ * It also drops this browser's push subscription, but only once the session is
+ * known to be over. A sign-out that fails (no signal) leaves the person signed
+ * in, and their alerts must not have gone quietly in the meantime. The next
+ * person, or the same one, switches them on again for themselves.
  *
  * It does **not** touch the outbox, and that is the whole reason this is
  * safe to run at sign-out at all. Queued field work exists nowhere else;
@@ -72,26 +73,32 @@ export interface SignOutOptions {
  * front of the navigation.
  */
 export async function purgeDeviceCaches(): Promise<void> {
+    await Promise.all([withinBudget(unsubscribeWebPush()), purgeCaches()]);
+}
+
+async function purgeCaches(): Promise<void> {
     // P11.5 — the icon badge counts THIS person's unread items, so it goes
     // with them. Synchronous and non-throwing; a phone left signed out must
     // not keep advertising a number from the session that just ended.
     resetAppBadge();
-    // Started first and on its own, so a failing sweep cannot skip it. It never
-    // rejects, and it shares the one budget below.
-    const unsubscribed = unsubscribeWebPush();
+    await withinBudget(sweepClientStores({ maxAgeMs: 0 }));
+}
+
+/** Settles when `work` does, or at the budget. Never throws. */
+async function withinBudget(work: Promise<unknown>): Promise<void> {
     try {
-        await Promise.race([
-            Promise.all([unsubscribed, sweepClientStores({ maxAgeMs: 0 })]),
-            new Promise((resolve) => setTimeout(resolve, PURGE_BUDGET_MS)),
-        ]);
+        await Promise.race([work, new Promise((resolve) => setTimeout(resolve, PURGE_BUDGET_MS))]);
     } catch {
-        // sweepClientStores never throws, but a wedged browser API might.
-        // A failed purge must not block the sign-out it precedes.
+        // A wedged browser API might throw. It must not block the sign-out.
     }
 }
 
 export async function signOutAndPurge(options: SignOutOptions = {}): Promise<void> {
     const { callbackUrl = '/login' } = options;
-    await purgeDeviceCaches();
-    await signOut({ callbackUrl });
+    await purgeCaches();
+    // Not redirected by next-auth, so the subscription can be dropped between
+    // the answer and the navigation. Offline this throws and nothing changes.
+    const done = await signOut({ callbackUrl, redirect: false });
+    if (done?.url) await withinBudget(unsubscribeWebPush());
+    window.location.href = done?.url ?? callbackUrl;
 }

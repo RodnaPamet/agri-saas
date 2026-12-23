@@ -48,6 +48,10 @@
  * A deliberate 204 (channel off, no session lineage, the stream cap) also ends
  * CLOSED, and `EventSource` does not say which it was. That is what the minute
  * is for: a refused tab asks once a minute, not in a storm.
+ *
+ * A session that has ENDED is the one refusal no pause can cure. So from the
+ * second attempt on, the status is read first with a plain request, and a 401
+ * or 403 ends the asking until something subscribes afresh.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -119,11 +123,40 @@ function scheduleReopen(s: Shared): void {
     s.retry = setTimeout(
         () => {
             s.retry = null;
-            s.source = new EventSource(STREAM_PATH, { withCredentials: true });
-            listen(s);
+            if (s.attempts === 1) return reopen(s);
+            void askStatus().then((status) => {
+                if (shared !== s || status === 401 || status === 403) return;
+                if (status === 200) reopen(s);
+                else scheduleReopen(s);
+            });
         },
         ceiling / 2 + Math.random() * (ceiling / 2),
     );
+}
+
+function reopen(s: Shared): void {
+    s.source = new EventSource(STREAM_PATH, { withCredentials: true });
+    listen(s);
+}
+
+/** What the stream answers right now, or null when nothing did. */
+async function askStatus(): Promise<number | null> {
+    const abort = new AbortController();
+    const deadline = setTimeout(() => abort.abort(), RETRY_MAX_MS / 4);
+    try {
+        const res = await fetch(STREAM_PATH, {
+            headers: { Accept: 'text/event-stream' },
+            cache: 'no-store',
+            signal: abort.signal,
+        });
+        return res.status;
+    } catch {
+        return null;
+    } finally {
+        clearTimeout(deadline);
+        // Only the status was wanted; an open answer must not hold a slot.
+        abort.abort();
+    }
 }
 
 function listen(s: Shared): void {
