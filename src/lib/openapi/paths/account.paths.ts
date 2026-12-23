@@ -1417,6 +1417,10 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + '\n\nRevoked sessions are NOT restored: reinstatement returns the ability to sign '
             + 'in, not credentials that may since have been shared. Same one-way rule as lifting '
             + 'a suspension.'
+            + '\n\nA farm\u2019s public page is NOT brought back either. Asking to be deleted took '
+            + 'down the page of every farm this person was the last accountable owner of; '
+            + 'cancelling leaves it unpublished, and an owner publishes it again from the profile '
+            + 'editor. Their marketplace listings, by contrast, ARE restored.'
             + '\n\n404 `ACCOUNT_ALREADY_ERASED` once pseudonymisation has run \u2014 past that point '
             + 'there is nothing to cancel, and saying so beats pretending it worked.',
         tags: ['Account'],
@@ -1633,10 +1637,10 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             'Forgets every live point for the caller. Returns the COUNT rather than a bare '
             + 'success, so a client can say how many were forgotten \u2014 \u201cnothing to forget\u201d '
             + 'and \u201cforgot everything\u201d are different things to a person.\n\n'
-            + '**A forgotten point is never re-learned from the same evidence.** The row is kept '
-            + 'as a tombstone precisely so that holds: a hard delete would let the next '
-            + 'conversation that mentioned the same thing undo the decision, and \u00ab\u0418\u0437\u0442\u0440\u0438\u0439\u00bb '
-            + 'would not stick. It is re-learned only if the person says it again.\n\n'
+            + '**Forgetting DELETES the rows**, every version of every point the caller has, '
+            + 'superseded ones included; the count is of the points the caller could see. The '
+            + 'conversation a point came from is not read again, but a LATER conversation in '
+            + 'which the person says the same thing can teach it again.\n\n'
             + 'Idempotent \u2014 forgetting an empty profile succeeds with `forgotten: 0`.',
         tags: ['Account'],
         success: {
@@ -1652,8 +1656,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         operationId: 'forgetRememberedPoint',
         summary: 'Forget one remembered point',
         description:
-            'Forgets a single point. Kept as a tombstone for the reason '
-            + '`forgetAllRememberedPoints` describes.\n\n'
+            'Forgets a single point by DELETING its row \u2014 see '
+            + '`forgetAllRememberedPoints` for what that does and does not prevent.\n\n'
             + '**A point that is not the caller\u2019s answers NOT FOUND, never FORBIDDEN.** A 403 '
             + 'would confirm the id exists, and these ids are about people.\n\n'
             + 'Refusal code: `MEMORY_POINT_NOT_FOUND` \u2014 unknown id, already forgotten, or '
@@ -1744,11 +1748,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         summary: 'Delete every past exchange (\u00ab\u0418\u0437\u0442\u0440\u0438\u0439 \u0432\u0441\u0438\u0447\u043a\u043e\u00bb)',
         description:
             'Deletes every exchange the caller can see, across every farm.\n\n'
-            + 'A TOMBSTONE rather than an erasure, and the reason is that FOUR readers touch '
-            + 'these turns \u2014 the conversation replay, the id resolver, the memory-extraction '
-            + 'sweep and recall. A hard delete would be a claim about every one of them, '
-            + 'including readers not written yet; a column they each filter is checkable. The '
-            + 'rows go for good with account erasure.\n\n'
+            + 'The conversations and their turns are DELETED from the live database. An '
+            + 'extraction already running for one of them writes nothing from it.\n\n'
             + 'Returns the COUNT, and it counts only what was VISIBLE \u2014 so the number matches '
             + 'what the person was looking at. Reporting more than they could see is a worse '
             + 'answer than reporting fewer.',
@@ -1823,8 +1824,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         operationId: 'deletePastConversation',
         summary: 'Delete one past exchange',
         description:
-            'Deletes a single exchange. A TOMBSTONE, for the reason '
-            + '`deleteAllPastConversations` describes.\n\n'
+            'Deletes a single exchange and its turns from the live database.\n\n'
             + '**An exchange that is not the caller\u2019s answers NOT FOUND, never FORBIDDEN.** A '
             + '403 would confirm the id exists, and these ids are about people.\n\n'
             + 'Refusal code: `CONVERSATION_NOT_FOUND` \u2014 unknown id, already deleted, or '

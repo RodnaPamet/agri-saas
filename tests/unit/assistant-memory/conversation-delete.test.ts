@@ -13,6 +13,7 @@
  */
 const mockFindMany = jest.fn();
 const mockUpdateMany = jest.fn();
+const mockDeleteMany = jest.fn();
 const mockFindFirst = jest.fn();
 const mockTurnFindMany = jest.fn();
 const mockTurnDeleteMany = jest.fn();
@@ -23,6 +24,7 @@ jest.mock('@/lib/prisma', () => {
         assistantConversation: {
             findMany: (...a: unknown[]) => mockFindMany(...a),
             updateMany: (...a: unknown[]) => mockUpdateMany(...a),
+            deleteMany: (...a: unknown[]) => mockDeleteMany(...a),
             findFirst: (...a: unknown[]) => mockFindFirst(...a),
         },
         assistantTurn: { deleteMany: (...a: unknown[]) => mockTurnDeleteMany(...a) },
@@ -65,6 +67,8 @@ beforeEach(() => {
     mockFindFirst.mockReset();
     mockFindMany.mockResolvedValue([]);
     mockUpdateMany.mockResolvedValue({ count: 1 });
+    mockDeleteMany.mockReset();
+    mockDeleteMany.mockResolvedValue({ count: 1 });
     mockFindFirst.mockResolvedValue(null);
     mockTurnFindMany.mockReset();
     mockTurnDeleteMany.mockReset();
@@ -154,22 +158,18 @@ describe('the list is person-scoped ACROSS farms', () => {
 });
 
 describe('deleting ONE', () => {
-    it('TOMBSTONES rather than deleting, scoped to this person', async () => {
+    it('DELETES the row (owner ruling 2026-12-22), scoped to this person', async () => {
         await deletePastConversation(ME, 'c1');
-        const args = mockUpdateMany.mock.calls[0][0] as {
-            where: Record<string, unknown>;
-            data: Record<string, unknown>;
-        };
+        const args = mockDeleteMany.mock.calls[0][0] as { where: Record<string, unknown> };
+        // `deletedAt: null`: a tombstone from before the ruling is not
+        // addressable here, and the retention sweep removes it.
         expect(args.where).toEqual({ id: 'c1', userId: ME, deletedAt: null });
-        expect(args.data.deletedAt).toBeInstanceOf(Date);
-        // The words go, scoped to the same person and only once tombstoned.
-        expect(mockTurnDeleteMany).toHaveBeenCalledWith({
-            where: { conversation: { id: 'c1', userId: ME, deletedAt: { not: null } } },
-        });
+        // No tombstone is written: the old mechanism is gone, not kept beside.
+        expect(mockUpdateMany).not.toHaveBeenCalled();
     });
 
     it('a conversation that is not mine is NOT FOUND, never forbidden', async () => {
-        mockUpdateMany.mockResolvedValue({ count: 0 });
+        mockDeleteMany.mockResolvedValue({ count: 0 });
         // A 403 would confirm the id exists, and these ids are about people —
         // P5.2b's posture, and the profile verbs' posture.
         await expect(deletePastConversation(ME, 'c1')).rejects.toMatchObject({
@@ -178,24 +178,24 @@ describe('deleting ONE', () => {
     });
 
     it('is idempotent — a second delete is NOT FOUND, not an error about state', async () => {
-        mockUpdateMany.mockResolvedValue({ count: 0 });
+        mockDeleteMany.mockResolvedValue({ count: 0 });
         await expect(deletePastConversation(ME, 'c1')).rejects.toMatchObject({ status: 404 });
     });
 });
 
 describe('deleting ALL', () => {
-    it('tombstones every VISIBLE exchange and reports that count', async () => {
-        mockUpdateMany.mockResolvedValue({ count: 3 });
+    it('deletes every VISIBLE exchange and reports that count', async () => {
+        mockDeleteMany.mockResolvedValue({ count: 3 });
         const n = await deleteAllPastConversations(ME);
-        const args = mockUpdateMany.mock.calls[0][0] as { where: Record<string, unknown> };
+        const args = mockDeleteMany.mock.calls[0][0] as { where: Record<string, unknown> };
         // Visible only, so the number matches what the person was looking at.
-        // Reporting more than they could see is a worse answer than fewer.
         expect(args.where).toEqual({ userId: ME, deletedAt: null });
         expect(n).toBe(3);
+        expect(mockUpdateMany).not.toHaveBeenCalled();
     });
 
     it('reports ZERO rather than claiming success over an empty history', async () => {
-        mockUpdateMany.mockResolvedValue({ count: 0 });
+        mockDeleteMany.mockResolvedValue({ count: 0 });
         expect(await deleteAllPastConversations(ME)).toBe(0);
     });
 });
@@ -241,7 +241,7 @@ describe('reading ONE exchange', () => {
 
     it('raises the SAME code the delete raises, so the cases cannot be told apart', async () => {
         const read = await getPastConversation(ME, 'c1').catch((e: unknown) => e);
-        mockUpdateMany.mockResolvedValue({ count: 0 });
+        mockDeleteMany.mockResolvedValue({ count: 0 });
         const del = await deletePastConversation(ME, 'c1').catch((e: unknown) => e);
         const shape = (e: unknown): unknown => ({
             status: (e as { status: number }).status,

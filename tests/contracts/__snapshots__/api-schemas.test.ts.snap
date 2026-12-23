@@ -12973,6 +12973,38 @@ exports[`API contract — per-schema snapshots schema: FarmBrandDraft 1`] = `
     "hideCrops": {
       "type": "boolean"
     },
+    "logoUrl": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The logo’s PUBLIC address, \`/api/public/media/{hash}\` — what the live page will show. It answers only while a published page references the image; to preview a draft image use \`GET .../farm-brand/media/{hash}\`."
+    },
+    "photoUrls": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The gallery’s public addresses, in display order. ALWAYS EMPTY for now: photographs are not offered on a public profile (owner ruling 2026-12-22), so none is published or served."
+    },
+    "logoMediaHash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The logo’s content hash (sha256, 64 lower-case hex). Send it back in \`PUT /farm-brand\` to keep the logo; \`null\` there removes it."
+    },
+    "photoMediaHashes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Photograph hashes STORED before photographs were withdrawn (owner ruling 2026-12-22, \\"Only the logo, no photos for now\\"). None is published. \`PUT /farm-brand\` refuses a non-empty list with \`FARM_BRAND_PHOTOS_UNAVAILABLE\`; send \`[]\` to clear them, or omit the field."
+    },
+    "logoWithheld": {
+      "type": "boolean",
+      "description": "True when the page is public and holds a logo that is NOT on it, because the recorded consent predates the text that names the logo (\`v3\`, 2026-12-22). Show the current consent text and \`PUT .../consent\` with \`textVersion: \\"v3\\"\`: the logo appears at once. Nothing else is withheld, and nothing is unpublished."
+    },
     "removedByModeration": {
       "type": "boolean",
       "description": "True while a moderator has taken the public page down (DSA; owner ruling 2026-12-21). The page is out of public view and \`PUT .../publication\` with \`published: true\` refuses \`FARM_BRAND_REMOVED_BY_MODERATION\` until the decision is reversed. \`published\` keeps the owner’s own switch, so it may read \`true\` here while nothing is public."
@@ -12994,6 +13026,11 @@ exports[`API contract — per-schema snapshots schema: FarmBrandDraft 1`] = `
     "hideAbout",
     "hideOblast",
     "hideCrops",
+    "logoUrl",
+    "photoUrls",
+    "logoMediaHash",
+    "photoMediaHashes",
+    "logoWithheld",
     "removedByModeration"
   ]
 }"

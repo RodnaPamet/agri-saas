@@ -667,6 +667,8 @@ describe('DeleteAccountSection', () => {
         render(<DeleteAccountSection graceDays={30} initialDeletion={PENDING} />);
 
         expect(screen.getByText(new RegExp(`^${D}.pendingTitle:`))).toBeInTheDocument();
+        // Cancelling does not republish a farm page the request took down (#3802).
+        expect(screen.getByText(`${D}.pendingPublicPage`)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: `${D}.start` })).not.toBeInTheDocument();
         expect(await screen.findByText(`${FARMS}.row:Изгрев|2`)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: `${FARMS}.handOver` })).toBeInTheDocument();

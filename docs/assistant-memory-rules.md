@@ -76,14 +76,22 @@ read as older than the point it replaced.
 
 *Enforced in:* `AssistantMemoryFact.sourceAt`; `editRememberedPoint` re-stamps it.
 
-### 5. Forgotten stays forgotten.
+### 5. Forgotten is deleted. *(revised 2026-12-22, owner ruling)*
 
-«Изтрий» sets `deletedAt` and KEEPS the row, so the extractor can refuse to
-re-learn the same point from the same evidence. A hard delete would let the
-next conversation that mentioned the subject undo the person's deletion.
+«Изтрий» DELETES the row. It used to set `deletedAt` and keep it, so the
+extractor could refuse to re-learn the same point from the same evidence; the
+owner ruled that deleting means deleting. The cost is stated rather than
+hidden: the conversation a point came from is already extracted and is not
+read again, but a LATER conversation in which the person says the same thing
+can teach it again.
 
-*Enforced in:* `AssistantMemoryFact.deletedAt`; `forgetRememberedPoint`
-tombstones rather than deleting.
+A superseded version is deleted when the newer point replaces it (rule 4), so
+«Изтрий» on the newer point leaves nothing behind. Rows deleted or superseded
+before the ruling are never sent to the model again, and the
+`personal-data-retention` sweep removes them.
+
+*Enforced in:* `forgetRememberedPoint` / `forgetAllRememberedPoints` delete;
+`memory-extract` deletes the superseded row and reads current points only.
 
 ### 6. A point the person EDITED is theirs.
 
@@ -135,8 +143,8 @@ can see that somebody decided.
 ## What these rules do NOT cover
 
 - **Decay.** `akitaonrails/ai-memory` decays unreferenced facts on a frequency
-  curve. We deliberately do not: rule 4 supersedes and rule 5 tombstones, both
-  on evidence, and a point that quietly faded would be neither forgotten nor
+  curve. We deliberately do not: rule 4 supersedes and rule 5 deletes, both
+  on the person's evidence or decision, and a point that quietly faded would be neither forgotten nor
   remembered — a third state with nothing to show a person who asks why the
   assistant stopped knowing something.
 - **Confidence scores.** A fact exists or it does not. A score would be a

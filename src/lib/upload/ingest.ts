@@ -173,6 +173,24 @@ export interface IngestOptions {
      * this is opt-in rather than a default.
      */
     maxImageDimension?: number;
+    /**
+     * Refuse an animated or multi-page image (`IMAGE_ANIMATED_NOT_ALLOWED`)
+     * rather than store it with its metadata — #3802. `stripImageMetadata`
+     * passes such a file through UNSTRIPPED and at full size, which a
+     * record-keeping surface tolerates and a public one must not.
+     */
+    refuseMultiPage?: boolean;
+    /**
+     * Refuse, BEFORE anything is written, bytes the download gate would not
+     * serve — `UPLOAD_INFECTED`, or `UPLOAD_SCANNER_UNAVAILABLE` for a verdict
+     * `isDownloadAllowed` refuses (#3802). For a surface whose upload is only
+     * useful if it can be shown at once: without it the caller gets a 201 and
+     * then a broken image. A SKIPPED verdict — nothing scanned the bytes — is
+     * refused too (`UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE`), whatever the gate
+     * says: this is for bytes that become PUBLIC, and `scanOrRefuse` refuses
+     * the same verdict for an `exposure: 'public'` surface.
+     */
+    refuseUnservable?: boolean;
 }
 
 /**
@@ -282,6 +300,35 @@ export async function ingestUploadedFile(
     // same ordering for the same reason. The verdict returned to the caller is
     // unchanged, so this reorders work without changing what anything decides.
     const scanStatus = await scanUploadedBuffer(buffer);
+    if (opts.refuseUnservable) {
+        if (scanStatus === 'INFECTED') {
+            logger.warn('upload refused: scanner reported an infection', {
+                component: opts.component,
+                verdict: scanStatus,
+            });
+            throw codedBadRequest('UPLOAD_INFECTED', 'This image was rejected by the malware scanner.');
+        }
+        if (scanStatus === 'SKIPPED') {
+            logger.warn('upload refused: unscanned bytes on a public surface', {
+                component: opts.component,
+                verdict: scanStatus,
+            });
+            throw codedBadRequest(
+                'UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE',
+                'This image cannot be published because the malware scanner is unavailable.',
+            );
+        }
+        if (!isDownloadAllowed(scanStatus)) {
+            logger.warn('upload refused: no servable scan verdict', {
+                component: opts.component,
+                verdict: scanStatus,
+            });
+            throw codedBadRequest(
+                'UPLOAD_SCANNER_UNAVAILABLE',
+                'The malware scanner is unavailable, so the image was not stored. Try again shortly.',
+            );
+        }
+    }
 
     // EXIF/GPS stripped before the bytes land anywhere — #1812.
     //
@@ -294,6 +341,7 @@ export async function ingestUploadedFile(
     const { bytes: imageStripped } = await stripImageMetadata(buffer, mimeType, {
         component: opts.component,
         maxDimension: opts.maxImageDimension,
+        refuseMultiPage: opts.refuseMultiPage,
     });
 
     // …and document metadata stripped from a PDF — #2035.
@@ -396,12 +444,11 @@ export async function scanOrRefuse(
          * `Record<keyof FarmBrand, …>`, which caught `FarmBrand.indexable`
          * within minutes of the column existing.
          *
-         * Note what this is NOT, today: there is no public upload surface in
-         * the product. `/f/[handle]` serves text only — neither `FarmBrand`
-         * nor `PublicFarmProfile` has an image column, and P6.5's OG image is
-         * RENDERED from those fields rather than uploaded. Both current
-         * callers are private. So the `public` branch has no caller and this
-         * is a gate waiting for one, which is the honest description.
+         * The one public upload surface — the farm logo (#3802) — is
+         * record-backed, so it goes through `ingestUploadedFile` with
+         * `refuseUnservable`, which refuses SKIPPED for the same reason this
+         * branch does. Neither record-less caller is public, so this branch
+         * still has no caller.
          */
         exposure: 'public' | 'private';
     },

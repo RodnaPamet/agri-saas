@@ -258,6 +258,18 @@ export function isDownloadAllowed(scanStatus: ScanStatus | string | null): boole
 }
 
 /**
+ * The scan statuses `isDownloadAllowed` would serve under the current mode,
+ * for a `where` clause — #3802. A reader looking a file up by content hash
+ * must select among SERVABLE rows: the same bytes uploaded twice give two
+ * rows, and a lookup that found the older, unservable one first would refuse
+ * bytes a later clean upload made servable. Derived from the gate rather than
+ * listed beside it, so the two cannot disagree.
+ */
+export function servableScanStatuses(): ScanStatus[] {
+    return (['CLEAN', 'SKIPPED', 'PENDING', 'INFECTED'] as const).filter((s) => isDownloadAllowed(s));
+}
+
+/**
  * Get a human-readable reason for download denial.
  */
 export function getBlockedReason(scanStatus: ScanStatus | string | null): string {

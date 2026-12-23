@@ -17,6 +17,7 @@ const mockConvUpdate = jest.fn();
 const mockFactFindMany = jest.fn();
 const mockFactCreate = jest.fn();
 const mockFactUpdate = jest.fn();
+const mockFactDelete = jest.fn();
 const mockTurnFindMany = jest.fn();
 const mockTransaction = jest.fn();
 const mockUserFindUnique = jest.fn();
@@ -84,9 +85,15 @@ function captureTx(): string[] {
                     order.push('fact.update');
                     return mockFactUpdate(...a);
                 },
+                deleteMany: (...a: unknown[]) => {
+                    order.push('fact.delete');
+                    return mockFactDelete(...a);
+                },
             },
             assistantConversation: {
-                update: (...a: unknown[]) => {
+                // The stamp is a conditional updateMany (the conversation may
+                // have been deleted meanwhile); one mock records both shapes.
+                updateMany: (...a: unknown[]) => {
                     order.push('conversation.update');
                     return mockConvUpdate(...a);
                 },
@@ -97,7 +104,7 @@ function captureTx(): string[] {
 }
 
 beforeEach(() => {
-    [mockQueryRaw, mockConvUpdate, mockFactFindMany, mockFactCreate, mockFactUpdate,
+    [mockQueryRaw, mockConvUpdate, mockFactFindMany, mockFactCreate, mockFactUpdate, mockFactDelete,
      mockTurnFindMany, mockTransaction, mockIsFeatureEnabled, mockExtract, mockUserFindUnique]
         .forEach((m) => m.mockReset());
 
@@ -111,11 +118,12 @@ beforeEach(() => {
     mockExtract.mockResolvedValue({ points: [], discarded: [] });
     mockFactCreate.mockResolvedValue({});
     mockFactUpdate.mockResolvedValue({});
-    mockConvUpdate.mockResolvedValue({});
+    mockFactDelete.mockResolvedValue({ count: 1 });
+    mockConvUpdate.mockResolvedValue({ count: 1 });
     mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) =>
         cb({
-            assistantMemoryFact: { create: mockFactCreate, update: mockFactUpdate },
-            assistantConversation: { update: mockConvUpdate },
+            assistantMemoryFact: { create: mockFactCreate, update: mockFactUpdate, deleteMany: mockFactDelete },
+            assistantConversation: { updateMany: mockConvUpdate },
         }),
     );
 });
@@ -290,7 +298,7 @@ describe('the write', () => {
         expect(order).toEqual(['fact.create', 'conversation.update']);
     });
 
-    it('a supersede sets supersededAt — NOT deletedAt, which is the person’s column', async () => {
+    it('a supersede DELETES the older version, so «Изтрий» on the new one leaves nothing', async () => {
         captureTx();
         mockExtract.mockResolvedValue({
             points: [
@@ -299,12 +307,11 @@ describe('the write', () => {
             discarded: [],
         });
         await runMemoryExtract();
-        const args = mockFactUpdate.mock.calls[0][0] as { where: unknown; data: Record<string, unknown> };
-        expect(args.where).toEqual({ id: 'f-old' });
-        expect(args.data.supersededAt).toBeInstanceOf(Date);
-        // Writing `deletedAt` would make the extractor's bookkeeping
-        // indistinguishable from «Изтрий», which carries rule 5's promise.
-        expect(args.data).not.toHaveProperty('deletedAt');
+        // The older version holds the person's own sentence; kept beside the
+        // new point it would survive «Изтрий» on that point (2026-12-22).
+        // `userId` in the WHERE keeps the delete to this person's rows.
+        expect(mockFactDelete).toHaveBeenCalledWith({ where: { id: 'f-old', userId: 'u1' } });
+        expect(mockFactUpdate).not.toHaveBeenCalled();
     });
 
     it('writes the quote as evidence and never marks the point person-edited', async () => {
@@ -340,21 +347,17 @@ describe('what reaches the model', () => {
         expect(args.where.conversationId).toBe('c1');
     });
 
-    it('passes tombstoned and superseded points too, or rules 4/5/6 cannot apply', async () => {
+    it('passes only CURRENT points: a superseded or deleted version never reaches the provider', async () => {
         mockFactFindMany.mockResolvedValue([
-            { id: 'a', text: 'gone', editedByPerson: false, deletedAt: new Date(), supersededAt: null, sourceQuote: 'q1' },
-            { id: 'b', text: 'old', editedByPerson: false, deletedAt: null, supersededAt: new Date(), sourceQuote: 'q2' },
+            { id: 'c', text: 'now', editedByPerson: false, deletedAt: null, supersededAt: null, sourceQuote: 'q3' },
         ]);
         await runMemoryExtract();
         const where = (mockFactFindMany.mock.calls[0][0] as { where: unknown }).where;
-        // No deletedAt filter: the extractor needs them ALL.
-        expect(where).toEqual({ userId: 'u1' });
-
+        // Both hold the person's sentence; sending them again would contradict
+        // the deletion (2026-12-22). The retention sweep removes them.
+        expect(where).toEqual({ userId: 'u1', deletedAt: null, supersededAt: null });
         const existing = mockExtract.mock.calls[0][2] as Array<{ id: string; refused: boolean }>;
-        // `refused` is rule 5 — the PERSON's deletion only. A supersede is the
-        // extractor's own bookkeeping and must not read as somebody's wish.
-        expect(existing.find((e) => e.id === 'a')?.refused).toBe(true);
-        expect(existing.find((e) => e.id === 'b')?.refused).toBe(false);
+        expect(existing.map((e) => [e.id, e.refused])).toEqual([['c', false]]);
     });
 
     it('bounds the turns by CHARACTERS as well as count', async () => {
@@ -367,6 +370,33 @@ describe('what reaches the model', () => {
         // One fits, the second would breach the ceiling. A count-only bound
         // cannot express this: 2 turns is under any count limit.
         expect(turns).toHaveLength(1);
+    });
+});
+
+describe('a conversation deleted WHILE it was being extracted', () => {
+    it('writes no points from it: the stamp is conditional and a miss rolls back', async () => {
+        // The person pressed «Изтрий» while the model was answering, so the
+        // row is gone by the time the job stamps it.
+        mockConvUpdate.mockResolvedValue({ count: 0 });
+        let committed = false;
+        mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+            await cb({
+                assistantMemoryFact: { create: mockFactCreate, update: mockFactUpdate, deleteMany: mockFactDelete },
+                assistantConversation: { updateMany: mockConvUpdate },
+            });
+            committed = true;
+        });
+        mockExtract.mockResolvedValue({
+            points: [{ text: 'Отглежда слънчоглед', sourceQuote: 'Отглеждам слънчоглед' }],
+            discarded: [],
+        });
+        const res = await runMemoryExtract();
+        const args = mockConvUpdate.mock.calls[0][0] as { where: Record<string, unknown> };
+        expect(args.where).toEqual({ id: 'c1', deletedAt: null });
+        // The callback threw, so a real transaction rolled the point back.
+        expect(committed).toBe(false);
+        expect(res.result.itemsActioned).toBe(0);
+        expect(res.result.itemsSkipped).toBe(1);
     });
 });
 

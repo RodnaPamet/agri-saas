@@ -244,8 +244,9 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
    (owner rulings 2026-12-22, OD65–OD68, #3676): DMs 24 months after a
    conversation's last message; channel content for the life of the channel;
    DSA records six years, held cases until resolved (sweep in PR #3755);
-   sessions, outbox, AI usage and notice scores per OD67, each shipping
-   dry-run first. Until each sweep deletes, those rows are kept. Referral
+   sessions per OD67, outbox and AI usage per OD70 (one job,
+   `personal-data-retention`, a switch per kind, dry run first); notice
+   scores per OD67, no job yet. Until each sweep deletes, those rows are kept. Referral
    leads are deleted after 180 days (#3696). Referral attributions remain
    undecided.
 

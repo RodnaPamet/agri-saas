@@ -57,6 +57,7 @@ jest.mock('@/lib/storage', () => ({
 
 jest.mock('@/lib/storage/av-scan', () => ({
     isDownloadAllowed: () => downloadAllowed,
+    servableScanStatuses: () => ['CLEAN', 'SKIPPED'],
 }));
 
 import { resolvePublicMedia, isWellFormedMediaHash } from '@/app-layer/usecases/public-farm-media';
@@ -164,6 +165,12 @@ describe('resolvePublicMedia — which file a published hash may serve (P11.9)',
         await resolvePublicMedia(HASH);
         const args = (fakeDb.fileRecord.findFirst.mock.calls as unknown as Array<[{ where: Record<string, unknown> }]>)[0][0];
         expect(args.where).toMatchObject({ sha256: HASH, domain: 'farm-media' });
+    });
+
+    it('selects among SERVABLE rows only, so an older quarantined copy cannot shadow a clean one (#3802)', async () => {
+        await resolvePublicMedia(HASH);
+        const args = (fakeDb.fileRecord.findFirst.mock.calls as unknown as Array<[{ where: Record<string, unknown> }]>)[0][0];
+        expect(args.where).toMatchObject({ scanStatus: { in: ['CLEAN', 'SKIPPED'] } });
     });
 
     it.each(['image/svg+xml', 'text/html', 'application/pdf', 'application/octet-stream'])(

@@ -29,6 +29,13 @@
  * violated through a side door, and invisible: the point looks like any other,
  * and the exchange it came from is gone from every screen.
  *
+ * Since «Изтрий» is a real delete (owner ruling 2026-12-22), a deleted
+ * conversation is simply absent from the queue — the clause stays for rows
+ * written before the ruling. The remaining race is one already IN this run:
+ * read, sent to the model, deleted by the person meanwhile. The stamp at the
+ * end is therefore conditional, and a conversation that is gone rolls back
+ * every point learned from it.
+ *
  * ## Stamping
  *
  * `extractedAt` is set in the SAME transaction as the facts, and AFTER them.
@@ -66,6 +73,13 @@ import {
 } from '@/lib/legal/ai-consent';
 
 const COMPONENT = 'memory-extract';
+
+/** The conversation was deleted while it was being extracted. */
+class ConversationGoneError extends Error {
+    constructor() {
+        super('conversation deleted during extraction');
+    }
+}
 
 /** Refusals that mean "no AI budget at the moment", not a fault in the job. */
 const NO_BUDGET_NOW: ReadonlySet<string> = new Set([
@@ -240,10 +254,14 @@ export async function runMemoryExtract(
                 continue;
             }
 
-            // Every point the person has, including tombstoned and superseded
-            // ones: rules 4, 5 and 6 and the idempotence check all need them.
+            // The person's CURRENT points only (2026-12-22). A superseded
+            // version, or a row deleted before «Изтрий» became a real delete,
+            // still holds the person's own sentence, and sending it to the
+            // provider again would contradict the deletion; the retention
+            // sweep removes both kinds. So nothing here is `refused` any more
+            // in practice: a deleted point no longer exists to be passed.
             const facts = await prisma.assistantMemoryFact.findMany({
-                where: { userId: conv.userId },
+                where: { userId: conv.userId, deletedAt: null, supersededAt: null },
                 select: {
                     id: true,
                     text: true,
@@ -297,9 +315,12 @@ export async function runMemoryExtract(
             await prisma.$transaction(async (tx) => {
                 for (const point of outcome.points) {
                     if (point.supersedesId) {
-                        await tx.assistantMemoryFact.update({
-                            where: { id: point.supersedesId },
-                            data: { supersededAt: now },
+                        // The older version is DELETED, not kept beside the new
+                        // one (2026-12-22): it holds the person's sentence, and
+                        // «Изтрий» on the new point would otherwise leave it.
+                        // `userId` in the WHERE keeps the delete to this person.
+                        await tx.assistantMemoryFact.deleteMany({
+                            where: { id: point.supersedesId, userId: conv.userId },
                         });
                     }
                     await tx.assistantMemoryFact.create({
@@ -313,10 +334,15 @@ export async function runMemoryExtract(
                     });
                 }
                 // LAST, and in the same transaction. See the module note.
-                await tx.assistantConversation.update({
-                    where: { id: conv.id },
+                // Conditional on the conversation still being there: the
+                // person may have deleted it while the model was answering,
+                // and points learned from a deleted conversation must not be
+                // written. A zero count rolls the points back.
+                const stamped = await tx.assistantConversation.updateMany({
+                    where: { id: conv.id, deletedAt: null },
                     data: { extractedAt: now },
                 });
+                if (stamped.count === 0) throw new ConversationGoneError();
             });
 
             pointsWritten += outcome.points.length;
@@ -334,6 +360,13 @@ export async function runMemoryExtract(
             }
         } catch (err) {
             skipped += 1;
+            if (err instanceof ConversationGoneError) {
+                logger.info('memory-extract.conversation_deleted', {
+                    component: COMPONENT,
+                    conversationId: conv.id,
+                });
+                continue;
+            }
             if (isAppError(err) && NO_BUDGET_NOW.has(err.code)) {
                 // Not an error in this job: the farm is over its ceiling. The
                 // row stays unstamped so it is picked up when budget frees, and
