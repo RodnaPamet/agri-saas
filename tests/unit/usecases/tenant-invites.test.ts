@@ -504,6 +504,8 @@ describe('redeemInvite — atomic claim + email binding', () => {
         const upsertSpy = jest.fn().mockResolvedValue({ id: 'membership-1' });
         mockTransaction.mockImplementationOnce(async (fn: any) =>
             fn({
+                // `lockUserRowForWrite` (#3815).
+                $queryRaw: jest.fn().mockResolvedValue([]),
                 tenantMembership: {
                     upsert: upsertSpy,
                     // #3183: redemption asks whether this person already

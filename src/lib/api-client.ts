@@ -13,6 +13,8 @@
  */
 import type { ZodSchema } from 'zod';
 
+import { noteAiConsentRefusal } from '@/lib/ai/ai-consent-memo';
+
 // ─── Error Class ───
 
 export class ApiClientError extends Error {
@@ -118,28 +120,49 @@ async function fetchOrThrow(url: string, init: RequestInit): Promise<Response> {
 }
 
 
-/**
- * Parse a non-2xx response into ApiClientError.
- * Tries to parse the standard { error: { code, message, ... } } shape.
- * Falls back to generic error if the body is not parseable.
- */
-async function handleErrorResponse(res: Response): Promise<never> {
-    let code = 'UNKNOWN';
-    let message = `Request failed with status ${res.status}`;
-    let details: unknown;
-    let requestId: string | undefined;
+export interface ParsedApiError {
+    /** The server's code, or `UNKNOWN` when the body carried none. */
+    readonly code: string;
+    /** The server's own (localised) words, or null when it sent none. */
+    readonly message: string | null;
+    readonly details?: unknown;
+    readonly requestId?: string;
+}
 
+/**
+ * Read the standard { error: { code, message, ... } } body of a non-2xx
+ * response. Never throws; an unparseable body reads as `UNKNOWN`.
+ *
+ * The ONE place a refusal for lack of AI consent clears the page's "already
+ * agreed" memo (#3819). A caller that has to use a bare `fetch` (a multipart
+ * upload) reads its errors through this too, or its next press would trust
+ * the stale memo.
+ */
+export async function parseApiError(res: Response): Promise<ParsedApiError> {
+    let body: { error?: { code?: string; message?: string; details?: unknown; requestId?: string } } | null = null;
     try {
-        const body = await res.json();
-        if (body?.error) {
-            code = body.error.code || code;
-            message = body.error.message || message;
-            details = body.error.details;
-            requestId = body.error.requestId;
-        }
+        body = await res.json();
     } catch {
         // Body is not JSON — use defaults
     }
+    const code = body?.error?.code || 'UNKNOWN';
+    noteAiConsentRefusal(code);
+    return {
+        code,
+        message: body?.error?.message || null,
+        details: body?.error?.details,
+        requestId: body?.error?.requestId,
+    };
+}
+
+/**
+ * Turn a non-2xx response into a thrown ApiClientError, with a generic message
+ * when the body is not parseable.
+ */
+async function handleErrorResponse(res: Response): Promise<never> {
+    const parsed = await parseApiError(res);
+    const { code, details, requestId } = parsed;
+    const message = parsed.message ?? `Request failed with status ${res.status}`;
 
     // Honor Retry-After on rate-limit / unavailable so callers back off to the
     // server's requested delay instead of a flat retry cadence.

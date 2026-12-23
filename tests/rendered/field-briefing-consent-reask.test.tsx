@@ -1,11 +1,9 @@
 /**
- * The briefing card's consent prompt RE-ASKS even when this page already
- * remembers an agreement.
+ * The briefing card's invitation to the SECOND switch.
  *
- * The server answering `AI_CONSENT_REQUIRED` is the authority: the person
- * withdrew on another page, or the wording changed. The page's in-memory
- * "agreed" would otherwise make «Включи» resolve at once, refetch, and get
- * the same refusal — a button that does nothing.
+ * Its first-switch prompt, asked again after a refusal although this page
+ * remembers an agreement, is in `ai-consent-refusal-asks-again.test.tsx` with
+ * the other surfaces: that needs the real API client, mocked here.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
@@ -33,7 +31,6 @@ import {
     AI_CONSENT_TEXT_VERSION,
     AI_EXTRA_DATA_URL,
     forgetAiConsentThisPage,
-    useAiConsentGate,
 } from '@/components/ai/ai-consent';
 import { ApiClientError } from '@/lib/api-client';
 import messages from '../../messages/en/app.json';
@@ -48,16 +45,6 @@ const REQUIRED = {
     extraData: { enabled: false, consentedAt: null, version: null },
 };
 
-/** An earlier feature on the same page, which leaves the memo set. */
-function EarlierFeature() {
-    const { ensure } = useAiConsentGate();
-    return (
-        <button type="button" onClick={() => void ensure()}>
-            earlier
-        </button>
-    );
-}
-
 // The consent screen is a <Modal> — a drawer on a phone, a dialog on a desktop.
 describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
     beforeEach(() => setViewport(viewport));
@@ -68,29 +55,6 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         apiGet.mockReset();
         apiPost.mockReset();
         mutate.mockReset();
-    });
-
-    it('«enable» on a server refusal asks again rather than trusting the page memo', async () => {
-        swrError = new ApiClientError('Agree first.', 'AI_CONSENT_REQUIRED', 403);
-        render(
-            <NextIntlClientProvider locale="en" messages={messages}>
-                <EarlierFeature />
-                <FieldBriefingCard />
-            </NextIntlClientProvider>,
-        );
-        // The memo: an earlier feature found the person had agreed.
-        apiGet.mockResolvedValueOnce({ ...REQUIRED, required: false, consentedAt: '2026-12-22T08:00:00Z' });
-        await act(async () => {
-            fireEvent.click(screen.getByText('earlier'));
-        });
-        // Then the briefing is refused anyway, and the person presses «enable».
-        apiGet.mockResolvedValueOnce(REQUIRED);
-        await act(async () => {
-            fireEvent.click(screen.getByText(messages.aiConsent.prompt.enable));
-        });
-        expect(apiGet).toHaveBeenCalledTimes(2);
-        expect(await screen.findByText(messages.aiConsent.dialog.save)).toBeTruthy();
-        expect(mutate).not.toHaveBeenCalled();
     });
 
     /*

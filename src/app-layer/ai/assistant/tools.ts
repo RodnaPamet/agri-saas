@@ -283,6 +283,11 @@ interface CostRow {
 
 interface AssistantTool {
     readonly def: AiToolDef;
+    /**
+     * What the model is told instead of `def` while the second AI switch is
+     * off, for a basic tool whose answer is about THIS farm only with it on.
+     */
+    readonly basicDef?: AiToolDef;
     readonly args: z.ZodType<unknown>;
     /**
      * `access` is what the person allowed (see `ToolAccess`). Only a basic tool
@@ -729,6 +734,20 @@ const parseDay = (v: string | undefined): Date | undefined => {
     return d;
 };
 
+/** Shared by both descriptions of `agrent_services`. */
+const AGRENT_SERVICES_PARAMETERS: AiToolDef['parameters'] = {
+    type: 'object',
+    properties: {
+        names: {
+            type: 'array',
+            items: { type: 'string' },
+            maxItems: 6,
+            description: 'Exact service names from the list in your instructions.',
+        },
+    },
+    additionalProperties: false,
+};
+
 export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     /*
      * Agrent's own services — the product guide (`agrent-services.ts`).
@@ -754,18 +773,23 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'to each screen for the person; call it with no `names` for the whole guide. '
                 + '`unavailableHere` lists services this farm has switched off, and `notOffered` '
                 + 'names that are not Agrent services at all: say so rather than inventing one.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    names: {
-                        type: 'array',
-                        items: { type: 'string' },
-                        maxItems: 6,
-                        description: 'Exact service names from the list in your instructions.',
-                    },
-                },
-                additionalProperties: false,
-            },
+            parameters: AGRENT_SERVICES_PARAMETERS,
+        },
+        // Without the second switch no module gate is read, so nothing here may
+        // say the list is this farm's (#3821).
+        basicDef: {
+            name: 'agrent_services',
+            description:
+                'What Agrent itself offers in general: each service with what it does, where it '
+                + 'is in the app, and what it does NOT do. Call it for any question about Agrent, '
+                + 'where or how to do something in Agrent, or a service such as insurance, '
+                + 'subsidies, selling produce, documents, prices or weather. Pass `names` — exact '
+                + 'service names from the list in your instructions — to get just those, with a link '
+                + 'to each screen for the person; call it with no `names` for the whole guide. '
+                + 'It is one guide for everybody and nothing about the person was looked up, so do '
+                + 'not say whether a service is switched on for them. `notOffered` names '
+                + 'what is not an Agrent service at all: say so rather than inventing one.',
+            parameters: AGRENT_SERVICES_PARAMETERS,
         },
         args: AgrentServicesArgs,
         pageLinks: true,
@@ -2141,7 +2165,7 @@ export interface ToolAccess {
 export function toolDefs(access: ToolAccess): AiToolDef[] {
     return Object.values(ASSISTANT_TOOLS)
         .filter((t) => access.farmData || !t.farmData)
-        .map((t) => t.def);
+        .map((t) => (access.farmData ? t.def : (t.basicDef ?? t.def)));
 }
 
 /**

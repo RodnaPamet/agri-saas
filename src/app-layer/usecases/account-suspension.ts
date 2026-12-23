@@ -56,7 +56,7 @@ import {
 } from '@/lib/audit/platform-audit-writer';
 import { moderatorRefFor, actorUserIdFor, type ModerationActor } from '@/lib/auth/platform-admin';
 import { queueStatementForAction } from './statement-queue';
-import { lockUserRow } from './account-erasure';
+import { lockUserRow } from '@/lib/db/user-row-lock';
 import { withdrawPagesWithoutAccountableOwnerOnTx } from './public-farm-profile';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 

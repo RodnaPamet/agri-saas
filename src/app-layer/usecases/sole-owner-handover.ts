@@ -43,12 +43,17 @@
  *
  * ## The transfer itself
  *
- * Both membership rows are locked FOR UPDATE in id order and the candidate's
- * `User` row FOR SHARE, and only then are the checks made — so two handovers
- * of one farm at once leave ONE new owner (the second finds the caller is no
- * longer owner), and a suspension racing the handover waits for it rather
- * than slipping between the check and the promotion. Promotion first, then
- * the caller to ADMIN, so the last-OWNER trigger holds throughout.
+ * The caller's and the candidate's `User` rows are locked FOR SHARE, then both
+ * membership rows FOR UPDATE in id order, and only then are the checks made —
+ * so two handovers of one farm at once leave ONE new owner (the second finds
+ * the caller is no longer owner), and a suspension racing the handover waits
+ * for it rather than slipping between the check and the promotion. Promotion
+ * first, then the caller to ADMIN, so the last-OWNER trigger holds throughout.
+ *
+ * `User` BEFORE memberships is the erasure's order (`@/lib/db/user-row-lock`),
+ * so a handover racing the erasure of either person waits instead of
+ * deadlocking with it (#3815). The caller's row is in that lock because the
+ * audit entry below references it.
  *
  * The promotion CLEARS `customRoleId`: a custom role replaces the membership's
  * permissions with its base role's (`tenant-context.ts`), and no custom role
@@ -63,6 +68,7 @@
  * happened.
  */
 import prisma from '@/lib/prisma';
+import { refuseErasedAccount, shareLockUserRows } from '@/lib/db/user-row-lock';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { codedConflict, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
@@ -254,10 +260,12 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
         });
 
         const ids = [mineRow!.id, ...(theirRow ? [theirRow.id] : [])].sort();
+        // `User` rows first, then memberships — see the module docblock.
+        const people = await shareLockUserRows(tx, [ctx.userId, ...(theirRow ? [input.newOwnerUserId] : [])]);
+        // A sole owner's row stays ACTIVE through the erasure, so the ownership
+        // check below would pass, and leave the erased account an ACTIVE ADMIN.
+        refuseErasedAccount(people, ctx.userId);
         await tx.$queryRaw`SELECT 1 FROM "TenantMembership" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR UPDATE`;
-        if (theirRow) {
-            await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${input.newOwnerUserId} FOR SHARE`;
-        }
 
         // The caller's ownership, read under the lock.
         const mine = await tx.tenantMembership.findFirst({

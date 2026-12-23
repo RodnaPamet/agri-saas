@@ -49,6 +49,8 @@ function arrangeClaim() {
 function arrangeTx(existingStatus: string | null) {
     const upsert = jest.fn().mockResolvedValue({ id: 'm-1' });
     const tx = {
+        // `lockUserRowForWrite` (#3815).
+        $queryRaw: jest.fn().mockResolvedValue([]),
         tenantMembership: {
             upsert,
             findUnique: jest
