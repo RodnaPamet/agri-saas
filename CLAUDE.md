@@ -6273,7 +6273,7 @@ mechanism.
   `select`**: `token` is a bearer credential, a bare `include` returns it, and
   the org list served it into a page's RSC payload for as long as #1450's fix
   covered only the farm one.
-- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`.
+- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`. Rows older than 2026-12-22 are cleaned once, in the columns outside the hash only, by `dist/redact-audit-log.mjs` (`docs/runbooks/audit-log-cleanup.md`); the append-only trigger has no exception and must not get one.
 - **Audit verbs: domain verbs are the deliberate majority, not a wart.**
   `AuditEventPayload.action` is a bare `string` with no enum, no registry
   and no guard, so the convention is the only thing holding it. Measured

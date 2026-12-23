@@ -97,6 +97,8 @@
     "scripts/import-units.ts",
     "scripts/itest-spray.ts",
     "scripts/migrate-files-to-cloud.ts",
+    "scripts/audit/clean-stored-values.ts",
+    "scripts/redact-audit-log.ts",
     "scripts/rag/corpus.ts",
     "scripts/rag/ingest-satellite-guide.ts",
     "scripts/rag/ingest-tenant.ts",

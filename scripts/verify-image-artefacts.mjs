@@ -105,6 +105,8 @@ const ARTEFACTS = [
     { file: 'seed.mjs', floor: 150_000, measured: 297_724, why: 'the production seeding CLI (#2936 channels, library, corpus)' },
     { file: 'machine-listener.mjs', floor: 18_000, measured: 37_839, why: 'telemetry ingest' },
     { file: 'worker-healthcheck.mjs', floor: 800, measured: 1_734, why: 'the container healthcheck RUNS this; a missing one marks the worker unhealthy' },
+    // Local build, 2026-12-23: this command had not shipped yet. Re-measure in the image.
+    { file: 'redact-audit-log.mjs', floor: 150_000, measured: 315_387, why: 'the operator command in docs/runbooks/audit-log-cleanup.md' },
     { file: 'zarnoborsa-fetch.mjs', floor: 3_500, measured: 7_490, why: '#3081 — the bundle that was never built, with no symptom but absent prices' },
 ];
 
