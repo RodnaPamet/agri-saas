@@ -213,8 +213,13 @@ for SRE visibility (`event: "login_failure"`, `reason: "unknown_email"`,
 
 ### Privacy invariants (enforced by tests)
 
-- Raw email never written to audit `detailsJson` or structured logs —
-  only `hashEmailForLog(email)`, a deterministic 16-char SHA-256 prefix
+- Raw email never written to audit `detailsJson` or structured logs.
+  A structured log line carries `hashEmailForLog(email)`, a 16-char prefix
+  of an HMAC under the lookup key with its own domain prefix (keyed since
+  2026-12-22; it was a plain SHA-256, which anyone holding the address could
+  recompute). An audit row carries neither: it names the user by id, because
+  it is hash-chained and outlives an erasure. Rows written before 2026-12-22
+  still hold the older unkeyed hash; the chain cannot be rewritten.
 - Raw verification tokens never logged
 - Passwords never logged, anywhere, ever
 - `userId` suppressed from the `unknown_email` log line specifically,

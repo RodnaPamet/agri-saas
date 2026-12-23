@@ -19,6 +19,7 @@ import { createTask, setTaskStatus, updateTask } from '@/app-layer/usecases/task
 import { reviewEvidence } from '@/app-layer/usecases/evidence';
 import { AuditLogRepository } from '@/app-layer/repositories/AuditLogRepository';
 import { computeEntryHash } from '@/lib/audit/canonical-hash';
+import { AuditDetailsSchema } from '@/lib/audit/event-schema';
 import { verifyTenantChain } from '@/lib/audit/verify';
 import { hashForLookup } from '@/lib/security/encryption';
 import { makeRequestContext } from '../helpers/make-context';
@@ -129,6 +130,10 @@ describeFn('audit rows of encrypted columns', () => {
         const payment = (await auditRows('LeasePayment')).find((r) => r.action === 'LEASE_PAYMENT_RECORDED')!;
         expect(payment.details).toContain('2026');
         expect(JSON.stringify([task, payment])).not.toContain(MARKER);
+        // A canonical payload (#2109): the lease id rides under `after`, which
+        // the strict lifecycle schema accepts; a top-level key would not be.
+        expect(AuditDetailsSchema.safeParse(payment.detailsJson).success).toBe(true);
+        expect((payment.detailsJson as { after?: { leaseId?: string } }).after?.leaseId).toBe(leaseId);
     });
 
     it('editing and closing a task records that text exists, not the text', async () => {

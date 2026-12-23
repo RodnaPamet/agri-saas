@@ -140,12 +140,17 @@ export async function recordLeasePayment(
             action: 'LEASE_PAYMENT_RECORDED',
             entityType: 'LeasePayment',
             entityId: payment.id,
-            details: `Recorded a rent payment for season ${input.seasonYear}`,
+            // The lease by its id, never by the lessor: `lessorName` is
+            // encrypted because it names a third party.
+            details: `Recorded a rent payment on lease ${leaseId} for season ${input.seasonYear}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'LeasePayment',
                 operation: 'created',
                 summary: `Recorded a rent payment for season ${input.seasonYear}`,
+                // Under `after`: the lifecycle schema is strict and has no
+                // `leaseId` of its own (#2109).
+                after: { leaseId },
             },
         });
         return payment;

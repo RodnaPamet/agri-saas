@@ -37,8 +37,16 @@ const PAYLOAD_IS_THE_ARGUMENT = new Set(['emitScimAudit']);
 
 const PAYLOAD_KEYS = new Set(['details', 'detailsJson', 'metadata', 'metadataJson', 'diffJson']);
 
-/** Functions that turn a protected value into something that is not one. */
-const REDUCERS = new Set(['invitedDomainOf', 'hashEmailForLog', 'Boolean']);
+/**
+ * Functions that turn a protected value into something that is not one.
+ *
+ * `hashEmailForLog` is deliberately NOT here (2026-12-22). It was, while the
+ * auth audit rows carried its output; they now carry the user id only, because
+ * a row outlives an erasure and the hash, even keyed, is still a stable stand-in
+ * for the address. It is a LOG-line correlation value, so an audit call that
+ * passes one is flagged like the address itself.
+ */
+const REDUCERS = new Set(['invitedDomainOf', 'Boolean']);
 
 /**
  * Manifest names too common to look for by name alone. Each is still redacted

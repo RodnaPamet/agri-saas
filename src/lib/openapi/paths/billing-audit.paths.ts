@@ -236,7 +236,10 @@ export function registerBillingAuditPaths(registry: OpenAPIRegistry): void {
             + '`entityId`, `action`, `details`, `requestId` and `user` — not the row\'s '
             + 'structured payload columns.\n\n'
             + 'Entries are hash-chained and immutable. Use the `verify` sibling to check '
-            + 'the chain rather than inferring integrity from a successful read.',
+            + 'the chain rather than inferring integrity from a successful read.\n\n'
+            + '`details` is resolved when read: on a member entry, `user <id>` is replaced '
+            + 'by that member\'s current address, or by `(erased account)`. Nothing else in '
+            + 'an entry is rewritten.',
         tags: AUDIT_TAGS,
         params: TenantParams,
         success: {
