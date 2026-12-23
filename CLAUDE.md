@@ -1403,7 +1403,9 @@ offers the new tenant. The sign-up walk is immune only by accident — it ends i
 `signIn`, which mints a token after the membership exists.
 Both invitation `accept-redirect` routes pay it through `/invite/accepted`, which
 awaits `remintSession()` (`@/lib/auth/remint-session`) before opening the farm or
-organization; a new accept surface redirects there too.
+organization; a new accept surface redirects there too. A page that finds a person-level hold has ENDED owes it
+as well: the claim is in the cookie, so a redirect meets the Edge's old copy and
+comes back. `/access-key` refreshes in the browser and then goes on (#3847).
 
 **An organization read lists farms PER PERSON.** `getOrgTenantIds(orgId, userId)`
 and `GET /api/org/{slug}/tenants` go through `withoutHeldFarms`

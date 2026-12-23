@@ -46,7 +46,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
-import { signIn, getCsrfToken } from 'next-auth/react';
+import { signIn } from 'next-auth/react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -55,6 +55,7 @@ import { TermsConsentCheckbox } from '@/components/auth/TermsConsentCheckbox';
 import { AgeDeclarationCheckbox } from '@/components/auth/AgeDeclarationCheckbox';
 import { Heading } from '@/components/ui/typography';
 import { Checkbox } from '@/components/ui/checkbox';
+import { remintSession } from '@/lib/auth/remint-session';
 import { proposedHandle, publishFarmProfile } from '@/lib/public-profile/publish-client';
 import { recordUsageEvent, setUsageTelemetryEnabled } from '@/lib/telemetry/usage-client';
 import { TurnstileWidget } from '@/components/auth/TurnstileWidget';
@@ -95,46 +96,11 @@ export interface FarmWizardProps {
     usageEventsEnabled?: boolean;
 }
 
-/**
- * Re-mint the session token so the Edge gate can see a membership gained
- * since sign-in (#1738).
- *
- * ## Why this is not `useSession().update()`
- *
- * **This app deliberately mounts no `<SessionProvider>`**, and both
- * `layout.tsx` and `providers.tsx` say so in terms: it "would add a
- * client-side `/api/auth/session` fetch on every page load", which produced
- * "Failed to fetch" console noise when a page unmounted mid-request. Calling
- * `useSession` here would either throw or force that provider back for the
- * benefit of one screen.
- *
- * So this does precisely what `update()` does, read out of the installed
- * next-auth 4.24.15 rather than guessed:
- *
- *   - `SessionProvider`'s update → `getCsrfToken()` then
- *     `fetchData("session", …, { req: { body: { csrfToken, data } } })`
- *     (`react/index.js`);
- *   - `fetchData` sets `Content-Type: application/json`, `JSON.stringify`s
- *     the body and switches to `method: "POST"` whenever a body is present
- *     (`client/_utils.ts:40-50`).
- *
- * A POST to `/api/auth/session` is what makes the `jwt` callback run with
- * `trigger === 'update'`, which is the branch that calls
- * `applyMembershipClaims`. `getCsrfToken` needs no provider — it is a plain
- * GET of `/api/auth/csrf`.
- *
- * Pinned by `tests/rendered/farm-wizard-session-refresh.test.tsx`: if a
- * next-auth upgrade changes that contract, the shape asserted there is what
- * will catch it, because the symptom in production is silent.
- */
-async function refreshSessionClaims(): Promise<void> {
-    const csrfToken = await getCsrfToken();
-    if (!csrfToken) return;
-    await fetch('/api/auth/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ csrfToken, data: {} }),
-    });
+type Refusal = { error?: { code?: string; message?: string } } | null;
+
+/** The body of a refused request, or null when it succeeded or says nothing. */
+async function refusalOf(res: Response): Promise<Refusal> {
+    return res.ok ? null : ((await res.json().catch(() => null)) as Refusal);
 }
 
 export function FarmWizard({
@@ -380,7 +346,7 @@ export function FarmWizard({
         setBusy(true);
         setError(null);
         try {
-            const res = await fetch('/api/me/farms', {
+            const create = () => fetch('/api/me/farms', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -390,10 +356,19 @@ export function FarmWizard({
                     ...(kind === 'company' && eik.trim() ? { eik: eik.trim() } : {}),
                 }),
             });
+            let res = await create();
+            // The hold is a claim in the cookie, and it can be older than the
+            // decision to let the person in. Refresh and ask once more before
+            // sending them away from a form they have filled in. Nothing was
+            // created by the first request: the Edge refused it.
+            let err = await refusalOf(res);
+            if (res.status === 403 && err?.error?.code === 'ACCESS_KEY_REQUIRED' && (await remintSession())) {
+                res = await create();
+                err = await refusalOf(res);
+            }
             if (!res.ok) {
                 // A new account owes an access key before it can make a farm
                 // (#3463). The key page brings them back here afterwards.
-                const err = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
                 if (res.status === 403 && err?.error?.code === 'ACCESS_KEY_REQUIRED') {
                     window.location.assign('/access-key?next=%2Fstart');
                     return;
@@ -432,16 +407,12 @@ export function FarmWizard({
             // safe. Measured on production 2026-10-13 — the membership row was
             // correct and the token was not.
             //
-            // Failure is swallowed deliberately. The farm IS created by this
-            // point; a refresh that fails must not present as a creation
-            // failure, and the fallback is the one the user already has — sign
+            // `remintSession` never throws, and its answer is ignored
+            // deliberately. The farm IS created by this point; a refresh that
+            // fails must not present as a creation failure, and the fallback is the one the user already has — sign
             // out and in. The wizard reaching 'done' is the honest report of
             // what happened.
-            try {
-                await refreshSessionClaims();
-            } catch {
-                // Intentionally ignored — see above.
-            }
+            await remintSession();
 
             const slug: string = data?.farm?.slug ?? '';
             if (publicProfileEnabled && slug) {

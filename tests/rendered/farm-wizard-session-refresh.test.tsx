@@ -172,6 +172,39 @@ describe('the session is re-minted after the farm is created', () => {
     });
 });
 
+/** The hold is a claim in the cookie, and it can be older than being let in (#3847). */
+describe('a farm refused for an access key', () => {
+    const refusedKey = { ok: false, status: 403, json: async () => ({ error: { code: 'ACCESS_KEY_REQUIRED' } }) };
+
+    function farmsAnswer(...answers: object[]) {
+        const next = [...answers];
+        const base = global.fetch as unknown as (u: unknown, i?: unknown) => Promise<object>;
+        global.fetch = jest.fn(async (url: unknown, init?: unknown) => {
+            const normal = await base(url, init);
+            return String(url).includes('/api/me/farms') ? (next.shift() ?? normal) : normal;
+        }) as unknown as typeof fetch;
+    }
+    const farmPosts = () => calls.filter((c) => c.url.includes('/api/me/farms'));
+
+    it('is asked again after a refresh, so the filled-in form is not lost', async () => {
+        farmsAnswer(refusedKey);
+        await createFarm();
+        await waitFor(() => expect(screen.getByText('doneTitle')).toBeInTheDocument());
+
+        expect(farmPosts()).toHaveLength(2);
+        expect(farmPosts()[1].init?.body).toBe(farmPosts()[0].init?.body);
+        const order = calls.map((c) => c.url).filter((u) => /me\/farms|auth\/session/.test(u));
+        expect(order.slice(0, 3)).toEqual(['/api/me/farms', '/api/auth/session', '/api/me/farms']);
+    });
+
+    it('is asked again once only: somebody still held gets no farm', async () => {
+        farmsAnswer(refusedKey, refusedKey);
+        await createFarm();
+        await waitFor(() => expect(farmPosts()).toHaveLength(2));
+        expect(screen.queryByText('doneTitle')).not.toBeInTheDocument();
+    });
+});
+
 /** The accepted-invitation step: the session is refreshed first, then the farm opens. */
 describe('an accepted invitation (`/invite/accepted`)', () => {
     const labels = { opening: 'opening', failed: 'failed', retry: 'retry' };

@@ -7468,7 +7468,11 @@
         "invalid": "This key is not valid. Check it, or ask for a new one.",
         "failed": "That did not work. Please try again.",
         "tooMany": "Too many tries. Please try again in a little while.",
-        "signOut": "Sign out"
+        "signOut": "Sign out",
+        "openTitle": "You have access now",
+        "opening": "Opening…",
+        "openFailed": "We could not refresh your session. Check your connection and try again.",
+        "openRetry": "Try again"
     },
     "accessKeysAdmin": {
         "title": "Access keys",
