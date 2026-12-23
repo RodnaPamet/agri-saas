@@ -53,6 +53,9 @@ export const DELETION_FREEZE_EXEMPT_ACCOUNT_ROUTES: ReadonlyArray<
     ['/api/account/deletion/handover', ['POST']],
     // «Моите устройства» — signing a lost device out is lifecycle.
     ['/api/account/sessions', ['DELETE']],
+    // Links this browser's existing alerts to the current session and removes
+    // anybody else's. Creates nothing, and nobody else reads it.
+    ['/api/account/push-device', ['POST']],
     // Credential lifecycle: add / remove a passkey, and its challenge.
     ['/api/account/passkeys', ['POST', 'DELETE']],
     // Private settings, read by nobody but the person.

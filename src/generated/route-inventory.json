@@ -136,6 +136,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/push-device",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/sessions",
       "status": "live",
       "documented": true

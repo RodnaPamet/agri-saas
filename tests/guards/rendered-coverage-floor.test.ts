@@ -491,7 +491,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // press, and the rate-limit, failure and signed-out lines, at both viewports.
 // 319 → 320: `ai-consent-refusal-asks-again` — a server refusal for lack of AI
 // consent makes the next press ask, on every surface that sends to the provider.
-const RENDERED_TEST_FLOOR = 320;
+// 320 → 321: `push-opt-in` — the alerts switch shows the server's answer for
+// this person and farm, and switches off.
+const RENDERED_TEST_FLOOR = 321;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

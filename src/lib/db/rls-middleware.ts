@@ -204,7 +204,7 @@ export type RlsBypassReason =
     | 'dm-recipient-resolution'
     /**
      * Handing an APNs device token to the person now signed in on that phone —
-     * agrent-ios #678, `saveApnsRegistration`.
+     * agrent-ios #678, `claimDevice`.
      *
      * An iOS device token identifies the PHONE, not the person or the farm. A
      * previous person's rows for the same token sit under their own user, and
@@ -220,6 +220,9 @@ export type RlsBypassReason =
      *
      * The same step links the CALLER's own rows for that token, in every farm,
      * to the session registering now; it writes one column and reads nothing.
+     *
+     * A browser is the same case with `platform: 'WEB'` and its push `endpoint`,
+     * an unguessable address only that browser holds.
      */
     | 'push-device-token-handover'
     /**

@@ -27,6 +27,10 @@
  * timer, at its strongest setting. It clears CACHES: field snapshots,
  * the persistent SWR buckets, and the tenant Cache Storage buckets.
  *
+ * It also drops this browser's push subscription, so alerts stop with the
+ * sign-out even when the server cannot be told. The next person, or the same
+ * one, switches them on again for themselves.
+ *
  * It does **not** touch the outbox, and that is the whole reason this is
  * safe to run at sign-out at all. Queued field work exists nowhere else;
  * deleting it would be unrecoverable, it would race the flush loop, and
@@ -53,6 +57,7 @@
 import { signOut } from 'next-auth/react';
 import { sweepClientStores } from '@/lib/offline/client-data-retention';
 import { resetAppBadge } from '@/lib/pwa/app-badge';
+import { unsubscribeWebPush } from '@/lib/pwa/web-push-device';
 
 /** Longest the purge may delay the sign-out it precedes. */
 export const PURGE_BUDGET_MS = 2_000;
@@ -71,9 +76,12 @@ export async function purgeDeviceCaches(): Promise<void> {
     // with them. Synchronous and non-throwing; a phone left signed out must
     // not keep advertising a number from the session that just ended.
     resetAppBadge();
+    // Started first and on its own, so a failing sweep cannot skip it. It never
+    // rejects, and it shares the one budget below.
+    const unsubscribed = unsubscribeWebPush();
     try {
         await Promise.race([
-            sweepClientStores({ maxAgeMs: 0 }),
+            Promise.all([unsubscribed, sweepClientStores({ maxAgeMs: 0 })]),
             new Promise((resolve) => setTimeout(resolve, PURGE_BUDGET_MS)),
         ]);
     } catch {

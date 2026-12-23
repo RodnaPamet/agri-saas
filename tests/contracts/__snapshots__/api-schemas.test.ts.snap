@@ -37434,6 +37434,24 @@ exports[`API contract — per-schema snapshots schema: WaterStrips 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: WebPushDeviceSync 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "farms": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Farm ids. Empty when alerts are off in this browser."
+    }
+  },
+  "required": [
+    "farms"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: WebVitalBeacon 1`] = `
 "{
   "type": "object",

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { auth } from '@/auth';
 import { ClientDataRetentionSweep } from '@/components/offline/ClientDataRetentionSweep';
+import { PushSessionSync } from '@/components/pwa/PushSessionSync';
 import { cookies, headers } from 'next/headers';
 import {
     THEME_COOKIE,
@@ -360,6 +361,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                                 src/lib/offline/client-data-retention.ts.
                             */}
                             <ClientDataRetentionSweep />
+                            <PushSessionSync userId={sessionUserId} />
                             <Providers
                             userId={sessionUserId}
                             isAuthSurface={isAuthSurface}

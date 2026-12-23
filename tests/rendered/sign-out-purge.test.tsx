@@ -84,6 +84,42 @@ describe('signOutAndPurge', () => {
     });
 });
 
+describe('push alerts on sign-out', () => {
+    const install = (getRegistration: () => Promise<unknown>) =>
+        Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration } });
+    afterEach(() => {
+        delete (navigator as unknown as { serviceWorker?: unknown }).serviceWorker;
+    });
+
+    it('drops the browser’s subscription before signing out', async () => {
+        const order: string[] = [];
+        const unsubscribe = async () => void order.push('unsubscribe');
+        install(async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe }) } }));
+        signOutMock.mockImplementationOnce(async () => {
+            order.push('signOut');
+            return undefined;
+        });
+        await signOutAndPurge();
+        expect(order).toEqual(['unsubscribe', 'signOut']);
+    });
+
+    it('signs out when the browser refuses, and within the budget when it hangs', async () => {
+        install(async () => {
+            throw new Error('no push here');
+        });
+        await signOutAndPurge();
+        expect(signOutMock).toHaveBeenCalledTimes(1);
+
+        jest.useFakeTimers();
+        install(() => new Promise(() => {}));
+        const done = signOutAndPurge();
+        await jest.advanceTimersByTimeAsync(PURGE_BUDGET_MS + 10);
+        await done;
+        expect(signOutMock).toHaveBeenCalledTimes(2);
+        jest.useRealTimers();
+    });
+});
+
 describe('what sign-out must NOT delete', () => {
     it('the real sweep leaves the outbox and its bookkeeping alone at maxAgeMs 0', async () => {
         // Drives the REAL sweep, not the mock. Unsynced field work exists

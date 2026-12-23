@@ -251,6 +251,70 @@ describe('connection state', () => {
     });
 });
 
+describe('a source the browser has given up on', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    /** What a non-200 does to a real `EventSource`. */
+    const fail = (s: FakeEventSource) =>
+        act(() => {
+            s.readyState = FakeEventSource.CLOSED;
+            s.onerror?.();
+        });
+    const pass = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
+
+    it('is replaced, and the subscriber gets frames from the new one', () => {
+        const bell = jest.fn();
+        const { result } = renderHook(() => useRealtime('notification', bell));
+
+        fail(constructed[0]);
+        expect(constructed).toHaveLength(1);
+        pass(2_000);
+        expect(constructed).toHaveLength(2);
+
+        act(() => constructed[1].onopen?.());
+        expect(result.current).toBe('open');
+        act(() => constructed[1].emit(notification('n-1')));
+        expect(bell).toHaveBeenCalledWith(notification('n-1'));
+    });
+
+    it('waits longer each time, up to a minute, and starts over once it opens', () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        for (let i = 0; i < 8; i++) {
+            fail(constructed[constructed.length - 1]);
+            pass(60_000);
+        }
+        expect(constructed).toHaveLength(9);
+
+        // At the cap: never sooner than half a minute.
+        fail(constructed[8]);
+        pass(29_000);
+        expect(constructed).toHaveLength(9);
+        pass(31_000);
+        expect(constructed).toHaveLength(10);
+
+        act(() => constructed[9].onopen?.());
+        fail(constructed[9]);
+        pass(2_000);
+        expect(constructed).toHaveLength(11);
+    });
+
+    it('is not replaced after the last subscriber left', () => {
+        const { unmount } = renderHook(() => useRealtime('notification', jest.fn()));
+        fail(constructed[0]);
+        unmount();
+        pass(120_000);
+        expect(constructed).toHaveLength(1);
+    });
+
+    it('leaves a source that is still CONNECTING to the browser', () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        act(() => constructed[0].onerror?.());
+        pass(120_000);
+        expect(constructed).toHaveLength(1);
+    });
+});
+
 describe('without EventSource', () => {
     it('does nothing and stays idle — SSR and jsdom both lack it', () => {
         delete (globalThis as { EventSource?: unknown }).EventSource;

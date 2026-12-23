@@ -36,13 +36,18 @@
  * state is published to subscribers as it changes, so a consumer reacts to a
  * transition rather than sampling a value that cannot be true yet.
  *
- * ## Nothing is closed on error, deliberately
+ * ## Nothing is closed on error, and a CLOSED source is reopened
  *
- * `readyState` tells the two cases apart for free: CLOSED after a non-200
- * means the browser has given up permanently — which is what a 204 from a
- * disabled channel, an absent session lineage or a stream cap produces — and
- * CONNECTING means it is retrying a real blip. Closing by hand would throw
- * away the automatic reconnect that is most of the reason this is SSE.
+ * `readyState` tells the two cases apart for free. CONNECTING means the
+ * browser is retrying a real blip; closing by hand would throw away the
+ * automatic reconnect that is most of the reason this is SSE. CLOSED means it
+ * got a non-200 and has given up for good, which is what one 502 during a
+ * deploy produces. So a CLOSED source is replaced after a pause that doubles
+ * from two seconds to a minute.
+ *
+ * A deliberate 204 (channel off, no session lineage, the stream cap) also ends
+ * CLOSED, and `EventSource` does not say which it was. That is what the minute
+ * is for: a refused tab asks once a minute, not in a storm.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -57,6 +62,9 @@ type Listener = (frame: StreamFrame) => void;
 
 interface Shared {
     source: EventSource;
+    /** Reopens since the connection last opened; decides the next pause. */
+    attempts: number;
+    retry: ReturnType<typeof setTimeout> | null;
     /** Listeners by kind. A kind with none is simply not routed. */
     byKind: Map<StreamEventKind, Set<Listener>>;
     /** Notified on every state transition. */
@@ -65,6 +73,9 @@ interface Shared {
     /** Subscribers across every kind — the refcount. */
     refs: number;
 }
+
+const RETRY_BASE_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
 
 let shared: Shared | null = null;
 
@@ -84,17 +95,47 @@ function open(): Shared {
     // `EventSource`, and the server decides whether the channel is live — the
     // client always ASKS (#1982). A build-time gate is what made this channel
     // unreachable rather than off.
-    const source = new EventSource(STREAM_PATH, { withCredentials: true });
     const s: Shared = {
-        source,
+        source: new EventSource(STREAM_PATH, { withCredentials: true }),
+        attempts: 0,
+        retry: null,
         byKind: new Map(),
         stateListeners: new Set(),
         state: 'idle',
         refs: 0,
     };
 
-    source.onopen = () => setState(s, 'open');
-    source.onerror = () => setState(s, 'error');
+    listen(s);
+    shared = s;
+    return s;
+}
+
+/** Replace a source the browser has given up on, after a jittered pause. */
+function scheduleReopen(s: Shared): void {
+    if (s.retry || shared !== s) return;
+    const ceiling = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** s.attempts);
+    s.attempts += 1;
+    // Half fixed, half random: a deploy closes every tab at the same moment.
+    s.retry = setTimeout(
+        () => {
+            s.retry = null;
+            s.source = new EventSource(STREAM_PATH, { withCredentials: true });
+            listen(s);
+        },
+        ceiling / 2 + Math.random() * (ceiling / 2),
+    );
+}
+
+function listen(s: Shared): void {
+    const source = s.source;
+    source.onopen = () => {
+        s.attempts = 0;
+        setState(s, 'open');
+    };
+    source.onerror = () => {
+        setState(s, 'error');
+        if (source.readyState === EventSource.CLOSED) scheduleReopen(s);
+    };
     source.onmessage = (ev: MessageEvent<string>) => {
         let frame: StreamFrame;
         try {
@@ -116,9 +157,12 @@ function open(): Shared {
         }
         for (const l of listeners) l(frame);
     };
+}
 
-    shared = s;
-    return s;
+function close(s: Shared): void {
+    if (s.retry) clearTimeout(s.retry);
+    s.retry = null;
+    s.source.close();
 }
 
 function release(s: Shared): void {
@@ -127,7 +171,7 @@ function release(s: Shared): void {
     // Last subscriber out closes the connection. Without this a page that
     // unmounts every consumer keeps a stream — and a stream slot — for as long
     // as the tab lives.
-    s.source.close();
+    close(s);
     if (shared === s) shared = null;
 }
 
@@ -203,7 +247,7 @@ export function _unroutedFrameCountForTesting(): number {
 export function _resetRealtimeForTesting(): void {
     if (shared) {
         try {
-            shared.source.close();
+            close(shared);
         } catch {
             // Already closed — nothing to do.
         }
