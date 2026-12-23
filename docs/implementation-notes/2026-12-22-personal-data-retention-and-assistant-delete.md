@@ -48,6 +48,8 @@ enforcement. The four keys sit in `DELIBERATELY_ROWLESS_FLAG_KEYS` until the
 owner turns each on, which is what lets the owner read each production count
 before acting on it.
 
+The owner read the counts and turned all four on, on 2026-12-23.
+
 ## Files
 
 | File | Role |
