@@ -3475,6 +3475,35 @@ here is "telling people their data was erased when it was not". It also pins
 `{graceDays}` as an interpolation rather than a literal, so the notice and the
 sweep cannot disagree about the date.
 
+**A sole owner is offered a handover first (owner decision 2026-12-22, #3792).**
+The only owner's membership row survives erasure (#3784 keeps it), so the
+farm is left with no owner anybody can sign in as. An administrator can still
+invite people and change roles, but nobody can appoint an owner.
+
+`GET /api/account/deletion/farms` lists every farm where the caller is the only
+USABLE owner. A suspended, leaving or erased co-owner does not count.
+`POST /api/account/deletion/handover` makes a colleague owner and the caller
+ADMIN. Four things hold that are easy to get wrong:
+- **The promotion clears `customRoleId`.** A custom role would replace the
+  OWNER role's rights. #3795 is the same gap in the two older promote paths.
+- **Both membership rows are locked FOR UPDATE in id order** before the checks,
+  so two handovers at once leave one owner.
+- **The farm's second factor is checked per farm** against the context's
+  `mfaPendingTenantIds`, because a native bearer passes `getUserCtx` while still owing a farm's code
+  (#3199).
+- **A handover is permanent.** Cancelling the deletion does not undo it, and
+  the web confirms it in a dialog that says so.
+- **A farm whose factor is owed is flagged `needsSecondFactor`**, with no
+  candidates, so a client asks for the code rather than saying nobody can take
+  over. Presenting it works during the freeze (below).
+
+The web screen (`DeleteAccountSection`, `/account/security`) renders the
+notice's own `privacy.delete*` paragraphs, so the two cannot drift. Its confirm
+is a typed word, because SSO and OAuth accounts have no password. A failed farms
+check never blocks the deletion, and a 2xx request is never reported as "not
+recorded". See
+`docs/implementation-notes/2026-12-22-sole-owner-handover.md`.
+
 ### #1655 — the freeze the privacy notice was already promising
 
 `privacy.deleteRequest` tells people, in both locales, that asking to be
@@ -3520,6 +3549,15 @@ assistant memory). The inversion of risk is handled by
 `privacy-notice-freeze-is-enforced`, which derives every account mutation from
 the filesystem and requires each to be exempt there or named as deliberately
 frozen, so a new account route fails CI until somebody decides.
+
+**Three FARM routes are open too, and only those three (#3792):** POST on
+`/api/t/{slug}/security/mfa/challenge/verify`, `/enroll/start` and
+`/enroll/verify`. These are anchored, with one segment for the slug. A
+person who asked to be deleted, signs back in, and whose farm REQUIRES a
+factor, must present it before the cancel or the handover will run, since
+both refuse `MFA_REQUIRED`. Freezing the code step trapped them. The farm's
+MFA policy and removing an enrolment stay frozen.
+`tests/unit/frozen-owed-factor-can-cancel.test.ts` runs the whole way out.
 
 **`status: 'ACTIVE'` in the suppression's `where` is the correctness argument.**
 The restore clears every row the column marks, so the suppression must mark only

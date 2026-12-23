@@ -134,6 +134,8 @@ describe('a pending MFA challenge is refused', () => {
         expect(await forbidden(res)).toEqual({
             code: 'MFA_REQUIRED',
             message: 'MFA verification required',
+            // The farm to send the code to (#3792): the path's own.
+            params: { tenantSlug: 'acme-corp' },
         });
     });
 
@@ -234,6 +236,8 @@ describe('regression proof — the gate is load-bearing', () => {
         expect(await forbidden(refused)).toEqual({
             code: 'MFA_REQUIRED',
             message: 'MFA verification required',
+            // The farm to send the code to (#3792): the path's own.
+            params: { tenantSlug: 'acme-corp' },
         });
     });
 });

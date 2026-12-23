@@ -254,7 +254,15 @@ export async function getUserCtx(
         // envelopes still differ — the Edge answers its own `{ error }` shape —
         // so a client handles the two responses separately; what it no longer
         // has to do is know that one of them hides the code in another field.
-        throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
+        //
+        // `params.tenantSlug` names the first farm still owed, so a client on a
+        // PERSON route — which carries no slug — knows where to send the code
+        // (#3792). It is the caller's own farm, and absent when unknown.
+        throw codedForbidden(
+            'MFA_REQUIRED',
+            'MFA verification required.',
+            session.mfaOwingSlug ? { tenantSlug: session.mfaOwingSlug } : undefined,
+        );
     }
 
     // P1.6 narrowed this from "every person-scoped surface" to the SOCIAL half.

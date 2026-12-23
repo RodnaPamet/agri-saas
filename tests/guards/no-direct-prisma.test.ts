@@ -470,6 +470,22 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // body, and there is no parameter by which a caller could name
         // somebody else's account.
         'account-erasure.ts',
+        // The sole-owner handover before account deletion (owner decision
+        // 2026-12-22). PERSON-scoped: the routes carry no farm slug in the path,
+        // so there is no tenant context to borrow, and the read spans every farm
+        // the caller owns. The defect this exemption could hide is a read or a
+        // promotion not anchored on the caller: every query filters on the
+        // caller's own ACTIVE OWNER membership (`userId` from `getUserCtx`,
+        // never the body), and the handover re-reads it inside the same
+        // transaction as the promotion.
+        'sole-owner-handover.ts',
+        // #3792 — which farms a suspended person owes a code to before the
+        // erasure cancel, for `/suspended`. Person-scoped for the same reason
+        // (no slug, and a suspended person has no tenant context), and every
+        // read is anchored on the caller: the owed list comes from the
+        // caller's own session row, and the enrolment read filters on the
+        // signed-in user's id, never a value from the request.
+        'erasure-cancel-codes.ts',
         // #15 — `AgriEvent` is a GLOBAL catalogue (no tenantId / no RLS, like
         // `Unit` / `Promotion` / `Framework`). The tenant-facing READ still goes
         // through `runInTenantContext`; the global handle is used by exactly two

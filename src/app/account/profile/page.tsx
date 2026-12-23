@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
@@ -98,6 +99,17 @@ export default async function AccountProfilePage() {
                     provider={aiState.provider}
                     currentVersion={aiState.currentVersion}
                 />
+
+                {/* The way to the deletion screen, so a person looking for it
+                    where their name and photo live can find it (owner decision
+                    2026-12-22). It lives on «Сигурност» beside the devices it
+                    signs out. */}
+                <Link
+                    href="/account/security#delete-account"
+                    className="block text-xs text-content-muted underline underline-offset-2 hover:text-content-emphasis"
+                >
+                    {t('deleteAccountLink')}
+                </Link>
 
         </div>
     );

@@ -131,6 +131,8 @@ declare module 'next-auth' {
             mfaPending?: boolean;
             /** Tenant IDs owing a second factor this session has not presented. */
             mfaPendingTenantIds?: string[];
+            /** Slug of the first farm in the list above, for a refusal to name. */
+            mfaOwingSlug?: string | null;
             /** True when `memberships` was capped, so the list above is incomplete. */
             membershipsTruncated?: boolean;
             /** P3.1 — no recorded terms acceptance; the Edge holds at /accept-terms. */
@@ -1380,6 +1382,9 @@ export const authOptions: NextAuthOptions = {
                 // `mfaPending` is: `getSession()` narrows the session and
                 // anything not listed is simply unavailable to `getTenantCtx`.
                 session.user.mfaPendingTenantIds = token.mfaPendingTenantIds ?? [];
+                // The farm a `MFA_REQUIRED` on a person route names, so a client
+                // knows where to send the code (#3792). The caller's own farm.
+                session.user.mfaOwingSlug = token.mfaOwingSlug ?? null;
                 // Carried so the gate can tell "no tenant owes one" from "the
                 // list is capped and I cannot see all of them".
                 session.user.membershipsTruncated = token.membershipsTruncated ?? false;
