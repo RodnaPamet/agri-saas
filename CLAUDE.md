@@ -3171,6 +3171,15 @@ Found by the native client reading this section against the route, not by a
 test. The lesson is `count-the-routes-a-gate-covers`: a gate named correctly,
 with a population nobody printed.
 
+**A suspension also hides the person's ACTIVE listings (OD72, #3851)**, all of
+them, in its own transaction, under `ExchangeListing.hiddenForSuspensionAt` — a
+third marker beside `suppressedForDeletionAt` and `removedByModerationAt`,
+because each restore clears only its own. `liftSuspension` clears it, and when
+it stops a moderation erasure it also runs `restoreListingsAfterCancel`, which
+nothing else could reach. `listing-hiding-columns-are-filtered` holds every read
+to all three. An open exchange thread answers `counterpartyUnavailable` for a
+suspended person as for a leaving one, and never says which.
+
 **The two fail directions are OPPOSITE, and that asymmetry is the design.**
 Redis unreadable falls THROUGH to Postgres, because Redis is an optimisation
 over the authority rather than the authority. Postgres unreadable fails CLOSED —

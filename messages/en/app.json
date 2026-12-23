@@ -7627,7 +7627,7 @@
             "CONTENT_REMOVED": "We removed the content.",
             "CONTENT_AUTO_HIDDEN": "We have temporarily hidden the content after several reports from verified farms. A person will review it. This is not a final decision, and nothing you wrote has been deleted.",
             "CONTENT_RESTORED": "We have restored the content. The decision to remove it has been reversed.",
-            "ACCOUNT_SUSPENDED": "We suspended your account. You cannot open your farm while the suspension is in force. Everything already recorded is kept.",
+            "ACCOUNT_SUSPENDED": "We suspended your account. While the suspension is in force you cannot open your farm, and other people cannot see your active listings in the exchange. Everything already recorded is kept.",
             "ACCOUNT_TERMINATED": "We closed your account."
         }
     },
@@ -8615,7 +8615,7 @@
         "kindHint": {
             "NONE": "You looked and are taking no action. That is a decision and is recorded as one.",
             "CONTENT_REMOVED": "The content stops being visible. The text is kept so this is reversible.",
-            "ACCOUNT_SUSPENDED": "The person can no longer sign in. Requires an account to be named.",
+            "ACCOUNT_SUSPENDED": "The person can no longer sign in, and their active listings are hidden until the suspension is lifted. Requires an account to be named.",
             "ACCOUNT_TERMINATED": "Suspends and erases the data after 30 days. Requires an account to be named."
         },
         "rationaleLabel": "Reason",

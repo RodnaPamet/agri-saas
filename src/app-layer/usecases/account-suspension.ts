@@ -58,6 +58,7 @@ import { moderatorRefFor, actorUserIdFor, type ModerationActor } from '@/lib/aut
 import { queueStatementForAction } from './statement-queue';
 import { lockUserRow } from '@/lib/db/user-row-lock';
 import { withdrawPagesWithoutAccountableOwnerOnTx } from './public-farm-profile';
+import { restoreListingsAfterCancel } from './account-erasure';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 
 /** The chain these entries belong to. Added by this phase's migration. */
@@ -138,8 +139,9 @@ export async function suspendAccountOnTx(
         // timestamp is what an appeal and a regulator both date from, and
         // moving it would quietly extend the record.
         //
-        // The farm-page withdrawal still runs: it is idempotent too, and it
-        // covers an account suspended before that withdrawal existed.
+        // The farm-page withdrawal and the listing hide still run: both are
+        // idempotent, and they cover an account suspended before they existed.
+        await hideListingsForSuspension(tx, input.userId);
         await withdrawPagesWithoutAccountableOwnerOnTx(tx, input.userId, 'owner_suspended');
         return { applied: true, sessionsRevoked: 0, alreadySuspended: true };
     }
@@ -159,7 +161,9 @@ export async function suspendAccountOnTx(
     });
 
     // Same transaction: a suspension that rolls back must not leave a farm
-    // page withdrawn, and one that commits must not leave it up.
+    // page withdrawn or a listing hidden, and one that commits must not leave
+    // either up.
+    await hideListingsForSuspension(tx, input.userId);
     await withdrawPagesWithoutAccountableOwnerOnTx(tx, input.userId, 'owner_suspended');
 
     const result: SuspendAccountResult = {
@@ -169,6 +173,32 @@ export async function suspendAccountOnTx(
     };
     queuePostCommit(input, result);
     return result;
+}
+
+/**
+ * Take the person's ACTIVE listings off the market, restorably (#3851, owner
+ * ruling 2026-12-23, OD72): all of them, whatever farm they were posted for.
+ *
+ * Marks only ACTIVE rows, and never touches `status`, so the lift gives back
+ * exactly these and cannot resurrect one the seller had withdrawn.
+ */
+async function hideListingsForSuspension(tx: TxClient, userId: string): Promise<void> {
+    await tx.exchangeListing.updateMany({
+        where: { sellerUserId: userId, status: 'ACTIVE', hiddenForSuspensionAt: null },
+        data: { hiddenForSuspensionAt: new Date() },
+    });
+}
+
+/**
+ * Undo it: this column and no other. A listing a moderator removed keeps its
+ * own marker, one withdrawn or expired meanwhile keeps its status, and one
+ * hidden by the person's own deletion request stays hidden with that request.
+ */
+async function restoreListingsAfterLift(tx: TxClient, userId: string): Promise<void> {
+    await tx.exchangeListing.updateMany({
+        where: { sellerUserId: userId, hiddenForSuspensionAt: { not: null } },
+        data: { hiddenForSuspensionAt: null },
+    });
 }
 
 /** Queue the two post-commit effects. Extracted so both verbs share it. */
@@ -419,6 +449,11 @@ export async function liftSuspension(input: {
                     : {}),
             },
         });
+        await restoreListingsAfterLift(tx, input.userId);
+        // A closure hid the listings a second time, under the erasure's own
+        // column, and the only other restore is behind a cancel that has
+        // nothing left to cancel once this lift stops the erasure (#3863).
+        if (erasureStopped) await restoreListingsAfterCancel(tx, input.userId);
         return { applied: true, wasSuspended: true, erasureStopped };
     });
 

@@ -56,7 +56,7 @@ const OwnReportSchema = z
     })
     .openapi('OwnReport', {
         description:
-            'A notice as its own reporter may read it back. Every column of the stored row is here, because the policy that admits the reporter is ROW-level and cannot return a subset — which is why nothing may be added to that table without deciding it is reporter-safe.',
+            'A notice as its own reporter may read it back. The policy that admits the reporter is ROW-level and cannot withhold a column, so nothing may be added to that table without deciding it is reporter-safe; the delivery record of the outcome mail is stored there too and is not repeated here.',
     });
 
 const BlockResultSchema = z

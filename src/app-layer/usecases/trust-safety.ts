@@ -114,6 +114,7 @@ async function captureSnapshot(
                         id: subjectId,
                         status: 'ACTIVE',
                         suppressedForDeletionAt: null,
+                        hiddenForSuspensionAt: null,
                         removedByModerationAt: null,
                         OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
                     },

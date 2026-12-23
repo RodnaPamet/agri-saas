@@ -200,14 +200,14 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
      * The flag is one boolean and the copy is «Другата страна не може да
      * отговаря в момента». A pending erasure is the person's own business and
      * they did not consent to its disclosure; naming it would also tell a
-     * third party about a moderation TERMINATION, which sets this same column
-     * (#1619). One neutral state covering both causes is the privacy
+     * third party about a SUSPENSION or a TERMINATION (#1619, #3851). One
+     * neutral state covering every cause is the privacy
      * property, not a vagueness to tidy up later.
      *
      * ## Why it is COMPUTED and stores nothing
      *
-     * Read from `deletionRequestedAt` per request, so cancelling the erasure
-     * un-freezes the thread on the very next read with nothing to restore —
+     * Read from the person's own row per request, so cancelling the erasure
+     * or lifting the suspension un-freezes the thread on the very next read with nothing to restore —
      * the reasoning #1325 used to refuse a sweep, and the reason this needs no
      * `suppressedFor*` column. Suppression columns exist where something must
      * be put BACK; here nothing was taken away.
@@ -229,7 +229,9 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
     const counterpartyUserId = isInquirer ? thread.listing.sellerUserId : thread.inquirerUserId;
     const counterparty = await db.user.findUnique({
         where: { id: counterpartyUserId },
-        select: { deletionRequestedAt: true },
+        // `suspendedAt` since #3851 (OD72): a suspended person cannot answer
+        // either, and lifting it re-opens the thread on the next read.
+        select: { deletionRequestedAt: true, suspendedAt: true },
     });
 
     return {
@@ -248,7 +250,9 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
          * freezing a thread because a lookup found nothing would be the one
          * fail direction that costs a live negotiation.
          */
-        counterpartyUnavailable: Boolean(counterparty?.deletionRequestedAt),
+        counterpartyUnavailable: Boolean(
+            counterparty?.deletionRequestedAt || counterparty?.suspendedAt,
+        ),
     };
 }
 
@@ -451,13 +455,18 @@ export async function openExchangeThread(ctx: RequestContext, listingId: string)
                 // #2865 — a listing a moderator removed cannot start a NEW
                 // conversation either.
                 removedByModerationAt: true,
+                // #3851 — nor can one whose seller is suspended.
+                hiddenForSuspensionAt: true,
             },
         });
         // #1655 rides the existing throw, which is both the silence wanted and
         // one fewer server-authored sentence. This path filtered on `id` alone,
         // so a saved link could open a thread against a listing the feed had
         // already stopped showing.
-        if (!listing || listing.suppressedForDeletionAt || listing.removedByModerationAt) {
+        if (
+            !listing || listing.suppressedForDeletionAt
+            || listing.removedByModerationAt || listing.hiddenForSuspensionAt
+        ) {
             throw codedNotFound('LISTING_NOT_FOUND', 'That listing was not found.');
         }
 

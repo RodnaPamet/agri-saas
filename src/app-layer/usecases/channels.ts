@@ -924,6 +924,7 @@ async function resolveListingCards(
                 id: { in: ids },
                 status: 'ACTIVE',
                 suppressedForDeletionAt: null,
+                hiddenForSuspensionAt: null,
                 removedByModerationAt: null,
                 OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
             },

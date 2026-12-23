@@ -211,6 +211,7 @@ export class ExchangeRepository {
             // themselves would read as "already deleted" at the exact moment
             // they are deciding whether to recover.
             suppressedForDeletionAt: null,
+            hiddenForSuspensionAt: null,
             // #2865 — and NOT folded into the column above. Two causes, two
             // columns, two filters: the deletion restore clears only the rows
             // IT marked, so sharing one column would let a cancelled account
@@ -299,6 +300,7 @@ export class ExchangeRepository {
                 id,
                 status: ExchangeListingStatus.ACTIVE,
                 suppressedForDeletionAt: null,
+                hiddenForSuspensionAt: null,
                 removedByModerationAt: null,
                 OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
             },

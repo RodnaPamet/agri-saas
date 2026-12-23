@@ -73,6 +73,8 @@ jest.mock('@/lib/prisma', () => ({
                 // Owns no farm, so the farm-page withdrawal (2026-12-21) reads
                 // and stops; its behaviour is `profile-takedown`'s to execute.
                 tenantMembership: { findMany: async () => [] },
+                // `listings-follow-suspension` executes these.
+                exchangeListing: { updateMany: async () => ({ count: 0 }) },
                 moderationAction: {
                     create: (...a: unknown[]) => moderationActionCreate(...a),
                 },

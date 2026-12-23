@@ -454,7 +454,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
                 // know what is held, and the Art 17 statement of reasons
                 // already told them; withholding it from the export would
                 // be quieter about our own action than about theirs.
-                removedByModerationAt: true, createdAt: true,
+                removedByModerationAt: true, hiddenForSuspensionAt: true, createdAt: true,
             },
             orderBy: { createdAt: 'desc' },
             take,
