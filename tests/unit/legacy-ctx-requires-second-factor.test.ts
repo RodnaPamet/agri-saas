@@ -46,11 +46,20 @@ describe('getLegacyCtx — the second factor (#3198)', () => {
         await expect(getLegacyCtx(req())).rejects.toMatchObject({ code: 'MFA_REQUIRED' });
     });
 
-    it('REFUSES on a truncated membership list with the session-wide flag set', async () => {
+    it('goes by the per-farm list, which is complete over a truncated claim (#3798)', async () => {
+        // The list is read from the database, so a truncated `memberships`
+        // claim no longer stands in for it: another farm owing a code does
+        // not hold this one.
         getSessionOrThrow.mockResolvedValue({
             userId: 'u1', tenantId: 'tnt_primary', membershipsTruncated: true, mfaPending: true,
+            mfaPendingTenantIds: ['tnt_other'],
         });
+        await expect(getLegacyCtx(req())).resolves.toMatchObject({ tenantId: 'tnt_primary' });
 
+        getSessionOrThrow.mockResolvedValue({
+            userId: 'u1', tenantId: 'tnt_primary', membershipsTruncated: true, mfaPending: true,
+            mfaPendingTenantIds: ['tnt_primary'],
+        });
         await expect(getLegacyCtx(req())).rejects.toMatchObject({ code: 'MFA_REQUIRED' });
     });
 

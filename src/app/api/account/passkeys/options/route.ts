@@ -15,7 +15,7 @@ export const runtime = 'nodejs';
 
 export const POST = withApiErrorHandling(async (req: NextRequest) => {
     const ctx = await getUserCtx(req);
-    assertNoSecondFactorOwed(ctx);
+    await assertNoSecondFactorOwed(ctx);
     await assertNotSsoSession(ctx.userSessionId);
     const body = await startPasskeyRegistration(ctx.userId);
     return jsonResponse(body, { headers: { 'Cache-Control': 'no-store' } });

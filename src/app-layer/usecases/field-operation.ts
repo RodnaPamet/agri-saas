@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { isUniqueViolation } from '@/lib/errors/prisma';
 import { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
@@ -814,6 +815,11 @@ export async function getFieldOperation(ctx: RequestContext, taskId: string) {
 
         const lines = await db.operationParcel.findMany({
             where: { taskId, tenantId: ctx.tenantId },
+            // The certificates erasure saved on a line are for the ДНЕВНИК
+            // alone. Every reader of the job gets these lines, a mechanisator
+            // and the offline snapshot on a phone included, so they are left
+            // out here.
+            omit: { certificatesJson: true },
             include: {
                 product: { select: { id: true, name: true } },
                 doseUnit: { select: { id: true, symbol: true, name: true } },
@@ -1085,6 +1091,20 @@ async function markOperationParcelImpl(
                 expectedVersion,
             });
         }
+        // Certificates erasure saved on this line belong to an ERASED
+        // applicator. Completing it with somebody else as applicator (the
+        // assignee, else the actor) removes them in this same write, or the
+        // ДНЕВНИК would print the erased person's certificate for the other
+        // person's work. A revert to PENDING keeps them: the erased assignee's
+        // line completed again needs them.
+        let clearSavedCerts = false;
+        if (status === 'DONE' && line.status !== 'DONE' && line.certificatesJson != null) {
+            const applicator = await db.user.findUnique({
+                where: { id: line.task.assigneeUserId ?? ctx.userId },
+                select: { pseudonymisedAt: true },
+            });
+            clearSavedCerts = !applicator?.pseudonymisedAt;
+        }
         const upd = await db.operationParcel.updateMany({
             where: {
                 id: lineId,
@@ -1102,6 +1122,7 @@ async function markOperationParcelImpl(
                 completedAt:
                     status === 'PENDING' ? null : (opts?.occurredAt ?? new Date()),
                 completedByUserId: status === 'PENDING' ? null : ctx.userId,
+                ...(clearSavedCerts ? { certificatesJson: Prisma.DbNull } : {}),
                 // Карантинен срок as it applied ON THE DAY (#1775). Captured
                 // here because this is the moment the line becomes a register
                 // entry; `Item.quarantinePeriodDays` is editable, so reading
@@ -1271,14 +1292,21 @@ async function markOperationParcelImpl(
                 // copied their certificates into the diary and cleared it. So
                 // re-completing their line, or a parcel added to their
                 // treatment by a correction, takes the values the diary already
-                // holds — this entry's own snapshot, else a sibling line's of
-                // the same task — rather than writing nulls over them
-                // (screening, 2026-12-22).
+                // holds — this entry's own snapshot, else what erasure saved on
+                // the line (`certificatesJson`, a line that had no entry), else
+                // a sibling line's of the same task — rather than writing nulls
+                // over them (screening, 2026-12-22).
                 if (membership?.user.pseudonymisedAt) {
+                    const onLine = line.certificatesJson && typeof line.certificatesJson === 'object'
+                        && !Array.isArray(line.certificatesJson)
+                        ? (line.certificatesJson as Record<string, unknown>)
+                        : null;
                     certs = erasedApplicatorCerts(
                         hasCertSnapshot(priorConditions)
                             ? priorConditions
-                            : await siblingCertSnapshot(db, ctx.tenantId, line.taskId, application.journalEntryId),
+                            : hasCertSnapshot(onLine)
+                                ? onLine
+                                : await siblingCertSnapshot(db, ctx.tenantId, line.taskId, application.journalEntryId),
                     );
                 }
                 await db.logEntry.update({

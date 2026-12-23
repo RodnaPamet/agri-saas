@@ -1479,7 +1479,12 @@ choosing it would make OpenAI an external recipient of chunk text and
 questions. The question path waits at most `QUERY_EMBED_TIMEOUT_MS` (3 s, one
 attempt) for its query embedding and then answers keyword-only: the SDK's
 default of 10 minutes and 2 retries would otherwise hold every advisor
-question behind a hung TEI. Ingestion keeps the SDK defaults. e5's `query: ` /
+question behind a hung TEI. **The vector branch's rollback is the runtime flag
+`ai.keyword-only-retrieval`** (A5, owner decision 2026-12-22): turned ON (a row
+with no cohorts), `retrieve()` skips the embedding exactly as with no backend
+configured, within the flag cache's 30 s, with no env edit and no recreate.
+No row means vectors on, so it is in `DELIBERATELY_ROWLESS_FLAG_KEYS`, and a
+lookup that fails reads as off. Ingestion keeps the SDK defaults. e5's `query: ` /
 `passage: ` prefixes are `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`,
 applied by `asEmbeddingQueries` in retrieval alone and `asEmbeddingPassages`
 in both ingest paths; `tests/guards/embedding-prefix-sides.test.ts` makes a
@@ -3285,11 +3290,13 @@ of the rule — then clears `agronomistName` and both certificate numbers and
 sets every membership REMOVED, except a farm's only ACTIVE OWNER, whose row
 stays ACTIVE (cleared), because the last-OWNER trigger would otherwise block
 the erasure for ever. What prints before the erasure prints after it. A
-treatment line with NO journal entry has nowhere to hold the copy and prints
-blank afterwards; the outcome counts it as `diary.linesWithoutEntry`. The copy
-is frozen: re-completing or correcting an erased person's line keeps the
-certificates of the prior (or a sibling) snapshot rather than writing nulls
-over them. The copy reaches lines of ANY status, so a reopened line completed
+done treatment line with NO journal entry (a farm with the journal off) gets
+the copy on the line itself — `OperationParcel.certificatesJson`, written by
+erasure only and read by the diary after an entry's snapshot and before the
+membership; the outcome counts it as `diary.linesFilled`. The copy is frozen:
+re-completing or correcting an erased person's line keeps the certificates of
+the prior snapshot, else the line's saved copy, else a sibling's, rather than
+writing nulls over them. The copy reaches lines of ANY status, so a reopened line completed
 again after the erasure keeps them too.
 
 **Erasure takes the `User` row lock first** (`lockUserRow`, `SELECT … FOR

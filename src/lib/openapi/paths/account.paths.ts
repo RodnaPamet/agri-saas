@@ -366,6 +366,24 @@ const PersonalDataExportSchema = z
             }),
             'Organisations this person belongs to.',
         ),
+        farmMemberships: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                farmName: z.string(),
+                role: z.string(),
+                status: z.string(),
+                createdAt: z.string().datetime({ offset: true }),
+                invitedAt: z.string().datetime({ offset: true }).nullable(),
+                deactivatedAt: z.string().datetime({ offset: true }).nullable(),
+                applicatorCertNo: z.string().nullable(),
+                agronomistCertNo: z.string().nullable(),
+                agronomistName: z.string().nullable(),
+                entraGateDeniedAt: z.string().datetime({ offset: true }).nullable(),
+            }),
+            'Farms this person is or was a member of, with the certificate numbers and agronomist '
+            + 'they recorded there, and when the farm\'s Entra group gate last refused them.',
+        ),
         featureCohorts: exportCollection(
             z.object({
                 id: z.string(),
@@ -1355,8 +1373,11 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'audit trail survives, so a notice this person filed stays linkable to them and the '
             + '`User` row is kept but emptied \u2014 the email becomes a tombstone at an unroutable '
             + 'domain and the name is removed, which also frees the original address for '
-            + 're-registration. Credentials, sessions, social blocks and cohort memberships are '
-            + 'DELETED; listings, conversations, messages and enquiries survive with the '
+            + 're-registration. Credentials, device push tokens, assistant conversations and '
+            + 'memory, in-app notifications, settings, mail queued to the address, social blocks '
+            + 'and cohort memberships are DELETED; sessions are ended and kept with their IP '
+            + 'address and browser removed; farm memberships are ended, their certificates first '
+            + 'copied into the farm\u2019s diary; preferences return to their defaults; listings, conversations, messages and enquiries survive with the '
             + 'authorship column overwritten by a random pseudonym, because those rows are also '
             + 'a farm\u2019s or a counterparty\u2019s record. The hash-chained audit logs are untouched: '
             + 'rewriting a row inside one breaks verification for every entry after it.'

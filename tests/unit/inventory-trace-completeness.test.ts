@@ -42,6 +42,25 @@ jest.mock('@/app-layer/repositories/InventoryRepository', () => ({
     },
 }));
 
+// The operator's half of a cut (A5): a log line and a count. Both keep their
+// real behaviour apart from the two calls a test reads.
+const mockTraceTruncated = jest.fn();
+jest.mock('@/lib/observability/metrics', () => ({
+    ...jest.requireActual('@/lib/observability/metrics'),
+    recordTraceTruncated: (...a: unknown[]) => mockTraceTruncated(...a),
+}));
+const mockLoggerInfo = jest.fn();
+jest.mock('@/lib/observability/logger', () => {
+    const actual = jest.requireActual('@/lib/observability/logger');
+    return {
+        ...actual,
+        logger: {
+            ...actual.logger,
+            info: (...a: unknown[]) => mockLoggerInfo(...a),
+        },
+    };
+});
+
 import { traceLot } from '@/app-layer/usecases/inventory';
 
 // ─── The fake genealogy store ─────────────────────────────────────────
@@ -249,6 +268,40 @@ describe('traceLot completeness — the measured rates', () => {
             const r = await traceLot(ctx, 'R');
             expect(r.completeness).toEqual({ upstream: complete, downstream: complete });
         }
+    });
+});
+
+describe('traceLot — a cut is reported to the operator (A5)', () => {
+    const cutLines = () => mockLoggerInfo.mock.calls.filter(([msg]) => msg === 'lot trace cut');
+
+    it('a cut trace writes one log line, with ids and reasons only, and one count per cut direction', async () => {
+        installGraph([...upChain(13), ...downFan(501)]);
+        await traceLot(ctx, 'R');
+        expect(cutLines()).toEqual([
+            ['lot trace cut', { component: 'inventory', lotId: 'R', upstream: 'DEPTH', downstream: 'WIDTH' }],
+        ]);
+        expect(mockTraceTruncated.mock.calls).toEqual([
+            [{ direction: 'upstream', reason: 'DEPTH' }],
+            [{ direction: 'downstream', reason: 'WIDTH' }],
+        ]);
+    });
+
+    it('a trace cut one way names the whole direction COMPLETE', async () => {
+        installGraph(upFan(501));
+        await traceLot(ctx, 'R');
+        expect(cutLines()).toEqual([
+            ['lot trace cut', { component: 'inventory', lotId: 'R', upstream: 'WIDTH', downstream: 'COMPLETE' }],
+        ]);
+        expect(mockTraceTruncated).toHaveBeenCalledTimes(1);
+    });
+
+    it('a whole trace says nothing, at either bound', async () => {
+        for (const links of [upChain(12), downChain(12), upFan(500), downFan(500)]) {
+            installGraph(links);
+            await traceLot(ctx, 'R');
+        }
+        expect(cutLines()).toEqual([]);
+        expect(mockTraceTruncated).not.toHaveBeenCalled();
     });
 });
 

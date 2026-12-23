@@ -12,7 +12,6 @@ import { logger } from '@/lib/observability/logger';
 interface MfaClaims {
     userId?: string;
     sub?: string;
-    memberships?: ReadonlyArray<{ tenantId?: string }>;
     mfaPendingTenantIds?: string[];
     mfaFailClosed?: boolean;
 }
@@ -34,14 +33,11 @@ export async function pendingFarmsForClaims(
     factors: SessionFactors | 'unknown',
 ): Promise<string[] | 'refuse'> {
     const userId = claims.userId ?? claims.sub;
-    const tenantIds = (claims.memberships ?? [])
-        .map((m) => m.tenantId)
-        .filter((id): id is string => typeof id === 'string' && id.length > 0);
-    if (!userId || tenantIds.length === 0) return [];
+    if (!userId) return [];
 
+    // Which farms comes from the database, not the claim (#3798).
     const verdict = await resolveMfaRequirementsForTenants({
         userId,
-        tenantIds,
         factors: factors === 'unknown' ? NO_FACTORS : factors,
     });
     if (verdict.dependencyFailure || factors === 'unknown') {

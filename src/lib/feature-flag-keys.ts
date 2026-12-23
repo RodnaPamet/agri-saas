@@ -110,6 +110,17 @@ export const REFERENCED_FLAG_KEYS = [
      */
     'ai.advisor-routing',
     /**
+     * The vector branch's runtime rollback (A5, owner decision 2026-12-22).
+     * ON, `retrieve()` answers every question from the keyword branch alone,
+     * as if no embedding backend were configured; OFF, or with no row, the
+     * configured backend is used as before. So, unusually, the ROWLESS state
+     * is the live one (vectors on), and turning the flag ON is the rollback,
+     * effective within the flag cache's 30 seconds instead of an env edit and
+     * a container recreate. Resolved with no user: insert it with NO cohorts.
+     * Listed in `DELIBERATELY_ROWLESS_FLAG_KEYS` below for that reason.
+     */
+    'ai.keyword-only-retrieval',
+    /**
      * «Предположение на ИИ» — the on-demand photo hint (P10.8, OD28). Gates
      * `GET`/`POST /api/t/{tenantSlug}/photo-hint` and the journal's entry
      * point. Dark by default; the owner flips it. No cohorts are implied —
@@ -345,6 +356,10 @@ export const REFERENCED_FLAG_KEYS = [
  * that outlives the thing it allowed.
  */
 export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
+    // A5 (owner decision 2026-12-22): the keyword-only rollback. No row means
+    // vectors stay on, which is the decided state; the operator inserts the
+    // row only to roll the vector branch back.
+    'ai.keyword-only-retrieval',
     // P11.8 (owner ruling 2026-12-21): the national registration switch. No
     // row until launch is the decided state — the LAUNCH CONSOLE
     // (`POST /api/admin/launch`) writes it, through `upsertFeatureFlag`, and

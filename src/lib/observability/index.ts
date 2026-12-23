@@ -46,6 +46,7 @@ export {
     recordRequestError,
     recordJobMetrics,
     recordAgOperationMetrics,
+    recordTraceTruncated,
     startQueueDepthReporting,
     normalizeRoute,
 } from './metrics';

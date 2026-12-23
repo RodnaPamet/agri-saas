@@ -115,7 +115,9 @@ const REPO_BASELINE: readonly KnownHit[] = [
     // webhook-secret fixture, so the scanner no longer flags it.
     { file: 'tests/integration/mfa-enrollment.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'MFA enrollment test fixtures.' },
     { file: 'tests/integration/webhook.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'Webhook test fixtures.' },
-    { file: 'tests/unit/audit-redact.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'Audit redaction test fixtures.' },
+    // audit-redact.test.ts entry removed (A5): touching the file tripped the
+    // local pre-commit scanner, so its fixture password now carries an inline
+    // `// pragma: allowlist secret` carve-out and the entry became stale.
     // auth-brute-force.test.ts entry removed (Roadmap-5 PR1): touching the file
     // for the async-progressive migration tripped the local pre-commit scanner,
     // so the fixture password now carries an inline `// pragma: allowlist secret`
