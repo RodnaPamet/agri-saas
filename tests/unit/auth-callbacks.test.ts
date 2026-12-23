@@ -24,10 +24,11 @@ const mfaFindUnique = jest.fn();
 const accountUpdateMany = jest.fn();
 const accountFindUnique = jest.fn();
 const accountCreate = jest.fn();
+const passkeyDeleteMany = jest.fn();
+const userSessionUpdateMany = jest.fn();
 
-jest.mock('@/lib/prisma', () => ({
-    __esModule: true,
-    default: {
+jest.mock('@/lib/prisma', () => {
+    const client: Record<string, unknown> = {
         user: {
             // #1237: the email lookup is `findFirst` now — an `in`
             // predicate is not valid on `findUnique`. Same double.
@@ -47,8 +48,12 @@ jest.mock('@/lib/prisma', () => ({
             findFirst: (...a: unknown[]) => accountFindUnique(...a),
             create: (...a: unknown[]) => accountCreate(...a),
         },
-    },
-}));
+        passkeyCredential: { deleteMany: (...a: unknown[]) => passkeyDeleteMany(...a) },
+        userSession: { updateMany: (...a: unknown[]) => userSessionUpdateMany(...a) },
+    };
+    client.$transaction = (fn: (tx: unknown) => unknown) => fn(client);
+    return { __esModule: true, default: client };
+});
 
 const isTokenExpired = jest.fn();
 // The two provider functions, not the `refreshAccessToken` dispatcher that
@@ -131,6 +136,10 @@ beforeEach(() => {
     secSettingsFindUnique.mockResolvedValue(null);
     mfaFindUnique.mockResolvedValue(null);
     userFindUnique.mockResolvedValue(null);
+    // Nothing to retire: every IdP sign-in here is on an already-proved row
+    // unless a case says otherwise. `mockReset` because a queued rejection
+    // must not reach the next case.
+    userUpdateMany.mockReset().mockResolvedValue({ count: 0 });
 });
 
 describe('signIn callback — provider trust and account linking', () => {
@@ -563,33 +572,35 @@ describe('jwt callback — the OAuth refresh that is GONE (#1986)', () => {
 });
 
 describe('jwt callback — MFA challenge completion', () => {
-    it('clears mfaPending once a challenge lands at or after the token was issued', async () => {
-        // Break: comparing the wrong way would leave the user stuck on
-        // the MFA screen forever after a correct code.
-        const iat = 1_000_000;
-        mfaFindUnique.mockResolvedValue({
-            lastChallengeAt: new Date(iat * 1000),
-            isVerified: true,
-        });
+    const live = (enrollmentIds: string[]) => ({
+        revoked: false, rowId: 'r-1', factors: { enrollmentIds, byPasskey: false },
+    });
+
+    it('clears mfaPending once THIS session has presented the code', async () => {
+        // Break: reading it from anywhere but the session row would leave the
+        // user stuck on the MFA screen forever after a correct code. The `iat`
+        // is newer than everything, as NextAuth makes it on every re-encode.
+        mfaFindUnique.mockResolvedValue({ id: 'enr-1', isVerified: true });
+        verifyAndTouchSession.mockResolvedValue(live(['enr-1']));
 
         const result = await runJwt({
-            token: { userId: 'u-1', tenantId: 't-1', mfaPending: true, iat },
+            token: {
+                userId: 'u-1', tenantId: 't-1', userSessionId: 's-1', mfaPending: true,
+                iat: Math.floor(Date.now() / 1000) + 60,
+            },
         });
 
         expect(result.mfaPending).toBe(false);
     });
 
-    it('keeps mfaPending when the only challenge predates the token', async () => {
-        // Break: accepting a stale challenge would let a replayed old
-        // verification satisfy MFA for a brand-new session.
-        const iat = 1_000_000;
-        mfaFindUnique.mockResolvedValue({
-            lastChallengeAt: new Date((iat - 600) * 1000),
-            isVerified: true,
-        });
+    it('keeps mfaPending when the factor was presented by another session', async () => {
+        // Break: `lastChallengeAt` is one value per person and farm, so it
+        // would let one session's code satisfy MFA for all of them.
+        mfaFindUnique.mockResolvedValue({ id: 'enr-1', isVerified: true, lastChallengeAt: new Date() });
+        verifyAndTouchSession.mockResolvedValue(live([]));
 
         const result = await runJwt({
-            token: { userId: 'u-1', tenantId: 't-1', mfaPending: true, iat },
+            token: { userId: 'u-1', tenantId: 't-1', userSessionId: 's-1', mfaPending: true, iat: 1_000_000 },
         });
 
         expect(result.mfaPending).toBe(true);
@@ -799,7 +810,6 @@ describe('jwt callback — MFA enforcement at sign-in', () => {
         // `emailVerified = NULL` for ever, and slow mode reads an explicit
         // null as "never confirmed" whatever the account's age.
         secSettingsFindUnique.mockResolvedValue(null);
-        userUpdateMany.mockResolvedValue({ count: 1 });
 
         await signIn({ account: { provider: 'google' } });
 
@@ -833,13 +843,15 @@ describe('jwt callback — MFA enforcement at sign-in', () => {
         expect(userUpdateMany).not.toHaveBeenCalled();
     });
 
-    it('#3178: a failed verification write does not fail the sign-in', async () => {
+    it('a failed verification write REFUSES the sign-in, with the fixed code', async () => {
+        // The write also retires a password set before the address was proved,
+        // so continuing past a failure would sign the owner in beside it. The
+        // message is the fixed code because next-auth puts it in the URL.
         secSettingsFindUnique.mockResolvedValue(null);
         userUpdateMany.mockRejectedValueOnce(new Error('pool timeout'));
 
-        const result = await signIn({ account: { provider: 'google' } });
-
-        expect(result.provider).toBe('google');
+        await expect(signIn({ account: { provider: 'google' } })).rejects.toThrow(/^Callback$/);
+        expect(redeemPendingInvites).not.toHaveBeenCalled();
     });
 
     it('redeems a pending invite before reading membership claims', async () => {

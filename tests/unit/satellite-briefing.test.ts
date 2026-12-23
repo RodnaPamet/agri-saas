@@ -14,6 +14,7 @@
 
 jest.mock('@/app-layer/policies/common', () => ({
     assertCanRead: jest.fn(),
+    assertNotWithheld: jest.fn(),
 }));
 jest.mock('@/app-layer/usecases/location', () => ({
     listLocations: jest.fn(),
@@ -40,9 +41,10 @@ jest.mock('@/app-layer/usecases/block-imagery', () => ({
     readBlockIndexMeans: jest.fn(),
 }));
 jest.mock('@/lib/redis', () => ({
-    getRedis: jest.fn(() => null),
-
-    getCacheRedis: jest.fn(() => null),}));
+    getRedis: jest.fn(() => mockRedis),
+    getCacheRedis: jest.fn(() => mockRedis),
+}));
+let mockRedis: unknown = null;
 jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), info: jest.fn() },
 }));
@@ -52,6 +54,8 @@ jest.mock('@/lib/observability/logger', () => ({
 jest.mock('next-intl/server', () => ({
     getLocale: jest.fn(async () => 'en'),
 }));
+
+import RedisMock from 'ioredis-mock';
 
 import { getFieldBriefing } from '@/app-layer/usecases/satellite-briefing';
 import { makeRequestContext } from '../helpers/make-context';
@@ -83,6 +87,7 @@ function fieldLocation(over: Record<string, unknown> = {}) {
 
 beforeEach(() => {
     jest.clearAllMocks();
+    mockRedis = null;
     // Sensible defaults; individual tests override.
     mocks.listLocations.mockResolvedValue([]);
     mocks.listLocationParcels.mockResolvedValue({ locationId: 'loc1', bounds: null, parcels: [] } as never);
@@ -197,5 +202,47 @@ describe('getFieldBriefing', () => {
         expect(res.briefing).not.toBeNull();
         expect(mocks.generateFieldBriefing).toHaveBeenCalledTimes(1);
         expect(mocks.generateFieldBriefing.mock.calls[0][0].satelliteAvailable).toBe(false);
+    });
+});
+
+describe('getFieldBriefing pays once', () => {
+    const redis = new RedisMock();
+    beforeEach(async () => {
+        await redis.flushall();
+        mockRedis = redis;
+        mocks.isFieldBriefingConfigured.mockReturnValue(true);
+    });
+
+    it('for requests that arrive together, and every one gets the briefing', async () => {
+        mocks.generateFieldBriefing.mockImplementation(async () => {
+            await new Promise((r) => setTimeout(r, 100));
+            return { headline: 'H', summary: 'S', actions: [] };
+        });
+        const all = await Promise.all(Array.from({ length: 5 }, () => getFieldBriefing(ctx)));
+        expect(mocks.generateFieldBriefing).toHaveBeenCalledTimes(1);
+        for (const r of all) expect(r.briefing?.headline).toBe('H');
+    });
+
+    it('for a failed generation, until its short window ends', async () => {
+        mocks.generateFieldBriefing.mockResolvedValue(null);
+        expect((await getFieldBriefing(ctx)).briefing).toBeNull();
+        expect((await getFieldBriefing(ctx)).briefing).toBeNull();
+        expect(mocks.generateFieldBriefing).toHaveBeenCalledTimes(1);
+
+        const [key] = await redis.keys('field-briefing:*');
+        const ttl = await redis.ttl(key);
+        expect(ttl).toBeGreaterThan(0);
+        expect(ttl).toBeLessThanOrEqual(15 * 60);
+
+        await redis.del(key);
+        mocks.generateFieldBriefing.mockResolvedValue({ headline: 'H', summary: 'S', actions: [] });
+        expect((await getFieldBriefing(ctx)).briefing?.headline).toBe('H');
+    });
+
+    it('and without Redis generates each time, as before', async () => {
+        mockRedis = null;
+        await getFieldBriefing(ctx);
+        await getFieldBriefing(ctx);
+        expect(mocks.generateFieldBriefing).toHaveBeenCalledTimes(2);
     });
 });

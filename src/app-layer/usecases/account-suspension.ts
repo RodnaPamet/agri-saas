@@ -56,6 +56,8 @@ import {
 } from '@/lib/audit/platform-audit-writer';
 import { moderatorRefFor, actorUserIdFor, type ModerationActor } from '@/lib/auth/platform-admin';
 import { queueStatementForAction } from './statement-queue';
+import { lockUserRow } from './account-erasure';
+import { withdrawPagesWithoutAccountableOwnerOnTx } from './public-farm-profile';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 
 /** The chain these entries belong to. Added by this phase's migration. */
@@ -135,6 +137,10 @@ export async function suspendAccountOnTx(
         // Idempotent. Re-suspending must not re-stamp `suspendedAt`: that
         // timestamp is what an appeal and a regulator both date from, and
         // moving it would quietly extend the record.
+        //
+        // The farm-page withdrawal still runs: it is idempotent too, and it
+        // covers an account suspended before that withdrawal existed.
+        await withdrawPagesWithoutAccountableOwnerOnTx(tx, input.userId, 'owner_suspended');
         return { applied: true, sessionsRevoked: 0, alreadySuspended: true };
     }
 
@@ -151,6 +157,10 @@ export async function suspendAccountOnTx(
         where: { userId: input.userId, revokedAt: null },
         data: { revokedAt: new Date() },
     });
+
+    // Same transaction: a suspension that rolls back must not leave a farm
+    // page withdrawn, and one that commits must not leave it up.
+    await withdrawPagesWithoutAccountableOwnerOnTx(tx, input.userId, 'owner_suspended');
 
     const result: SuspendAccountResult = {
         applied: true,
@@ -353,6 +363,9 @@ export async function liftSuspension(input: {
     readonly actor: ModerationActor;
 }): Promise<LiftSuspensionResult> {
     const result = await prisma.$transaction(async (tx) => {
+        // The erasure's row lock, first — a lift that stops a moderation
+        // erasure must not race the sweep (see `eraseAccount`).
+        await lockUserRow(tx, input.userId);
         const existing = await tx.user.findUnique({
             where: { id: input.userId },
             select: {

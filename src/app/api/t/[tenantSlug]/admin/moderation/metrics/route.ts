@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 
 import { moderationHandlingStats } from '@/app-layer/usecases/moderation';
 import { jsonResponse } from '@/lib/api-response';
-import { assertPlatformSupport } from '@/lib/auth/platform-support';
+import { assertModerationConsolePerson } from '@/lib/auth/moderation-console-gate';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { requirePermission } from '@/lib/security/permission-middleware';
 import { parseModerationWindow, withWindowVerdict } from '@/lib/validation/query-params';
@@ -43,7 +43,7 @@ export const GET = withApiErrorHandling(
     requirePermission<{ tenantSlug: string }>(
         'admin.manage',
         async (req: NextRequest, _routeArgs, ctx) => {
-            assertPlatformSupport(ctx);
+            assertModerationConsolePerson(ctx);
             const url = new URL(req.url);
             const resolved = parseModerationWindow(url.searchParams.get('windowDays'));
             const stats = await moderationHandlingStats(resolved.windowDays);

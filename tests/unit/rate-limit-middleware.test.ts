@@ -88,10 +88,8 @@ describe('getClientIp', () => {
 });
 
 describe('buildRateLimitKey', () => {
-    it('includes scope, ip, and userId for authenticated callers', () => {
-        expect(buildRateLimitKey('login', '1.2.3.4', 'user-1')).toBe(
-            'login:ip:1.2.3.4:u:user-1'
-        );
+    it('names the person alone for a signed-in caller', () => {
+        expect(buildRateLimitKey('login', '1.2.3.4', 'user-1')).toBe('login:u:user-1');
     });
 
     it('uses anon bucket when userId is null or undefined', () => {
@@ -133,6 +131,25 @@ describe('enforceRateLimit', () => {
             userId: 'u1',
         });
         expect(second.result.remaining).toBe(1);
+    });
+
+    it('gives one person one budget across addresses, and two people two', async () => {
+        const config = { maxAttempts: 2, windowMs: 60_000 };
+        const from = (ip: string, userId: string | null) =>
+            enforceRateLimit(fakeReq({ forwardedFor: ip }), { scope: 'roam', config, userId });
+
+        await from('1.1.1.1', 'roamer');
+        await from('2.2.2.2', 'roamer');
+        expect((await from('3.3.3.3', 'roamer')).response?.status).toBe(429);
+
+        // The control, and the carrier-NAT property: a different person on an
+        // address the first one used is untouched.
+        expect((await from('1.1.1.1', 'neighbour')).response).toBeUndefined();
+        // Signed out there is only the address, so there it still counts.
+        await from('4.4.4.4', null);
+        await from('4.4.4.4', null);
+        expect((await from('4.4.4.4', null)).response?.status).toBe(429);
+        expect((await from('5.5.5.5', null)).response).toBeUndefined();
     });
 
     it('returns a 429 response once the budget is exhausted', async () => {
@@ -225,7 +242,7 @@ describe('keying isolation', () => {
         expect(b.response).toBeUndefined();
     });
 
-    it('same user on different IPs have independent budgets', async () => {
+    it('same user on different IPs shares ONE budget', async () => {
         const config = { maxAttempts: 1, windowMs: 60_000 };
 
         const fromOffice = await enforceRateLimit(
@@ -238,7 +255,7 @@ describe('keying isolation', () => {
         );
 
         expect(fromOffice.response).toBeUndefined();
-        expect(fromHome.response).toBeUndefined();
+        expect(fromHome.response?.status).toBe(429);
     });
 
     it('unauthenticated traffic from same IP shares a bucket', async () => {

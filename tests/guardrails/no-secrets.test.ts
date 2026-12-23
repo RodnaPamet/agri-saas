@@ -109,14 +109,15 @@ const REPO_BASELINE: readonly KnownHit[] = [
     // baseline entry. Keeping the entry here would fail the
     // "no stale baseline" check.
     { file: 'tests/integration/credentials-end-to-end.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'Test fixtures for credential flow.' },
-    { file: 'tests/integration/github-provider.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'GitHub provider test fixtures.' },
     // integration-regression.test.ts entry removed: the
     // quality-roadmap unused-imports sweep added an inline
     // `// pragma: allowlist secret` to the placeholder
     // webhook-secret fixture, so the scanner no longer flags it.
     { file: 'tests/integration/mfa-enrollment.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'MFA enrollment test fixtures.' },
     { file: 'tests/integration/webhook.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'Webhook test fixtures.' },
-    { file: 'tests/unit/audit-redact.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'Audit redaction test fixtures.' },
+    // audit-redact.test.ts entry removed (A5): touching the file tripped the
+    // local pre-commit scanner, so its fixture password now carries an inline
+    // `// pragma: allowlist secret` carve-out and the entry became stale.
     // auth-brute-force.test.ts entry removed (Roadmap-5 PR1): touching the file
     // for the async-progressive migration tripped the local pre-commit scanner,
     // so the fixture password now carries an inline `// pragma: allowlist secret`
@@ -130,8 +131,6 @@ const REPO_BASELINE: readonly KnownHit[] = [
     // reason as integration-regression above — inline carve-out
     // comment added during the quality-roadmap sweep, baseline
     // entry now stale.
-    { file: 'tests/unit/oauth-token-encryption.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'OAuth token encryption test fixtures.' },
-    { file: 'tests/unit/oauth-token-encryption.test.ts', pattern: 'GitHub Token', reason: 'Synthetic GitHub-shaped token used to verify provider-specific encryption envelopes.' },
     { file: 'tests/unit/password-check.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'Password-check test fixtures.' },
     { file: 'tests/unit/totp-crypto.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'TOTP crypto test fixtures.' },
 ];

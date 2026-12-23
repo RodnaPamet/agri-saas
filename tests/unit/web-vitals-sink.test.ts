@@ -193,10 +193,16 @@ describe('the web-vitals sink only logs values from a closed set', () => {
         expect(loggerInfo).not.toHaveBeenCalled();
     });
 
+    it('drops a body larger than any beacon', async () => {
+        const body = JSON.stringify({ name: 'LCP', value: 1, padding: 'A'.repeat(17_000) });
+        expect((await POST(beacon(body))).status).toBe(204);
+        expect(loggerInfo).not.toHaveBeenCalled();
+    });
+
     it('drops a long string rather than writing it to the log', async () => {
         // The ingest concern, stated as a test: `typeof === 'string'` bounds
         // no length, and this endpoint has no rate limit by design.
-        const huge = 'A'.repeat(100_000);
+        const huge = 'A'.repeat(5_000);
         await POST(beacon(JSON.stringify({ name: 'LCP', value: 1, rating: huge, navigationType: huge })));
         expect(loggerInfo).toHaveBeenCalledTimes(1);
         const line = JSON.stringify(logged());

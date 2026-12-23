@@ -319,8 +319,12 @@ async function markReadFor(
  * Naming the fields at each call site is what makes the next such rename
  * visible where it has to be read, without the ceremony of branded id types.
  * Do not collapse this back to positional parameters.
+ *
+ * Exported for `createInquiry` (`exchange.ts`), the other way a buyer reaches a
+ * seller. One predicate for both, so the two cannot disagree about who is
+ * refused.
  */
-async function isBlocked(
+export async function isBlocked(
     db: PrismaTx,
     where: { sellerTenantId: string; blockedUserId: string },
 ): Promise<boolean> {
@@ -804,6 +808,10 @@ async function notifyOtherParty(
                         { userId: recipientPrincipalUserId },
                         { role: { in: ['OWNER', 'ADMIN'] } },
                     ],
+                    // Never an erased account — its sole-owner membership
+                    // stays ACTIVE (last-OWNER trigger), and an erased
+                    // principal is nobody to tell.
+                    user: { pseudonymisedAt: null },
                 },
                 // `uiLanguage` because this crosses a tenant boundary: the
                 // reader is a different person from the writer.

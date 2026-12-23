@@ -37,7 +37,7 @@ const MIGRATED_PAGES = [
     // counted as debt they do not owe.
     'admin/usage/page.tsx',
     'admin/usage/UsageConsoleClient.tsx',
-    // P10.5 §1b — «Заявки за достъп», the referral-lead console. Promoted on
+    // P10.5 §1b — «Заявки за обаждане», the referral-lead console. Promoted on
     // arrival rather than raising the cap: EntityListPage / StatusBadge /
     // EmptyState and semantic tokens only, which the assertions below check.
     'admin/referral-leads/page.tsx',

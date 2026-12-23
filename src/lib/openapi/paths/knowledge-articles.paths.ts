@@ -51,7 +51,8 @@ const TAGS = ['Knowledge'];
 
 const ARTICLE_404 =
     'No such article on this farm. An id belonging to a DIFFERENT tenant '
-    + 'answers identically, so the base cannot be enumerated one id at a time.';
+    + 'answers identically, so the base cannot be enumerated one id at a time. '
+    + 'So does an unpublished article, for a caller who cannot write articles.';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ description: 'The farm whose knowledge base this is.' }),
@@ -237,7 +238,8 @@ export function registerKnowledgeArticlePaths(registry: OpenAPIRegistry): void {
             + 'published until `POST /{id}/versions` gives it one — so a draft with no '
             + 'text is a legitimate state rather than an error.\n\n'
             + 'Either way the article starts `DRAFT` with `currentVersionId` null: '
-            + 'creating text is not releasing it.',
+            + 'creating text is not releasing it.\n\n'
+            + '`ownerUserId` must name an ACTIVE member of this farm.',
         tags: TAGS,
         params: TenantParams,
         body: CreateKnowledgeArticleSchema,
@@ -251,6 +253,7 @@ export function registerKnowledgeArticlePaths(registry: OpenAPIRegistry): void {
                 + 'half-given or inverted — both-or-neither and `min <= max` are checked '
                 + 'at the usecase, so those arrive as a 400 from there.',
             403: 'Read-only on this farm.',
+            404: '`TARGET_USER_NOT_IN_TENANT` — `ownerUserId` is not an ACTIVE member of this farm.',
         }),
     });
 
@@ -309,7 +312,7 @@ export function registerKnowledgeArticlePaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             400: 'A field over its cap, or a BBCH pair half-given or inverted.',
             403: 'Read-only on this farm.',
-            404: ARTICLE_404,
+            404: `${ARTICLE_404} Or \`TARGET_USER_NOT_IN_TENANT\` — the new \`ownerUserId\` is not an ACTIVE member of this farm.`,
         }),
     });
 

@@ -24,6 +24,7 @@ const mockPrisma: any = {
         findMany: jest.fn(),
         findFirst: jest.fn(),
         create: jest.fn(),
+        count: jest.fn().mockResolvedValue(0),
         update: jest.fn(),
         deleteMany: jest.fn(),
     },

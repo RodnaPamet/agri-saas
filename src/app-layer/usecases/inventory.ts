@@ -3,6 +3,7 @@ import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/commo
 import { logEvent } from '../events/audit';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
+import { lockReplayKey } from '@/lib/db/replay-lock';
 import type { PrismaTx } from '@/lib/db-context';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { InventoryRepository } from '../repositories/InventoryRepository';
@@ -21,7 +22,7 @@ import {
     verifyLotBalances,
     type StockLedgerReconciliation,
 } from '@/lib/inventory/stock-ledger';
-import { traceAgUsecase, traceUsecase, recordAgOperationMetrics } from '@/lib/observability';
+import { traceAgUsecase, traceUsecase, recordAgOperationMetrics, recordTraceTruncated } from '@/lib/observability';
 import { logger } from '@/lib/observability/logger';
 import { trace } from '@opentelemetry/api';
 
@@ -192,9 +193,21 @@ export interface CreateLotInput {
     initialQuantity?: number | null;
 }
 
-export async function createLot(ctx: RequestContext, input: CreateLotInput) {
+export async function createLot(
+    ctx: RequestContext,
+    input: CreateLotInput,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
+        if (idempotencyKey) {
+            await lockReplayKey(db, ctx.tenantId, idempotencyKey);
+            const recorded = await db.inventoryLot.findFirst({
+                where: { tenantId: ctx.tenantId, clientMutationId: idempotencyKey },
+                select: { id: true, lotCode: true },
+            });
+            if (recorded) return recorded;
+        }
         const item = await InventoryRepository.getItem(db, ctx, input.itemId);
         if (!item) throw badRequest('Item not found.');
 
@@ -210,6 +223,7 @@ export async function createLot(ctx: RequestContext, input: CreateLotInput) {
             receivedAt: input.receivedAt ? new Date(input.receivedAt) : null,
             unitCostAmount: input.unitCostAmount ?? null,
             unitCostCurrency: input.unitCostCurrency ?? null,
+            clientMutationId: idempotencyKey ?? null,
         });
 
         if (input.initialQuantity && input.initialQuantity > 0) {
@@ -337,7 +351,21 @@ export async function updateLotLocation(
     });
 }
 
-export async function receiveStock(ctx: RequestContext, lotId: string, quantity: number) {
+/**
+ * The ledger's dedup key for a movement a person posted. Prefixed so a caller's
+ * key can never be one of the ledger's own (`spray:…`), and carrying the lot, so
+ * the same key on another lot is another movement.
+ */
+function movementKey(kind: 'receive' | 'adjust', lotId: string, key?: string | null): string | null {
+    return key ? `${kind}:${lotId}:${key}` : null;
+}
+
+export async function receiveStock(
+    ctx: RequestContext,
+    lotId: string,
+    quantity: number,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
     if (!(quantity > 0)) throw badRequest('Receipt quantity must be positive.');
     return runInTenantContext(ctx, async (db) => {
@@ -348,7 +376,10 @@ export async function receiveStock(ctx: RequestContext, lotId: string, quantity:
             type: 'RECEIPT',
             quantityDelta: quantity,
             unitId: lot.unit.id,
+            idempotencyKey: movementKey('receive', lotId, idempotencyKey),
         });
+        // A re-send moved nothing, so it is not audited as a second receipt.
+        if (res.deduplicated) return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
         await logEvent(db, ctx, {
             action: 'STOCK_RECEIVED',
             entityType: 'InventoryLot',
@@ -364,7 +395,13 @@ export async function receiveStock(ctx: RequestContext, lotId: string, quantity:
     });
 }
 
-export async function adjustStock(ctx: RequestContext, lotId: string, delta: number, reason: string) {
+export async function adjustStock(
+    ctx: RequestContext,
+    lotId: string,
+    delta: number,
+    reason: string,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
     if (!Number.isFinite(delta) || delta === 0) throw badRequest('Adjustment delta must be non-zero.');
     const cleanReason = sanitizePlainText((reason ?? '').trim());
@@ -385,7 +422,9 @@ export async function adjustStock(ctx: RequestContext, lotId: string, delta: num
             // it records the true consumption and lets reconciliation flag
             // any resulting negative.
             disallowNegative: true,
+            idempotencyKey: movementKey('adjust', lotId, idempotencyKey),
         });
+        if (res.deduplicated) return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
         await logEvent(db, ctx, {
             action: 'STOCK_ADJUSTED',
             entityType: 'InventoryLot',
@@ -1158,6 +1197,31 @@ export interface TraceLotResult {
  * food-safety recall query — "given this seed lot, which fields and which
  * harvest lots are implicated?" and its inverse.
  */
+/**
+ * Say when a trace was cut (A5). The response already carries `completeness`;
+ * this is the operator's half, so a cut trace in production is a line in the
+ * app log (ids, reasons and counts only) and a count, rather than something
+ * only the person who opened the lot ever saw. One line per cut trace, one
+ * count per cut direction; a whole trace says nothing.
+ */
+function reportTraceCut(
+    rootLotId: string,
+    upstream: TraceDirectionCompleteness,
+    downstream: TraceDirectionCompleteness,
+): void {
+    if (upstream.status !== 'TRUNCATED' && downstream.status !== 'TRUNCATED') return;
+    logger.info('lot trace cut', {
+        component: 'inventory',
+        lotId: rootLotId,
+        upstream: upstream.status === 'TRUNCATED' ? upstream.reasons.join(',') : 'COMPLETE',
+        downstream: downstream.status === 'TRUNCATED' ? downstream.reasons.join(',') : 'COMPLETE',
+    });
+    for (const [direction, c] of [['upstream', upstream], ['downstream', downstream]] as const) {
+        if (c.status !== 'TRUNCATED') continue;
+        recordTraceTruncated({ direction, reason: c.reasons.join(',') });
+    }
+}
+
 export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<TraceLotResult> {
     assertCanRead(ctx);
     return runInTenantContext(ctx, async (db) => {
@@ -1188,6 +1252,7 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
         }));
         const ancestorIds = up.reached;
         const descendantIds = down.reached;
+        reportTraceCut(rootLotId, up.completeness, down.completeness);
 
         const allIds = [rootLotId, ...ancestorIds, ...descendantIds];
         const lots = await InventoryRepository.getLotsByIds(db, ctx, allIds);

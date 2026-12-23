@@ -43,6 +43,13 @@
  *   - **Total declared uncompressed size** capped at
  *     `MAX_UNCOMPRESSED_BYTES` (default 500 MB). A bomb that
  *     advertises 8 GB triggers a single check, no decompression.
+ *   - **One entry** capped at `FILE_MAX_SIZE_BYTES`, the limit every single
+ *     upload has. `uploadEvidenceFile` refuses a bigger file anyway, so an
+ *     entry past it could never have become evidence; inflating it first meant
+ *     holding up to the whole 500 MB total in this process, several times
+ *     over, to reach that refusal. The entry is skipped with its reason and
+ *     its siblings still import. The total above stays as well: a per-entry
+ *     cap alone admits a thousand entries each just under it.
  *   - **Per-entry compression ratio** capped at `MAX_RATIO` (100:1).
  *     Real ZIPs of mixed evidence rarely exceed 10:1; legitimate
  *     text-only archives can hit ~30:1. 100:1 catches gzip-bomb
@@ -82,11 +89,13 @@ import crypto from 'node:crypto';
 import JSZip from 'jszip';
 
 import { prisma } from '@/lib/prisma';
-import { getStorageProvider } from '@/lib/storage';
+import { FILE_MAX_SIZE_BYTES, getStorageProvider } from '@/lib/storage';
+import { AppError } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
+import { mergeRequestContext } from '@/lib/observability/context';
 import { runJob } from '@/lib/observability/job-runner';
 import { uploadEvidenceFile } from '@/app-layer/usecases/evidence';
-import { getPermissionsForRole } from '@/lib/permissions';
+import { getPermissionsForRole, parsePermissionsJson } from '@/lib/permissions';
 import { computePermissions } from '@/lib/tenant-context';
 import type { RequestContext } from '@/app-layer/types';
 import type { EvidenceImportPayload } from './types';
@@ -129,6 +138,23 @@ export interface EvidenceImportResult {
     /** First error message if any extraction throws. */
     firstError?: string;
     jobRunId: string;
+}
+
+/**
+ * An entry inflated past its cap. Internal to the loop below, which decides
+ * from `archiveExhausted` whether one entry is skipped or the archive stops.
+ */
+class EntryOverCapError extends Error {
+    constructor(
+        readonly bytes: number,
+        readonly archiveExhausted: boolean,
+    ) {
+        super(
+            `evidence-import: the archive holds more than ${MAX_UNCOMPRESSED_BYTES} bytes `
+                + 'once unpacked. Possible ZIP-bomb — refusing to extract further.',
+        );
+        this.name = 'EntryOverCapError';
+    }
 }
 
 // ─── Path safety ────────────────────────────────────────────────────
@@ -266,15 +292,19 @@ async function buildJobContext(payload: EvidenceImportPayload): Promise<RequestC
             tenantId: payload.tenantId,
             status: 'ACTIVE',
         },
-        select: { role: true, customRoleId: true },
+        include: { customRole: true },
     });
     if (!membership) {
         throw new Error(
             `evidence-import: user ${payload.initiatedByUserId} is not an active member of tenant ${payload.tenantId}`,
         );
     }
-    const appPermissions = getPermissionsForRole(membership.role);
-    const role = membership.role;
+    // A custom role's own flags, not its built-in role's: `evidence.upload`
+    // is one an administrator can switch off.
+    const role = membership.customRole?.baseRole ?? membership.role;
+    const appPermissions = membership.customRole
+        ? parsePermissionsJson(membership.customRole.permissionsJson, membership.customRole.baseRole)
+        : getPermissionsForRole(membership.role);
     return {
         requestId: payload.requestId ?? `evidence-import-${payload.tenantId}`,
         userId: payload.initiatedByUserId,
@@ -307,14 +337,16 @@ export async function runEvidenceImport(
     const jobRunId = crypto.randomUUID();
     return runJob('evidence-import', async () => {
         const ctx = await buildJobContext(payload);
-        if (!ctx.permissions.canWrite) {
+        // Whose work this is: the decode slots allow one per person, and the
+        // worker runs several imports side by side.
+        mergeRequestContext({ userId: ctx.userId });
+        if (!ctx.permissions.canWrite || !ctx.appPermissions.evidence.upload) {
             throw new Error(
                 `evidence-import: user ${payload.initiatedByUserId} lacks evidence.upload permission on tenant ${payload.tenantId}`,
             );
         }
 
-        const storage = getStorageProvider();
-        const stream = storage.readStream(payload.stagingPathKey);
+        const stream = getStorageProvider().readStream(payload.stagingPathKey);
         const archiveBuffer = await streamToBuffer(stream);
 
         const zip = await JSZip.loadAsync(archiveBuffer);
@@ -406,7 +438,7 @@ export async function runEvidenceImport(
             }
         };
 
-        for (const entry of entries) {
+        for (const [index, entry] of entries.entries()) {
             // ── Per-entry safety checks ─────────────────────────────
             if (isUnsafeZipEntryPath(entry.path)) {
                 recordSkip(entry.path, 'unsafe-path');
@@ -429,30 +461,22 @@ export async function runEvidenceImport(
             // ── Decompress + create evidence ────────────────────────
             try {
                 /*
-                 * COUNTED as it inflates, against what the archive's 500 MB
-                 * total has left (#3389). `async('nodebuffer')` allocated the
-                 * whole entry first and the size comparison below ran after —
-                 * detection without a bound.
+                 * COUNTED as it inflates, against the smaller of two bounds:
+                 * what one file may be, and what the archive's 500 MB total has
+                 * left (#3389). The second is the remaining budget rather than
+                 * `MAX_UNCOMPRESSED_BYTES`, because a per-entry cap admits a
+                 * thousand entries each just under it.
                  *
-                 * The remaining budget, not `MAX_UNCOMPRESSED_BYTES`: a
-                 * per-entry cap admits a thousand entries each just under it,
-                 * which is the same total by another route.
-                 *
-                 * This throw aborts the ARCHIVE rather than skipping the
-                 * entry, which is the existing behaviour for a lying directory
-                 * and is kept deliberately: an archive that misrepresents one
-                 * entry has told us nothing reliable about the rest.
+                 * The two breaches mean different things. A file over the
+                 * single-file limit is one file the farmer cannot store, so it
+                 * is SKIPPED. Running out of the archive's total says nothing
+                 * after this entry can be read either, so the archive STOPS.
                  */
+                const archiveRemaining = MAX_UNCOMPRESSED_BYTES - inflatedBytes;
                 const { bytes } = await inflateWithinCap(
                     entry.obj,
-                    MAX_UNCOMPRESSED_BYTES - inflatedBytes,
-                    (n) =>
-                        new Error(
-                            `evidence-import: entry "${entry.path}" inflates past the archive's `
-                                + `remaining budget (${inflatedBytes + n} bytes of `
-                                + `${MAX_UNCOMPRESSED_BYTES}; declared ${entry.uncompressedSize}). `
-                                + 'Possible ZIP-bomb — refusing to extract.',
-                        ),
+                    Math.min(FILE_MAX_SIZE_BYTES, archiveRemaining),
+                    (n) => new EntryOverCapError(n, archiveRemaining <= FILE_MAX_SIZE_BYTES),
                     true,
                 );
                 const buf = bytes ?? Buffer.alloc(0);
@@ -485,6 +509,22 @@ export async function runEvidenceImport(
                 evidenceIds.push(evidence.id);
                 extracted += 1;
             } catch (err) {
+                if (err instanceof EntryOverCapError && !err.archiveExhausted) {
+                    // An abandoned inflate still cost its bytes: without this,
+                    // a thousand entries that each misstate their size would
+                    // cost a thousand times the cap and never touch the total.
+                    // A declared refusal read nothing, so it costs nothing.
+                    if (entry.uncompressedSize <= FILE_MAX_SIZE_BYTES) inflatedBytes += err.bytes;
+                    recordSkip(entry.path, 'too-large');
+                    continue;
+                }
+                if (err instanceof AppError && err.code === 'STORAGE_QUOTA_EXCEEDED') {
+                    // The farm is full. Carrying on would unpack, scan and
+                    // rewrite every remaining file to be told so each time, so
+                    // the import stops and says which files are not there.
+                    for (const rest of entries.slice(index)) recordSkip(rest.path, 'storage-full');
+                    break;
+                }
                 errored += 1;
                 const message =
                     err instanceof Error ? err.message : String(err);
@@ -495,6 +535,12 @@ export async function runEvidenceImport(
                     path: entry.path,
                     error: message,
                 });
+                if (err instanceof EntryOverCapError) {
+                    for (const rest of entries.slice(index + 1)) {
+                        recordSkip(rest.path, 'archive-limit');
+                    }
+                    break;
+                }
             }
 
             if (onProgress) {
@@ -522,27 +568,6 @@ export async function runEvidenceImport(
             });
         }
 
-        // ── Cleanup the staged ZIP. Best-effort — the worker has
-        // already created the evidence rows and the staging slot is
-        // tenant-scoped, so a leak here is bounded + recoverable.
-        try {
-            await storage.delete(payload.stagingPathKey);
-        } catch (err) {
-            logger.warn('evidence-import.staging_cleanup_failed', {
-                component: 'evidence-import',
-                tenantId: payload.tenantId,
-                stagingPathKey: payload.stagingPathKey,
-                error: err instanceof Error ? err.message : String(err),
-            });
-        }
-        try {
-            await prisma.fileRecord.delete({
-                where: { id: payload.stagingFileRecordId },
-            });
-        } catch {
-            // Already cleaned up — no-op.
-        }
-
         const result: EvidenceImportResult = {
             tenantId: payload.tenantId,
             stagingPathKey: payload.stagingPathKey,
@@ -567,5 +592,35 @@ export async function runEvidenceImport(
         });
 
         return result;
-    }, { tenantId: payload.tenantId });
+    }, { tenantId: payload.tenantId }).finally(() => discardStagedArchive(payload));
+}
+
+/**
+ * Delete the staged ZIP and its row, whether the import succeeded or not.
+ *
+ * Every failure path is included because nothing reads the archive again: the
+ * job never retries and no screen re-enqueues one, so a refused archive that
+ * stayed behind would only hold disk and count against the farm's storage.
+ * Best-effort, since the outcome of the import is already decided.
+ */
+async function discardStagedArchive(payload: EvidenceImportPayload): Promise<void> {
+    try {
+        await getStorageProvider().delete(payload.stagingPathKey);
+    } catch (err) {
+        logger.warn('evidence-import.staging_cleanup_failed', {
+            component: 'evidence-import',
+            tenantId: payload.tenantId,
+            stagingPathKey: payload.stagingPathKey,
+            error: err instanceof Error ? err.message : String(err),
+        });
+    }
+    // Many, scoped to the farm: already gone is not an error. The status is
+    // what frees the storage: the quota counts a row that is only soft-deleted,
+    // because its bytes normally outlive it.
+    await prisma.fileRecord
+        .updateMany({
+            where: { id: payload.stagingFileRecordId, tenantId: payload.tenantId },
+            data: { status: 'DELETED', deletedAt: new Date() },
+        })
+        .catch(() => undefined);
 }

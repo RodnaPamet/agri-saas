@@ -107,11 +107,23 @@ export async function saveApnsRegistration(
     // register removes every OTHER person's iOS row for this token, before the
     // tenant transaction opens (privileged, and outside it so it cannot hold a
     // second pool connection inside the first — #1191).
-    await runWithoutRls({ reason: 'push-device-token-handover' }, (db) =>
-        db.pushSubscription.deleteMany({
+    //
+    // The same step moves this person's OWN rows for the phone, in every farm,
+    // to the session registering now. The sender stops at the end of the
+    // session a row names, so a row left on an older session would go silent
+    // after a new sign-in, and one left unlinked would outlive the sign-out.
+    // An unknown session (`undefined`) leaves the stored link alone.
+    await runWithoutRls({ reason: 'push-device-token-handover' }, async (db) => {
+        await db.pushSubscription.deleteMany({
             where: { platform: 'IOS', deviceToken: input.deviceToken, userId: { not: ctx.userId } },
-        }),
-    );
+        });
+        if (ctx.userSessionId) {
+            await db.pushSubscription.updateMany({
+                where: { platform: 'IOS', deviceToken: input.deviceToken, userId: ctx.userId },
+                data: { userSessionId: ctx.userSessionId },
+            });
+        }
+    });
 
     return runInTenantContext(ctx, async (db) => {
         const existing = await db.pushSubscription.findFirst({
@@ -162,6 +174,7 @@ export async function saveApnsRegistration(
                 userId: ctx.userId,
                 platform: 'IOS',
                 deviceToken: input.deviceToken,
+                userSessionId: ctx.userSessionId ?? null,
                 userAgent: input.userAgent ?? null,
                 apnsEnvironment: input.environment
                     ? APNS_ENVIRONMENT_BY_WIRE[input.environment]

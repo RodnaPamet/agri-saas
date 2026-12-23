@@ -19,10 +19,12 @@
  */
 const findFirst = jest.fn();
 const updateMany = jest.fn();
+/** The attempt claim: increments, and answers the new count or P2025. */
+const update = jest.fn();
 jest.mock('@/lib/prisma', () => ({
     __esModule: true,
-    default: { nativeAuthCode: { findFirst, updateMany } },
-    prisma: { nativeAuthCode: { findFirst, updateMany } },
+    default: { nativeAuthCode: { findFirst, updateMany, update } },
+    prisma: { nativeAuthCode: { findFirst, updateMany, update } },
 }));
 
 jest.mock('@/lib/db-context', () => ({
@@ -35,10 +37,19 @@ jest.mock('@/lib/observability/logger', () => ({
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
+// The per-person allowance has its own executing test
+// (`mfa-ticket-attempts-are-claimed`); here only the ticket's counts.
+jest.mock('@/lib/rate-limit/mutationRateLimit', () => ({
+    checkRateLimitDistributed: async () => ({ allowed: true, remaining: 1, retryAfterMs: 0 }),
+    resetRateLimitDistributed: async () => undefined,
+}));
+
 const verifyMfaChallenge = jest.fn();
 jest.mock('@/app-layer/usecases/mfa-challenge', () => ({
     verifyMfaChallenge: (...a: unknown[]) => verifyMfaChallenge(...a),
 }));
+
+import { Prisma } from '@prisma/client';
 
 import { redeemMfaTicket, MAX_MFA_TICKET_ATTEMPTS, deriveChallenge } from '@/lib/auth/native/auth-codes';
 
@@ -59,6 +70,14 @@ const ticketRow = (attempts: number) => ({
 beforeEach(() => {
     jest.clearAllMocks();
     updateMany.mockResolvedValue({ count: 1 });
+    // What the database does with the claim, over the row `findFirst` serves.
+    update.mockImplementation(async (args: { where: { mfaAttempts: { lt: number } } }) => {
+        const row = (await findFirst.mock.results[0]!.value) as { mfaAttempts: number };
+        if (row.mfaAttempts >= args.where.mfaAttempts.lt) {
+            throw new Prisma.PrismaClientKnownRequestError('none', { code: 'P2025', clientVersion: 'x' });
+        }
+        return { mfaAttempts: row.mfaAttempts + 1 };
+    });
 });
 
 describe('a wrong code costs one attempt and says how many are left', () => {
@@ -83,16 +102,15 @@ describe('a wrong code costs one attempt and says how many are left', () => {
 
         await redeemMfaTicket({ rawCode: 'raw', codeVerifier: VERIFIER, totpCode: '000000' });
 
-        const write = updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
-        expect(write.data.mfaAttempts).toBe(1);
+        expect(update).toHaveBeenCalledTimes(1);
         // The person is mid-task. Burning the ticket on a typo would send
         // them back to the Apple button for a mistake they can fix.
-        expect(write.data).not.toHaveProperty('consumedAt');
+        expect(updateMany).not.toHaveBeenCalled();
     });
 });
 
 describe('the final miss', () => {
-    it('reports 0 remaining AND burns the ticket in the same write', async () => {
+    it('reports 0 remaining AND burns the ticket before answering', async () => {
         findFirst.mockResolvedValue(ticketRow(MAX_MFA_TICKET_ATTEMPTS - 1));
         verifyMfaChallenge.mockResolvedValue({ success: false, message: 'nope' });
 
@@ -102,7 +120,7 @@ describe('the final miss', () => {
 
         expect(r).toEqual({ ok: false, reason: 'code_invalid', attemptsRemaining: 0 });
         const write = updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
-        // One write, not two. agrent-ios asked for `attemptsRemaining: 0` in
+        // agrent-ios asked for `attemptsRemaining: 0` in
         // THIS response so the app can say "too many wrong codes, sign in
         // again" without a sixth request that would have to fail differently
         // to convey it.
@@ -110,25 +128,34 @@ describe('the final miss', () => {
         expect(updateMany).toHaveBeenCalledTimes(1);
     });
 
-    it('never reports a negative number', async () => {
-        // Defensive: a row whose counter is already past the cap (a racing
-        // double-submit, or a hand-edited row) must not produce
-        // `attemptsRemaining: -1`, which a client would render as nonsense.
+    it('a ticket already at or past the cap is refused before any code is read', async () => {
+        // A racing double-submit, or a hand-edited row. It used to answer
+        // `attemptsRemaining: 0` after verifying the code once more; the claim
+        // comes first now, so nothing is verified and the ticket is over.
         findFirst.mockResolvedValue(ticketRow(MAX_MFA_TICKET_ATTEMPTS + 3));
-        verifyMfaChallenge.mockResolvedValue({ success: false, message: 'nope' });
 
         const r = await redeemMfaTicket({
             rawCode: 'raw', codeVerifier: VERIFIER, totpCode: '000000',
         });
 
-        expect(r).toEqual({ ok: false, reason: 'code_invalid', attemptsRemaining: 0 });
+        expect(r).toEqual({ ok: false, reason: 'ticket_invalid' });
+        expect(verifyMfaChallenge).not.toHaveBeenCalled();
+    });
+
+    it('a database failure is not reported as a dead ticket', async () => {
+        findFirst.mockResolvedValue(ticketRow(0));
+        update.mockRejectedValue(new Error('connection lost'));
+
+        await expect(
+            redeemMfaTicket({ rawCode: 'raw', codeVerifier: VERIFIER, totpCode: '000000' }),
+        ).rejects.toThrow('connection lost');
     });
 });
 
 describe('a correct code', () => {
     it('claims the ticket atomically and returns the session', async () => {
         findFirst.mockResolvedValue(ticketRow(2));
-        verifyMfaChallenge.mockResolvedValue({ success: true, message: 'ok' });
+        verifyMfaChallenge.mockResolvedValue({ success: true, message: 'ok', enrollmentId: 'enr-1' });
 
         const r = await redeemMfaTicket({
             rawCode: 'raw', codeVerifier: VERIFIER, totpCode: '654321',
@@ -141,7 +168,7 @@ describe('a correct code', () => {
         // somebody holding only a stolen first factor evict the real
         // person's live sessions without ever knowing a code. The route
         // records the session after this returns.
-        expect(r).toEqual({ ok: true, userId: 'user-1', tenantId: 'tenant-1' });
+        expect(r).toEqual({ ok: true, userId: 'user-1', tenantId: 'tenant-1', enrollmentId: 'enr-1' });
         expect(r).not.toHaveProperty('userSessionRowId');
         // The same claim shape the session exchange uses: the winner is
         // whoever moves `consumedAt` off null, so two concurrent correct

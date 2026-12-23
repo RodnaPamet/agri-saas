@@ -8,10 +8,14 @@ import { randomUUID } from 'crypto';
 import { mergeRequestContext } from '@/lib/observability/context';
 import {
     assertApiKeyMayReachPath,
-    extractBearerToken,
-    isApiKeyToken,
     verifyApiKey,
 } from '@/lib/auth/api-key-auth';
+import { parseApiKeyHeader } from '@/lib/auth/api-key-token';
+import {
+    assertNoSessionHold,
+    assertOperatorMayReach,
+    isOperatorMembership,
+} from '@/lib/auth/session-holds';
 import { badRequest, codedForbidden, codedNotFound, forbidden, unauthorized } from '@/lib/errors/types';
 import { personSurfaceOf, type PersonSurface } from '@/lib/auth/guard';
 import prisma from '@/lib/prisma';
@@ -96,6 +100,14 @@ export async function getTenantCtx(
     // challenge, never a missed one.
     if (!opts.allowOwedSecondFactor) assertSecondFactorPresented(session, ctx.tenant.id);
 
+    // ── The Edge's other holds, and the operator lockdown ──────────────
+    //
+    // Same reason as the factor above: the Edge reads claims and this has the
+    // membership row, so a role changed after sign-in is confined from the
+    // next request rather than from the next token. See `session-holds.ts`.
+    await assertNoSessionHold(session, req);
+    await assertOperatorMayReach(ctx, req);
+
     // Enrich the observability context with tenant and user info
     // so that logs/traces emitted downstream automatically include them.
     mergeRequestContext({
@@ -115,6 +127,7 @@ export async function getTenantCtx(
         role: ctx.role,
         permissions: ctx.permissions,
         appPermissions: ctx.appPermissions,
+        userSessionId: session.userSessionId,
     };
 }
 
@@ -132,21 +145,13 @@ function assertSecondFactorPresented(session: JwtPayload, tenantId: string): voi
     // Reads the CLAIM rather than re-deriving it, and that is a correction to
     // the first version of this change.
     //
-    // Satisfaction is `lastChallengeAt >= iat`, and `getSession()` narrows the
-    // Auth.js session into a small payload that does not carry `iat` — so
-    // re-deriving here would mean plumbing `iat` through the session callback
-    // purely to recompute what the `jwt` callback already worked out. And the
-    // claim is not hearsay: it is a signed token this server minted, which is
+    // Both producers (`jwt` for a cookie, `resolveBearerSession` for a bearer)
+    // answer it from the session's row on this very request, so re-deriving
+    // here would repeat two queries for the same answer. And the claim is not hearsay: it is a signed token this server minted, which is
     // exactly how `mfaPending` has always been trusted.
+    // The list is read from the database (#3798), not from the capped
+    // `memberships` claim, so a farm past 50 memberships is on it too.
     if (session.mfaPendingTenantIds?.includes(tenantId)) {
-        throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
-    }
-
-    // `memberships` is capped at `MAX_JWT_MEMBERSHIPS` (50), so a user in more
-    // farms than that has an INCOMPLETE list and a missing tenant would read
-    // as "nothing owed". Fall back to the session-wide boolean, which holds
-    // rather than releases.
-    if (session.membershipsTruncated === true && session.mfaPending === true) {
         throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
     }
 }
@@ -213,8 +218,7 @@ export async function getUserCtx(
     // FIRST, before any session work: a key presented here is a category error
     // and must not be answered as the cookie's user.
     if (req) {
-        const bearer = extractBearerToken(req.headers.get('authorization'));
-        if (bearer && isApiKeyToken(bearer)) {
+        if (parseApiKeyHeader(req.headers.get('authorization')).kind !== 'none') {
             // Coded, for the reason given at the MFA refusal.
             throw codedForbidden(
                 'API_KEY_NOT_PERSON_SCOPED',
@@ -250,7 +254,15 @@ export async function getUserCtx(
         // envelopes still differ — the Edge answers its own `{ error }` shape —
         // so a client handles the two responses separately; what it no longer
         // has to do is know that one of them hides the code in another field.
-        throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
+        //
+        // `params.tenantSlug` names the first farm still owed, so a client on a
+        // PERSON route — which carries no slug — knows where to send the code
+        // (#3792). It is the caller's own farm, and absent when unknown.
+        throw codedForbidden(
+            'MFA_REQUIRED',
+            'MFA verification required.',
+            session.mfaOwingSlug ? { tenantSlug: session.mfaOwingSlug } : undefined,
+        );
     }
 
     // P1.6 narrowed this from "every person-scoped surface" to the SOCIAL half.
@@ -298,7 +310,32 @@ export async function getUserCtx(
         userId: session.userId,
         email: session.email,
         userSessionId: session.userSessionId,
+        mfaPendingTenantIds: session.mfaPendingTenantIds,
     };
+}
+
+/**
+ * Refuse while ANY of the caller's farms still wants a second factor from this
+ * session.
+ *
+ * For adding a passkey: it signs a person in to every farm with the factor
+ * counted as presented (#3478), so a session that has not presented one may
+ * not create it. A bearer needs this said here, because its session-wide
+ * `mfaPending` stays as minted (see `resolveBearerSession`).
+ *
+ * The session's list leaves out farms whose Entra group gate holds the person
+ * out, which is right for where a person page goes and wrong here: a passkey
+ * would count in such a farm too once the gate lets them in. So this reads the
+ * full owed list from the database, for what THIS session has presented. A
+ * read that fails refuses.
+ */
+export async function assertNoSecondFactorOwed(ctx: UserContext): Promise<void> {
+    const refuse = () => codedForbidden('MFA_REQUIRED', 'MFA verification required.');
+    if ((ctx.mfaPendingTenantIds?.length ?? 0) > 0) throw refuse();
+
+    const { owedForSession } = await import('@/lib/auth/mfa-requirement');
+    const verdict = await owedForSession({ userId: ctx.userId, userSessionId: ctx.userSessionId });
+    if (verdict.dependencyFailure || verdict.owedTenantIds.length > 0) throw refuse();
 }
 
 /**
@@ -357,13 +394,17 @@ export async function getLegacyCtx(
     // farm whose policy is REQUIRED.
     assertSecondFactorPresented(session, ctx.tenant.id);
 
+    // The access-key, terms and age holds, for the same reason: these paths
+    // are in neither family the Edge gates range over.
+    await assertNoSessionHold(session, req);
+
     // The MECHANISATOR lockdown (#3207). It lives at the Edge and only inside
     // `isTenantPath`, keyed on the slug in the URL — and these routes have no
     // slug, so the persona whose "real confinement is the middleware lockdown"
     // could `GET /api/evidence` and read the farm's whole evidence register,
     // the audit log and the SSO configuration. Refused here unless the route
     // is one of the operator's own.
-    if (ctx.role === 'MECHANISATOR' && !opts.allowOperator) {
+    if (isOperatorMembership(ctx) && !opts.allowOperator) {
         throw codedForbidden('OPERATOR_SCOPE', 'This screen is not available to a machine operator.');
     }
 
@@ -458,6 +499,7 @@ export async function getOrgCtx(
     if (session.mfaPending === true || (session.mfaPendingTenantIds?.length ?? 0) > 0) {
         throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
     }
+    await assertNoSessionHold(session, req);
 
     // Generic external message — same string for both "no such org"
     // and "not a member". The internal log line below carries the
@@ -537,11 +579,13 @@ async function tryApiKeyAuth(
     // would be silently swapped for the key's.
     if (!API_KEY_AUTH_ENABLED) return null;
 
-    const authHeader = req.headers.get('authorization');
-    const token = extractBearerToken(authHeader);
-
-    // No token or not an API key format → fall through to session auth
-    if (!token || !isApiKeyToken(token)) return null;
+    // The SAME parser the Edge carve-out uses, so a request it let past as a
+    // key is a key here. Only a header that names no key at all falls through
+    // to the session; one that names a key badly is refused.
+    const header = parseApiKeyHeader(req.headers.get('authorization'));
+    if (header.kind === 'none') return null;
+    if (header.kind === 'malformed') throw unauthorized('Malformed API key header');
+    const { token } = header;
 
     // It IS an API key — must validate
     const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
@@ -564,6 +608,15 @@ async function tryApiKeyAuth(
     // would get an ADMIN-permission context on every non-admin tenant route.
     if (result.ctx.tenantSlug !== expectedTenantSlug) {
         throw unauthorized('API key does not belong to this tenant');
+    }
+
+    // The deletion freeze (#1655). Its own seam reads the SESSION's person and
+    // a key has none, so the person behind the key is asked about here.
+    if (result.creatorDeletionPending && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        throw codedForbidden(
+            'ACCOUNT_DELETION_PENDING',
+            'The account that created this API key is scheduled for deletion, so it cannot create new records.',
+        );
     }
 
     // Override requestId from the header if available

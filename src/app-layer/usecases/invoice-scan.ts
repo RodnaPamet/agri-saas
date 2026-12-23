@@ -20,12 +20,14 @@
  * and the cheapest place to learn that is the first call.
  */
 import type { RequestContext } from '@/app-layer/types';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { assertCanWrite } from '@/app-layer/policies/common';
-import { assertAiBudget } from '@/app-layer/ai/budget';
+import { withAiBudget } from '@/app-layer/ai/budget-reservation';
 import { recordAiUsage } from '@/app-layer/ai/usage';
 import { estimateCostMicros } from '@/app-layer/ai/cost';
 import {
     readInvoice,
+    isPdf,
     isReadableInvoiceMedia,
     invoiceReaderAvailable,
     type InvoiceLineDraft,
@@ -35,6 +37,7 @@ import {
     MAX_COST_BATCH_LINES,
     type CreateCostEntryInput,
 } from '@/app-layer/schemas/grain.schemas';
+import { pdfPageCount } from '@/lib/files/pdf-page-count';
 import { isStoredAsEuro } from '@/lib/grain/currencies';
 import { ingestUploadedFile } from '@/lib/upload/ingest';
 import { FileRepository } from '@/app-layer/repositories/FileRepository';
@@ -67,6 +70,20 @@ const INVOICE_DOMAIN = 'cost-invoice';
  * legitimately larger than one field photo.
  */
 const MAX_INVOICE_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Cap on the PAGES of a PDF invoice, checked before the budget and the model.
+ *
+ * The provider charges a PDF per page, so the byte cap above does not bound
+ * the cost. Twenty covers a consolidated monthly invoice with its delivery
+ * notes; a longer file is a contract or a catalogue.
+ */
+export const MAX_INVOICE_PAGES = 20;
+
+/** Upper estimates for the budget reservation, per PDF page, per photo, and for the answer. */
+const TOKENS_PER_PDF_PAGE = 3_000;
+const TOKENS_PER_PHOTO = 2_000;
+const MAX_ANSWER_TOKENS = 4_096;
 
 /**
  * A finding about the INVOICE rather than about one line.
@@ -122,6 +139,20 @@ async function streamToBuffer(stream: Readable, maxBytes: number): Promise<Buffe
         chunks.push(buf);
     }
     return Buffer.concat(chunks);
+}
+
+async function readInvoiceBytes(storageProvider: string, pathKey: string): Promise<Buffer> {
+    const provider = getProviderByName(storageProvider as StorageProviderType);
+    const read = await streamToBuffer(provider.readStream(pathKey), MAX_INVOICE_BYTES);
+    if (!read) {
+        throw codedClientError(
+            413,
+            'INVOICE_SCAN_TOO_LARGE',
+            'That invoice is too large to read.',
+            { limitBytes: MAX_INVOICE_BYTES },
+        );
+    }
+    return read;
 }
 
 /**
@@ -277,7 +308,9 @@ export async function scanInvoice(
     }
 
     let invoiceFileId: string;
-    let bytes: Buffer;
+    let bytes: Buffer = Buffer.alloc(0);
+    /** A PDF's page count, or `null` when it could not be counted. */
+    let pages: number | null = null;
     let mimeType: string;
 
     if (input.file) {
@@ -293,45 +326,45 @@ export async function scanInvoice(
             domain: INVOICE_DOMAIN,
             fallbackName: 'invoice',
             component: 'invoice-scan',
+            // The RESOLVED type, never the client's claim. The shared
+            // allowlist is wider than what the Messages API can read. Refused
+            // from inside the ingest so that nothing is stored for a file this
+            // surface cannot use.
+            extraCheck: ({ mimeType: resolved }) => {
+                if (isReadableInvoiceMedia(resolved)) return null;
+                throw codedUnsupportedMediaType(
+                    'INVOICE_SCAN_MEDIA_UNSUPPORTED',
+                    'An invoice must be a photo (JPEG, PNG, GIF or WebP) or a PDF.',
+                );
+            },
         });
 
-        if (!isReadableInvoiceMedia(ingested.mimeType)) {
-            // The RESOLVED type, never the client's claim. The shared
-            // allowlist is wider than what the Messages API can read.
-            throw codedUnsupportedMediaType(
-                'INVOICE_SCAN_MEDIA_UNSUPPORTED',
-                'An invoice must be a photo (JPEG, PNG, GIF or WebP) or a PDF.',
-            );
-        }
-
-        const stored = await runInTenantContext(ctx, async (db) => {
-            const record = await FileRepository.createPending(db, ctx, {
-                pathKey: ingested.pathKey,
-                originalName: ingested.originalName,
-                mimeType: ingested.mimeType,
-                sizeBytes: ingested.sizeBytes,
-                sha256: ingested.sha256,
-                storageProvider: ingested.storageProvider,
-                bucket: ingested.bucket,
-                domain: ingested.domain,
+        // The bytes are read back and their pages counted BEFORE the record is
+        // written. Counting waits for a decode slot and may answer that the
+        // server is busy; the retry sends the file again, so a record kept from
+        // this attempt would be a second copy that counts against the farm.
+        // The scan has run by now, inside `ingestUploadedFile`.
+        const stored = await recordingStoredObjects(ctx.tenantId, [ingested.pathKey], async () => {
+            bytes = await readInvoiceBytes(ingested.storageProvider, ingested.pathKey);
+            pages = isPdf(ingested.mimeType) ? await pdfPageCount(bytes) : null;
+            return runInTenantContext(ctx, async (db) => {
+                const record = await FileRepository.createPending(db, ctx, {
+                    pathKey: ingested.pathKey,
+                    originalName: ingested.originalName,
+                    mimeType: ingested.mimeType,
+                    sizeBytes: ingested.sizeBytes,
+                    sha256: ingested.sha256,
+                    storageProvider: ingested.storageProvider,
+                    bucket: ingested.bucket,
+                    domain: ingested.domain,
+                });
+                await FileRepository.markStored(db, ctx, record.id, ingested.scanStatus);
+                return record;
             });
-            await FileRepository.markStored(db, ctx, record.id, ingested.scanStatus);
-            return record;
         });
 
         invoiceFileId = stored.id;
         mimeType = ingested.mimeType;
-        const provider = getProviderByName(ingested.storageProvider as StorageProviderType);
-        const read = await streamToBuffer(provider.readStream(ingested.pathKey), MAX_INVOICE_BYTES);
-        if (!read) {
-            throw codedClientError(
-                413,
-                'INVOICE_SCAN_TOO_LARGE',
-                'That invoice is too large to read.',
-                { limitBytes: MAX_INVOICE_BYTES },
-            );
-        }
-        bytes = read;
     } else {
         const fileId = resolvedFileId as string;
         const file = await runInTenantContext(ctx, async (db) => {
@@ -361,17 +394,32 @@ export async function scanInvoice(
         }
         invoiceFileId = file.id;
         mimeType = file.mimeType;
-        const provider = getProviderByName(file.storageProvider as StorageProviderType);
-        const read = await streamToBuffer(provider.readStream(file.pathKey), MAX_INVOICE_BYTES);
-        if (!read) {
+        bytes = await readInvoiceBytes(file.storageProvider, file.pathKey);
+        pages = isPdf(mimeType) ? await pdfPageCount(bytes) : null;
+    }
+
+    let estimatedTokens = TOKENS_PER_PHOTO + MAX_ANSWER_TOKENS;
+    if (isPdf(mimeType)) {
+        if (pages === null) {
+            // Every stored PDF was parsed once at upload (`stripPdfMetadata`
+            // refuses one it cannot read), so this is a damaged file rather
+            // than an unusual one, and its cost cannot be bounded.
             throw codedClientError(
-                413,
-                'INVOICE_SCAN_TOO_LARGE',
-                'That invoice is too large to read.',
-                { limitBytes: MAX_INVOICE_BYTES },
+                422,
+                'INVOICE_NOT_RECOGNISED',
+                'This document could not be read as an invoice.',
+                { invoiceFileId },
             );
         }
-        bytes = read;
+        if (pages > MAX_INVOICE_PAGES) {
+            throw codedClientError(
+                413,
+                'INVOICE_SCAN_TOO_MANY_PAGES',
+                `That PDF has more than ${MAX_INVOICE_PAGES} pages.`,
+                { limitPages: MAX_INVOICE_PAGES, invoiceFileId },
+            );
+        }
+        estimatedTokens = pages * TOKENS_PER_PDF_PAGE + MAX_ANSWER_TOKENS;
     }
 
     /**
@@ -385,29 +433,30 @@ export async function scanInvoice(
      * this usecase's own responsibility. #2596 is the same gap on the vision
      * path next door, where neither call was made.
      */
-    await assertAiBudget(ctx);
+    const outcome = await withAiBudget(ctx, estimatedTokens, async () => {
+        const result = await readInvoice({ bytes, mimeType });
 
-    const outcome = await readInvoice({ bytes, mimeType });
-
-    // Recorded whether or not the read succeeded: an unreadable document still
-    // spent the tokens, and those are exactly the requests a farmer retries.
-    await recordAiUsage(ctx, {
-        task: 'invoice-scan',
-        model: outcome.usage.model,
-        backend: 'claude',
-        promptTokens: outcome.usage.promptTokens,
-        completionTokens: outcome.usage.completionTokens,
-        totalTokens: outcome.usage.totalTokens,
-        costMicros: estimateCostMicros(outcome.usage.model, {
-            promptTokens: outcome.usage.promptTokens,
-            completionTokens: outcome.usage.completionTokens,
-            totalTokens: outcome.usage.totalTokens,
-        }),
-        cacheHit: false,
-        // The document's own digest, not a prompt hash: the prompt is a
-        // constant here, so hashing it would correlate nothing. Never the
-        // bytes and never the supplier.
-        promptHash: invoiceFileId,
+        // Recorded whether or not the read succeeded: an unreadable document still
+        // spent the tokens, and those are exactly the requests a farmer retries.
+        await recordAiUsage(ctx, {
+            task: 'invoice-scan',
+            model: result.usage.model,
+            backend: 'claude',
+            promptTokens: result.usage.promptTokens,
+            completionTokens: result.usage.completionTokens,
+            totalTokens: result.usage.totalTokens,
+            costMicros: estimateCostMicros(result.usage.model, {
+                promptTokens: result.usage.promptTokens,
+                completionTokens: result.usage.completionTokens,
+                totalTokens: result.usage.totalTokens,
+            }),
+            cacheHit: false,
+            // The document's own digest, not a prompt hash: the prompt is a
+            // constant here, so hashing it would correlate nothing. Never the
+            // bytes and never the supplier.
+            promptHash: invoiceFileId,
+        });
+        return result;
     });
 
     const read = outcome.read;

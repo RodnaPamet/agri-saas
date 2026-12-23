@@ -10,6 +10,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { badRequest } from '@/lib/errors/types';
 import { jsonResponse } from '@/lib/api-response';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * Deliveries recorded against one grain contract (GRAIN module).
@@ -49,7 +50,7 @@ export const POST = withApiErrorHandling(
             if (body.contractId !== params.contractId) {
                 throw badRequest('Delivery contractId does not match the URL contract');
             }
-            const delivery = await createGrainDelivery(ctx, body);
+            const delivery = await createGrainDelivery(ctx, body, readIdempotencyKey(req));
             return jsonResponse(delivery, { status: 201 });
         },
     ),

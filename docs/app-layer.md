@@ -161,8 +161,7 @@ The CI guard (`tests/unit/no-direct-prisma.test.ts`) scans all source files and 
 
 | Check | Scans | Violations |
 |---|---|---|
-| `prisma.*` in routes | All 60+ routes | logAudit, requireRole imports |
-| `logAudit(` in routes | All business routes | Must be in events |
+| `prisma.*` in routes | All 60+ routes | requireRole imports |
 | `requireRole(` in routes | All business routes | Must be in policies |
 | `prisma` import in repos | All repos except allowlist | Must use `PrismaTx` |
 | `prisma` import in usecases | All usecases except allowlist | Must use `runInTenantContext` |

@@ -7,6 +7,7 @@
  * `scanEgress` a caller — it shipped in #2584 with none, which #2578 records.
  */
 import { NextRequest } from 'next/server';
+import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
 
 // Both declare a rest parameter, because the factories below SPREAD into
 // them. `jest.fn(async () => undefined)` takes no arguments, so the spread is
@@ -27,11 +28,14 @@ const assertFeatureEnabled = jest.fn<Promise<undefined>, unknown[]>(async () => 
  * tests/unit/ai rather than trusting the issue's population.
  */
 // The AI-consent gate (owner ruling 2026-12-21) reads the person's row; this
-// suite is about the route past that gate, so the person has agreed.
+// suite is about the route past that gate, so the person has agreed — with
+// the SECOND switch ON by default, which is what every older test here was
+// written against. The «farm data» describe below turns it off.
 // tests/unit/ai-consent-route.test.ts covers the gate itself.
+const assertAiConsent = jest.fn<Promise<{ extraData: boolean }>, unknown[]>(async () => ({ extraData: true }));
 jest.mock('@/lib/legal/ai-consent', () => ({
     ...jest.requireActual('@/lib/legal/ai-consent'),
-    assertAiConsent: jest.fn(async () => undefined),
+    assertAiConsent: (...a: unknown[]) => assertAiConsent(...a),
 }));
 
 jest.mock('@/app-layer/ai/assistant/stage-timing-store', () => ({
@@ -181,6 +185,7 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         assertFeatureEnabled.mockResolvedValue(undefined);
+        assertAiConsent.mockResolvedValue({ extraData: true });
     });
 
     it('streams thinking → answer → done for a clean answer', async () => {
@@ -251,7 +256,10 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
     });
 
     it('a budget refusal mid-call ends as the SPEND_CEILING halt', async () => {
-        completeWithRouting.mockRejectedValue(new Error('ai_budget_exceeded: monthly cap'));
+        const { AppError } = await import('@/lib/errors/types');
+        completeWithRouting.mockRejectedValue(
+            new AppError('monthly cap reached', 'AI_BUDGET_EXCEEDED', 403),
+        );
         const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
         const res = await POST(...ask({ question: 'нещо' }));
         const { events } = await drain(res);
@@ -317,8 +325,26 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
             // test runs FIRST, and this asserts the order rather than trusting
             // the comment that explains it.
             const { AppError } = await import('@/lib/errors/types');
-            const budget = new AppError('ai_budget_exceeded: monthly cap', 'AI_BUDGET_EXCEEDED', 403);
+            const budget = new AppError('monthly cap reached', 'AI_BUDGET_EXCEEDED', 403);
             expect(await endingFor(budget)).toBe('ASSISTANT_SPEND_CEILING');
+        });
+
+        it.each([
+            ['AI_BUDGET_IN_USE', 409, 'ASSISTANT_BUDGET_IN_USE'],
+            ['AI_DEPLOYMENT_LIMIT_REACHED', 503, 'ASSISTANT_PAUSED'],
+            ['AI_BUDGET_REQUIRES_VERIFIED_FARM', 403, 'ASSISTANT_FARM_NOT_VERIFIED'],
+        ])('%s has an ending of its own', async (code, status, expected) => {
+            // The spend-ceiling sentence says the farm used its month and the
+            // unavailable one says the model was not reached; both are false
+            // here. The message says "budget" to prove it is not what decides.
+            const { AppError } = await import('@/lib/errors/types');
+            expect(await endingFor(new AppError('monthly budget', code, status))).toBe(expected);
+        });
+
+        it('an ordinary failure that mentions a budget is not a spend ceiling', async () => {
+            expect(await endingFor(new Error('retry budget exhausted'))).toBe(
+                'ASSISTANT_PROVIDER_UNAVAILABLE',
+            );
         });
 
         it('the two codes carry OPPOSITE claims about the records', async () => {
@@ -842,3 +868,136 @@ describe('answer_delta — streamed answer text', () => {
         expect(events.find((e) => e.type === 'answer')).toMatchObject({ text: 'Без точка накрая' });
     });
 });
+
+/*
+ * The SECOND AI switch (owner ruling 2026-12-22), «Агрент да вижда данните на
+ * стопанството», asserted on what the route actually SENDS to the provider —
+ * every message and every tool definition of every call — rather than on
+ * which helpers it called. Each direction has a positive control: with the
+ * switch ON the same request carries the profile, the window, the screen and
+ * the farm tools, so an "off" assertion cannot pass because the fixture
+ * produced nothing to leak.
+ */
+describe('the second AI switch decides what reaches the provider (owner, 2026-12-22)', () => {
+    const PROFILE = 'PROFILE: grows wheat on 40 ha near Плевен';
+    const WINDOW = 'EARLIER: we sprayed block «Север» last Tuesday';
+    /*
+     * DERIVED from the registry, so a new tool is in this test the day it
+     * exists: `farmData` is required on every entry, ON must offer every
+     * tool and OFF exactly the `farmData: false` ones. And the OFF side is
+     * also held against a REVIEWED list — moving a tool to the side that is
+     * sent without the second switch costs an edit here, with its reason.
+     */
+    const ALL_TOOLS = Object.keys(ASSISTANT_TOOLS).sort();
+    const FARM_TOOLS = ALL_TOOLS.filter((n) => ASSISTANT_TOOLS[n]!.farmData);
+    const BASIC_TOOLS = ALL_TOOLS.filter((n) => !ASSISTANT_TOOLS[n]!.farmData);
+    const REVIEWED_BASIC: Record<string, string> = {
+        agrent_services: "the product's own guide; without the switch it is static — no module gate is read, so every farm gets the same answer",
+        soil_guide: 'the «Почва» guide, the same text for every farm',
+        list_promotions: 'the platform catalogue, narrowed only by a product word from the question',
+        lunar_calendar: 'computed from the date alone',
+        price_trends: 'market prices, the same for every farm',
+        propose_activity: 'a draft built from the question alone; it reads nothing',
+        propose_cost_entry: 'a draft built from the question alone; it reads nothing',
+    };
+
+    it('every registered tool is placed, and the basic side is the reviewed list', () => {
+        expect(ALL_TOOLS.length).toBeGreaterThanOrEqual(18);
+        for (const n of ALL_TOOLS) expect(typeof ASSISTANT_TOOLS[n]!.farmData).toBe('boolean');
+        expect(BASIC_TOOLS).toEqual(Object.keys(REVIEWED_BASIC).sort());
+        expect(FARM_TOOLS.length).toBeGreaterThan(0);
+    });
+
+    type Sent = { messages: { role: string; content: string }[]; tools?: { name: string }[] };
+    /** Everything the route handed the provider, across every call. */
+    function sent(): { text: string; toolNames: Set<string> } {
+        const calls = completeWithRouting.mock.calls.map((c) => c[2] as Sent);
+        expect(calls.length).toBeGreaterThan(0);
+        return {
+            text: calls.flatMap((c) => c.messages.map((m) => `${m.role}: ${m.content}`)).join('\n'),
+            toolNames: new Set(calls.flatMap((c) => (c.tools ?? []).map((t) => t.name))),
+        };
+    }
+
+    const request = () =>
+        ask({
+            question: 'Какво пръскахме миналата седмица?',
+            pageContext: { route: '/t/[tenantSlug]/journal', filters: { status: 'DRAFT' } },
+        });
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        assertFeatureEnabled.mockResolvedValue(undefined);
+        buildProfileBlock.mockResolvedValue(PROFILE);
+        loadWindow.mockResolvedValue([{ role: 'user', content: 'x' }, { role: 'user', content: 'now' }]);
+        renderWindow.mockReturnValue(WINDOW);
+        completeWithRouting.mockResolvedValue({ text: 'ок' });
+    });
+
+    afterAll(() => {
+        buildProfileBlock.mockResolvedValue(null);
+        loadWindow.mockResolvedValue([]);
+        renderWindow.mockReturnValue('');
+    });
+
+    it('ON: the profile, the window, the screen and the farm tools are sent', async () => {
+        assertAiConsent.mockResolvedValue({ extraData: true });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        await drain(await POST(...request()));
+
+        const out = sent();
+        expect(out.text).toContain(PROFILE);
+        expect(out.text).toContain(WINDOW);
+        expect(out.text).toMatch(/DRAFT/);
+        expect([...out.toolNames].sort()).toEqual(ALL_TOOLS);
+        expect(out.text).not.toContain('has NOT allowed');
+    });
+
+    it('OFF: only the question and fixed instructions — no profile, window, screen or farm tool', async () => {
+        assertAiConsent.mockResolvedValue({ extraData: false });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        await drain(await POST(...request()));
+
+        const out = sent();
+        expect(out.text).toContain('Какво пръскахме миналата седмица?');
+        expect(out.text).not.toContain(PROFILE);
+        expect(out.text).not.toContain(WINDOW);
+        expect(out.text).not.toMatch(/DRAFT/);
+        expect(out.text).not.toContain('/journal');
+        // Exactly the basic tools — every farm tool, current and future, absent.
+        expect([...out.toolNames].sort()).toEqual(BASIC_TOOLS);
+        // Not READ either, so nothing farm-derived exists in the request.
+        expect(buildProfileBlock).not.toHaveBeenCalled();
+        expect(loadWindow).not.toHaveBeenCalled();
+        // And the model is told to say why, and where to turn it on.
+        expect(out.text).toContain('has NOT allowed');
+        expect(out.text).toContain('Асистентът да вижда данните на стопанството');
+        expect(out.text).toMatch(/do not see the earlier messages of this\s+conversation/);
+        // A follow-up question cannot work — ask for everything in one message.
+        expect(out.text).toMatch(/Do not ask a follow-up\s+question/);
+        expect(out.text).toContain('ONE message');
+        // And the English name, for an English answer.
+        expect(out.text).toContain("Let the assistant see the farm's data");
+        expect(out.text).toContain('«Профил» → «Функции с изкуствен интелект»');
+    });
+
+    it('OFF: a farm tool the model asks for anyway is not run', async () => {
+        assertAiConsent.mockResolvedValue({ extraData: false });
+        completeWithRouting
+            .mockResolvedValueOnce({
+                text: '',
+                toolCalls: [{ id: 'c1', name: 'list_journal_entries', arguments: '{}' }],
+            } as never)
+            .mockResolvedValue({ text: 'ок' });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const { events } = await drain(await POST(...request()));
+        expect(events.find((e) => e.type === 'tool_result')).toMatchObject({
+            name: 'list_journal_entries',
+            ok: false,
+        });
+        // Refused as a tool that does not exist — not run and failed, which a
+        // missing database would also produce in this suite.
+        expect(sent().text).toContain('No such tool: list_journal_entries');
+    });
+});
+

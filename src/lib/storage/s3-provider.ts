@@ -24,6 +24,7 @@ import type {
     DownloadUrlOptions,
     UploadUrlOptions,
     SignedUploadTarget,
+    ByteRange,
 } from './types';
 import { contentDisposition } from '@/lib/http/content-disposition';
 
@@ -110,7 +111,7 @@ export class S3StorageProvider implements StorageProvider {
         };
     }
 
-    readStream(pathKey: string): Readable {
+    readStream(pathKey: string, range?: ByteRange): Readable {
         // Return a lazy readable that fetches from S3 on first read
         const client = this.client;
         const bucket = this.bucket;
@@ -125,6 +126,8 @@ export class S3StorageProvider implements StorageProvider {
                 const response = await client.send(new GetObjectCommand({
                     Bucket: bucket,
                     Key: pathKey,
+                    // Inclusive, the HTTP form S3 takes verbatim.
+                    ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
                 }));
                 const s3Stream = response.Body as Readable;
                 s3Stream.on('data', (chunk: Buffer) => passthrough.push(chunk));

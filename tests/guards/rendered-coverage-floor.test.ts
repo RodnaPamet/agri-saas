@@ -459,10 +459,37 @@ const ROOT = path.resolve(__dirname, '../..');
 // notice already decided refreshes the queue and says so, not a generic error.
 // 305 → 306 (AI consent): `ai-consent-gate` — the consent question before the
 // first AI request, at both viewports.
-// Lowered 306 → 305 when the bottom-bar trial was retired (owner ruling
-// 2026-12-21): `nav-trial-card.test.tsx` went with the layout switch it
+// 305 → 306 (P10.4): `home-blocks.test.tsx` — the person blocks on «Табло»,
+// banked for an `off` block rendering nothing and `unavailable` never reading
+// as an empty list, at both viewports.
+// Lowered 306 → 305 before that, when the bottom-bar trial was retired (owner
+// ruling 2026-12-21): `nav-trial-card.test.tsx` went with the layout switch it
 // rendered, which nothing mounts any more.
-const RENDERED_TEST_FLOOR = 305;
+// 306 → 307: `channel-post-safety-and-media` — «Сигнализирай», «Блокирай
+// потребителя» and attachments on channel posts, at both viewports.
+// 307 → 308: `referral-landing-open-registration` — `/r/{code}` leads to
+// `/start` once registration is open nationally, and back on a rollback.
+// 308 → 312 (P11.9): `use-write-key`, `role-switches-hide-controls` (a control a custom role
+// switched off is not drawn), `org-drilldown-needs-permission` and
+// `tenant-picker-entra-gate`, each at both viewports.
+// 308 → 309: `warning-explanation-errors` — «Обясни» says offline, timeout,
+// a rate limit and a bare 502 in Bulgarian, waits for the server's chain, and
+// sends one request on a double tap.
+// 313 → 314: `moderation-notice-evidence` — a moderator opens a notice's saved
+// copy once, recorded first, and the queue shows a decision's action id.
+// 314 → 315: `field-briefing-consent-reask` — the «Табло» briefing asks again
+// after a refusal and invites the second AI switch with its own words.
+// 315 → 316: `not-found-offers-sign-out` — the 404 page offers a signed-in
+// person a way to sign out.
+// 316 → 317: `mfa-enrol-page-remove` — «Remove» is not offered to a machine
+// operator, and a refused removal says so, at both viewports.
+// 317 → 319 (sole-owner handover, owner decision 2026-12-22):
+// `account-delete-section` — the deletion screen: the notice's own wording, a
+// farm handed over or explicitly left before the confirm step, the typed word,
+// and the pending state with its cancel; and `account-data-export` —
+// «Изтеглете данните си»: the file under the server's name, one request per
+// press, and the rate-limit, failure and signed-out lines, at both viewports.
+const RENDERED_TEST_FLOOR = 319;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

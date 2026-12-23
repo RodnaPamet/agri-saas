@@ -303,6 +303,33 @@ export interface PersonPushSendPayload {
      * window: a payload from the previous image is simply not sampled.
      */
     occurredAt?: string;
+    /**
+     * A channel event the 30 s throttle HELD (owner ruling 2026-12-21). In
+     * quiet hours the job records it as a deferral like any other push; by day
+     * it sends nothing, because `channel-push-trailing` tells the person about
+     * the window's held events in one push. The 06:00 summary counts DISTINCT
+     * posts, since a post can also get a row from the trailing job.
+     */
+    throttled?: true;
+    /**
+     * The end-of-window push itself. Never deferred and never writes a row:
+     * the trailing job writes the rows for what it drains in its own night
+     * branch. If quiet hours begin between that job's check and this send,
+     * the result carries `quietHoursBegan` and the job throws, so its retry
+     * takes the night branch.
+     */
+    trailing?: true;
+}
+
+/**
+ * The end of a channel push window that held at least one event — owner
+ * ruling 2026-12-21. Deduplicated by `jobId` per (person, channel, window).
+ */
+export interface ChannelPushTrailingPayload {
+    recipientUserId: string;
+    channelId: string;
+    /** The held window's id, which keys its held-post set in Redis. */
+    windowId: string;
 }
 
 /**
@@ -506,6 +533,12 @@ export interface DsaRecordRetentionPayload {
 }
 /** DSA Art 24(3) (#3703): record closed months' active-recipient counts. */
 export type DsaRecipientCountPayload = Record<string, never>;
+
+/** Personal-data retention (owner rulings 2026-12-22). */
+export interface PersonalDataRetentionPayload {
+    /** Force a dry run. Enforcement is each kind's `privacy.retention-*` flag alone. */
+    dryRun?: boolean;
+}
 
 export interface UsageEventRetentionPayload {
     /** Rows per statement. Defaults to 5000. */
@@ -775,14 +808,6 @@ export interface ContractDeliveryWindowSweepPayload {
 /** Data-integrity — daily cross-tenant stock-ledger reconciliation (chain + balances). */
 export interface ReconcileInventoryLedgersPayload {
     tenantId?: string;
-}
-
-/** AI — on-demand agronomy-copilot explanation for a fired AgroSignal. */
-export interface AgronomyCopilotPayload {
-    tenantId: string;
-    locationId: string;
-    kind: 'SPRAY_WINDOW' | 'DISEASE_RISK';
-    signalDateIso: string;
 }
 
 /**
@@ -1118,6 +1143,12 @@ export interface CadastreLookupIndexJobPayload {
     ekatte: string;
 }
 
+/** One settlement's КАИС ownership register — global open data, so no tenantId. */
+export interface CadastreOwnersFetchPayload {
+    /** 5-digit ЕКАТТЕ (leading zeros kept). */
+    ekatte: string;
+}
+
 /**
  * КАИС OpenData folder map (#3333) — walk the portal's directory tree, paced,
  * and record where each settlement's folder is (`CadastreSettlementFolder`),
@@ -1137,6 +1168,7 @@ export interface JobPayloadMap {
     'push-send': PushSendPayload;
     'person-push-send': PersonPushSendPayload;
     'person-push-summary': PersonPushSummaryPayload;
+    'channel-push-trailing': ChannelPushTrailingPayload;
     'push-summary': PushSummaryPayload;
     'zero-success-route-check': ZeroSuccessRouteCheckPayload;
     'data-lifecycle': DataLifecyclePayload;
@@ -1157,6 +1189,7 @@ export interface JobPayloadMap {
     'memory-extract': MemoryExtractPayload;
     'account-erasure-sweep': AccountErasureSweepPayload;
     'usage-event-retention': UsageEventRetentionPayload;
+    'personal-data-retention': PersonalDataRetentionPayload;
     'dsa-record-retention': DsaRecordRetentionPayload;
     'dsa-recipient-count': DsaRecipientCountPayload;
     'document-retention-sweep': DocumentRetentionSweepPayload;
@@ -1176,7 +1209,6 @@ export interface JobPayloadMap {
     'lease-expiry-sweep': LeaseExpirySweepPayload;
     'contract-delivery-window-sweep': ContractDeliveryWindowSweepPayload;
     'reconcile-inventory-ledgers': ReconcileInventoryLedgersPayload;
-    'agronomy-copilot': AgronomyCopilotPayload;
     'weather-pull': WeatherPullPayload;
     'sentinel-ndvi-sync': SentinelNdviSyncPayload;
     'dem-tile-sync': DemTileSyncPayload;
@@ -1184,6 +1216,7 @@ export interface JobPayloadMap {
     'spatial-import': SpatialImportJobPayload;
     'cadastre-import': CadastreImportJobPayload;
     'cadastre-lookup-index': CadastreLookupIndexJobPayload;
+    'cadastre-owners-fetch': CadastreOwnersFetchPayload;
     'cadastre-folder-map': CadastreFolderMapPayload;
     'farm-record-pdf': FarmRecordPdfPayload;
     'channel-cards': ChannelCardsPayload;
@@ -1302,6 +1335,17 @@ export const JOB_DEFAULTS: Record<JobName, {
         // signal is the live SSE frame, which a closed app never received.
         // That argues for retrying, not for retrying differently, which is why
         // the numbers match.
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: 100,
+        removeOnFail: 500,
+    },
+    'channel-push-trailing': {
+        // THREE attempts. The run reads the window's held set, acts, and only
+        // then clears it, and an unreadable set throws, so a retry finds the
+        // same posts. A retry does not send twice: a send that succeeded
+        // writes a sent marker, which the retry checks first; and a night run
+        // writes rows only for posts that have none.
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: 100,
@@ -1490,15 +1534,6 @@ export const JOB_DEFAULTS: Record<JobName, {
         // Fully idempotent (re-running re-verifies, never mutates).
         attempts: 2,
         backoff: { type: 'exponential', delay: 10000 },
-        removeOnComplete: 100,
-        removeOnFail: 200,
-    },
-    'agronomy-copilot': {
-        // On-demand AI enrichment; one retry. Idempotent — re-running
-        // re-generates and overwrites detailsJson.copilot; the
-        // notification dedupeKey prevents a double-notify.
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 15000 },
         removeOnComplete: 100,
         removeOnFail: 200,
     },
@@ -1717,6 +1752,13 @@ export const JOB_DEFAULTS: Record<JobName, {
         removeOnComplete: 200,
         removeOnFail: 500,
     },
+    // ONE attempt: a re-run is tomorrow's run, and every kind is bounded.
+    'personal-data-retention': {
+        attempts: 1,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
     'usage-event-retention': {
         attempts: 1,
         // Inert — `attempts: 1` leaves nothing to delay.
@@ -1899,9 +1941,8 @@ export const JOB_DEFAULTS: Record<JobName, {
         // No auto-retry: an import that hits a safety-bound (zip-bomb,
         // path-traversal, oversize) is a hard reject — auto-retrying
         // would just hammer the same archive against the same checks.
-        // Transient failures (storage flakes) leave the staged ZIP
-        // intact for the operator to re-enqueue manually after
-        // investigating.
+        // The staged ZIP is deleted whatever the outcome, so a failed
+        // import is uploaded again rather than re-enqueued.
         attempts: 1,
         backoff: { type: 'fixed', delay: 0 },
         removeOnComplete: 200,
@@ -1911,8 +1952,8 @@ export const JOB_DEFAULTS: Record<JobName, {
         // No auto-retry: a parse failure, a complexity-cap breach, a
         // self-intersecting polygon, or a blown 30s parse budget is a
         // HARD reject — re-running would just burn the same CPU on the
-        // same hostile file. A transient storage flake leaves the staged
-        // upload intact for the operator to re-trigger manually. Keep
+        // same hostile file. The staged upload is deleted on failure, so a
+        // failed import is uploaded again rather than re-enqueued. Keep
         // the failed job around (removeOnFail) so the GET status route
         // can surface `failedReason` to the upload modal.
         attempts: 1,
@@ -1942,6 +1983,14 @@ export const JOB_DEFAULTS: Record<JobName, {
         // completes or fails, so keeping them does not block the next one.
         attempts: 1,
         // Required by the shared options type and unreachable at attempts: 1.
+        backoff: { type: 'fixed', delay: 0 },
+        removeOnComplete: 100,
+        removeOnFail: 200,
+    },
+    'cadastre-owners-fetch': {
+        // One attempt, for the lookup index's reason above: a failure is
+        // remembered for ten minutes and retried by the next look.
+        attempts: 1,
         backoff: { type: 'fixed', delay: 0 },
         removeOnComplete: 100,
         removeOnFail: 200,
@@ -2077,6 +2126,8 @@ export const CADASTRE_LOOKUP_QUEUE_NAME = 'agrent-cadastre-lookup';
 /** Job names that run on the dedicated cadastre lookup queue. */
 export const CADASTRE_LOOKUP_QUEUE_JOBS: ReadonlySet<JobName> = new Set([
     'cadastre-lookup-index',
+    // The same portal and the same three slots; up to 64 MB each.
+    'cadastre-owners-fetch',
     // #3333: the paced walk takes ~10 minutes and holds one of this queue's
     // slots while it does, never the main worker's.
     'cadastre-folder-map',
@@ -2096,4 +2147,7 @@ export const PUSH_QUEUE_JOBS: ReadonlySet<JobName> = new Set([
     // the same fan-out shape (one job per person) and the same reason to keep
     // it off the main worker's limiter budget.
     'person-push-summary',
+    // The end-of-window channel push (owner ruling 2026-12-21): one job per
+    // person per held window, the same fan-out shape as the sends it closes.
+    'channel-push-trailing',
 ]);

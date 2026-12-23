@@ -401,6 +401,30 @@ executorRegistry.register('person-push-summary', async (payload) => {
     );
 });
 
+// ── channel-push-trailing ────────────────────────────────────────────
+//
+// The end of a channel push window that held events (owner ruling
+// 2026-12-21): one "there is more in {channel}" push, after re-checking that
+// the person may still be told. Person-scoped like its two neighbours — a
+// channel has no farm — and recorded as such in `job-scope-audit`.
+
+executorRegistry.register('channel-push-trailing', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runChannelPushTrailing } = await import('../jobs/channel-push-trailing');
+    const r = await runChannelPushTrailing({
+        recipientUserId: payload.recipientUserId,
+        channelId: payload.channelId,
+        windowId: payload.windowId,
+    });
+    // scanned = held posts drained, actioned = pushes delivered (0 or 1).
+    return makeResult(
+        'channel-push-trailing', startedAt, startMs,
+        r.held, r.delivered, r.held - r.delivered,
+        { held: r.held, delivered: r.delivered, outcome: r.outcome },
+    );
+});
+
 // ── person-push-send ─────────────────────────────────────────────────
 //
 // The tenantless sibling of `push-send`: a channel mention, a channel reply or
@@ -428,6 +452,10 @@ executorRegistry.register('person-push-send', async (payload) => {
         // destination the 06:00 summary can rebuild. Absent on a payload
         // enqueued by the previous image.
         subject: payload.subject,
+        // A channel event the 30 s throttle held: recorded if quiet hours
+        // apply, otherwise not sent (owner ruling 2026-12-21).
+        throttled: payload.throttled,
+        trailing: payload.trailing,
     });
     // Same arithmetic as `push-send`: scanned = transports attempted,
     // actioned = transports that reached at least one device, skipped = the
@@ -547,6 +575,7 @@ executorRegistry.register('data-lifecycle', async (payload) => {
         purgeSoftDeletedOlderThan,
         purgeExpiredEvidenceOlderThan,
         runRetentionSweep,
+        purgeIntegrationWebhookEvents,
     } = await import('./data-lifecycle');
 
     const purgeResults = await purgeSoftDeletedOlderThan({
@@ -561,18 +590,22 @@ executorRegistry.register('data-lifecycle', async (payload) => {
         tenantId: payload.tenantId,
         dryRun: payload.dryRun,
     });
+    const webhookPurge = await purgeIntegrationWebhookEvents({
+        tenantId: payload.tenantId,
+        dryRun: payload.dryRun,
+    });
 
     const totalScanned = purgeResults.reduce((s, r) => s + r.scanned, 0)
-        + evidencePurge.scanned
+        + evidencePurge.scanned + webhookPurge.scanned
         + retentionResults.reduce((s, r) => s + r.scanned, 0);
     const totalActioned = purgeResults.reduce((s, r) => s + r.purged, 0)
-        + evidencePurge.purged
+        + evidencePurge.purged + webhookPurge.purged
         + retentionResults.reduce((s, r) => s + r.expired, 0);
 
     return makeResult(
         'data-lifecycle', startedAt, startMs,
         totalScanned, totalActioned, 0,
-        { purgeResults, evidencePurge, retentionResults },
+        { purgeResults, evidencePurge, retentionResults, webhookPurge },
     );
 });
 
@@ -940,19 +973,6 @@ executorRegistry.register('reconcile-inventory-ledgers', async (payload) => {
     return result;
 });
 
-// ── agronomy-copilot (AI — on-demand AgroSignal explanation) ─────────
-
-executorRegistry.register('agronomy-copilot', async (payload) => {
-    const { runAgronomyCopilot } = await import('./agronomy-copilot');
-    const { result } = await runAgronomyCopilot({
-        tenantId: payload.tenantId,
-        locationId: payload.locationId,
-        kind: payload.kind,
-        signalDateIso: payload.signalDateIso,
-    });
-    return result;
-});
-
 // ── dem-tile-sync (#3549) ────────────────────────────────────────────
 //
 // Tenantless: elevation is one global catalogue, read for every farm's fields.
@@ -1248,6 +1268,14 @@ executorRegistry.register('usage-event-retention', async (payload) => {
         maxChunks: payload.maxChunks as number | undefined,
         before: payload.before as string | undefined,
     });
+    return result;
+});
+
+// ── personal-data-retention ──────────────────────────────────────────
+
+executorRegistry.register('personal-data-retention', async (payload) => {
+    const { runPersonalDataRetentionJob } = await import('./personal-data-retention');
+    const { result } = await runPersonalDataRetentionJob({ dryRun: payload.dryRun as boolean | undefined });
     return result;
 });
 
@@ -1550,6 +1578,18 @@ executorRegistry.register('cadastre-import', async (payload) => {
             jobRunId: r.jobRunId,
         },
     );
+});
+
+// ── cadastre-owners-fetch ─────────────────────────────────────────────
+//
+// One settlement's ownership register into the global CadastreOwner cache.
+// GLOBAL, like cadastre-lookup-index below. See `cadastre-owners-fetch.ts`.
+executorRegistry.register('cadastre-owners-fetch', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runCadastreOwnersFetch } = await import('./cadastre-owners-fetch');
+    const { stored } = await runCadastreOwnersFetch(payload);
+    return makeResult('cadastre-owners-fetch', startedAt, startMs, stored, stored, 0, { ekatte: payload.ekatte });
 });
 
 // ── cadastre-lookup-index (#3307) ─────────────────────────────────────

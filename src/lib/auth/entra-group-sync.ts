@@ -3,12 +3,15 @@
  *
  * EI-1 puts the user's AAD groups on the token; EI-2 stores the per-tenant
  * group → role mappings. EI-3 is where they meet: at every `microsoft-entra-id`
- * sign-in we resolve the user's groups against the active tenant's mappings and
+ * sign-in we resolve the user's groups against the mappings of EVERY farm they
+ * belong to and
  *   1. **sync** the role of their EXISTING active membership to the mapped role
  *      (an UPDATE — never a join; membership creation stays on the Epic 1 paths
  *      so the no-auto-join invariant is untouched), and
- *   2. **enforce the group gate** — when `enforceGroupGate` is on and the user
- *      matches no mapped group, deny tenant access for the session.
+ *   2. **record the group gate's verdict** — when `enforceGroupGate` is on and
+ *      the user matches no mapped group, `TenantMembership.entraGateDeniedAt` is
+ *      set, and cleared again once they match. `entra-gate.ts` enforces it for
+ *      that farm alone, however the person signs in.
  *
  * OWNER is immune to both: a misconfigured mapping must never demote or lock out
  * a tenant owner (ownership is manually managed, and the last-OWNER guard would
@@ -16,9 +19,13 @@
  * matched mapping — it never demotes a user who matches nothing (use the gate to
  * deny access, or remove the membership manually).
  *
+ * A sync that LOWERS the role also clears the custom role: permissions come from
+ * the custom role when there is one, so leaving it would change the label and
+ * nothing else.
+ *
  * Runs inside the NextAuth `jwt` callback, which uses the privileged Prisma
  * client (RLS `superuser_bypass`), so reads/writes go direct — consistent with
- * `applyMembershipClaims`. Every query still filters by `tenantId` explicitly.
+ * `applyMembershipClaims`, which runs after it and reads the result. Every query still filters by `tenantId` explicitly.
  */
 import type { Role } from '@prisma/client';
 import prisma from '@/lib/prisma';
@@ -26,6 +33,7 @@ import { appendAuditEntry } from '@/lib/audit';
 import { edgeLogger } from '@/lib/observability/edge-logger';
 import { recordEntraRoleSync } from '@/lib/observability/metrics';
 import { resolveRoleFromGroups } from './entra-role-mapping';
+import { ROLE_ORDER } from '@/lib/tenant-context';
 import { parseEntraConfig } from '@/app-layer/schemas/entra-provider.schemas';
 
 export interface EntraRoleSyncResult {
@@ -46,7 +54,12 @@ export interface EntraSyncDb {
         findMany: (args: unknown) => Promise<Array<{ aadGroupId: string; role: Role; priority: number }>>;
     };
     tenantMembership: {
-        findFirst: (args: unknown) => Promise<{ id: string; role: Role } | null>;
+        findFirst: (args: unknown) => Promise<{
+            id: string;
+            role: Role;
+            customRoleId: string | null;
+            entraGateDeniedAt: Date | null;
+        } | null>;
         update: (args: unknown) => Promise<unknown>;
     };
 }
@@ -74,7 +87,7 @@ export async function syncEntraMembershipRole(
 
     const membership = await db.tenantMembership.findFirst({
         where: { userId, tenantId, status: 'ACTIVE' },
-        select: { id: true, role: true },
+        select: { id: true, role: true, customRoleId: true, entraGateDeniedAt: true },
     });
 
     // OWNER is immune — never demoted, never gate-locked-out.
@@ -98,7 +111,21 @@ export async function syncEntraMembershipRole(
             tenantId,
             reason: 'no_mapped_group',
         });
+        if (membership) {
+            await db.tenantMembership.update({
+                where: { id: membership.id },
+                data: { entraGateDeniedAt: new Date() },
+            });
+        }
         return { effectiveRole: null, changed: false, gateDenied: true };
+    }
+
+    // Matched, or the farm has no gate: an earlier refusal is over.
+    if (membership?.entraGateDeniedAt) {
+        await db.tenantMembership.update({
+            where: { id: membership.id },
+            data: { entraGateDeniedAt: null },
+        });
     }
 
     if (!mappedRole) {
@@ -116,9 +143,11 @@ export async function syncEntraMembershipRole(
         return { effectiveRole: mappedRole, changed: false, gateDenied: false };
     }
 
+    const clearsCustomRole =
+        membership.customRoleId !== null && ROLE_ORDER[mappedRole] < ROLE_ORDER[membership.role];
     await db.tenantMembership.update({
         where: { id: membership.id },
-        data: { role: mappedRole },
+        data: { role: mappedRole, ...(clearsCustomRole ? { customRoleId: null } : {}) },
     });
     recordEntraRoleSync({ outcome: 'synced' });
 
@@ -135,8 +164,11 @@ export async function syncEntraMembershipRole(
                 category: 'access',
                 summary: 'Membership role synced from Entra group mapping',
                 targetUserId: userId,
-                before: { role: membership.role },
-                after: { role: mappedRole },
+                before: { role: membership.role, customRoleId: membership.customRoleId },
+                after: {
+                    role: mappedRole,
+                    customRoleId: clearsCustomRole ? null : membership.customRoleId,
+                },
                 source: 'entra_group_sync',
                 matchedGroupIds,
             },
@@ -153,51 +185,42 @@ export async function syncEntraMembershipRole(
     return { effectiveRole: mappedRole, changed: true, gateDenied: false };
 }
 
-/** The JWT fields `applyEntraSyncToToken` reads/writes (subset of the full JWT). */
-export interface SyncableToken {
-    tenantId?: string | null;
-    tenantSlug?: string | null;
-    role?: Role;
-    error?: string;
-    memberships?: Array<{ slug: string; role: Role; tenantId: string }>;
+/**
+ * Run the sync for every farm the person belongs to that maps Entra groups.
+ *
+ * Each farm on its own: one farm's failure must not decide another's, and a
+ * farm that could not be checked keeps the verdict it had. Never throws, because
+ * a sync problem must not stop a sign-in.
+ */
+export async function syncEntraMembershipsAtSignIn(input: {
+    userId: string;
+    aadGroups: readonly string[];
+}): Promise<void> {
+    try {
+        const farms = await prisma.tenantMembership.findMany({
+            where: {
+                userId: input.userId,
+                status: 'ACTIVE',
+                tenant: { deletedAt: null, entraGroupMappings: { some: {} } },
+            },
+            select: { tenantId: true },
+        });
+        for (const { tenantId } of farms) {
+            try {
+                await syncEntraMembershipRole({ ...input, tenantId });
+            } catch (err) {
+                reportSyncFailure(err, tenantId);
+            }
+        }
+    } catch (err) {
+        reportSyncFailure(err);
+    }
 }
 
-/**
- * Apply a sync result to the JWT for the tenant it was computed against. Pure +
- * synchronous so it's unit-testable without NextAuth.
- *
- * - **gate denied** → drop the gated tenant from `memberships`, set
- *   `error = 'EntraGroupGateDenied'`, and recompute the primary claims from the
- *   remaining memberships (falling back to no-tenant / READER) — the user lands
- *   on `/no-tenant` for that tenant but keeps any other tenants.
- * - **role synced** → update `role` + the matching `memberships[]` entry.
- */
-export function applyEntraSyncToToken(
-    token: SyncableToken,
-    tenantId: string,
-    result: EntraRoleSyncResult,
-): void {
-    if (result.gateDenied) {
-        token.memberships = (token.memberships ?? []).filter((m) => m.tenantId !== tenantId);
-        token.error = 'EntraGroupGateDenied';
-        const primary = token.memberships[0];
-        if (primary) {
-            token.tenantId = primary.tenantId;
-            token.tenantSlug = primary.slug;
-            token.role = primary.role;
-        } else {
-            token.tenantId = null;
-            token.tenantSlug = null;
-            token.role = 'READER';
-        }
-        return;
-    }
-
-    if (result.effectiveRole && token.tenantId === tenantId) {
-        const role = result.effectiveRole;
-        token.role = role;
-        token.memberships = (token.memberships ?? []).map((m) =>
-            m.tenantId === tenantId ? { ...m, role } : m,
-        );
-    }
+function reportSyncFailure(err: unknown, tenantId?: string): void {
+    edgeLogger.error('Entra group role-sync failed', {
+        component: 'entra',
+        tenantId,
+        error: err instanceof Error ? err.message : String(err),
+    });
 }

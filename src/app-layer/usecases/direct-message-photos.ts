@@ -40,19 +40,26 @@
  * media rather than a copy of it.
  */
 import { randomUUID } from 'crypto';
-import type { Readable } from 'node:stream';
 
 import prisma from '@/lib/prisma';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
-import { stripImageMetadata } from '@/lib/images/strip-metadata';
+import { SOCIAL_PHOTO_MAX_DIMENSION, stripImageMetadata } from '@/lib/images/strip-metadata';
 import { logger } from '@/lib/observability/logger';
 import { getStorageProvider } from '@/lib/storage';
 import { sniffMimeType } from '@/lib/storage/mime-sniff';
 import { scanOrRefuse } from '@/lib/upload/ingest';
+import { assertChatMediaRoom, recordingChatMedia, reserveChatMedia } from '@/lib/upload/person-media-quota';
 import { runInUserContext } from '@/lib/db-context';
 import { publishPersonEvent } from '@/lib/notifications/notification-bus';
 import type { UserContext } from '@/app-layer/types';
-import { assertMaySeeMessage, assertMayWriteToConversation, cleanCaption } from './direct-messages';
+import {
+    assertMaySeeMessage,
+    assertMayWriteToConversation,
+    cleanCaption,
+    recordActingFarmOnce,
+} from './direct-messages';
+import { storedAttachment, type StoredAttachment } from './channel-media';
+import { resolveActingFarmId } from './person-attribution';
 
 /**
  * Cap on what a caller may upload, mirroring `AVATAR_UPLOAD_MAX_BYTES`.
@@ -97,7 +104,13 @@ export interface SentPhoto {
  */
 export async function sendDirectPhoto(
     ctx: UserContext,
-    input: { conversationId: string; bytes: Buffer; body?: string | null },
+    input: {
+        conversationId: string;
+        bytes: Buffer;
+        body?: string | null;
+        /** The farm the sender speaks as — filled once, see `recordActingFarmOnce`. */
+        tenantSlug?: string;
+    },
 ): Promise<SentPhoto> {
     // The SHARED upload codes — `FILE_EMPTY`, `FILE_TOO_LARGE`,
     // `FILE_TYPE_NOT_ALLOWED` — the same three `@/lib/upload/ingest` throws,
@@ -151,6 +164,13 @@ export async function sendDirectPhoto(
     // the person who blocked them. Before the scan and the storage write, so a
     // refused photo costs neither.
     await assertMayWriteToConversation(ctx, input.conversationId, notThere);
+    // Before the scan and the storage write, for the same reason: a refused
+    // farm costs neither.
+    const actingFarmId = await resolveActingFarmId(ctx.userId, input.tenantSlug);
+
+    // A full person is told so before the bytes are scanned and decoded;
+    // `reserveChatMedia` asks again under a lock, and that answer decides.
+    await assertChatMediaRoom(ctx, input.bytes.byteLength);
 
     // SCAN FIRST, on the ORIGINAL bytes — the order is the whole safety
     // argument and I had it backwards in the first draft.
@@ -191,6 +211,7 @@ export async function sendDirectPhoto(
     const stripped = await stripImageMetadata(input.bytes, sniffed, {
         component: 'direct-message-photos',
         refuseMultiPage: true,
+        maxDimension: SOCIAL_PHOTO_MAX_DIMENSION,
     });
 
     const id = randomUUID();
@@ -203,7 +224,8 @@ export async function sendDirectPhoto(
         maxSizeBytes: DM_PHOTO_MAX_BYTES,
     });
 
-    const message = await prisma.$transaction(async (tx) => {
+    const message = await recordingChatMedia(ctx, key, () => prisma.$transaction(async (tx) => {
+        await reserveChatMedia(tx, ctx.userId, written.sizeBytes);
         const created = await tx.directMessage.create({
             data: {
                 conversationId: input.conversationId,
@@ -225,8 +247,9 @@ export async function sendDirectPhoto(
             where: { id: input.conversationId },
             data: { lastMessageAt: created.createdAt },
         });
+        await recordActingFarmOnce(tx, input.conversationId, ctx.userId, actingFarmId);
         return created;
-    });
+    }));
 
     // After the transaction and directly, not through `afterCommit` — a bare
     // `$transaction` opens no db-context scope (#1619).
@@ -272,7 +295,7 @@ export async function sendDirectPhoto(
 export async function readDirectPhoto(
     ctx: UserContext,
     messageId: string,
-): Promise<{ stream: Readable; mime: string; sha256: string | null }> {
+): Promise<StoredAttachment> {
     await assertMaySeeMessage(ctx, messageId, notThere);
     const row = await runInUserContext(ctx, async (db) =>
         db.directMessage.findUnique({
@@ -281,6 +304,7 @@ export async function readDirectPhoto(
                 attachmentKey: true,
                 attachmentMime: true,
                 attachmentSha256: true,
+                attachmentBytes: true,
                 deletedAt: true,
             },
         }),
@@ -290,15 +314,12 @@ export async function readDirectPhoto(
     // photograph on it, or retracted. Telling them apart would disclose which.
     if (!row || !row.attachmentKey || row.deletedAt) notThere();
 
-    return {
-        stream: getStorageProvider().readStream(row.attachmentKey),
-        // Stored per message rather than assumed, because the stripper
-        // preserves the input format — a conversation can hold a JPEG and a
-        // PNG, and serving both as one type is how `nosniff` turns into a
-        // broken image.
-        mime: row.attachmentMime ?? 'application/octet-stream',
-        sha256: row.attachmentSha256,
-    };
+    return storedAttachment(
+        row.attachmentKey,
+        row.attachmentMime ?? 'application/octet-stream',
+        row.attachmentSha256,
+        row.attachmentBytes,
+    );
 }
 
 /**

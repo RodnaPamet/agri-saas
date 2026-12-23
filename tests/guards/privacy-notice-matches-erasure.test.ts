@@ -119,6 +119,22 @@ describe('§2 what SURVIVES is disclosed, which is the exit criterion', () => {
 });
 
 describe('§3 what is ERASED is described accurately', () => {
+    it('discloses that the treatment diary keeps the certificates, IFF erasure copies them', () => {
+        // Erasure copies the person's certificate numbers and agronomist name
+        // into the farm's ДНЕВНИК before clearing the membership (owner
+        // ruling 2026-12-22), so they survive the erasure. A biconditional:
+        // the notice says so exactly while the erasure does it.
+        const erasure = fs.readFileSync(
+            path.join(ROOT, 'src/app-layer/usecases/account-erasure.ts'), 'utf8',
+        );
+        const copies = /await copyCertificatesIntoDiary\(/.test(erasure);
+        const enSays = /certificate numbers and the agronomist's name/i.test(en.deleteIncomplete)
+            && /required by law to keep that register/i.test(en.deleteIncomplete);
+        const bgSays = /номерата на удостоверенията и името на агронома/i.test(bg.deleteIncomplete)
+            && /длъжно по закон да пази този дневник/i.test(bg.deleteIncomplete);
+        expect({ copies, enSays, bgSays }).toEqual({ copies: true, enSays: true, bgSays: true });
+    });
+
     it('says the email is REPLACED and the address freed, not that it is deleted', () => {
         // The mechanism matters to the reader for one practical reason: it
         // decides whether they can sign up again with the same address. They

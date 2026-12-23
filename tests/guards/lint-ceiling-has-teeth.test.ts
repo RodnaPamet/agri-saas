@@ -122,7 +122,7 @@ describe('lint ceiling — error-severity rules cannot be muted quietly', () => 
 
     it('FAILS when a recorded mute disappears, so the map cannot go stale', () => {
         const m = atCeiling();
-        delete m.severity2['src/lib/security/saml-client.ts|@typescript-eslint/no-explicit-any'];
+        delete m.severity2['src/lib/security/pii-middleware.ts|@typescript-eslint/no-explicit-any'];
 
         expect(evaluate(m).join('\n')).toMatch(/error-severity mute removed/);
     });

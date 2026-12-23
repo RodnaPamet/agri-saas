@@ -13,7 +13,7 @@ import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
-import { codedConflict, codedNotFound, badRequest } from '@/lib/errors/types';
+import { codedBadRequest, codedConflict, codedNotFound, badRequest } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { DEFAULT_LOCALE, isLocale } from '@/lib/i18n/locales';
@@ -459,6 +459,21 @@ export async function createPromotionLead(
                 'That offer is not currently running.',
                 { reference: 'promotionId' },
             );
+        }
+
+        // The id is stored on a row the supplier's side reads, so it has to name
+        // a field of this farm. 400 without echoing it, as every other
+        // reference check answers.
+        if (input.contextParcelId) {
+            const parcel = await db.parcel.findFirst({
+                where: { id: input.contextParcelId, tenantId: ctx.tenantId, deletedAt: null },
+                select: { id: true },
+            });
+            if (!parcel) {
+                throw codedBadRequest('REFERENCE_NOT_IN_TENANT', 'That parcel is not in this farm.', {
+                    reference: 'parcels',
+                });
+            }
         }
 
         let lead;

@@ -157,8 +157,12 @@ export async function resolveGoogleConnectionToken(
         const { accessToken } = await resolveGoogleAccessToken(current, {
             refresh: deps.refresh,
             persist: async (rotated) => {
-                await db.integrationConnection.update({
-                    where: { id: conn.id },
+                // Only onto a connection still switched on and still holding a
+                // secret: an account erasure that committed while this refresh
+                // was in flight switches it off and clears the secret, and the
+                // rotated token must not put it back.
+                await db.integrationConnection.updateMany({
+                    where: { id: conn.id, isEnabled: true, secretEncrypted: { not: null } },
                     data: { secretEncrypted: encryptField(JSON.stringify(rotated)) },
                 });
             },

@@ -19,27 +19,34 @@
  * question with a different answer per mint path, and conflating the two is
  * how a fix here turns into a lockout:
  *
- *   * The cookie session clears itself by comparing the enrollment's
- *     `lastChallengeAt` against the token's `iat` — a later challenge clears
- *     an earlier token. That works because the cookie token is MUTATED across
- *     requests, so its `iat` stays at sign-in time.
- *   * `buildSessionClaims` mints a FRESH token with a NEW `iat`. Applying the
- *     same comparison there would compare a challenge against a timestamp
- *     that is always newer, so the claim could never clear and every refresh
- *     would re-challenge — a permanent loop rather than a gate.
+ *   * `resolveMfaRequirement` says what the policy asks for, and nothing about
+ *     what was presented. Sign-in paths use it before a session exists.
+ *   * `resolveMfaRequirementsForTenants` also takes the SESSION's own record
+ *     of the factors it presented (`UserSession.mfaEnrollmentIds` /
+ *     `mfaByPasskey`, as `SessionFactors`) and answers which farms are still
+ *     owed.
  *
- * So the native flow is gated where the cookie is still authoritative: at
- * auth-code issuance. See `api/auth/native/complete`.
- *
- * That gate decides the session's sign-in, once. The PER-FARM answer for a
- * bearer is resolved again on every request by `resolveBearerSession`
- * (#3199), with `resolveMfaRequirementsForTenants` below, anchored on the
- * `UserSession` row's `createdAt` rather than the access token's `iat`: the
- * row is kept across refreshes, so it plays the role the cookie's sign-in
- * `iat` plays, and a farm that turns MFA on — or that the Apple path never
- * challenged — is held without re-challenging every 15 minutes.
+ * The record is per session because the alternatives both answered about the
+ * wrong thing. `UserMfaEnrollment.lastChallengeAt` is one value per person and
+ * farm, so it says somebody presented the factor, not that this session did.
+ * And a token's `iat` is not its sign-in time: NextAuth stamps a new one every
+ * time it re-encodes a cookie, exactly as a refresh does for a bearer. The row
+ * is the one thing a cookie, its re-mints, every refresh and the webview adopt
+ * share. `lastChallengeAt` is still written, as history.
  */
 import { prisma } from '@/lib/prisma';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
+
+/** The second factors ONE session has presented, read from its row. */
+export interface SessionFactors {
+    /** `UserMfaEnrollment` ids whose code this session accepted. */
+    enrollmentIds: readonly string[];
+    /** Signed in with a passkey, which covers every farm (#3478). */
+    byPasskey: boolean;
+}
+
+/** A session with no row to read: nothing is recorded, so nothing is satisfied. */
+export const NO_FACTORS: SessionFactors = { enrollmentIds: [], byPasskey: false };
 
 export interface MfaRequirement {
     /** The tenant's policy obliges this user to present a second factor. */
@@ -147,30 +154,50 @@ export async function resolveMfaRequirement(input: {
  * Answering per tenant is what closes that, and answering it per tenant
  * one-at-a-time would put a query per membership on every claim mint.
  *
- * Returns the tenant IDs that owe a factor AND have not had one presented
- * since `tokenIssuedAt`. Satisfaction is still `lastChallengeAt >= iat`, the
- * existing rule, applied per enrolment instead of once — and it must stay
- * `iat`-relative for the reason the native flow proved: a freshly minted
- * token has a new `iat`, so a rule anchored anywhere else re-challenges
- * forever.
+ * Returns the tenant IDs that owe a factor this SESSION has not presented. A
+ * farm is satisfied by its own verified enrolment being on the session's list,
+ * so an enrolment that was removed and set up again is owed again.
  *
- * @param tokenIssuedAt the token's `iat` in SECONDS, as the JWT carries it.
- *   Undefined means "treat nothing as satisfied", which holds rather than
- *   releases.
+ * WHICH farms is read from the database (#3798), not from the credential's
+ * `memberships` claim: that list stops at `MAX_JWT_MEMBERSHIPS`, and it still
+ * names a farm the person has since left. The membership test is a filter on
+ * the settings read, so it costs no extra statement; a person whose farms have
+ * no settings row, or MFA off, pays exactly that one read.
+ *
+ * `owingSlug` is the slug of the first farm owed, for the code page a person
+ * path is sent to. It is read only while something is owed.
  */
+export interface MfaRequirementsVerdict {
+    /** Farms whose code this session still owes, less farms the person is held out of. */
+    pendingTenantIds: string[];
+    /** Every farm whose code this session still owes, held or not. */
+    owedTenantIds: string[];
+    owingSlug: string | null;
+    failClosed: boolean;
+    dependencyFailure: boolean;
+}
+
 export async function resolveMfaRequirementsForTenants(input: {
     userId: string;
-    tenantIds: readonly string[];
-    tokenIssuedAt: number | undefined;
-}): Promise<{ pendingTenantIds: string[]; failClosed: boolean; dependencyFailure: boolean }> {
-    if (input.tenantIds.length === 0) {
-        return { pendingTenantIds: [], failClosed: false, dependencyFailure: false };
-    }
+    factors: SessionFactors;
+}): Promise<MfaRequirementsVerdict> {
+    const none = (failClosed: boolean): MfaRequirementsVerdict => ({
+        pendingTenantIds: [], owedTenantIds: [], owingSlug: null, failClosed, dependencyFailure: false,
+    });
+    if (input.factors.byPasskey) return none(false);
 
+    let owed: string[];
+    let failClosed: boolean;
     try {
         const settings = await prisma.tenantSecuritySettings.findMany({
-            where: { tenantId: { in: [...input.tenantIds] } },
+            where: {
+                tenant: {
+                    deletedAt: null,
+                    memberships: { some: { userId: input.userId, status: 'ACTIVE' } },
+                },
+            },
             select: { tenantId: true, mfaPolicy: true, mfaFailClosed: true },
+            orderBy: { tenantId: 'asc' },
         });
 
         // Only these can oblige anything, so only these need an enrolment read.
@@ -178,10 +205,8 @@ export async function resolveMfaRequirementsForTenants(input: {
         const governed = settings.filter(
             (s) => s.mfaPolicy === 'REQUIRED' || s.mfaPolicy === 'OPTIONAL',
         );
-        const failClosed = settings.some((s) => s.mfaFailClosed);
-        if (governed.length === 0) {
-            return { pendingTenantIds: [], failClosed, dependencyFailure: false };
-        }
+        failClosed = settings.some((s) => s.mfaFailClosed);
+        if (governed.length === 0) return none(failClosed);
 
         const enrollments = await prisma.userMfaEnrollment.findMany({
             where: {
@@ -189,11 +214,11 @@ export async function resolveMfaRequirementsForTenants(input: {
                 tenantId: { in: governed.map((s) => s.tenantId) },
                 type: 'TOTP',
             },
-            select: { tenantId: true, isVerified: true, lastChallengeAt: true },
+            select: { id: true, tenantId: true, isVerified: true },
         });
         const byTenant = new Map(enrollments.map((e) => [e.tenantId, e]));
 
-        const pendingTenantIds: string[] = [];
+        owed = [];
         for (const s of governed) {
             const enrollment = byTenant.get(s.tenantId);
             const enrolled = enrollment?.isVerified === true;
@@ -205,21 +230,86 @@ export async function resolveMfaRequirementsForTenants(input: {
             const required = s.mfaPolicy === 'REQUIRED' || enrolled;
             if (!required) continue;
 
-            const challengedAt = enrollment?.lastChallengeAt;
             const satisfied =
-                input.tokenIssuedAt !== undefined &&
-                challengedAt !== null &&
-                challengedAt !== undefined &&
-                Math.floor(challengedAt.getTime() / 1000) >= input.tokenIssuedAt;
+                enrollment !== undefined &&
+                enrolled &&
+                input.factors.enrollmentIds.includes(enrollment.id);
 
-            if (!satisfied) pendingTenantIds.push(s.tenantId);
+            if (!satisfied) owed.push(s.tenantId);
         }
-
-        return { pendingTenantIds, failClosed, dependencyFailure: false };
     } catch {
         // The caller decides which way this falls, exactly as the single-tenant
         // resolver does: a settings read that fails is "we could not find out",
         // not "nothing is owed".
-        return { pendingTenantIds: [], failClosed: false, dependencyFailure: true };
+        return { ...none(false), dependencyFailure: true };
     }
+    if (owed.length === 0) return none(failClosed);
+
+    // From here the owed list is KNOWN, and nothing below may lose it: each
+    // read only refines it, and a failed one falls back to the plain list.
+
+    // A farm the Entra group gate holds this person out of: its pages and API
+    // refuse them, and its code page is one they cannot reach, so owing a code
+    // there would only hold them off their own account pages. It is left off
+    // `pendingTenantIds`, and stays on `owedTenantIds` for whatever counts in
+    // every farm at once (a passkey). The list is rebuilt every pass, so a gate
+    // switched off counts again on the next one. If the read fails, nobody is
+    // treated as held.
+    let held = new Set<string>();
+    try {
+        const denied = await prisma.tenantMembership.findMany({
+            where: { userId: input.userId, tenantId: { in: owed }, entraGateDeniedAt: { not: null } },
+            select: { tenantId: true, role: true, entraGateDeniedAt: true },
+        });
+        if (denied.length > 0) held = await farmsHeldByEntraGate(denied);
+    } catch {
+        held = new Set();
+    }
+    const pendingTenantIds = owed.filter((id) => !held.has(id));
+
+    // Only where the Edge sends a person page; without it the Edge falls back
+    // to the farms it knows from the claim.
+    let owingSlug: string | null = null;
+    if (pendingTenantIds.length > 0) {
+        try {
+            owingSlug = (await prisma.tenant.findUnique({
+                where: { id: pendingTenantIds[0] },
+                select: { slug: true },
+            }))?.slug ?? null;
+        } catch {
+            owingSlug = null;
+        }
+    }
+
+    return { pendingTenantIds, owedTenantIds: owed, owingSlug, failClosed, dependencyFailure: false };
+}
+
+/**
+ * What THIS session still owes, read from its own row and every farm's policy.
+ *
+ * For the two places that must not trust the cookie's list: adding a passkey
+ * (which counts in every farm, so it is judged on `owedTenantIds`), and the
+ * code page deciding whether a hold the cookie still carries has gone stale.
+ * A session with no row has presented nothing. A row that cannot be read is a
+ * check that did not complete (`dependencyFailure`).
+ */
+export async function owedForSession(input: {
+    userId: string;
+    userSessionId: string | undefined;
+}): Promise<MfaRequirementsVerdict> {
+    let factors = NO_FACTORS;
+    if (input.userSessionId) {
+        try {
+            const row = await prisma.userSession.findFirst({
+                where: { sessionId: input.userSessionId, userId: input.userId, revokedAt: null },
+                select: { mfaEnrollmentIds: true, mfaByPasskey: true },
+            });
+            if (row) factors = { enrollmentIds: row.mfaEnrollmentIds, byPasskey: row.mfaByPasskey };
+        } catch {
+            return {
+                pendingTenantIds: [], owedTenantIds: [], owingSlug: null, failClosed: false, dependencyFailure: true,
+            };
+        }
+    }
+    return resolveMfaRequirementsForTenants({ userId: input.userId, factors });
 }

@@ -2,9 +2,12 @@ import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
 import { auth } from '@/auth';
+import { DELETION_GRACE_DAYS, getAccountDeletionState } from '@/app-layer/usecases/account-erasure';
 import { Heading } from '@/components/ui/typography';
 
 import { ChangePasswordForm } from './ChangePasswordForm';
+import { DataExportSection } from './DataExportSection';
+import { DeleteAccountSection } from './DeleteAccountSection';
 import { DeviceList } from './DeviceList';
 import { PasskeyList } from './PasskeyList';
 
@@ -13,6 +16,10 @@ export default async function AccountSecurityPage() {
     if (!session?.user) redirect('/login?next=/account/security');
 
     const t = await getTranslations('account.security');
+    // Read here rather than fetched by the section, so a person who signs back
+    // in during the 30 days sees the pending state and its cancel on first
+    // paint rather than the start button for a moment.
+    const deletion = await getAccountDeletionState(session.user.id);
 
     return (
         <div className="w-full max-w-xl">
@@ -33,6 +40,15 @@ export default async function AccountSecurityPage() {
                     the web or the phone. */}
                 <PasskeyList />
                 <DeviceList />
+                {/* «Изтеглете данните си»: the privacy notice promised a
+                    download "from your account settings" and nothing on the
+                    web called the export. Above deletion, so it is offered
+                    first. */}
+                <DataExportSection />
+                {/* «Изтриване на профила» (owner decision 2026-12-22). The
+                    privacy notice said this was possible "from the settings"
+                    while the web had no such screen. */}
+                <DeleteAccountSection graceDays={DELETION_GRACE_DAYS} initialDeletion={deletion} />
             </div>
         </div>
     );

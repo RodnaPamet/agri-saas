@@ -57,9 +57,9 @@ jest.mock('@/lib/db/rls-middleware', () => ({
             // sent — a double that swallowed the write would leave the hold
             // indistinguishable from the drop it replaced.
             personPushDeferral: {
-                create: async (args: { data: Record<string, unknown> }) => {
-                    deferralsWritten.push(args.data);
-                    return { id: 'pd-1' };
+                createMany: async (args: { data: Record<string, unknown>[] }) => {
+                    deferralsWritten.push(...args.data);
+                    return { count: args.data.length };
                 },
             },
         });
@@ -375,7 +375,7 @@ describe('the suppressions', () => {
         const summaries = enqueued.filter((c) => c.name === 'person-push-summary');
         expect(summaries).toHaveLength(1);
         expect(summaries[0]!.options?.jobId)
-            .toBe(`person-push-summary:${INPUT.recipientUserId}:${deferralsWritten[0]!.nightKey}`);
+            .toBe(`person-push-summary/${INPUT.recipientUserId}/${deferralsWritten[0]!.nightKey}`);
 
         expect(info).toHaveBeenCalledWith(
             'person-push.deferred',

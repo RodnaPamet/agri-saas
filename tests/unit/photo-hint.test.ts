@@ -35,7 +35,8 @@ import { scanOrRefuse } from '@/lib/upload/ingest';
 import { stripImageMetadata } from '@/lib/images/strip-metadata';
 import { resolveRequestLocale } from '@/lib/i18n/request-locale';
 import { codedForbidden } from '@/lib/errors/types';
-import { requestPhotoHint, toPhotoHint, isPrescriptive } from '@/app-layer/usecases/photo-hint';
+import { requestPhotoHint, toPhotoHint } from '@/app-layer/usecases/photo-hint';
+import { isPrescriptive } from '@/app-layer/ai/safety/prescriptions';
 import { makeRequestContext } from '../helpers/make-context';
 
 const budget = assertAiBudget as jest.Mock;
@@ -129,7 +130,7 @@ describe('requestPhotoHint', () => {
         const hint = await requestPhotoHint(ctx, { bytes: JPEG });
 
         expect(scan).toHaveBeenCalledWith(JPEG, expect.objectContaining({ exposure: 'private' }));
-        expect(strip).toHaveBeenCalledWith(JPEG, 'image/jpeg', expect.objectContaining({ maxDimension: 1568 }));
+        expect(strip).toHaveBeenCalledWith(JPEG, 'image/jpeg', expect.objectContaining({ maxDimension: 1568, refuseMultiPage: true }));
         expect(reader).toHaveBeenCalledWith({ bytes: STRIPPED, mimeType: 'image/jpeg' }, { locale: 'bg' });
         expect(ledger).toHaveBeenCalledWith(
             ctx,

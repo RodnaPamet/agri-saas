@@ -234,6 +234,8 @@ export function recordRequestMetrics(attrs: {
     client?: string;
     /** Normalised device class (`normaliseDevice` of `Sec-CH-UA-Mobile`). */
     device?: string;
+    /** The server refused at a bound it set itself (`ServerBusyError`). */
+    refusedAsBusy?: boolean;
 }): void {
     const normalizedRoute = normalizeRoute(attrs.route);
 
@@ -265,8 +267,11 @@ export function recordRequestMetrics(attrs: {
     // Here for the same reason as `recordRouteOutcome`: one call site, so the
     // two counters cannot disagree about which requests they saw. Ignores
     // every non-social route; fire-and-forget; never throws.
+    //
+    // A busy refusal is not a sample. It is a 503 one person can cause by
+    // sending many files together, and this signal closes the launch.
     try {
-        recordSocialApiOutcome(getRedis(), normalizedRoute, attrs.status);
+        if (!attrs.refusedAsBusy) recordSocialApiOutcome(getRedis(), normalizedRoute, attrs.status);
     } catch {
         // a partial `@/lib/redis` double in a unit suite must not fail a request
     }
@@ -625,6 +630,35 @@ export function recordCiphertextEgress(attrs: { route: string }): void {
     getCiphertextEgress().add(1, { route: attrs.route });
 }
 
+// ── Lot trace cut (A5) ────────────────────────────────────────────────
+
+let _traceTruncated: ReturnType<ReturnType<typeof getMeter>['createCounter']> | null = null;
+
+function getTraceTruncated() {
+    if (!_traceTruncated) {
+        _traceTruncated = getMeter().createCounter('inventory.trace.truncated', {
+            description:
+                'Lot traces (GET …/lots/{lotId}/trace) whose walk was cut in one direction '
+                + 'by a bound: DEPTH (the 12-level limit) or WIDTH (the per-level link cap). '
+                + 'Counted once per direction per cut trace. See A5 on the reasoning roadmap.',
+            unit: '1',
+        });
+    }
+    return _traceTruncated;
+}
+
+/**
+ * One direction of a lot trace was cut by a bound.
+ *
+ * DIRECTION and REASON only: a tenant or lot id would make the series
+ * unbounded. The accompanying log line (`lot trace cut`) carries the ids, and
+ * it is the signal that can actually be read on the production VM, which runs
+ * no metrics pipeline.
+ */
+export function recordTraceTruncated(attrs: { direction: 'upstream' | 'downstream'; reason: string }): void {
+    getTraceTruncated().add(1, { direction: attrs.direction, reason: attrs.reason });
+}
+
 // ── Auth verification-email delivery counters ─────────────────────────
 
 let _verificationEmailSent: ReturnType<ReturnType<typeof getMeter>['createCounter']> | null = null;
@@ -727,12 +761,10 @@ function getEntraGraphFetchDuration() {
  *                       claim and we fetched the full list from Graph.
  * `outcome`:
  *   - `resolved`      — at least one group came back.
- *   - `empty`         — zero groups. On `token` that's a user genuinely in no
- *                       groups; on `graph_overage` it almost always means the
- *                       Graph call failed (the helper fails open to `[]`), so
- *                       `source=graph_overage, outcome=empty` is the operator's
- *                       alert signal for a Graph outage degrading group-driven
- *                       role assignment.
+ *   - `empty`         — zero groups: a user genuinely in none.
+ *   - `incomplete`    — the list could not be read in full, so no role or gate
+ *                       verdict was changed. The operator's alert signal for a
+ *                       Graph outage.
  *
  * No tenantId / userId label — group resolution is per-user but the metric is
  * a fleet-health signal; per-user debugging uses the structured log line in
@@ -740,7 +772,7 @@ function getEntraGraphFetchDuration() {
  */
 export function recordEntraGroupResolution(attrs: {
     source: 'token' | 'graph_overage';
-    outcome: 'resolved' | 'empty';
+    outcome: 'resolved' | 'empty' | 'incomplete';
     groupCount: number;
     graphFetchDurationMs?: number;
 }): void {
@@ -784,7 +816,7 @@ function getScimAuth() {
  */
 export function recordScimAuth(attrs: {
     outcome: 'success' | 'failure';
-    reason: 'ok' | 'missing_header' | 'empty_token' | 'not_found' | 'revoked';
+    reason: 'ok' | 'missing_header' | 'empty_token' | 'not_found' | 'revoked' | 'tenant_deleted';
 }): void {
     getScimAuth().add(1, { outcome: attrs.outcome, reason: attrs.reason });
 }

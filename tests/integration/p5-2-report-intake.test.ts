@@ -210,6 +210,68 @@ describeFn('P5.2 — report intake and the reporter read arm (#1593)', () => {
             expect(snap.body).toContain('hidden-words-p52');
         });
 
+        /** Through the APP client, which fills the encrypted email columns. */
+        async function makeAuthor(id: string): Promise<void> {
+            const { prisma: appPrisma } = await import('@/lib/prisma');
+            await appPrisma.user.create({ data: { id, email: `${id}@example.test` } });
+        }
+
+        it('records a channel post\u2019s ATTACHMENT — a photo-only post is not an empty snapshot', async () => {
+            const sfx = randomUUID().slice(0, 8);
+            const author = `u-p52-author-${sfx}`;
+            const channelId = `ch-p52-${sfx}`;
+            const postId = `cp-p52-${sfx}`;
+            const sha = 'a'.repeat(64);
+            await makeAuthor(author);
+            await globalPrisma.$executeRawUnsafe(
+                `INSERT INTO "Channel"("id","key","nameBg","nameEn","kind","updatedAt")
+                 VALUES ($1,$2,'Пшеница','Wheat','CROP',NOW())`, channelId, `crop:p52-${sfx}`);
+            // No body at all — the shape that used to capture as nothing.
+            await globalPrisma.$executeRawUnsafe(
+                `INSERT INTO "ChannelPost"("id","channelId","authorUserId","body","attachmentKey",
+                   "attachmentMime","attachmentBytes","attachmentSha256","updatedAt")
+                 VALUES ($1,$2,$3,NULL,$4,'image/jpeg',123456,$5,NOW())`,
+                postId, channelId, author, `channels/${postId}.jpg`, sha);
+            try {
+                const filed = await file(null, { subjectKind: 'CHANNEL_POST', subjectId: postId });
+                const snap = await snapshotOf(filed.id);
+                expect(snap.e).toBeNull();
+                expect(snap.body).toContain('attachment: image/jpeg, 123456 bytes');
+                expect(snap.body).toContain(`sha256: ${sha}`);
+                // The locator is NOT copied: the moderator reaches the bytes by
+                // the subject id, through the gated route.
+                expect(snap.body).not.toContain(`channels/${postId}.jpg`);
+            } finally {
+                await globalPrisma.$executeRawUnsafe(`DELETE FROM "ChannelPost" WHERE "id" = $1`, postId);
+                await globalPrisma.$executeRawUnsafe(`DELETE FROM "Channel" WHERE "id" = $1`, channelId);
+                await globalPrisma.$executeRawUnsafe(`DELETE FROM "User" WHERE "id" = $1`, author);
+            }
+        });
+
+        it('says so when a channel post has NO attachment', async () => {
+            const sfx = randomUUID().slice(0, 8);
+            const author = `u-p52-author-${sfx}`;
+            const channelId = `ch-p52-${sfx}`;
+            const postId = `cp-p52-${sfx}`;
+            await makeAuthor(author);
+            await globalPrisma.$executeRawUnsafe(
+                `INSERT INTO "Channel"("id","key","nameBg","nameEn","kind","updatedAt")
+                 VALUES ($1,$2,'Пшеница','Wheat','CROP',NOW())`, channelId, `crop:p52-${sfx}`);
+            await globalPrisma.$executeRawUnsafe(
+                `INSERT INTO "ChannelPost"("id","channelId","authorUserId","body","updatedAt")
+                 VALUES ($1,$2,$3,'добра реколта',NOW())`, postId, channelId, author);
+            try {
+                const filed = await file(null, { subjectKind: 'CHANNEL_POST', subjectId: postId });
+                const snap = await snapshotOf(filed.id);
+                expect(snap.body).toContain('attachment: none');
+                expect(snap.body).toContain('добра реколта');
+            } finally {
+                await globalPrisma.$executeRawUnsafe(`DELETE FROM "ChannelPost" WHERE "id" = $1`, postId);
+                await globalPrisma.$executeRawUnsafe(`DELETE FROM "Channel" WHERE "id" = $1`, channelId);
+                await globalPrisma.$executeRawUnsafe(`DELETE FROM "User" WHERE "id" = $1`, author);
+            }
+        });
+
         it.each([
             ['WITHDRAWN', { status: `'WITHDRAWN'::"ExchangeListingStatus"` }],
             ['EXPIRED by date', { expiresAt: `NOW() - INTERVAL '1 day'` }],
@@ -227,10 +289,12 @@ describeFn('P5.2 — report intake and the reporter read arm (#1593)', () => {
         });
 
         it('records an UNCAPTURABLE subject kind distinctly from a missing one', async () => {
-            // PROFILE has no surface until P6. "Nothing to capture" and
-            // "nobody implemented this" must not read the same, or the queue
-            // cannot tell a deleted listing from a gap in our own code.
-            const filed = await file(REPORTER, { subjectKind: 'PROFILE' });
+            // THREAD has no capture shape. "Nothing to capture" and "nobody
+            // implemented this" must not read the same, or the queue cannot
+            // tell a deleted listing from a gap in our own code. (PROFILE was
+            // the example here until the 2026-12-21 takedown ruling gave it a
+            // capture; `profile-takedown.test.ts` covers it.)
+            const filed = await file(REPORTER, { subjectKind: 'THREAD' });
             const rows = await globalPrisma.$queryRawUnsafe<Array<{ e: string | null }>>(
                 `SELECT "captureError" AS e FROM "ReportSnapshot" WHERE "reportId" = $1`,
                 filed.id,

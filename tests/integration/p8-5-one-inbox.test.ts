@@ -46,6 +46,7 @@ const ME = `u-inbox-me-${SFX}`;
 const PEER = `u-inbox-peer-${SFX}`;
 const STRANGER = `u-inbox-stranger-${SFX}`;
 const BLOCKER = `u-inbox-blocker-${SFX}`;
+const NUISANCE = `u-inbox-nuisance-${SFX}`;
 
 function ctxFor(userId: string): UserContext {
     return { requestId: `req-${randomUUID()}`, userId, email: `${userId}@example.test` };
@@ -122,7 +123,7 @@ describeFn('P8.5 — one inbox (#2799)', () => {
         await prisma.tenant.create({
             data: { id: TENANT_B, name: `Inbox B ${SFX}`, slug: `inbox-b-${SFX}` },
         });
-        for (const id of [ME, PEER, STRANGER, BLOCKER]) {
+        for (const id of [ME, PEER, STRANGER, BLOCKER, NUISANCE]) {
             await prisma.user.create({ data: { id, email: `${id}@example.test`, name: id } });
         }
         await prisma.tenantMembership.create({
@@ -135,23 +136,23 @@ describeFn('P8.5 — one inbox (#2799)', () => {
 
     afterAll(async () => {
         const convs = await prisma.conversation.findMany({
-            where: { participants: { some: { userId: { in: [ME, PEER, STRANGER, BLOCKER] } } } },
+            where: { participants: { some: { userId: { in: [ME, PEER, STRANGER, BLOCKER, NUISANCE] } } } },
             select: { id: true },
         });
         if (convs.length > 0) {
             await prisma.conversation.deleteMany({ where: { id: { in: convs.map((c) => c.id) } } });
         }
         await prisma.userBlock.deleteMany({
-            where: { OR: [{ blockerUserId: { in: [ME, PEER, STRANGER, BLOCKER] } }, { blockedUserId: { in: [ME, PEER, STRANGER, BLOCKER] } }] },
+            where: { OR: [{ blockerUserId: { in: [ME, PEER, STRANGER, BLOCKER, NUISANCE] } }, { blockedUserId: { in: [ME, PEER, STRANGER, BLOCKER, NUISANCE] } }] },
         });
         await prisma.exchangeThread.deleteMany({
-            where: { OR: [{ inquirerUserId: { in: [ME, PEER, STRANGER, BLOCKER] } }, { listing: { sellerUserId: { in: [ME, PEER, STRANGER, BLOCKER] } } }] },
+            where: { OR: [{ inquirerUserId: { in: [ME, PEER, STRANGER, BLOCKER, NUISANCE] } }, { listing: { sellerUserId: { in: [ME, PEER, STRANGER, BLOCKER, NUISANCE] } } }] },
         });
         await prisma.exchangeListing.deleteMany({
-            where: { sellerUserId: { in: [ME, PEER, STRANGER, BLOCKER] } },
+            where: { sellerUserId: { in: [ME, PEER, STRANGER, BLOCKER, NUISANCE] } },
         });
         await hardDeleteTenants(prisma as never, [TENANT, TENANT_B]);
-        await prisma.user.deleteMany({ where: { id: { in: [ME, PEER, STRANGER, BLOCKER] } } });
+        await prisma.user.deleteMany({ where: { id: { in: [ME, PEER, STRANGER, BLOCKER, NUISANCE] } } });
     });
 
     describe('what the caller sees, and what they must not', () => {
@@ -191,6 +192,38 @@ describeFn('P8.5 — one inbox (#2799)', () => {
             // P5.2b: the blocked party loses sight, the blocker keeps history.
             const page = await listInbox(ctxFor(BLOCKER), { limit: INBOX_LIMIT });
             expect(page.items.length).toBeGreaterThan(0);
+        });
+    });
+
+    describe('«Чакат отговор» also hides people the CALLER blocked — the inbox does not', () => {
+        it('drops the request from somebody I blocked in the query, keeps it in the inbox, keeps an innocent one', async () => {
+            const innocent = await makeDm(ME, STRANGER, t(1.5), 'REQUEST', STRANGER);
+            const nuisance = await makeDm(ME, NUISANCE, t(1), 'REQUEST', NUISANCE);
+            await prisma.userBlock.create({ data: { blockerUserId: ME, blockedUserId: NUISANCE } });
+
+            const block = (await listInbox(ctxFor(ME), { sources: ['dm'], limit: INBOX_LIMIT, hideBlockedByMe: true }))
+                .items.map((i) => i.id);
+            expect(block).not.toContain(nuisance);
+            expect(block).toContain(innocent);
+
+            // The inbox keeps the blocker's history (P5.2b).
+            const inbox = (await listInbox(ctxFor(ME), { sources: ['dm'], limit: INBOX_LIMIT })).items.map((i) => i.id);
+            expect(inbox).toContain(nuisance);
+            expect(inbox).toContain(innocent);
+        });
+
+        it('applies it in the query, so a page is still full and `hasMore` is true', async () => {
+            // A one-row page: filtered after the read it would come back EMPTY
+            // with hasMore true; in the query, the next row fills it.
+            const page = await listInbox(ctxFor(ME), { sources: ['dm'], limit: 1, hideBlockedByMe: true });
+            expect(page.items).toHaveLength(1);
+            const firstIds = page.items.map((i) => i.id);
+            const nuisanceIds = (await prisma.conversation.findMany({
+                where: { participants: { some: { userId: NUISANCE } } },
+                select: { id: true },
+            })).map((c) => c.id);
+            expect(firstIds.filter((id) => nuisanceIds.includes(id))).toEqual([]);
+            expect(page.hasMore).toBe(true);
         });
     });
 

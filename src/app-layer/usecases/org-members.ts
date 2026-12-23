@@ -1,18 +1,21 @@
 /**
  * Epic O-2 — organization member management.
  *
- * Three operations:
- *   1. `addOrgMember` — create OrgMembership; if role=ORG_ADMIN, fan
- *      out AUDITOR memberships into every child tenant.
- *   2. `removeOrgMember` — fan in the deprovision (delete only auto-
+ * There is NO "add" here. A person joins an organization by accepting an
+ * email-bound invite (`org-invites.ts` → `redeemOrgInvite`); nothing an
+ * administrator does alone puts somebody in it, because an ORG_ADMIN
+ * membership also places the person in every farm under the organization.
+ *
+ * Two operations:
+ *   1. `removeOrgMember` — fan in the deprovision (delete only auto-
  *      provisioned rows), then delete the OrgMembership. Manually-
  *      granted tenant memberships survive.
- *   3. `changeOrgMemberRole` — atomic ORG_READER ↔ ORG_ADMIN transition
+ *   2. `changeOrgMemberRole` — atomic ORG_READER ↔ ORG_ADMIN transition
  *      that pairs the role UPDATE with the matching tenant fan-out
  *      (promotion) or fan-in (demotion) inside one transaction. No
  *      remove-and-readd window, no half-state if either side fails.
  *
- * All three operations are idempotent (the underlying provisioning
+ * Both operations are idempotent (the underlying provisioning
  * service is). Callers must have passed `canManageMembers` at the
  * route layer; this usecase doesn't re-derive the permission.
  *
@@ -25,7 +28,8 @@
  *
  *   - `ORG_AUDITOR_PROVISIONED`   — written for each tenant where the
  *                                   user gained AUDITOR access (admin
- *                                   added; reader → admin promotion).
+ *                                   invite accepted; reader → admin
+ *                                   promotion).
  *   - `ORG_AUDITOR_DEPROVISIONED` — written for each tenant where an
  *                                   auto-provisioned AUDITOR row was
  *                                   deleted (admin removed; admin →
@@ -34,7 +38,7 @@
  *                                   they never trigger an audit row.
  *
  * Tenants with no access change (pre-existing manual membership;
- * reader add/remove with no fan-out; same-role no-op) get NO audit
+ * reader join/remove with no fan-out; same-role no-op) get NO audit
  * row. The audit log records the actual access transition, not the
  * org-level intent. Structured `logger.info` calls remain as
  * supplementary observability but are no longer the load-bearing
@@ -58,7 +62,6 @@ import {
     type DeprovisionResult,
 } from './org-provisioning';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors/types';
-import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import type { OrgContext } from '@/app-layer/types';
 import { OrgAuditAction, type OrgRole } from '@prisma/client';
 import { logger } from '@/lib/observability/logger';
@@ -72,7 +75,7 @@ import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
 // enum (imported above), which targets the org-scoped `OrgAuditLog`.
 type TenantFanoutAuditAction = 'ORG_AUDITOR_PROVISIONED' | 'ORG_AUDITOR_DEPROVISIONED';
 type OrgAuditSource =
-    | 'org_member_added'
+    | 'org_invite_redeemed'
     | 'org_member_removed'
     | 'org_member_promoted'
     | 'org_member_demoted';
@@ -91,8 +94,8 @@ type OrgAuditSource =
  * If the caller's transaction rolls back, this helper isn't reached
  * and no audit row is written.
  */
-async function emitOrgMembershipAudit(
-    ctx: OrgContext,
+export async function emitOrgMembershipAudit(
+    ctx: Pick<OrgContext, 'organizationId' | 'orgSlug' | 'userId'> & { requestId?: string },
     args: {
         action: TenantFanoutAuditAction;
         sourceAction: OrgAuditSource;
@@ -241,151 +244,6 @@ export async function listOrgMembers(
             if (a.role !== b.role) return a.role === 'ORG_ADMIN' ? -1 : 1;
             return a.user.email.localeCompare(b.user.email);
         });
-}
-
-// ── addOrgMember ──────────────────────────────────────────────────────
-
-export interface AddOrgMemberInput {
-    /** Target user — looked up by email. Created as a placeholder if
-     *  no user row matches yet. */
-    userEmail: string;
-    role: OrgRole;
-}
-
-export interface AddOrgMemberResult {
-    membership: {
-        id: string;
-        organizationId: string;
-        userId: string;
-        role: OrgRole;
-    };
-    user: { id: string; email: string };
-    /** Provisioning fan-out result, populated only when role === ORG_ADMIN. */
-    provision?: ProvisionResult;
-}
-
-export async function addOrgMember(
-    ctx: OrgContext,
-    input: AddOrgMemberInput,
-): Promise<AddOrgMemberResult> {
-    const email = input.userEmail.trim().toLowerCase();
-    if (!email) {
-        throw new ValidationError('userEmail is required');
-    }
-
-    // Find-or-create the User row. Mirrors `createTenantWithOwner` —
-    // a placeholder lets an admin add a member by email before that
-    // user has signed in for the first time.
-    // An upsert's `where` takes a UNIQUE SCALAR, so it cannot carry the candidate
-    // list. Keyed on the primary hash alone it would MISS a row still holding the
-    // previous hash mid-rotation and CREATE A SECOND `User` for an address that
-    // already has one — the duplicate-User defect, arrived at from the write side.
-    // So the candidate read runs first, and the upsert is reached only when no row
-    // exists under EITHER key, where it still provides the ON CONFLICT guard
-    // against two concurrent creates.
-    const emailHash = hashForLookup(email);
-    const user =
-        (await prisma.user.findFirst({
-            where: { emailHash: { in: hashForLookupCandidates(email) } },
-            select: { id: true, email: true },
-        })) ??
-        (await prisma.user.upsert({
-            where: { emailHash },
-            update: {},
-            create: { email, emailHash },
-            select: { id: true, email: true },
-        }));
-
-    // Fail loud if the user is already a member rather than silently
-    // accepting an idempotent overwrite. Role changes need a separate
-    // flow (out of scope here) to avoid surprising re-provisioning.
-    const existing = await prisma.orgMembership.findUnique({
-        where: {
-            organizationId_userId: {
-                organizationId: ctx.organizationId,
-                userId: user.id,
-            },
-        },
-        select: { role: true },
-    });
-    if (existing) {
-        throw new ConflictError(
-            `User is already a member of this organization (role=${existing.role})`,
-        );
-    }
-
-    const membership = await prisma.orgMembership.create({
-        data: {
-            organizationId: ctx.organizationId,
-            userId: user.id,
-            role: input.role,
-        },
-        select: {
-            id: true,
-            organizationId: true,
-            userId: true,
-            role: true,
-        },
-    });
-
-    let provision: ProvisionResult | undefined;
-    if (input.role === 'ORG_ADMIN') {
-        provision = await provisionOrgAdminToTenants(
-            ctx.organizationId,
-            user.id,
-        );
-        if (provision.tenantIds.length > 0) {
-            await emitOrgMembershipAudit(ctx, {
-                action: 'ORG_AUDITOR_PROVISIONED',
-                sourceAction: 'org_member_added',
-                targetUserId: user.id,
-                tenantIds: provision.tenantIds,
-                newOrgRole: 'ORG_ADMIN',
-            });
-        }
-    }
-
-    // Epic B — durable org-scoped audit. ORG_MEMBER_ADDED records the
-    // privilege grant itself; ORG_ADMIN_PROVISIONED_TO_TENANTS records
-    // the fan-out as a SEPARATE event so an auditor can distinguish
-    // "membership change" from "tenant access propagation". Both rows
-    // chain into the same per-org ledger so reading them in
-    // occurredAt order tells the full story.
-    await emitOrgAudit(ctx, {
-        action: OrgAuditAction.ORG_MEMBER_ADDED,
-        targetUserId: user.id,
-        detailsJson: {
-            role: input.role,
-            provisionedTenantCount: provision?.created ?? 0,
-        },
-    });
-    if (provision && provision.created > 0) {
-        await emitOrgAudit(ctx, {
-            action: OrgAuditAction.ORG_ADMIN_PROVISIONED_TO_TENANTS,
-            targetUserId: user.id,
-            detailsJson: {
-                trigger: 'org_member_added',
-                tenantCount: provision.created,
-                tenantIds: provision.tenantIds,
-                role: 'AUDITOR',
-            },
-        });
-    }
-
-    logger.info('org-members.added', {
-        component: 'org-members',
-        organizationId: ctx.organizationId,
-        userId: user.id,
-        role: input.role,
-        provisionedTenants: provision?.created ?? 0,
-        requestId: ctx.requestId,
-    });
-
-    return {
-        membership,
-        user: { id: user.id, email: user.email },
-        provision,
-    };
 }
 
 // ── removeOrgMember ───────────────────────────────────────────────────

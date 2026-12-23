@@ -24,12 +24,12 @@
  * added to `PERSISTABLE_PATHS`. With no caching there is nothing to revalidate
  * against, so there is no ETag either.
  */
-import { Readable } from 'node:stream';
 import type { NextRequest } from 'next/server';
 
 import { getUserCtx } from '@/app-layer/context';
 import { readChannelAttachment } from '@/app-layer/usecases/channel-media';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { rangedObjectResponse } from '@/lib/http/byte-range';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
 
 export const GET = withApiErrorHandling(
@@ -43,9 +43,16 @@ export const GET = withApiErrorHandling(
         const { postId } = await params;
         const object = await readChannelAttachment(ctx, postId);
 
-        return new Response(Readable.toWeb(object.stream) as ReadableStream, {
-            status: 200,
-            headers: {
+        // One helper for both attachment routes, and it opens nothing until
+        // the access checks above have passed: a single `Range` is answered
+        // with a 206 (a player cannot seek, and iOS Safari will not play audio,
+        // without one), and HEAD — which Next answers by running this handler —
+        // gets the same headers with no body. The headers below are unchanged
+        // and ride every status, the 416 included.
+        return rangedObjectResponse(
+            req,
+            { size: object.sizeBytes, open: object.open },
+            {
                 // The SNIFFED type recorded at upload. The image stripper
                 // preserves format, so a channel can hold a JPEG and a PNG,
                 // and an audio container is stored as it arrived.
@@ -58,6 +65,6 @@ export const GET = withApiErrorHandling(
                 // is recorded per post.
                 'X-Content-Type-Options': 'nosniff',
             },
-        });
+        );
     },
 );

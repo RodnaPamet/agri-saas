@@ -325,6 +325,14 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // in review.
         'channels.ts',
         'direct-messages.ts',
+        // 2026-12-22 — WHO WROTE THIS, shared by channels and direct messages.
+        // Privileged for ONE read: `resolveActingFarmId` checks the caller's
+        // ACTIVE membership of the farm a slug names, and a DM or a channel
+        // has no tenant context to run that read in. The person id is always
+        // `ctx.userId` from the verified session, and the two resolvers take
+        // their client as an argument, so the global client is reached only
+        // through that one membership check.
+        'person-attribution.ts',
         // P8.6 (#2800) — conversation photographs. Privileged for ONE narrow
         // thing and otherwise user-scoped: the insert needs the `lastMessageAt`
         // stamp to be atomic with it (the request rule reads that column), and
@@ -392,6 +400,14 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // takes `recipientUserId` from its caller, which is either the notice's
         // validated `suspendUserId` or `suspendAccount`'s own target.
         'statement-queue.ts',
+        // #3758 — `moderation-evidence.ts` reads ONE notice's `ReportSnapshot`
+        // for a platform moderator. Same exemption and reason as
+        // `moderation.ts`: `ContentReport` and `ReportSnapshot` deny `app_user`
+        // outright and have no tenant, so the global handle is the only client
+        // the policies permit. What stands in for RLS is the two route gates
+        // (`platformKeyGate`, or `admin.manage` + `assertPlatformSupport`). It
+        // takes only a notice id from the caller and selects no reporter.
+        'moderation-evidence.ts',
         // P5.9 (#1600) — `account-suspension.ts` writes `User.suspendedAt`,
         // `User.sessionVersion` and `UserSession.revokedAt` for a person the
         // caller is NOT: a platform moderator with no tenant context, acting
@@ -454,6 +470,22 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // body, and there is no parameter by which a caller could name
         // somebody else's account.
         'account-erasure.ts',
+        // The sole-owner handover before account deletion (owner decision
+        // 2026-12-22). PERSON-scoped: the routes carry no farm slug in the path,
+        // so there is no tenant context to borrow, and the read spans every farm
+        // the caller owns. The defect this exemption could hide is a read or a
+        // promotion not anchored on the caller: every query filters on the
+        // caller's own ACTIVE OWNER membership (`userId` from `getUserCtx`,
+        // never the body), and the handover re-reads it inside the same
+        // transaction as the promotion.
+        'sole-owner-handover.ts',
+        // #3792 — which farms a suspended person owes a code to before the
+        // erasure cancel, for `/suspended`. Person-scoped for the same reason
+        // (no slug, and a suspended person has no tenant context), and every
+        // read is anchored on the caller: the owed list comes from the
+        // caller's own session row, and the enrolment read filters on the
+        // signed-in user's id, never a value from the request.
+        'erasure-cancel-codes.ts',
         // #15 — `AgriEvent` is a GLOBAL catalogue (no tenantId / no RLS, like
         // `Unit` / `Promotion` / `Framework`). The tenant-facing READ still goes
         // through `runInTenantContext`; the global handle is used by exactly two
@@ -819,8 +851,8 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // verified session and never from a request, and every statement here
         // carries it. A function here taking a userId from a request body is the
         // defect this exemption could hide, and is the thing to check in review.
-        // Deletes are TOMBSTONES for rule 5's reason — four separate readers
-        // touch turns, so a hard delete would be a claim about all of them.
+        // «Изтрий» deletes the conversation (owner ruling 2026-12-22); rows
+        // tombstoned before the ruling are still filtered by every reader.
         'assistant-conversations-control.ts',
     ];
 

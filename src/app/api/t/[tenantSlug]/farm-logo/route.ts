@@ -9,6 +9,7 @@
  * Owner 2026-12-20: every member sees it, owner and admins change it.
  */
 import { Readable } from 'node:stream';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 import type { NextRequest } from 'next/server';
 
 import { getTenantCtx } from '@/app-layer/context';
@@ -68,7 +69,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params }: Pa
     }
     const result = await uploadFarmLogo(ctx.tenantId, tenantSlug, Buffer.from(await file.arrayBuffer()));
     return jsonResponse(result, { status: 200 });
-});
+}, { rateLimit: { config: UPLOAD_LIMIT, scope: 'farm-logo-upload' } });
 
 export const DELETE = withApiErrorHandling(async (req: NextRequest, { params }: Params) => {
     const ctx = await getTenantCtx(await params, req);

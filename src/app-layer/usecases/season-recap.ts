@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { tonnesPerHectare } from '@/lib/grain/moisture';
 import { RequestContext } from '../types';
 import { runInTenantContext } from '@/lib/db-context';
-import { assertCanRead } from '../policies/common';
+import { assertCanRead, assertNotWithheld } from '../policies/common';
 
 /**
  * Season recap — the "Year on the farm" read-model.
@@ -107,6 +107,7 @@ export async function getSeasonRecap(
     seasonId?: string,
 ): Promise<SeasonRecap> {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'reports.view');
 
     return runInTenantContext(ctx, async (db) => {
         // ─── Resolve scope ───────────────────────────────────────────

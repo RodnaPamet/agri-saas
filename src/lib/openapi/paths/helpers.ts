@@ -211,6 +211,12 @@ export const UPLOAD_BODY_LIMIT_413 =
     + '(#3316). Nine routes additionally declared file caps ABOVE that limit, and '
     + 'those caps are now clamped to it — a cap above the body limit promises '
     + 'something the server cannot do.\n\n'
+    + '`STORAGE_QUOTA_EXCEEDED` is the other code here: the farm has used all of '
+    + 'its file storage, across documents, photos, evidence, invoices, map files '
+    + 'and saved registers. Params: `usedBytes`, `limitBytes`, `incomingBytes`. It '
+    + 'is NOT a plan ceiling and no role lifts it; the remedy is deleting files. '
+    + 'Nothing was kept from the refused upload. `DOCUMENT_STORAGE_FULL` is the '
+    + 'smaller ceiling of the documents library alone.\n\n'
     + 'A request with NO `Content-Length` is a **411** instead — see that '
     + 'response (#3319).';
 
@@ -238,6 +244,26 @@ export const UPLOAD_LENGTH_REQUIRED_411 =
     + 'malformed rather than merely unusual, and browsers and URLSession both '
     + 'compute the length for a FormData or file body — so no shipped client is '
     + 'affected.';
+
+/** The 413 of the two uploads that belong to a person: message and channel media. */
+export const CHAT_MEDIA_413 =
+    UPLOAD_BODY_LIMIT_413
+    + '\n\n`CHAT_MEDIA_QUOTA_EXCEEDED` is the code THIS upload answers when '
+    + 'storage is full, in place of the farm\'s: the person has used all of their '
+    + 'space for photos and recordings, over direct messages and channels '
+    + 'together. Params: `usedBytes`, `limitBytes`, `incomingBytes`. Nothing was '
+    + 'kept from the refused upload.';
+
+/**
+ * The 503 of every upload whose file is decoded on the server.
+ *
+ * Retryable by definition, and the reason is not the file: nothing was stored.
+ */
+export const UPLOAD_SERVER_BUSY_503 =
+    '`SERVER_BUSY` — the server is processing other files and this one waited its '
+    + 'full turn. One person has one file decoded at a time, so sending many '
+    + 'together makes the later ones wait. Nothing was stored; send the same '
+    + 'request again after the seconds in the `Retry-After` header.';
 
 export function codedErrorResponses(
     spec: Record<number, string>,
@@ -286,10 +312,15 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'Five of these come from `src/middleware.ts` rather than from any handler, ' +
                 'so they are reachable on EVERY route and are the ones worth switching on:\n\n' +
                 '- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n' +
-                '- `CSRF_BLOCKED` — a cross-site admin request. Retrying will not help; ' +
-                'the request must originate from the app.\n' +
+                '- `CSRF_BLOCKED` — a cross-site admin request, or a cookie-authenticated write ' +
+                'whose `Origin` is not this app. Retrying will not help; the request must ' +
+                'originate from the app. A bearer client never receives the second.\n' +
                 '- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete ' +
-                'it and retry; the credential is valid.\n' +
+                'it and retry; the credential is valid. `error.params.tenantSlug` names the ' +
+                'farm to send the code to (`POST /api/t/{tenantSlug}/security/mfa/challenge/verify`) ' +
+                '— the farm in the path on a farm route, the first farm still owed on a person ' +
+                'route — and is absent when the server does not know it. It is always one of the ' +
+                'caller\u2019s own farms.\n' +
                 '- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. ' +
                 '`POST /api/auth/accept-terms` is the way out, and the session must be ' +
                 're-minted afterwards because `termsPending` is a JWT claim.\n' +
@@ -327,15 +358,27 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'account and their listings in full. Reads are unaffected, and ' +
                 '`GET /api/account/export` keeps working, because a right of access does ' +
                 'not lapse because a right of erasure was invoked.\n\n' +
+                '- `ENTRA_GROUP_REQUIRED` — this farm admits only members of its Microsoft Entra ' +
+                'groups and the caller\'s last Microsoft sign-in matched none. Reachable on any ' +
+                '`/api/t/{tenantSlug}/**` operation; the person\'s other farms are unaffected. It ' +
+                'clears when they are added to a group and sign in with Microsoft again, so a ' +
+                'retry with the same session changes nothing.\n\n' +
                 '- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ' +
                 'ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send ' +
                 'the person\'s data to the external AI provider: the assistant stream, ' +
-                '`knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing` and ' +
-                '`POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent ' +
+                '`knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing`, ' +
+                '`locations/{id}/warning-explanation` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent ' +
                 'screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` ' +
-                'with `{ "agree": true, "version": params.currentVersion }`, then retry. ' +
-                '`GET /api/auth/me` carries the same state as `user.aiConsent`, so a client ' +
-                'can ask before the first request rather than after a refusal.\n\n' +
+                'with `{ "agree": true, "version": <the version of the words the client showed>, ' +
+                '"extraData": <the second switch> }`, then retry. A client whose words are older ' +
+                'than `params.currentVersion` must not send that version: it asks the person to ' +
+                'update or reload. `GET /api/auth/me` carries the same state as `user.aiConsent`, ' +
+                'so a client can ask before the first request rather than after a refusal.\n\n' +
+                '- `AI_EXTRA_DATA_CONSENT_REQUIRED` — the caller agreed to AI features but has ' +
+                'not turned on the second switch, «Асистентът да вижда данните на стопанството» ' +
+                '(owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which ' +
+                'exists to send the farm\'s data. Also a question: show the second switch with ' +
+                'its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n' +
                 '- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day ' +
                 'grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is ' +
                 'untouched and nothing was exceeded. The withheld capabilities are exactly ' +
@@ -371,6 +414,11 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), ' +
                 'so copy naming a DAY would be wrong for a few hours each month. Raised ' +
                 'by agrent-ios, which got this right before the spec said it.\n' +
+                'Two more AI refusals arrive at OTHER statuses. `AI_BUDGET_IN_USE` (409): ' +
+                'the farm is near its limit and its own running AI requests have the rest ' +
+                'reserved, so the same request may succeed in a moment. ' +
+                '`AI_DEPLOYMENT_LIMIT_REACHED` (503): AI is paused for every farm on this ' +
+                'installation, and nothing about this farm is exhausted.\n' +
                 '- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan\'s ' +
                 'ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code ' +
                 'on purpose: the refusal is on capability, not on spend, so retrying at ' +
@@ -400,7 +448,11 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'reading a cached copy of this spec and your client matches on ' +
                 '`plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was ' +
                 'removed once the only client depending on it had shipped the codes.\n\n' +
-                'THREE PERMISSION codes are described here, and they are the most diffuse of all '
+                '`ROLE_PERMISSION_WITHHELD` — this farm gave the caller a CUSTOM role with '
+                + 'one of its switches turned off. Params: `permission`, the switch, e.g. '
+                + '`tasks.edit`. No built-in role ever produces it. Same remedy as the codes '
+                + 'below: an administrator of that farm changes the role.\n\n'
+                + 'THREE PERMISSION codes are described here, and they are the most diffuse of all '
                 + 'of them — 106, 51 and 1 call sites respectively, under most mutating and '
                 + 'administrative operations in this document:\n\n'
                 + '- `WRITE_FORBIDDEN_FOR_ROLE` — the caller\'s role in THIS farm may not '
@@ -461,6 +513,10 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'normally, because a lockdown that locks somebody out of their own ' +
                 'credentials is a defect (owner ruling, 2026-10-02). Nothing the client ' +
                 'can do lifts it; do not offer a retry.\n\n' +
+                'On a TENANT route the lockdown answers the bare body ' +
+                '`{ "error": "operator_scope" }` from the Edge, and this same ' +
+                '`OPERATOR_SCOPE` in the usual envelope when the role changed after the ' +
+                'token was minted. Treat the two alike.\n\n' +
                 'Both carried their code in `error.message` with a generic `error.code` ' +
                 'until #1645. If you are reading a cached copy of this spec, check that it ' +
                 'carries this sentence before switching on either.',
@@ -657,3 +713,33 @@ export function op(registry: OpenAPIRegistry, input: OperationInput): void {
         responses,
     });
 }
+
+/**
+ * HTTP Range on a stored attachment — the paragraph and the two extra
+ * responses both attachment operations carry, because both answer through
+ * `rangedObjectResponse` in `@/lib/http/byte-range`. One copy, so the two
+ * descriptions cannot come to disagree about what the helper does.
+ */
+export const BYTE_RANGE_DESCRIPTION =
+    '**Byte ranges.** A single `Range: bytes=a-b` (or `a-`, or the suffix `-n`) is answered with '
+    + '`206 Partial Content`, `Content-Range` and that slice\'s `Content-Length` — what a media '
+    + 'player needs to SEEK, and what iOS Safari\'s `bytes=0-1` probe needs before it will play '
+    + 'audio at all. Every answer carries `Accept-Ranges: bytes` and `Content-Length`. Several '
+    + 'ranges, or a malformed header, are answered with the whole object (a 200). `HEAD` returns '
+    + 'the same status and headers with no body. Access is decided BEFORE any of this, so a '
+    + 'refused caller gets the same 404 with or without a `Range`, and the cache headers are the '
+    + 'same on every status.';
+
+export const BYTE_RANGE_RESPONSES: RouteConfig['responses'] = {
+    206: {
+        description:
+            'One byte range of the object. `Content-Range: bytes <start>-<end>/<size>` and '
+            + '`Content-Length` describe the slice.',
+        content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
+    },
+    416: {
+        description:
+            'Range Not Satisfiable: the range starts past the end of the object. No body; '
+            + '`Content-Range: bytes */<size>` gives the size.',
+    },
+};

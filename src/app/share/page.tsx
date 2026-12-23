@@ -27,6 +27,7 @@ import { getTranslations } from 'next-intl/server';
 import { auth } from '@/auth';
 import { ShareUnavailable } from '@/components/pwa/ShareUnavailable';
 import { Heading } from '@/components/ui/typography';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import prisma from '@/lib/prisma';
@@ -56,12 +57,20 @@ export default async function SharePage({
     const state = typeof sp.state === 'string' && STATES.has(sp.state) ? sp.state : null;
     const suffix = state ? `?state=${state}` : '';
 
-    const rows = await prisma.tenantMembership.findMany({
+    const memberships = await prisma.tenantMembership.findMany({
         where: { userId: session.user.id, status: 'ACTIVE', tenant: { deletedAt: null } },
         orderBy: { createdAt: 'asc' },
         take: 100,
-        select: { tenant: { select: { slug: true, name: true } } },
+        select: {
+            tenantId: true,
+            role: true,
+            entraGateDeniedAt: true,
+            tenant: { select: { slug: true, name: true } },
+        },
     });
+    // A farm whose Entra group gate holds this person out cannot take a photo.
+    const held = await farmsHeldByEntraGate(memberships);
+    const rows = memberships.filter((m) => !held.has(m.tenantId));
 
     if (rows.length === 0) redirect('/no-tenant');
     if (rows.length === 1) redirect(`/t/${rows[0].tenant.slug}/share${suffix}`);

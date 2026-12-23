@@ -26,7 +26,7 @@ export const POST = withApiErrorHandling(
         rateLimit: {
             // SHARED across the tenant's users, because the flood lands on
             // the recipient's bell and every sender is a legitimate member
-            // of the sending tenant. The default (IP, userId) key would hand
+            // of the sending tenant. The default per-person key would hand
             // a ten-user tenant ten budgets aimed at one person — #1161.
             config: EXCHANGE_MESSAGE_LIMIT,
             scope: 'exchange-message',

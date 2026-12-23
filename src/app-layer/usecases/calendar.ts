@@ -54,7 +54,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import type { AgriEventCategory } from '@/app-layer/schemas/agri-event.schemas';
 import type { NewsDerivedEventKind } from '@/app-layer/schemas/news-derived-event.schemas';
 import type { PrismaTx } from '@/lib/db-context';
-import { assertCanRead } from '../policies/common';
+import { assertCanRead, isWithheld } from '../policies/common';
 import { TERMINAL_WORK_ITEM_STATUSES } from '../domain/work-item-status';
 import type { WorkItemStatus, AgroSignalKind } from '@prisma/client';
 import { logger } from '@/lib/observability/logger';
@@ -151,12 +151,16 @@ export async function getCalendarEvents(
     // pairing lives HERE rather than in a parallel array so a loader can
     // never again be added, removed or reordered without its name moving
     // with it.
+    //
+    // `needs` names the custom-role switch a source answers to: the calendar
+    // shows the same rows as the list, so it leaves out what the list refuses.
     const SOURCES: ReadonlyArray<{
         name: string;
+        needs?: 'evidence.view' | 'tasks.view';
         run: (db: PrismaTx) => Promise<SourceResult>;
     }> = [
-        { name: 'evidence', run: (db) => loadEvidenceEvents(db, ctx, range, now, limit) },
-        { name: 'task', run: (db) => loadTaskEvents(db, ctx, range, now, limit) },
+        { name: 'evidence', needs: 'evidence.view', run: (db) => loadEvidenceEvents(db, ctx, range, now, limit) },
+        { name: 'task', needs: 'tasks.view', run: (db) => loadTaskEvents(db, ctx, range, now, limit) },
         // Agriculture data sources (PR 2 of the calendar roadmap).
         { name: 'parcelLease', run: (db) => loadParcelLeaseEvents(db, ctx, range, now, limit) },
         { name: 'contract', run: (db) => loadContractEvents(db, ctx, range, now, limit) },
@@ -172,6 +176,8 @@ export async function getCalendarEvents(
         { name: 'supportScheme', run: (db) => loadSupportSchemeEvents(db, ctx, range, now, limit) },
     ];
 
+    const visible = SOURCES.filter((s) => !s.needs || !isWithheld(ctx, s.needs));
+
     // Fan-out to every source in parallel inside one tenant-bound
     // transaction. `runInTenantContext` binds the per-tx `app_user`
     // role + sets `app.tenant_id` so every read goes through the
@@ -186,7 +192,7 @@ export async function getCalendarEvents(
     // `CALENDAR_TX_TIMEOUT_MS` above for why.
     const settled = await runInTenantContext(
         ctx,
-        (db) => Promise.allSettled<SourceResult>(SOURCES.map((s) => s.run(db))),
+        (db) => Promise.allSettled<SourceResult>(visible.map((s) => s.run(db))),
         { timeout: CALENDAR_TX_TIMEOUT_MS, maxWait: CALENDAR_TX_MAX_WAIT_MS },
     );
 
@@ -203,7 +209,7 @@ export async function getCalendarEvents(
         logger.error('calendar: source failed, serving a partial calendar', {
             component: 'calendar',
             tenantId: ctx.tenantId,
-            source: SOURCES[i].name,
+            source: visible[i].name,
             error:
                 result.reason instanceof Error
                     ? result.reason.message
@@ -492,7 +498,7 @@ export async function getUpcomingDeadlineCount(
     const [tasks, evidence] =
         await runInTenantContext(ctx, (db) =>
             Promise.all([
-                db.task.count({
+                isWithheld(ctx, 'tasks.view') ? 0 : db.task.count({
                     where: {
                         tenantId: ctx.tenantId,
                         deletedAt: null,
@@ -511,7 +517,7 @@ export async function getUpcomingDeadlineCount(
                     },
                     take: MAX_BADGE_COUNT + 1,
                 }),
-                db.evidence.count({
+                isWithheld(ctx, 'evidence.view') ? 0 : db.evidence.count({
                     where: {
                         tenantId: ctx.tenantId,
                         deletedAt: null,

@@ -17,7 +17,7 @@
 // `mockResolvedValue` drives whichever method the flow under test calls.
 const mockUserFind = jest.fn();
 const mockPrisma = {
-    user: { findUnique: mockUserFind, findFirst: mockUserFind, update: jest.fn() },
+    user: { findUnique: mockUserFind, findFirst: mockUserFind, update: jest.fn(), updateMany: jest.fn() },
     passwordResetToken: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
@@ -41,6 +41,7 @@ jest.mock('@/lib/auth/tenant-sso-availability', () => ({
 jest.mock('@/lib/prisma', () => ({ __esModule: true, default: mockPrisma }));
 jest.mock('@/lib/mailer', () => ({ sendEmail: jest.fn() }));
 jest.mock('@/lib/auth/security-events', () => ({
+    recordEmailVerified: jest.fn(),
     recordPasswordResetRequested: jest.fn(),
     recordPasswordResetCompleted: jest.fn(),
     recordPasswordChanged: jest.fn(),
@@ -77,10 +78,13 @@ beforeEach(() => {
     // clearAllMocks keeps implementations, so a case that turned SSO on must
     // not leak it into the next one.
     mockTenantSsoEnabled.mockResolvedValue(false);
-    // Array-form $transaction → resolve every queued op.
-    mockPrisma.$transaction.mockImplementation((ops: Promise<unknown>[]) =>
-        Promise.all(ops),
+    // Array form resolves every queued op; callback form runs on the double.
+    mockPrisma.$transaction.mockImplementation(
+        (ops: Promise<unknown>[] | ((tx: unknown) => unknown)) =>
+            typeof ops === 'function' ? ops(mockPrisma) : Promise.all(ops),
     );
+    // Already proved, unless a case says otherwise.
+    mockPrisma.user.updateMany.mockResolvedValue({ count: 0 });
 });
 
 // ─── issuePasswordReset ─────────────────────────────────────────────

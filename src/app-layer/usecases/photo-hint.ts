@@ -48,7 +48,7 @@
 import { randomUUID } from 'crypto';
 
 import type { RequestContext } from '@/app-layer/types';
-import { assertAiBudget } from '@/app-layer/ai/budget';
+import { withAiBudget } from '@/app-layer/ai/budget-reservation';
 import { recordAiUsage } from '@/app-layer/ai/usage';
 import { estimateCostMicros } from '@/app-layer/ai/cost';
 import {
@@ -59,7 +59,7 @@ import {
     type PhotoHintRead,
     type PhotoHintVerdict,
 } from '@/app-layer/ai/photo-hint-reader';
-import { classifyAdvisoryIntent } from '@/app-layer/ai/safety/classify-intent';
+import { isPrescriptive, withoutPrescriptions } from '@/app-layer/ai/safety/prescriptions';
 import { codedBadRequest, codedClientError } from '@/lib/errors/types';
 import { stripImageMetadata } from '@/lib/images/strip-metadata';
 import { resolveRequestLocale } from '@/lib/i18n/request-locale';
@@ -97,24 +97,6 @@ export interface PhotoHint {
      * wrote something this surface never shows; a client may say so.
      */
     withheld: number;
-}
-
-/**
- * Is this text something the hint must never show? Dosage and chemical-mixing
- * are `classifyAdvisoryIntent`'s two prescription intents; reusing it keeps ONE
- * definition of "a dose" in the product rather than a second regex that drifts.
- * Regulatory text is not a prescription and is left alone.
- */
-export function isPrescriptive(text: string): boolean {
-    const intent = classifyAdvisoryIntent(text);
-    return intent === 'dosage' || intent === 'chemical-mixing';
-}
-
-/** Split into sentences, drop the prescriptive ones, count what went. */
-export function withoutPrescriptions(text: string): { text: string; dropped: number } {
-    const sentences = text.split(/(?<=[.!?…])\s+/).filter((s) => s.trim().length > 0);
-    const kept = sentences.filter((s) => !isPrescriptive(s));
-    return { text: kept.join(' ').trim(), dropped: sentences.length - kept.length };
 }
 
 /**
@@ -182,6 +164,9 @@ export function toPhotoHint(read: PhotoHintRead | null, locale: Locale): PhotoHi
     };
 }
 
+/** Upper estimate for the budget reservation: one downscaled photo and its answer. */
+const PHOTO_HINT_TOKENS = 2_000 + 1_024;
+
 /** Raised when no vision backend is configured on this installation. */
 function unavailable(): never {
     throw codedClientError(
@@ -212,38 +197,46 @@ export async function requestPhotoHint(
     if (!photoHintReaderAvailable()) unavailable();
 
     // OD11 rides inside this: an unverified SaaS farm has no budget at all.
-    await assertAiBudget(ctx);
+    // The ledger row is written inside too, before the reservation is released.
+    const { read, locale } = await withAiBudget(ctx, PHOTO_HINT_TOKENS, async () => {
+        await scanOrRefuse(input.bytes, {
+            component: 'photo-hint',
+            subjectId: ctx.tenantId,
+            // Nobody else reads these bytes — they are never stored.
+            exposure: 'private',
+        });
 
-    await scanOrRefuse(input.bytes, {
-        component: 'photo-hint',
-        subjectId: ctx.tenantId,
-        // Nobody else reads these bytes — they are never stored.
-        exposure: 'private',
-    });
+        // An animated or multi-page image is REFUSED rather than passed through:
+        // the pass-through keeps the file's metadata (GPS included), and here it
+        // would go to the AI provider, where the consent text promises «без данни
+        // за местоположение».
+        const stripped = await stripImageMetadata(input.bytes, mimeType, {
+            component: 'photo-hint',
+            maxDimension: PHOTO_HINT_MAX_DIMENSION,
+            refuseMultiPage: true,
+        });
 
-    const stripped = await stripImageMetadata(input.bytes, mimeType, {
-        component: 'photo-hint',
-        maxDimension: PHOTO_HINT_MAX_DIMENSION,
-    });
+        const locale = resolveRequestLocale();
+        const { read, usage } = await readPhotoHint(
+            { bytes: stripped.bytes, mimeType },
+            { locale },
+        );
 
-    const locale = resolveRequestLocale();
-    const { read, usage } = await readPhotoHint(
-        { bytes: stripped.bytes, mimeType },
-        { locale },
-    );
+        await recordAiUsage(ctx, {
+            task: 'photo-hint',
+            model: usage.model,
+            backend: 'claude',
+            promptTokens: usage.promptTokens,
+            completionTokens: usage.completionTokens,
+            totalTokens: usage.totalTokens,
+            costMicros: estimateCostMicros(usage.model, usage),
+            cacheHit: false,
+            // A random correlation id. Never the bytes and never a hash of them:
+            // a photo hash would let the ledger re-identify a photo nobody kept.
+            promptHash: randomUUID(),
+        });
 
-    await recordAiUsage(ctx, {
-        task: 'photo-hint',
-        model: usage.model,
-        backend: 'claude',
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        totalTokens: usage.totalTokens,
-        costMicros: estimateCostMicros(usage.model, usage),
-        cacheHit: false,
-        // A random correlation id. Never the bytes and never a hash of them:
-        // a photo hash would let the ledger re-identify a photo nobody kept.
-        promptHash: randomUUID(),
+        return { read, locale };
     });
 
     const hint = toPhotoHint(read, locale);

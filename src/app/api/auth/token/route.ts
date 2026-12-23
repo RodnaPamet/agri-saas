@@ -23,6 +23,8 @@ import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
 import { env } from '@/env';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
+import { isUsableSessionToken } from '@/lib/auth/usable-session-token';
+import { pendingFarmsForClaims } from '@/lib/auth/pending-farms';
 import {
     ACCESS_TOKEN_TTL_SECONDS,
     issueRefreshToken,
@@ -35,10 +37,7 @@ async function handleIssue(req: NextRequest): Promise<NextResponse> {
     // bearer would too, which is intentional — a native client rotating to a
     // fresh device pair is the same operation.
     const token = await getToken({ req, secret: env.AUTH_SECRET });
-    if (!token) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    if (typeof token.error === 'string' && token.error.length > 0) {
+    if (!isUsableSessionToken(token)) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -49,6 +48,8 @@ async function handleIssue(req: NextRequest): Promise<NextResponse> {
     // with `mfaPending: false` — so issuing here turned "password only" into
     // "fully signed in" on every `/api/t/**` route. Native sign-in clears the
     // factor through its own ticket (`/api/auth/native/*`) and never needs this.
+    // The claim is the cheap half; the live per-farm answer is below, once the
+    // session's row is in hand.
     if (
         token.mfaPending === true
         || (Array.isArray(token.mfaPendingTenantIds) && token.mfaPendingTenantIds.length > 0)
@@ -72,10 +73,24 @@ async function handleIssue(req: NextRequest): Promise<NextResponse> {
     // live, which is why this is not merely a translation step.
     const sessionRow = await prisma.userSession.findUnique({
         where: { sessionId: externalSessionId },
-        select: { id: true, expiresAt: true, revokedAt: true, userId: true, tenantId: true },
+        select: {
+            id: true, expiresAt: true, revokedAt: true, userId: true, tenantId: true,
+            mfaEnrollmentIds: true, mfaByPasskey: true,
+        },
     });
     if (!sessionRow || sessionRow.revokedAt || sessionRow.expiresAt.getTime() <= Date.now()) {
         return NextResponse.json({ error: 'session_invalid' }, { status: 401 });
+    }
+
+    // Every farm, from the database. A cookie fresh from sign-in was evaluated
+    // for its PRIMARY farm only, so its claims cannot say that a second farm
+    // still wants its factor.
+    const pending = await pendingFarmsForClaims(token, {
+        enrollmentIds: sessionRow.mfaEnrollmentIds,
+        byPasskey: sessionRow.mfaByPasskey || token.mfaByPasskey === true,
+    });
+    if (pending === 'refuse' || pending.length > 0) {
+        return NextResponse.json({ error: 'mfa_required' }, { status: 403 });
     }
 
     const refresh = await issueRefreshToken({
@@ -120,7 +135,7 @@ async function handleIssue(req: NextRequest): Promise<NextResponse> {
  * TWO rate limits apply and that is deliberate, not redundant: middleware's
  * `checkAuthRateLimit` caps this path at 10/min per (IP, ua-hash) BEFORE the
  * handler runs — the right key pre-authentication — and `LOGIN_LIMIT` here adds
- * a per-(IP, userId) cap for a caller that is already authenticated. The
+ * a per-person cap for a caller that is already authenticated. The
  * stricter of the two governs; neither alone covers both key shapes.
  */
 export const POST = withApiErrorHandling(handleIssue, {

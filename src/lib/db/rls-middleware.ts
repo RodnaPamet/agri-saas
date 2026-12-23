@@ -103,6 +103,21 @@ export type RlsBypassReason =
      */
     | 'channel-author-farm-handle'
     /**
+     * The PUBLISHED public name of the farm each participant of a direct
+     * message speaks as — owner ruling 2026-12-22, `direct-messages.ts`.
+     *
+     * The same shape as `channel-author-farm-handle` and the same reason it
+     * cannot run scoped: `FarmBrand` is tenant-scoped, a DM is person-scoped,
+     * and the two people may share no farm. It is called only for
+     * conversations the caller has already been admitted to, with tenant ids
+     * recorded on those conversations' participant rows, and it answers a
+     * farm's PUBLIC name only — `FarmBrand.published` AND a live
+     * `PublicFarmProfile` — which anybody could read on the farm's page.
+     * Its own reason rather than the channel's: the rule is shared, the
+     * reader is not.
+     */
+    | 'dm-farm-attribution'
+    /**
      * The LIVE state of the listings a page of LISTING channel cards names —
      * owner ruling 2026-12-21. `ExchangeListing` is tenant-scoped and the
      * channel reads run in a USER context, so a scoped read returns zero rows
@@ -111,6 +126,11 @@ export type RlsBypassReason =
      * tenant, no description.
      */
     | 'channel-listing-card-state'
+    /**
+     * The monthly AI token total across every farm. It is one SUM compared
+     * with an operator's ceiling: no row and no farm leaves the query.
+     */
+    | 'ai-deployment-usage'
     | 'channel-card-generation'
     | 'channel-digest'
     /** NextAuth JWT callback discovering a user's tenant memberships. */
@@ -197,6 +217,9 @@ export type RlsBypassReason =
      * `deviceToken` equal to the one this caller just proved they hold (iOS
      * hands it only to the app on that device), and `userId` NOT the caller.
      * It deletes and returns nothing, so no row of another tenant is read out.
+     *
+     * The same step links the CALLER's own rows for that token, in every farm,
+     * to the session registering now; it writes one column and reads nothing.
      */
     | 'push-device-token-handover'
     /**
@@ -215,6 +238,10 @@ export type RlsBypassReason =
      * slug, membership or farm identity crosses the boundary, and nothing of
      * anybody else's is reachable: every query under this reason filters
      * `userId` to the one recipient.
+     *
+     * It also asks which of those devices' sessions are still live: a
+     * `UserSession` is scoped to the farm the person signed in against, so a
+     * send for another farm would not see it and would read "signed out".
      *
      * It also covers the PRUNE, and that half needs the bypass more than the
      * read does: a token APNs reported gone may be stored under a farm the
@@ -431,7 +458,9 @@ const REASON_REGISTRY: Record<RlsBypassReason, true> = {
     'farm-handle-availability': true,
     'exchange-farm-attribution': true,
     'channel-author-farm-handle': true,
+    'dm-farm-attribution': true,
     'channel-listing-card-state': true,
+    'ai-deployment-usage': true,
     'channel-card-generation': true,
     'channel-digest': true,
     'auth-tenant-discovery': true,
@@ -584,10 +613,10 @@ const PRISMA_WRITE_ACTIONS = new Set([
  * stacks two read-only handlers and the tripwire fires twice (a
  * harmless duplicate log line).
  *
- * Composition: callers in `src/lib/prisma.ts` apply this as the
- * OUTERMOST extension so the tripwire sees the original call shape
- * before soft-delete / PII rewrite the args. That way the logged
- * `model` / `action` match the caller's intent in the source.
+ * Composition: `src/lib/prisma.ts` declares this LAST, which makes it the
+ * INNERMOST extension — it sees the call after soft-delete and the
+ * encryption extensions have rewritten it. That costs nothing here: it
+ * reads the model and the operation, never a value.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function withRlsTripwireExtension<T extends { $extends: any }>(

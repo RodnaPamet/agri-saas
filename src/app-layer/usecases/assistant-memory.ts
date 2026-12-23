@@ -19,16 +19,17 @@
  * clause carrying `userId` is therefore not belt-and-braces — it IS the
  * authorisation, exactly as in `promotion-disclosure`'s inverted arrangement.
  *
- * ## «Изтрий» is a TOMBSTONE, not a delete — rule 5
+ * ## «Изтрий» DELETES the row (owner ruling 2026-12-22)
  *
- * `forget` sets `deletedAt` and keeps the row. That is what lets the extractor
- * refuse to re-learn the same point from the same evidence; a hard delete
- * would let the next conversation that mentioned it undo the person's
- * decision, and «Изтрий» would not stick.
+ * It used to be a tombstone: `forget` set `deletedAt` and kept the row, so the
+ * extractor could refuse to re-learn the same point (rule 5). The owner ruled
+ * that deleting means deleting, and the cost is stated rather than hidden: the
+ * extractor no longer sees a forgotten point, so a LATER conversation in which
+ * the person says the same thing again can teach it again. The conversation
+ * it came from is already stamped as extracted and is not read twice.
  *
- * It also means the Art 15 export and the erasure sweep still see the row,
- * which is correct: the registry classifies the MODEL, and a tombstoned fact
- * is still data held about the person until the account goes.
+ * `deletedAt` stays on the model for rows written before the ruling; they are
+ * not addressable here and `personal-data-retention` removes them.
  */
 import { REMEMBERED_POINT_MAX_CHARS } from '@/lib/schemas/assistant-memory-limits';
 import { prisma } from '@/lib/prisma';
@@ -139,33 +140,32 @@ export async function listRememberedPointsForPrompt(ctx: RequestContext): Promis
  * exists, which is the posture P5.2b uses for the same reason.
  */
 export async function forgetRememberedPoint(userId: string, id: string): Promise<void> {
-    const { count } = await prisma.assistantMemoryFact.updateMany({
+    const { count } = await prisma.assistantMemoryFact.deleteMany({
         // `userId` in the WHERE is the authorisation, not a filter.
         // A superseded point is not addressable: the person cannot see it, so
         // it answers the same NOT FOUND as an unknown id.
         where: { id, userId, deletedAt: null, supersededAt: null },
-        data: { deletedAt: new Date() },
     });
     if (count === 0) throw codedNotFound('MEMORY_POINT_NOT_FOUND', 'That remembered point was not found.');
 }
 
-/** «Изтрий всичко». Returns how many were forgotten, so the UI can say. */
+/**
+ * «Изтрий всичко». Returns how many were forgotten, so the UI can say.
+ *
+ * Deletes EVERY row the person has, superseded versions included: an older
+ * version of a point holds the same kind of content, and «everything» cannot
+ * leave it behind. The count is the VISIBLE rows only, so it matches what the
+ * person was looking at — «Изтрих 7» to somebody who could see four would be
+ * a worse answer than the smaller number.
+ */
 export async function forgetAllRememberedPoints(userId: string): Promise<number> {
-    const { count } = await prisma.assistantMemoryFact.updateMany({
-        /*
-         * VISIBLE rows only, so the count returned matches what the person was
-         * looking at. Including superseded rows would report «Изтрих 7» to
-         * somebody who could see four.
-         *
-         * A superseded row therefore survives «Изтрий всичко» un-tombstoned,
-         * which is safe for the reason rule 5 exists to cover: it is still
-         * passed to the extractor as an existing point, so the evidence that
-         * produced it cannot produce another one.
-         */
-        where: { userId, deletedAt: null, supersededAt: null },
-        data: { deletedAt: new Date() },
+    return prisma.$transaction(async (tx) => {
+        const visible = await tx.assistantMemoryFact.deleteMany({
+            where: { userId, deletedAt: null, supersededAt: null },
+        });
+        await tx.assistantMemoryFact.deleteMany({ where: { userId } });
+        return visible.count;
     });
-    return count;
 }
 
 /**

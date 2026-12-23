@@ -56,7 +56,7 @@ import { Readable } from 'node:stream';
 
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { getStorageProvider } from '@/lib/storage';
-import { isDownloadAllowed } from '@/lib/storage/av-scan';
+import { isDownloadAllowed, servableScanStatuses } from '@/lib/storage/av-scan';
 import { logger } from '@/lib/observability/logger';
 import { FARM_MEDIA_DOMAIN, FARM_MEDIA_TYPES } from '@/lib/public-profile/farm-media';
 
@@ -137,7 +137,16 @@ export async function resolvePublicMedia(hash: string): Promise<PublicMediaObjec
     // database returns first.
     const file = await runWithoutRls({ reason: 'public-media-read' }, (db) =>
         db.fileRecord.findFirst({
-            where: { sha256: hash, domain: FARM_MEDIA_DOMAIN, deletedAt: null, status: 'STORED' },
+            where: {
+                sha256: hash,
+                domain: FARM_MEDIA_DOMAIN,
+                deletedAt: null,
+                status: 'STORED',
+                // Among SERVABLE rows only (#3802). Content hashes are not
+                // unique across uploads or farms, and an older quarantined row
+                // found first would refuse bytes another row makes servable.
+                scanStatus: { in: servableScanStatuses() },
+            },
             select: { pathKey: true, mimeType: true, sizeBytes: true, scanStatus: true },
         }),
     );

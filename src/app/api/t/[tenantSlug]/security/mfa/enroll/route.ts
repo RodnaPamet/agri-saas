@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
 import { getUserMfaStatus } from '@/app-layer/usecases/mfa';
+import { owedForSession } from '@/lib/auth/mfa-requirement';
 import { removeMfaEnrollment } from '@/app-layer/usecases/mfa-enrollment';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
@@ -20,9 +21,17 @@ export const GET = withApiErrorHandling(async (
     // Reading one's own status is part of enrolling (#3185). DELETE keeps the
     // requirement: removing a factor needs the factor.
     const ctx = await getTenantCtx(params, req, { allowOwedSecondFactor: true });
-    const status = await getUserMfaStatus(ctx);
+    const [status, owed] = await Promise.all([
+        getUserMfaStatus(ctx),
+        owedForSession({ userId: ctx.userId, userSessionId: ctx.userSessionId }),
+    ]);
 
-    return jsonResponse(status);
+    // Whether THIS session still owes this farm's code, from the database. The
+    // code page reads it to let go of a hold the cookie still carries after the
+    // policy was switched off or the enrolment removed. A check that could not
+    // complete answers "owed".
+    const secondFactorOwed = owed.dependencyFailure || owed.pendingTenantIds.includes(ctx.tenantId);
+    return jsonResponse({ ...status, secondFactorOwed });
 });
 
 /**

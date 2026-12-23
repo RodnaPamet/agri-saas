@@ -110,6 +110,11 @@ enum PlatformAuditAction {
   // argument four lines up: a moderation history that recorded only removals
   // would show every removed listing as still removed.
   MODERATION_CONTENT_RESTORED
+  // #3758 — a moderator opened the saved copy of a reported item. Written
+  // BEFORE the text is returned and the text is withheld when it cannot be:
+  // reading a private message with nothing recording who did is what this
+  // entry exists to prevent. Notice id and subject kind only, never the text.
+  MODERATION_EVIDENCE_OPENED
   // #1656 — a suspended account's attempt to act was REFUSED. In the same
   // `moderation` scope: a platform admin reading "what has this suspension
   // done" needs the consequences next to the decision, and an attempt to join

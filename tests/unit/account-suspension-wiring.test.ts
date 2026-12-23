@@ -63,11 +63,16 @@ jest.mock('@/lib/prisma', () => ({
         // what makes the effects observable here at all.
         $transaction: (fn: (tx: unknown) => unknown) =>
             fn({
+                // `lockUserRow` — the User row lock lift and erasure share.
+                $queryRaw: async () => [],
                 user: {
                     findUnique: (...a: unknown[]) => userFindUnique(...a),
                     update: (...a: unknown[]) => userUpdate(...a),
                 },
                 userSession: { updateMany: (...a: unknown[]) => sessionUpdateMany(...a) },
+                // Owns no farm, so the farm-page withdrawal (2026-12-21) reads
+                // and stops; its behaviour is `profile-takedown`'s to execute.
+                tenantMembership: { findMany: async () => [] },
                 moderationAction: {
                     create: (...a: unknown[]) => moderationActionCreate(...a),
                 },

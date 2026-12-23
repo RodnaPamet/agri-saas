@@ -19,6 +19,7 @@
  * Runs against a real PostgreSQL instance; skipped when the DB is absent.
  */
 
+import { tokenOf } from '../helpers/invite-token';
 import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
 import { makeRequestContext } from '../helpers/make-context';
@@ -113,7 +114,7 @@ describeFn('invite redemption — first-time (new) user', () => {
         const inviteeEmail = emailFor('invitee');
 
         // 1. Invite is created BEFORE the user has ever signed in.
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { invite, url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'EDITOR',
         });
@@ -130,7 +131,7 @@ describeFn('invite redemption — first-time (new) user', () => {
         // two. That path has its own suite (invite-redemption-by-email).
         await redeemPendingInvites({
             userEmail: inviteeEmail,
-            tenantToken: invite.token,
+            tenantToken: tokenOf(url),
             orgToken: null,
             emailVerifiedByIdp: false,
         });
@@ -145,7 +146,7 @@ describeFn('invite redemption — first-time (new) user', () => {
 
         // 4. Invite is consumed.
         const consumed = await prisma.tenantInvite.findUnique({
-            where: { token: invite.token },
+            where: { id: invite.id },
             select: { acceptedAt: true },
         });
         expect(consumed?.acceptedAt).not.toBeNull();
@@ -172,7 +173,7 @@ describeFn('invite redemption — first-time (new) user', () => {
     it('never throws when the invite email does not match (leaves user authenticated)', async () => {
         const { ownerCtx } = await setupTenant('mismatch');
         const invitedEmail = emailFor('invited');
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { url } = await createInviteToken(ownerCtx, {
             email: invitedEmail,
             role: 'READER',
         });
@@ -185,7 +186,7 @@ describeFn('invite redemption — first-time (new) user', () => {
         await expect(
             redeemPendingInvites({
                 userEmail: otherEmail,
-                tenantToken: invite.token,
+                tenantToken: tokenOf(url),
                 orgToken: null,
                 emailVerifiedByIdp: false,
             }),
@@ -197,7 +198,7 @@ describeFn('invite redemption — first-time (new) user', () => {
         // the OAuth subject (a value that is NOT a User.id) to redeemInvite.
         const { tenantId, ownerCtx } = await setupTenant('oldbug');
         const inviteeEmail = emailFor('oldbug-invitee');
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'EDITOR',
         });
@@ -208,7 +209,7 @@ describeFn('invite redemption — first-time (new) user', () => {
 
         await expect(
             redeemInvite({
-                token: invite.token,
+                token: tokenOf(url),
                 userId: 'oauth-subject-1234567890', // not a real User.id
                 userEmail: inviteeEmail,
             }),

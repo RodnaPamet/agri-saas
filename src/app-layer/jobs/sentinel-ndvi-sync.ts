@@ -34,7 +34,8 @@ export const networkNdviDeps: NdviDeps = {
 
 async function buildCtx(tenantId: string): Promise<RequestContext | null> {
     const admin = await prisma.tenantMembership.findFirst({
-        where: { tenantId, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] } },
+        // Never an erased account: its sole-owner membership stays ACTIVE.
+        where: { tenantId, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] }, user: { pseudonymisedAt: null } },
         select: { userId: true, role: true },
         orderBy: { createdAt: 'asc' },
     });

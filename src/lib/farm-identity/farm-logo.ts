@@ -18,6 +18,7 @@ import type { Readable } from 'node:stream';
 import sharp from 'sharp';
 
 import { codedBadRequest } from '@/lib/errors/types';
+import { withHeavyDecodeSlot } from '@/lib/isolation/decode-slots';
 import { logger } from '@/lib/observability/logger';
 import { getStorageProvider } from '@/lib/storage';
 import { sniffMimeType } from '@/lib/storage/mime-sniff';
@@ -54,7 +55,13 @@ export function acceptedFarmLogoUpload(buf: Buffer): string | null {
 }
 
 /** Decode, turn upright, square, strip and re-encode — on every upload. */
-async function reencodeToWebp(buf: Buffer): Promise<Buffer> {
+function reencodeToWebp(buf: Buffer): Promise<Buffer> {
+    // The slot is outside the `catch` below, so "the server is busy" cannot
+    // come back as "that image could not be read".
+    return withHeavyDecodeSlot(() => decodeToWebp(buf));
+}
+
+async function decodeToWebp(buf: Buffer): Promise<Buffer> {
     try {
         return await sharp(buf, { limitInputPixels: FARM_LOGO_MAX_INPUT_PIXELS })
             .rotate()

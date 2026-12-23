@@ -43,11 +43,13 @@ export const PolygonGeometrySchema = z.discriminatedUnion('type', [polygon, mult
 
 /**
  * GeoJSON LineString — the "blade" a user draws across a parcel to split
- * it. ≥2 positions; the same lon/lat bounds as a polygon ring.
+ * it. ≥2 positions; the same lon/lat bounds as a polygon ring. A drawn cut has a
+ * handful of points; the ceiling keeps the number of crossings PostGIS has to
+ * resolve, and so the pieces, in proportion to a drawing.
  */
 const lineString = z.object({
     type: z.literal('LineString'),
-    coordinates: z.array(position).min(2),
+    coordinates: z.array(position).min(2).max(1_000),
 });
 export const LineStringGeometrySchema = lineString;
 

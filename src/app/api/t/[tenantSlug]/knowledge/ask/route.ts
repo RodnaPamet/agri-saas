@@ -73,7 +73,11 @@ export const POST = withApiErrorHandling(
         // Before any work: this request would send the person's data to the
         // external AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until
         // they agree — the server-side gate an older client cannot bypass.
-        await assertAiConsent(ctx.userId);
+        // The farm's OWN articles are farm data: searched only with the second
+        // switch on, so without it the excerpts sent with the question come
+        // from the shared catalogue alone.
+        const { extraData } = await assertAiConsent(ctx.userId);
+        const scope = { includeOwn: extraData };
         const raw = await req.json().catch(() => ({}));
         const parsed = AskKnowledgeBaseSchema.safeParse(raw);
         if (!parsed.success) {
@@ -83,7 +87,7 @@ export const POST = withApiErrorHandling(
         const query = sanitizeUntrusted(parsed.data.query);
 
         if (await isFeatureEnabled('ai.advisor-routing', ctx.userId)) {
-            const advised = await askAdvisor(ctx, query);
+            const advised = await askAdvisor(ctx, query, scope);
             return jsonResponse({
                 answer: advised.answer,
                 sources: advised.sources.map(sourceDto),
@@ -92,7 +96,7 @@ export const POST = withApiErrorHandling(
             });
         }
 
-        const { answer, sources } = await askKnowledgeBase(ctx, query);
+        const { answer, sources } = await askKnowledgeBase(ctx, query, scope);
 
         return jsonResponse({
             answer,

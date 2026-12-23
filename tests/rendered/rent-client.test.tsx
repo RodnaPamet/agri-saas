@@ -135,6 +135,24 @@ it('revalidates the rent-roll card key when a lease is saved', async () => {
     expect(leasesMutate).toHaveBeenCalled();
 });
 
+it('lists a payment in another unit apart from the money still due', async () => {
+    const row = { lessorEik: null, leaseCount: 1, leasedDca: 60, rentTotal: 3000, rentUnit: 'EUR_PER_DCA', paid: 0, outstanding: 3000 };
+    rentRollData = {
+        totalLeasedDca: 120, totals: [{ unit: '€/дка', total: 6000, paid: 0, outstanding: 6000 }],
+        activeLeaseCount: 1, lessorCount: 2, seasonYear: 2026, truncated: false, leaseCap: 2000,
+        byLessor: [
+            { ...row, lessorName: 'Синт ЕООД', paidOther: [{ unit: 'кг/дка', amount: 500 }] },
+            { ...row, lessorName: 'Синт Друг', paidOther: [] },
+        ],
+        expiringSoon: [],
+    };
+    renderClient();
+    await waitFor(() => expect(document.getElementById('rent-roll-paid-other')).not.toBeNull());
+    const text = document.getElementById('rent-roll-paid-other')!.textContent ?? '';
+    expect(text).toContain('Синт ЕООД: 500 кг');
+    expect(text).not.toContain('Синт Друг');
+});
+
 it('reads the contracts again once one\'s parcels are saved: they decide where its rent is paid', async () => {
     leasesData = { leases: [lease({ id: 'l1' })] };
     renderClient();

@@ -18,12 +18,17 @@ import {
     assertCanViewAdminSettings,
     assertNotSelfDemotion,
     assertNotSelfDeactivation,
+    assertMayGrant,
+    assertMayTouchMembership,
+    mayTouchMembership,
 } from '../policies/admin.policies';
 import { assertCanRead } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
 import { notFound, badRequest, forbidden, codedNotFound } from '@/lib/errors/types';
+import { appPermissionsFor } from '@/lib/tenant-context';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
+import { getPermissionsForRole } from '@/lib/permissions';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { Prisma, type Role } from '@prisma/client';
 
@@ -112,6 +117,8 @@ export async function listAssignableUsers(
             where: {
                 tenantId: ctx.tenantId,
                 status: 'ACTIVE',
+                // Nobody can be assigned work as an erased account.
+                user: { pseudonymisedAt: null },
             },
             select: {
                 user: {
@@ -202,9 +209,11 @@ export async function updateTenantMemberRole(
         if (input.role === 'OWNER' && !ctx.appPermissions.admin.owner_management) {
             throw forbidden('Only OWNERs can promote to OWNER.');
         }
-        if (membership.role === 'OWNER' && !ctx.appPermissions.admin.owner_management) {
-            throw forbidden('Only OWNERs can modify an OWNER membership.');
-        }
+        assertMayTouchMembership(ctx, membership.role);
+
+        // The new role may not carry what the caller lacks. Against the
+        // member's own built-in role, so narrowing somebody is never refused.
+        assertMayGrant(ctx, getPermissionsForRole(input.role), getPermissionsForRole(membership.role));
 
         // Safety: last-OWNER protection — do not demote the only OWNER.
         if (membership.role === 'OWNER' && input.role !== 'OWNER') {
@@ -246,7 +255,7 @@ export async function updateTenantMemberRole(
             action: 'MEMBER_ROLE_CHANGED',
             entityType: 'TenantMembership',
             entityId: updated.id,
-            details: `Role changed: ${oldRole} → ${input.role} for ${membership.user.email}`,
+            details: `Role changed: ${oldRole} → ${input.role} for user ${membership.userId}`,
             detailsJson: {
                 category: 'status_change',
                 entityName: 'TenantMembership',
@@ -318,7 +327,7 @@ export async function updateMemberCertificates(
             action: 'MEMBER_CERTIFICATES_UPDATED',
             entityType: 'TenantMembership',
             entityId: updated.id,
-            details: `Updated plant-protection certificates for ${membership.user.email}`,
+            details: `Updated plant-protection certificates for user ${membership.userId}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'TenantMembership',
@@ -361,6 +370,7 @@ export async function deactivateTenantMember(
 
         // Safety: prevent self-deactivation
         assertNotSelfDeactivation(ctx, membership.userId);
+        assertMayTouchMembership(ctx, membership.role);
 
         // Safety: last-OWNER protection — cannot deactivate the only OWNER.
         if (membership.role === 'OWNER') {
@@ -403,7 +413,7 @@ export async function deactivateTenantMember(
             action: 'MEMBER_DEACTIVATED',
             entityType: 'TenantMembership',
             entityId: deactivated.id,
-            details: `Deactivated member: ${membership.user.email}`,
+            details: `Deactivated member: user ${membership.userId}`,
             detailsJson: {
                 category: 'status_change',
                 entityName: 'TenantMembership',
@@ -423,7 +433,8 @@ export async function deactivateTenantMember(
  * across the WHOLE selection (you can deactivate owners only while ≥1 active
  * OWNER remains — the same invariant the DB trigger backstops). N+1-safe: one
  * `findMany` + two counts + one `updateMany`, never a read inside the loop.
- * Returns how many were deactivated vs skipped (self / last-owner / not-found).
+ * Returns how many were deactivated vs skipped (self / last-owner / an OWNER
+ * when the caller is not one / not-found).
  */
 export async function bulkDeactivateTenantMember(
     ctx: RequestContext,
@@ -448,6 +459,7 @@ export async function bulkDeactivateTenantMember(
         let remainingAdmins = adminTotal;
         const toDeactivate = memberships.filter((m) => {
             if (m.userId === ctx.userId) return false; // never self
+            if (!mayTouchMembership(ctx, m.role)) return false; // an OWNER's, by an OWNER
             if (m.role === 'OWNER') {
                 if (remainingOwners <= 1) return false;
                 remainingOwners -= 1;
@@ -472,7 +484,7 @@ export async function bulkDeactivateTenantMember(
                 action: 'MEMBER_DEACTIVATED',
                 entityType: 'TenantMembership',
                 entityId: m.id,
-                details: `Deactivated member: ${m.user.email} (bulk)`,
+                details: `Deactivated member: user ${m.userId} (bulk)`,
                 detailsJson: {
                     category: 'status_change',
                     entityName: 'TenantMembership',
@@ -525,6 +537,7 @@ export async function bulkRemoveTenantMember(
 
         for (const m of memberships) {
             if (m.userId === ctx.userId) { skipped++; continue; } // never self
+            if (!mayTouchMembership(ctx, m.role)) { skipped++; continue; } // an OWNER's, by an OWNER
             if (m.status === 'ACTIVE' && m.role === 'OWNER') {
                 if (remainingOwners <= 1) { skipped++; continue; }
                 remainingOwners -= 1;
@@ -551,7 +564,7 @@ export async function bulkRemoveTenantMember(
                 action: 'MEMBER_REMOVED',
                 entityType: 'TenantMembership',
                 entityId: m.id,
-                details: `Removed member: ${m.user.email} (bulk)`,
+                details: `Removed member: user ${m.userId} (bulk)`,
                 detailsJson: {
                     category: 'status_change',
                     entityName: 'TenantMembership',
@@ -581,17 +594,18 @@ export async function reactivateTenantMember(
     input: { membershipId: string },
 ) {
     assertCanManageMembers(ctx);
-    // Reactivating consumes a seat — enforce the plan limit up front.
-    await assertWithinLimit(ctx, 'user');
-
     return runInTenantContext(ctx, async (db) => {
+        // Reactivating consumes a seat — enforce the plan limit first, in the
+        // transaction that fills it.
+        await assertWithinLimit(ctx, 'user', db);
+
         const membership = await db.tenantMembership.findFirst({
             where: {
                 id: input.membershipId,
                 tenantId: ctx.tenantId,
                 status: { in: ['DEACTIVATED', 'REMOVED'] },
             },
-            include: { user: { select: { id: true, name: true, email: true } } },
+            include: { customRole: true, user: { select: { id: true, name: true, email: true } } },
         });
 
         if (!membership) {
@@ -601,6 +615,12 @@ export async function reactivateTenantMember(
                 { requiredStatus: 'DEACTIVATED,REMOVED' },
             );
         }
+
+        // Restoring an OWNER hands ownership back, so it is an OWNER's call.
+        assertMayTouchMembership(ctx, membership.role);
+        // Restoring is a grant: it hands back everything the membership
+        // carried, custom role included.
+        assertMayGrant(ctx, appPermissionsFor(membership));
 
         const reactivated = await db.tenantMembership.update({
             where: { id: input.membershipId },
@@ -612,7 +632,7 @@ export async function reactivateTenantMember(
             action: 'MEMBER_REACTIVATED',
             entityType: 'TenantMembership',
             entityId: reactivated.id,
-            details: `Reactivated member: ${membership.user.email}`,
+            details: `Reactivated member: user ${membership.userId}`,
             detailsJson: {
                 category: 'status_change',
                 entityName: 'TenantMembership',
@@ -659,6 +679,7 @@ export async function removeTenantMember(
         }
 
         assertNotSelfDeactivation(ctx, membership.userId);
+        assertMayTouchMembership(ctx, membership.role);
 
         // Protect the last ACTIVE owner/admin (a non-active member removed
         // here never counts toward the active headcount, so this only bites
@@ -682,7 +703,7 @@ export async function removeTenantMember(
             action: 'MEMBER_REMOVED',
             entityType: 'TenantMembership',
             entityId: removed.id,
-            details: `Removed member: ${membership.user.email}`,
+            details: `Removed member: user ${membership.userId}`,
             detailsJson: {
                 category: 'status_change',
                 entityName: 'TenantMembership',

@@ -46,7 +46,7 @@ const MAX_OWNERS = 5_000;
 const PAYOUT_CAP = 20_000;
 
 export interface RentUnresolved {
-    reason: RentUnresolvedReason;
+    reason: RentUnresolvedReason | 'PAYMENT_NOT_SHARED';
     leaseId: string | null;
     lessorName: string | null;
     propertyId: string | null;
@@ -56,6 +56,9 @@ export interface RentUnresolved {
     /** Paid on the contract itself for a part of the парцел nobody on record holds. */
     paidEur: number | null;
     paidKg: number | null;
+    /** `PAYMENT_NOT_SHARED` only: how much, and in what unit. */
+    amount: number | null;
+    unit: string | null;
 }
 
 /** Part of what a person was paid that went to somebody they have since inherited from. */
@@ -189,6 +192,8 @@ export interface LoadedRentSeason extends RentSeason {
     leases: Array<{ id: string; lessorName: string; properties: Array<{ locality: string | null; landCategory: string | null }> }>;
     /** Everyone with a line or a payout, including people since removed from the register. */
     people: Map<string, { fullName: string; deceased: boolean }>;
+    /** Paid on a contract in a unit its rent is not counted in: on nobody's line, so named. */
+    otherPayments: Array<{ leaseId: string; amount: number; unit: string | null }>;
     pricePerTonneEur: number | null;
     truncated: boolean;
 }
@@ -273,6 +278,15 @@ export async function loadRentSeason(db: PrismaTx, ctx: RequestContext, seasonYe
     const leases = rows.slice(0, RENT_LEASE_CAP);
     const payouts = payoutRows.slice(0, PAYOUT_CAP);
 
+    const otherPayments = leases.flatMap((l) => {
+        const own = perDcaUnit(l);
+        const byUnit = new Map<string | null, number>();
+        for (const pay of l.payments) {
+            const unit = canonicalRentUnit(pay.unit) ?? own;
+            if (unit === null || unit !== own) byUnit.set(unit, (byUnit.get(unit) ?? 0) + Number(pay.amountPaid));
+        }
+        return [...byUnit].map(([unit, amount]) => ({ leaseId: l.id, unit, amount: unit === RENT_UNIT_KG ? kg(amount) : money(amount) }));
+    });
     const season = computeRentSeason({
         leases: leases.map((l) => {
             const unit = perDcaUnit(l);
@@ -318,6 +332,7 @@ export async function loadRentSeason(db: PrismaTx, ctx: RequestContext, seasonYe
             properties: l.properties.map((lp) => ({ locality: lp.property.locality, landCategory: lp.property.landCategory })),
         })),
         people,
+        otherPayments: otherPayments.filter((p) => p.amount > 0),
         pricePerTonneEur: price ? Number(price.pricePerTonneEur) : null,
         truncated: rows.length > RENT_LEASE_CAP || payoutRows.length > PAYOUT_CAP,
     };
@@ -405,6 +420,7 @@ export async function getOwnerRentRoll(ctx: RequestContext, filters: OwnerRentFi
     const total = (pick: (o: OwnerRent) => number) => owners.reduce((s, o) => s + pick(o), 0);
     const rentKgTotal = kg(total((o) => o.rentKg));
     const lessorOf = new Map(season.leases.map((l) => [l.id, l.lessorName]));
+    const shownLeases = new Set(season.leases.filter((l) => l.properties.some(keepProperty)).map((l) => l.id));
     const distinct = (values: Array<string | null>) =>
         [...new Set(values.filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, 'bg'));
     const properties = season.leases.flatMap((l) => l.properties);
@@ -422,9 +438,8 @@ export async function getOwnerRentRoll(ctx: RequestContext, filters: OwnerRentFi
             dueEur: money(total((o) => o.dueEur)),
             dueKg: kg(total((o) => o.dueKg)),
         },
-        unresolved: season.notes
-            .filter((n) => keepLease(n.leaseId) && (!n.property || keepProperty(n.property)))
-            .map((n) => ({
+        unresolved: [
+            ...season.notes.filter((n) => keepLease(n.leaseId) && (!n.property || keepProperty(n.property))).map((n) => ({
                 reason: n.reason,
                 leaseId: n.leaseId,
                 lessorName: lessorOf.get(n.leaseId) ?? null,
@@ -434,7 +449,25 @@ export async function getOwnerRentRoll(ctx: RequestContext, filters: OwnerRentFi
                 fullName: n.ownerId ? (people.get(n.ownerId)?.fullName ?? '') : null,
                 paidEur: n.paid?.unit === RENT_UNIT_EUR ? money(n.paid.amount) : null,
                 paidKg: n.paid?.unit === RENT_UNIT_KG ? kg(n.paid.amount) : null,
+                amount: null,
+                unit: null,
             })),
+            ...season.otherPayments
+                .filter((p) => keepLease(p.leaseId) && shownLeases.has(p.leaseId))
+                .map((p) => ({
+                    reason: 'PAYMENT_NOT_SHARED' as const,
+                    leaseId: p.leaseId,
+                    lessorName: lessorOf.get(p.leaseId) ?? null,
+                    propertyId: null,
+                    cadastralId: null,
+                    ownerId: null,
+                    fullName: null,
+                    paidEur: null,
+                    paidKg: null,
+                    amount: p.amount,
+                    unit: p.unit,
+                })),
+        ],
         options: {
             leases: season.leases
                 .map(({ id, lessorName }) => ({ id, lessorName }))

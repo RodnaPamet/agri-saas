@@ -555,6 +555,16 @@ model ReportSnapshot {
   /// Art 16, and the answer differs by cause.
   captureError String?
 
+  /// The STABLE id the subject resolved to at capture, where `subjectId` is
+  /// not one. Set for `PROFILE` only: a page is named by its HANDLE, which the
+  /// owner can change and another farm can then claim, so this records the
+  /// `FarmBrand.id` the handle named when the notifier saw it. A decision on
+  /// the notice acts through this id (`resolveNoticeTarget`), never through
+  /// the handle — otherwise a rename turns a takedown into a no-op, and a
+  /// re-claimed handle turns it into a takedown of somebody else's farm.
+  /// NULL for every other kind, and for a page that was not live at capture.
+  resolvedSubjectId String?
+
   @@index([reportId])
   @@index([subjectKind, subjectId])
   @@index([capturedAt])
@@ -711,6 +721,35 @@ model ConversationParticipant {
   /// Set when this person leaves or archives. The row STAYS so their history
   /// still resolves and so a re-add does not violate the unique below.
   leftAt DateTime?
+
+  /// The farm this person speaks AS in this conversation, or NULL — owner
+  /// ruling 2026-12-22. A message shows «Иван Петров, ЗК Победа»: the
+  /// person's PUBLISHED `PersonProfile.displayName` and this farm's name
+  /// (never `User.name`), by the same rules channels use, in
+  /// `person-attribution.ts`.
+  ///
+  /// RECORDED, never derived, and never overwritten once set:
+  ///   - the opener's from the farm slug their client sends, checked against
+  ///     an ACTIVE membership (`resolveActingFarmId`);
+  ///   - the recipient's from the farm whose handle the conversation was
+  ///     opened through — that farm's owner is who receives it;
+  ///   - a NULL one (a conversation older than this column, an older client
+  ///     that sent no slug) is filled ONCE by that person's own next send,
+  ///     under the same membership check. First write wins.
+  /// So a person who later leaves the farm is not relabelled, and reopening
+  /// the conversation from another farm's handle changes nothing.
+  ///
+  /// COUNTERPARTY-SAFE, which this table's guard requires to be argued:
+  /// `conversation_participant_select` admits the caller's OWN row only, so
+  /// the other party cannot read this column at all. What they are shown is
+  /// the farm's NAME, resolved server-side after the participation and block
+  /// checks — and that is the deliberate disclosure the ruling makes, the
+  /// same one a channel post makes with `ChannelPost.authorTenantId`. An id
+  /// is strictly less than the name it resolves to.
+  ///
+  /// ERASURE NULLs it (`clearAuthoredMedia` in `account-erasure.ts`), before
+  /// `userId` is pseudonymised: a farm name can be a sole trader's own (OD2).
+  farmTenantId String?
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 

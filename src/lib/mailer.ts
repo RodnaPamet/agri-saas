@@ -46,6 +46,8 @@ export type OutboundPurpose =
     | 'password-reset'
     | 'email-verification'
     | 'registration'
+    /** A passkey was added to or removed from an account, to its owner. */
+    | 'passkey-change'
     | 'notification-outbox'
     | 'mail-canary'
     /** New МЗХ publications, to the owner (agri-saas#3146). */
@@ -59,7 +61,12 @@ export type OutboundPurpose =
      * two want different reading and different urgency, and one purpose for
      * both would make them indistinguishable in the outbound log.
      */
-    | 'mzh-watch';
+    | 'mzh-watch'
+    /**
+     * A farm's new owner, told that its sole owner handed it over before
+     * deleting their account (owner decision 2026-12-22).
+     */
+    | 'ownership-handover';
 
 export interface EmailMessage {
     to: string;
@@ -231,6 +238,12 @@ export class NodemailerProvider implements EmailProvider {
 
 // ─── Resend (HTTPS API) ───
 
+/**
+ * Generous on purpose: a send that timed out may still have been accepted, and
+ * the caller will retry it.
+ */
+const RESEND_TIMEOUT_MS = 30_000;
+
 export class ResendProvider implements EmailProvider {
     constructor(
         private apiKey: string,
@@ -264,6 +277,7 @@ export class ResendProvider implements EmailProvider {
                       }
                     : {}),
             }),
+            signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
         });
         if (!res.ok) {
             const detail = await res.text().catch(() => '');

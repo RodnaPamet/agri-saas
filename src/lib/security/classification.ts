@@ -83,6 +83,12 @@ export const DATA_CLASSIFICATION: readonly FieldClassification[] = [
         reason: 'AES-256-GCM via totp-crypto.ts',
     },
     {
+        model: 'TenantIdentityProvider',
+        field: 'secretEncrypted',
+        tier: 'ALREADY_SECURED',
+        reason: 'OIDC client secret, AES-256-GCM via sso-provider-config.ts',
+    },
+    {
         model: 'UserMfaEnrollment',
         field: 'backupCodesHashJson',
         tier: 'ALREADY_SECURED',
@@ -106,19 +112,19 @@ export const DATA_CLASSIFICATION: readonly FieldClassification[] = [
         model: 'Account',
         field: 'access_token',
         tier: 'DB_ENCRYPTED',
-        reason: 'OAuth token — managed by Auth.js, relies on DB encryption',
+        reason: 'OAuth token — no longer stored on write; older rows rely on DB encryption',
     },
     {
         model: 'Account',
         field: 'refresh_token',
         tier: 'DB_ENCRYPTED',
-        reason: 'OAuth token — managed by Auth.js, relies on DB encryption',
+        reason: 'OAuth token — no longer stored on write; older rows rely on DB encryption',
     },
     {
         model: 'Account',
         field: 'id_token',
         tier: 'DB_ENCRYPTED',
-        reason: 'OAuth token — managed by Auth.js, relies on DB encryption',
+        reason: 'OAuth token — no longer stored on write; older rows rely on DB encryption',
     },
     {
         model: 'TenantIdentityProvider',

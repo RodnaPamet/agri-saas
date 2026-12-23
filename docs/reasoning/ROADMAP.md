@@ -131,8 +131,8 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   the hybrid figure can be measured against either: self-hosted `intfloat/multilingual-e5-base` behind HuggingFace
   Text Embeddings Inference (`AI_EMBED_BACKEND=tei`, with the `query: ` / `passage: ` prefixes e5 is trained with,
   `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`), and OpenAI's `text-embedding-3-small` asked for 768
-  dimensions (`AI_EMBED_BACKEND=openai`, the only backend sent `dimensions`). Neither is set in production, which
-  stays keyword-only. The self-hosted one is MEASURED (2026-12-19, a scratch run on the VM: TEI `cpu-1.10.1`
+  dimensions (`AI_EMBED_BACKEND=openai`, the only backend sent `dimensions`). Production was keyword-only until
+  2026-12-21. The self-hosted one is MEASURED (2026-12-19, a scratch run on the VM: TEI `cpu-1.10.1`
   serving e5 in its own container, 1 CPU and 2 GB, beside a scratch database seeded from the image's own corpus;
   nothing in the production stack touched, everything removed afterwards): all 44 passages embedded in 65 s, and
   recall@1 / @3 / @5 in hybrid mode is 0.864 / 1.000 / 1.000 on the 44 questions and 0.800 / 1.000 / 1.000 on the
@@ -144,7 +144,13 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   dropped the hosted one, which stays wired but unused and was never measured: production runs e5 in a `tei`
   service on the VM (image pinned by digest, model by revision, 2 GiB, the memory budget raised from 11 to
   12.5 GiB to fit it), and the question path waits at most 3 s for its query embedding before answering
-  keyword-only. Still open: the production recall figures, measured once the corpus is embedded there. See
+  keyword-only. Deployed 2026-12-21 (#3734, applied with `deploy/apply.sh`; drift check in sync): the 44 passages
+  embedded in production, and recall there, measured read-only in the app container, is the scratch figure exactly:
+  0.864 / 1.000 / 1.000 on the 44 questions and 0.800 / 1.000 / 1.000 on the holdout, with no embedding timeout or
+  failure logged. TEI holds 1.68 GiB of its 2 GiB at rest. The 3 s deadline was then checked live (2026-12-22,
+  owner's go-ahead): with TEI paused, one question in a fresh process was answered keyword-only after 4.2 s (the
+  3 s wait plus about 1 s of process start and connection), six results, the fallback logged once; with TEI
+  running, the control question was answered hybrid in 2.0 s, and TEI came back healthy with no restart. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md`,
   `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md`,
@@ -167,4 +173,57 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   ahead where recall@3 had four ahead by three questions; both are single runs over 44 passages. The owner
   kept five letters on 2026-12-19. See
   `docs/implementation-notes/2026-12-18-answer-grading.md`.
-- **A5 · release each feature independently.**
+  With vectors on (2026-12-22), prefix 5, the same scratch setup plus a scratch TEI serving production's e5 at its
+  digest and revision, two runs, with a second keyword-only run beside them as the noise check. Answers passing all
+  three criteria:
+
+  | Arm | 44 questions | 80 holdout | All 124 |
+  |---|---|---|---|
+  | Keyword-only, run 1 (2026-12-19) | 42 | 73 | 115 |
+  | Keyword-only, run 2 | 41 | 71 | 112 |
+  | Hybrid, run 1 | 39 | 70 | 109 |
+  | Hybrid, run 2 | 43 | 69 | 112 |
+
+  Every miss but one, across all four runs, fails on support (a claim its sources do not carry). Agreement misses
+  at most two answers a run, and every answer cites a labelled passage. Each hybrid run logged one fallback to
+  keyword-only. The rule was fixed before the second runs: the gap is real only if every hybrid run trails every
+  keyword-only run by more than either arm's own spread. It does not: on the 44 the arms overlap (39 and 43 against
+  41 and 42), and on the holdout hybrid trails by 1 to 4 against a keyword-only spread of 2. So vectors do not show
+  a difference in answers at this size. Recall@1 and @3 are better with them (above), and answer quality is
+  unchanged within run-to-run noise. **A4 is done**, and A4.H
+  closes on these figures. See `docs/implementation-notes/2026-12-22-answer-grading-hybrid.md`.
+- **A5 · release each feature independently.** Done (2026-12-22). Both features were already live for every farm when
+  A5 was reached, so the owner's decisions of that day turned it into a switch per feature, a signal, recovery checks
+  and read-only production counts instead of a pilot (#3825;
+  `docs/implementation-notes/2026-12-22-a5-independent-release.md`). One release decision per feature:
+
+  | Feature | Decision | Its switch |
+  |---|---|---|
+  | Trace (A1′ completeness, A2 witnesses, A3 evidence view) | Released | The INVENTORY module, or a revert. A cut is now logged (`lot trace cut`) and counted. |
+  | Advisor routing | Released | `ai.advisor-routing` |
+  | Vectors in retrieval | Released on recall, the original answer gate not met | `ai.keyword-only-retrieval` (new, within 30 s) |
+
+  The vectors decision is the owner's: recall@1 on the holdout is 64 of 80 against 54 keyword-only, but answers do
+  not improve within run-to-run noise over four runs (A4), so the original gate of at least 8 more correct answers out
+  of 80 is not met. Recovery was checked twice. An integration test against Postgres
+  (`tests/integration/a5-recovery.test.ts`) holds that a trace is a read (the inventory rows hash the same, no audit
+  row), that the INVENTORY module turns it off and on with the ledger untouched, that a model outage gives an error
+  and never an answer, that a high-stakes question with no sources is refused and audited, that the keyword-only flag
+  returns the same set as an embedder outage, that farms stay apart, and that the audit and stock chains verify. A
+  scratch drill on the VM (its own Postgres, Redis and TEI at production's digest and revision, the production
+  image, 6 questions a step, the scratch Redis flushed between steps so no step is served from cache) read: hybrid
+  baseline, 6 TEI requests; keyword-only flag on, 0 TEI requests and the note once; flag off, vectors back (6 TEI
+  requests); TEI paused, each question keyword-only after about 3 s, 6 fallbacks; advisor routing on, every answer
+  through the advisor with its disclaimer; routing off, every answer through the knowledge base; the answer model
+  unreachable, an error for all 6, no answer. Cleanup left nothing; production TEI stayed healthy and readyz 200. The
+  high-stakes question found sources there, so the refusal path is shown by the integration test alone.
+
+  Two defects the recovery test found are fixed in #3825: every advisor refusal and escalation audit row was lost
+  (the advisor hands `logEvent` the global client, and since #1223 the best-effort SAVEPOINT failed outside a
+  transaction and was swallowed; eight more call sites in five files did the same), and every stock change wrote an
+  audit row that failed chain verification (a Decimal stored as decimal.js internals). The production counts
+  (read-only, 2026-12-22) say neither has cost anything yet, because neither feature has been used: no advisor audit
+  row and no affected stock row exist, the inventory holds one lot and no link or stock transaction, and no
+  knowledge-base answer has ever been recorded; the only AI use is the assistant chat (117 calls) and its memory
+  extraction (34), on one farm. So the pilot the original plan asked for has not happened in any form, and the first
+  real use of either feature is the first evidence about it in the field.

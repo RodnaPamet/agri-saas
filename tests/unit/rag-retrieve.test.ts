@@ -98,6 +98,13 @@ jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, cb: (db: unknown) => unknown) => cb(fakeDb),
 }));
 
+// The keyword-only rollback flag (A5). Off unless a test turns it on; the
+// lookup is a double so no unit run reaches the flag table.
+const mockIsFeatureEnabled = jest.fn();
+jest.mock('@/lib/feature-flags', () => ({
+    isFeatureEnabled: (...a: unknown[]) => mockIsFeatureEnabled(...a),
+}));
+
 // Embeddings helper — avoid the 768-dim width check in the unit test.
 jest.mock('@/lib/db/embeddings', () => ({
     toVectorLiteral: (v: number[]) => `[${v.join(',')}]`,
@@ -121,6 +128,8 @@ beforeEach(() => {
     mockGetCachedEmbedding.mockReset();
     mockEmbeddingBackendConfigured.mockReset();
     mockEmbeddingBackendConfigured.mockReturnValue(true);
+    mockIsFeatureEnabled.mockReset();
+    mockIsFeatureEnabled.mockResolvedValue(false);
     resetEmbeddingsNotConfiguredNoteForTests();
     // mockReset, not clearAllMocks: a rejection installed by one test would
     // otherwise poison every later one in this file.
@@ -388,6 +397,68 @@ describe('retrieve — no embedding backend configured', () => {
 
         expect(mockGetCachedEmbedding).toHaveBeenCalledTimes(1);
         expect(mockEmbed).toHaveBeenCalledTimes(1);
+    });
+});
+
+/*
+ * ─── The keyword-only rollback flag (A5, owner decision 2026-12-22) ───
+ *
+ * With a backend configured, `ai.keyword-only-retrieval` ON makes retrieval
+ * behave as if none were: no cache read, no spend check, no embed call, the
+ * keyword branch alone. A lookup that throws reads as OFF, so a broken flag
+ * table never changes how questions are ranked.
+ */
+describe('retrieve — the keyword-only flag', () => {
+    it('ON: no cache read, spend check or embed call, and only the keyword SQL runs', async () => {
+        mockIsFeatureEnabled.mockResolvedValue(true);
+        fakeDb.keyword.mockResolvedValueOnce([
+            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'blight seen', hits: 1 },
+        ]);
+
+        const out = await retrieve(ctx, { query: 'blight' });
+
+        expect(mockIsFeatureEnabled).toHaveBeenCalledWith('ai.keyword-only-retrieval', null);
+        expect(mockGetCachedEmbedding).not.toHaveBeenCalled();
+        expect(mockAssertAiSpendAllowed).not.toHaveBeenCalled();
+        expect(mockEmbed).not.toHaveBeenCalled();
+        expect(fakeDb.vector).not.toHaveBeenCalled();
+        expect(out.map((c) => c.id)).toEqual(['k1']);
+    });
+
+    it('ON: says so once per process, with no WARN', async () => {
+        mockIsFeatureEnabled.mockResolvedValue(true);
+
+        await retrieve(ctx, { query: 'blight' });
+        await retrieve(ctx, { query: 'rust on wheat' });
+
+        expect(mockLoggerWarn).not.toHaveBeenCalled();
+        const notes = mockLoggerInfo.mock.calls.filter(([m]) => /keyword-only flag on/.test(String(m)));
+        expect(notes).toHaveLength(1);
+    });
+
+    it('OFF: the vector branch runs as before', async () => {
+        await retrieve(ctx, { query: 'blight' });
+
+        expect(mockEmbed).toHaveBeenCalledTimes(1);
+        expect(fakeDb.vector).toHaveBeenCalledTimes(1);
+    });
+
+    it('a lookup that throws reads as OFF: vectors stay on, with a WARN', async () => {
+        mockIsFeatureEnabled.mockRejectedValue(new Error('flag table unreachable'));
+
+        await retrieve(ctx, { query: 'blight' });
+
+        expect(mockEmbed).toHaveBeenCalledTimes(1);
+        expect(fakeDb.vector).toHaveBeenCalledTimes(1);
+        expect(mockLoggerWarn.mock.calls.some(([m]) => /keyword-only flag unreadable/.test(String(m)))).toBe(true);
+    });
+
+    it('is not asked when no backend is configured (nothing to roll back)', async () => {
+        mockEmbeddingBackendConfigured.mockReturnValue(false);
+
+        await retrieve(ctx, { query: 'blight' });
+
+        expect(mockIsFeatureEnabled).not.toHaveBeenCalled();
     });
 });
 

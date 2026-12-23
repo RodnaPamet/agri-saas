@@ -8,9 +8,11 @@
 import { Prisma } from '@prisma/client';
 import { RequestContext } from '../types';
 import { assertCanAdmin } from '../policies/common';
+import { assertMayGrant } from '../policies/admin.policies';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
 import { codedConflict, notFound } from '@/lib/errors/types';
+import { getPermissionsForRole } from '@/lib/permissions';
 import {
     EntraGroupMappingCreateSchema,
     EntraGroupMappingUpdateSchema,
@@ -30,6 +32,8 @@ export async function listEntraGroupMappings(ctx: RequestContext) {
 export async function createEntraGroupMapping(ctx: RequestContext, raw: unknown) {
     assertCanAdmin(ctx);
     const input = EntraGroupMappingCreateSchema.parse(raw);
+    // A mapping hands its role to everybody in the group at their next sign-in.
+    assertMayGrant(ctx, getPermissionsForRole(input.role));
 
     return runInTenantContext(ctx, async (db) => {
         let row;
@@ -87,6 +91,9 @@ export async function updateEntraGroupMapping(
             where: { id: mappingId, tenantId: ctx.tenantId },
         });
         if (!existing) throw notFound('Group mapping not found');
+        if (input.role !== undefined) {
+            assertMayGrant(ctx, getPermissionsForRole(input.role), getPermissionsForRole(existing.role));
+        }
 
         const row = await db.tenantEntraGroupMapping.update({
             where: { id: existing.id },

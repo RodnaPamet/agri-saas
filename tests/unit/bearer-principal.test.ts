@@ -94,6 +94,7 @@ jest.mock('@/auth', () => ({
 // tests/integration/bearer-per-farm-mfa.test.ts.
 const resolveMfaRequirementsForTenants = jest.fn();
 jest.mock('@/lib/auth/mfa-requirement', () => ({
+    ...jest.requireActual<Record<string, unknown>>('@/lib/auth/mfa-requirement'),
     resolveMfaRequirementsForTenants: (...a: unknown[]) => resolveMfaRequirementsForTenants(...a),
 }));
 
@@ -279,36 +280,59 @@ describe('resolveBearerSession — the per-farm second factor (#3199)', () => {
             { slug: 'strict', role: 'EDITOR', tenantId: 't-strict' },
         ],
     };
-    const signedIn = new Date('2026-11-18T10:00:00Z');
+    const factors = { enrollmentIds: ['enr-1'], byPasskey: false };
 
-    it('anchors the check on the SESSION sign-in, less the Apple ticket window', async () => {
+    it('asks with the factors THIS session presented', async () => {
         withBearer();
         getToken.mockResolvedValue(structuredClone(MEMBER));
-        verifyAndTouchSession.mockResolvedValue({ revoked: false, rowId: 'r', createdAt: signedIn });
+        verifyAndTouchSession.mockResolvedValue({ revoked: false, rowId: 'r', factors });
         resolveMfaRequirementsForTenants.mockResolvedValue({
             pendingTenantIds: ['t-strict'], failClosed: false, dependencyFailure: false,
         });
 
         await resolveBearerSession();
 
-        expect(resolveMfaRequirementsForTenants).toHaveBeenCalledWith({
-            userId: 'u-1',
-            tenantIds: ['t-open', 't-strict'],
-            tokenIssuedAt: Math.floor(signedIn.getTime() / 1000) - 5 * 60,
-        });
+        // Which farms is the database's answer (#3798), so no list is passed.
+        expect(resolveMfaRequirementsForTenants).toHaveBeenCalledWith({ userId: 'u-1', factors });
         // The list reaches the shared shaper, which is what getTenantCtx reads.
         expect(sessionCallback.mock.calls[0]![0].token.mfaPendingTenantIds).toEqual(['t-strict']);
     });
 
-    it('with no session row to anchor on, treats nothing as satisfied (holds)', async () => {
+    it('with no session row to read, treats nothing as satisfied (holds)', async () => {
         withBearer();
         getToken.mockResolvedValue(structuredClone(MEMBER));
         verifyAndTouchSession.mockResolvedValue({ revoked: false, rowId: null });
         await resolveBearerSession();
         expect(resolveMfaRequirementsForTenants).toHaveBeenCalledWith(
-            expect.objectContaining({ tokenIssuedAt: undefined }),
+            expect.objectContaining({ factors: { enrollmentIds: [], byPasskey: false } }),
         );
     });
+
+    it.each(['reported', 'thrown'])(
+        'a session row that could not be read (%s) keeps the claim as minted',
+        async (how) => {
+            withBearer();
+            const fail = () =>
+                how === 'thrown'
+                    ? verifyAndTouchSession.mockRejectedValue(new Error('connection reset'))
+                    : verifyAndTouchSession.mockResolvedValue({ revoked: false, rowId: null, unavailable: true });
+            fail();
+            getToken.mockResolvedValue({ ...structuredClone(MEMBER), mfaPendingTenantIds: [] });
+            // What "no factors" would answer: a code they have already given.
+            resolveMfaRequirementsForTenants.mockResolvedValue({
+                pendingTenantIds: ['t-strict'], failClosed: false, dependencyFailure: false,
+            });
+            await expect(resolveBearerSession()).resolves.not.toBeNull();
+            expect(sessionCallback.mock.calls[0]![0].token.mfaPendingTenantIds).toEqual([]);
+
+            // A farm that asked to fail closed still does.
+            fail();
+            resolveMfaRequirementsForTenants.mockResolvedValue({
+                pendingTenantIds: ['t-strict'], failClosed: true, dependencyFailure: false,
+            });
+            await expect(resolveBearerSession()).resolves.toBeNull();
+        },
+    );
 
     it('refuses the session when the check failed and the farm asked to fail CLOSED', async () => {
         withBearer();
@@ -331,9 +355,11 @@ describe('resolveBearerSession — the per-farm second factor (#3199)', () => {
         expect(sessionCallback.mock.calls[0]![0].token.mfaPendingTenantIds).toEqual(['t-strict']);
     });
 
-    it('a bearer with no memberships needs no lookup', async () => {
+    it('a bearer whose claim lists no farm still asks the database (#3798)', async () => {
+        // The claim is capped and can be stale; the database says which farms.
         withBearer();
         await resolveBearerSession();
-        expect(resolveMfaRequirementsForTenants).not.toHaveBeenCalled();
+        expect(resolveMfaRequirementsForTenants).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-1' }));
+        expect(resolveMfaRequirementsForTenants.mock.calls[0]![0]).not.toHaveProperty('tenantIds');
     });
 });

@@ -18,7 +18,14 @@ import { makeRequestContext } from '../helpers/make-context';
 import { getPermissionsForRole } from '@/lib/permissions';
 import type { PrismaClient } from '@prisma/client';
 
-import { updateTenantMemberRole, deactivateTenantMember } from '@/app-layer/usecases/tenant-admin';
+import {
+    updateTenantMemberRole,
+    deactivateTenantMember,
+    removeTenantMember,
+    reactivateTenantMember,
+    bulkDeactivateTenantMember,
+    bulkRemoveTenantMember,
+} from '@/app-layer/usecases/tenant-admin';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -140,13 +147,15 @@ describeFn('usecase-layer last-OWNER guard', () => {
         const { tenantId, slug, ownerMembershipId } =
             await setupTenantWithOwner('deactivate-last');
 
-        // Call as a second ADMIN (self-deactivation guard would fire
-        // if we used ownerCtx). The assertion target is the last-OWNER
-        // count guard, which must reject before the mutation lands.
+        // Somebody else acting (self-deactivation would fire for ownerCtx),
+        // holding owner-management, because an ADMIN is refused an OWNER's
+        // row before the count is ever read (case 6). The assertion target is
+        // the last-OWNER count guard.
         const admin = await addMember(tenantId, slug, 'admin-for-deactivate', 'ADMIN');
+        const acting = { ...admin.ctx, appPermissions: getPermissionsForRole('OWNER') };
 
         await expect(
-            deactivateTenantMember(admin.ctx, {
+            deactivateTenantMember(acting, {
                 membershipId: ownerMembershipId,
             }),
         ).rejects.toThrow(/last OWNER/);
@@ -204,5 +213,60 @@ describeFn('usecase-layer last-OWNER guard', () => {
         });
 
         expect(updated.role).toBe('ADMIN');
+    });
+
+    // ── 6. An OWNER's row is an OWNER's to touch, by EVERY verb ────────
+    //
+    // Two owners throughout, so the last-OWNER protection cannot be what
+    // refuses: the only thing left to say no is who is asking.
+
+    async function twoOwnersAndAnAdmin(suffix: string) {
+        const setup = await setupTenantWithOwner(suffix);
+        const user = await prisma.user.create({
+            data: { email: emailFor(`second-${suffix}`), name: 'Owner Two' },
+            select: { id: true },
+        });
+        const second = await prisma.tenantMembership.create({
+            data: { tenantId: setup.tenantId, userId: user.id, role: 'OWNER', status: 'ACTIVE' },
+            select: { id: true },
+        });
+        const admin = await addMember(setup.tenantId, setup.slug, `admin-${suffix}`, 'ADMIN');
+        const statusOf = async () =>
+            (await prisma.tenantMembership.findUniqueOrThrow({ where: { id: second.id } })).status;
+        return { ...setup, secondId: second.id, admin, statusOf };
+    }
+
+    it('6. deactivate / remove / reactivate: refused to an ADMIN, open to an OWNER', async () => {
+        const { ownerCtx, secondId, admin, statusOf } = await twoOwnersAndAnAdmin('verbs');
+        const refused = { code: 'OWNER_MANAGEMENT_REQUIRED' };
+        const input = { membershipId: secondId };
+
+        await expect(deactivateTenantMember(admin.ctx, input)).rejects.toMatchObject(refused);
+        await expect(removeTenantMember(admin.ctx, input)).rejects.toMatchObject(refused);
+        expect(await statusOf()).toBe('ACTIVE');
+
+        await deactivateTenantMember(ownerCtx, input);
+        expect(await statusOf()).toBe('DEACTIVATED');
+        await expect(reactivateTenantMember(admin.ctx, input)).rejects.toMatchObject(refused);
+        // Inactive is not a loophole: the row is still an owner's.
+        await expect(removeTenantMember(admin.ctx, input)).rejects.toMatchObject(refused);
+        expect(await statusOf()).toBe('DEACTIVATED');
+
+        await reactivateTenantMember(ownerCtx, input);
+        await removeTenantMember(ownerCtx, input);
+        expect(await statusOf()).toBe('REMOVED');
+    });
+
+    it('7. bulk forms skip an OWNER row for an ADMIN and still do the rest', async () => {
+        const { tenantId, slug, ownerCtx, secondId, admin, statusOf } = await twoOwnersAndAnAdmin('bulk');
+        const editor = await addMember(tenantId, slug, 'editor-bulk', 'EDITOR');
+        const membershipIds = [secondId, editor.membershipId];
+
+        expect(await bulkDeactivateTenantMember(admin.ctx, { membershipIds })).toEqual({ deactivated: 1, skipped: 1 });
+        expect(await bulkRemoveTenantMember(admin.ctx, { membershipIds })).toEqual({ removed: 1, skipped: 1 });
+        expect(await statusOf()).toBe('ACTIVE');
+
+        expect(await bulkRemoveTenantMember(ownerCtx, { membershipIds: [secondId] })).toEqual({ removed: 1, skipped: 0 });
+        expect(await statusOf()).toBe('REMOVED');
     });
 });

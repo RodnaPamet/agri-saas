@@ -206,3 +206,37 @@ describe('it is a statement about an ACCOUNT', () => {
         expect(isDeletionPending).toHaveBeenCalledWith('u-frozen');
     });
 });
+
+/**
+ * #3792 item 16 — a frozen person whose farm REQUIRES a second factor.
+ *
+ * Cancelling (`DELETE /api/account/deletion`) and the handover refuse
+ * `MFA_REQUIRED` until the farm's code is presented, and presenting it is a
+ * farm-path POST. If the freeze refused that POST, nobody in this state could
+ * ever cancel. So exactly the three steps a REQUIRED policy demands are open,
+ * and nothing else under `/security/mfa/`.
+ */
+describe('a frozen person can still present or enrol a second factor', () => {
+    it.each([
+        '/api/t/acme/security/mfa/challenge/verify',
+        '/api/t/acme/security/mfa/enroll/start',
+        '/api/t/acme/security/mfa/enroll/verify',
+    ])('allows POST %s', async (p) => {
+        const res = await call(p);
+        expect(res.status).toBe(200);
+    });
+
+    it.each([
+        ['PUT', '/api/t/acme/security/mfa/policy', 'changes the farm, not the person'],
+        ['DELETE', '/api/t/acme/security/mfa/enroll', 'removes an enrolment — weakens the account'],
+        ['PUT', '/api/t/acme/security/mfa/challenge/verify', 'only POST is the step'],
+        ['POST', '/api/t/acme/journal', 'an ordinary farm mutation — the control'],
+        ['POST', '/api/t/acme/extra/security/mfa/challenge/verify', 'the slug is ONE segment'],
+        ['POST', '/api/t/acme/security/mfa/challenge/verify/more', 'anchored at the end'],
+    ])('still refuses %s %s (%s)', async (m, p) => {
+        const res = await call(p, m);
+        expect(res.status).toBe(403);
+        const body = (await res.json()) as { error?: { code?: string } };
+        expect(body.error?.code).toBe('ACCOUNT_DELETION_PENDING');
+    });
+});

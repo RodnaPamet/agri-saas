@@ -4,7 +4,8 @@ import { getEnabledModules } from '@/app-layer/usecases/modules';
 import { photoHintReaderAvailable } from '@/app-layer/ai/photo-hint-availability';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { hasPermission } from '@/lib/security/permission-middleware';
-import { JournalClient, JOURNAL_PAGE_SIZE } from './JournalClient';
+import { JournalClient } from './JournalClient';
+import { JOURNAL_PAGE_SIZE } from './page-size';
 
 export const dynamic = 'force-dynamic';
 

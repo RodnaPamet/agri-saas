@@ -15,6 +15,8 @@
  *
  * @module integrations/providers/sharepoint/client
  */
+import { codedBadRequest, codedForbidden } from '@/lib/errors/types';
+import { readBytesCapped } from '@/lib/http/capped-body';
 import {
     BaseIntegrationClient,
     type BaseConnectionConfig,
@@ -32,7 +34,47 @@ import type {
     SpSubscription,
 } from './types';
 
-const GRAPH = 'https://graph.microsoft.com/v1.0';
+const GRAPH_ORIGIN = 'https://graph.microsoft.com';
+const GRAPH = `${GRAPH_ORIGIN}/v1.0`;
+
+/** The content read is one file; the default in the base client is for JSON. */
+const DOWNLOAD_TIMEOUT_MS = 60_000;
+
+/**
+ * The only addresses the connection's token may be sent to.
+ *
+ * Page and delta links arrive as whole URLs, from Graph and also back from the
+ * browser as a page cursor, so the check is on the PARSED address: origin,
+ * credentials and path. It runs in `graphGet`, which every one of them reaches.
+ */
+function assertGraphUrl(url: string): URL {
+    let parsed: URL | null = null;
+    try {
+        parsed = new URL(url);
+    } catch {
+        // falls through to the refusal below
+    }
+    if (
+        !parsed
+        || parsed.origin !== GRAPH_ORIGIN
+        || parsed.username !== ''
+        || parsed.password !== ''
+        || !parsed.pathname.startsWith('/v1.0/')
+        // An encoded separator is one segment here and may be two at the far end.
+        || /%2f|%5c/i.test(parsed.pathname)
+    ) {
+        throw codedBadRequest('SHAREPOINT_CURSOR_INVALID', 'That page link is not valid.');
+    }
+    return parsed;
+}
+
+/** A Graph read that was answered, and refused. The status says whether asking again can help. */
+export class GraphStatusError extends Error {
+    constructor(message: string, public readonly status: number) {
+        super(message);
+        this.name = 'GraphStatusError';
+    }
+}
 
 export interface SharePointConnectionConfig extends BaseConnectionConfig {
     /** AAD directory tenant ID (from the EI-1 Entra provider). */
@@ -75,9 +117,10 @@ export class SharePointClient extends BaseIntegrationClient<SharePointConnection
     /** GET a Graph URL (absolute or path under /v1.0) and parse JSON. */
     private async graphGet<T>(urlOrPath: string): Promise<T> {
         const url = urlOrPath.startsWith('http') ? urlOrPath : `${GRAPH}${urlOrPath}`;
+        assertGraphUrl(url);
         const res = await this.request(url, { headers: this.headers });
         if (!res.ok) {
-            throw new Error(`Graph GET ${url} → ${res.status}`);
+            throw new GraphStatusError(`Graph GET ${url} → ${res.status}`, res.status);
         }
         return (await res.json()) as T;
     }
@@ -157,6 +200,33 @@ export class SharePointClient extends BaseIntegrationClient<SharePointConnection
         return body.value ?? [];
     }
 
+    private allowedDrives?: Promise<PromiseSettledResult<SpDrive[]>[]>;
+
+    /**
+     * Refuse a library outside the sites the farm's admin approved.
+     *
+     * The token is the admin's own and reaches everything they can, so this list
+     * is what limits a member who names a library id. Read from Graph rather
+     * than stored, so a library added to an approved site needs no re-save; the
+     * answer is kept for this client, which lives for one request or job.
+     */
+    async assertDriveAllowed(driveId: string): Promise<void> {
+        this.allowedDrives ??= Promise.allSettled(
+            this.config.allowedSiteIds.map((siteId) => this.listDrives(siteId)),
+        );
+        const perSite = await this.allowedDrives;
+        if (perSite.some((r) => r.status === 'fulfilled' && r.value.some((d) => d.id === driveId))) return;
+
+        // Not found, but a site could not be read: that is a failure to look, so
+        // it is reported as one rather than as a refusal. Still no access.
+        const failed = perSite.find((r) => r.status === 'rejected');
+        if (failed) throw failed.reason;
+        throw codedForbidden(
+            'SHAREPOINT_DRIVE_NOT_ALLOWED',
+            'That library is not in a SharePoint site approved for this farm.',
+        );
+    }
+
     /**
      * List one page of children of a folder (root when `itemId` omitted).
      * Returns the Graph `@odata.nextLink` so the browse route can paginate.
@@ -168,8 +238,15 @@ export class SharePointClient extends BaseIntegrationClient<SharePointConnection
     ): Promise<SpChildrenPage> {
         // A caller-supplied cursor must belong to THIS drive — never follow a
         // nextLink pointing at another drive (defence against a crafted cursor).
-        if (pageUrl && !pageUrl.includes(`/drives/${encodeURIComponent(driveId)}`)) {
-            throw new Error('pageUrl does not belong to the requested drive');
+        // Compared segment by segment: `includes` was satisfied by a query string.
+        if (pageUrl) {
+            const [, , collection, drive, rest] = assertGraphUrl(pageUrl).pathname.split('/');
+            if (collection !== 'drives' || decodeURIComponent(drive ?? '') !== driveId || !rest) {
+                throw codedBadRequest(
+                    'SHAREPOINT_CURSOR_INVALID',
+                    'That page link does not belong to the requested library.',
+                );
+            }
         }
         const path = pageUrl
             ? pageUrl
@@ -186,12 +263,18 @@ export class SharePointClient extends BaseIntegrationClient<SharePointConnection
         );
     }
 
-    /** Download a file's bytes. (ArrayBuffer — SP-3 wraps it as a File.) */
-    async downloadItemContent(driveId: string, itemId: string): Promise<ArrayBuffer> {
+    /**
+     * Download a file's bytes, up to `maxBytes`. Counted as they arrive, because
+     * the size in the item's metadata is the remote side's claim.
+     */
+    async downloadItemContent(driveId: string, itemId: string, maxBytes: number): Promise<Buffer> {
         const url = `${GRAPH}/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}/content`;
-        const res = await this.request(url, { headers: this.headers });
-        if (!res.ok) throw new Error(`Graph download ${itemId} → ${res.status}`);
-        return res.arrayBuffer();
+        const res = await this.request(url, {
+            headers: this.headers,
+            signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+        });
+        if (!res.ok) throw new GraphStatusError(`Graph download ${itemId} → ${res.status}`, res.status);
+        return readBytesCapped(res, maxBytes);
     }
 
     /**

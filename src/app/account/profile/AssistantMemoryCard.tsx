@@ -48,7 +48,7 @@ export function AssistantMemoryCard({ enabled }: { enabled: boolean }) {
     const forgetOne = useCallback(
         (point: RememberedPoint) => {
             // Epic 67: a routine destructive action gets the undo toast, not a
-            // confirm. The API tombstones rather than deleting (rule 5), so an
+            // confirm. The DELETE is only sent when the window closes, so an
             // undone delete is a point that was never forgotten.
             const before = points;
             void mutate({ facts: points.filter((p) => p.id !== point.id) }, { revalidate: false });
@@ -135,8 +135,8 @@ export function AssistantMemoryCard({ enabled }: { enabled: boolean }) {
             {confirmAll && (
                 /*
                  * A CONFIRM rather than an undo toast, and the reason is the
-                 * API: `forgetAll` tombstones every visible point and there is
-                 * no un-tombstone verb, so there is nothing for Undo to call.
+                 * API: `forgetAll` deletes every point the person has, in one
+                 * request, so a wrong tap there is not recoverable.
                  * Offering one would be a button that cannot keep its promise.
                  */
                 <ConfirmDialog

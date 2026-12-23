@@ -119,6 +119,37 @@ describeFn('knowledge base (DB)', () => {
         expect(version.contentText).not.toContain('<script');
     });
 
+    test('an owner must be an ACTIVE member of this farm', async () => {
+        const outsider = await prisma.user.create({
+            data: {
+                email: `${TAG}-outsider@example.test`,
+                emailHash: hashForLookup(`${TAG}-outsider@example.test`),
+                name: 'Somebody Elsewhere',
+            },
+        });
+        const refused = { code: 'TARGET_USER_NOT_IN_TENANT' };
+
+        await expect(
+            createArticle(ownerCtx(), { title: `Owned elsewhere ${TAG}`, ownerUserId: outsider.id }),
+        ).rejects.toMatchObject(refused);
+        await expect(
+            updateArticleMetadata(ownerCtx(), articleId, { ownerUserId: outsider.id }),
+        ).rejects.toMatchObject(refused);
+
+        // Control: a member is accepted, and a person who has since left does
+        // not block an edit that leaves the owner alone.
+        await updateArticleMetadata(ownerCtx(), articleId, { ownerUserId: workerId });
+        expect((await getArticle(ownerCtx(), articleId)).owner?.id).toBe(workerId);
+        const membership = { tenantId_userId: { tenantId: TENANT_ID, userId: workerId } };
+        await prisma.tenantMembership.update({ where: membership, data: { status: 'DEACTIVATED' } });
+        try {
+            await updateArticleMetadata(ownerCtx(), articleId, { ownerUserId: workerId, category: 'Safety' });
+        } finally {
+            await prisma.tenantMembership.update({ where: membership, data: { status: 'ACTIVE' } });
+        }
+        await updateArticleMetadata(ownerCtx(), articleId, { ownerUserId: null });
+    });
+
     test('acknowledging a DRAFT article is rejected', async () => {
         await expect(acknowledgeArticle(workerCtx(), articleId)).rejects.toThrow(/Only PUBLISHED/);
     });

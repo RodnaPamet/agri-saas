@@ -70,9 +70,11 @@ import { prisma } from '@/lib/prisma';
 import { runInTenantContext } from '@/lib/db-context';
 import { appendAuditEntry } from '@/lib/audit';
 import { logEvent } from '@/app-layer/events/audit';
+import { storedInviteToken } from '@/lib/invites/invite-token';
+import { tokenOf } from '../../helpers/invite-token';
 import { makeRequestContext } from '../../helpers/make-context';
 
-const mockInviteFindUnique = prisma.tenantInvite.findUnique as jest.MockedFunction<typeof prisma.tenantInvite.findUnique>;
+const mockInviteFindUnique = prisma.tenantInvite.findFirst as jest.MockedFunction<typeof prisma.tenantInvite.findFirst>;
 const mockInviteUpdateMany = prisma.tenantInvite.updateMany as jest.MockedFunction<typeof prisma.tenantInvite.updateMany>;
 const mockTransaction = prisma.$transaction as jest.MockedFunction<any>;
 const mockRunInTx = runInTenantContext as jest.MockedFunction<typeof runInTenantContext>;
@@ -217,7 +219,14 @@ describe('createInviteToken — RBAC + OWNER guard', () => {
             role: 'EDITOR',
         });
 
-        expect(result.url).toBe('/invite/random-tok-xyz');
+        // The link carries the token; the row gets only its digest, and the
+        // returned invite carries neither.
+        const token = tokenOf(result.url);
+        expect(result.url).toBe(`/invite/${token}`);
+        const write = fakeDb.tenantInvite.upsert.mock.calls[0][0];
+        expect(write.create.token).toBe(storedInviteToken(token));
+        expect(write.update.token).toBe(storedInviteToken(token));
+        expect(result.invite).not.toHaveProperty('token');
     });
 });
 

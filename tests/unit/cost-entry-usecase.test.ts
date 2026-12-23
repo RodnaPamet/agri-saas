@@ -43,6 +43,14 @@ jest.mock('@/lib/db-context', () => ({
     runInTenantContext: jest.fn(async (_ctx: any, fn: (db: any) => any) => fn(mockDb)),
 }));
 
+// The ceiling and the clean-up are executed against Postgres in
+// `tests/integration/tenant-storage-quota.test.ts`; this suite's database is a
+// double that cannot answer either.
+jest.mock('@/lib/upload/storage-quota', () => ({
+    assertTenantStorageRoom: jest.fn(),
+    recordingStoredObjects: (_t: string, _k: string[], run: () => unknown) => run(),
+}));
+
 jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn() }));
 
 // The storage pipeline, stubbed at its seams. The point of these tests is
@@ -668,12 +676,10 @@ describe('uploadCostInvoice', () => {
         expect(mockWrite).not.toHaveBeenCalled();
     });
 
-    it('404s on a missing entry AFTER the write, without attaching', async () => {
-        // The bytes land before the transaction opens — that is the shape
-        // of every upload path in this repo — so the guard here is that no
-        // entry is updated and no audit row is written.
+    it('404s on a missing entry BEFORE any bytes are written', async () => {
         mockDb.costEntry.findFirst.mockResolvedValue(null);
         await expect(uploadCostInvoice(ctx, 'nope', pdf())).rejects.toThrow(/not found/);
+        expect(mockWrite).not.toHaveBeenCalled();
         expect(mockDb.costEntry.update).not.toHaveBeenCalled();
         expect(logEvent).not.toHaveBeenCalled();
     });
@@ -820,6 +826,44 @@ describe('createCostEntry — allocation basis', () => {
             allocationBasis: 'PARCEL_SUBSET',
             allocationParcelCount: 2,
         });
+    });
+});
+
+describe('updateCostEntry — a cost of one crop', () => {
+    const wheat = () => row({ allocationBasis: 'CROP', commodityCanonical: 'wheat' });
+    const written = () => mockDb.costEntry.update.mock.calls[0][0].data;
+
+    it('takes a new amount and leaves the crop alone', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await updateCostEntry(ctx, 'ce-1', { amount: 512 });
+        expect(written()).toEqual({ amount: 512 });
+    });
+
+    it('moves to another crop', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await updateCostEntry(ctx, 'ce-1', { commodityCanonical: 'barley' });
+        expect(written()).toEqual({ commodityCanonical: 'barley' });
+    });
+
+    it('becomes one with its crop, and loses the crop with the basis', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(row());
+        await updateCostEntry(ctx, 'ce-1', { allocationBasis: 'CROP', commodityCanonical: 'wheat' });
+        expect(written()).toEqual({ allocationBasis: 'CROP', commodityCanonical: 'wheat' });
+
+        mockDb.costEntry.update.mockClear();
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await updateCostEntry(ctx, 'ce-1', { allocationBasis: 'HOLDING' });
+        expect(written()).toEqual({ allocationBasis: 'HOLDING', commodityCanonical: null });
+    });
+
+    it('still needs a crop, and still refuses one on any other basis', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await expect(updateCostEntry(ctx, 'ce-1', { commodityCanonical: null }))
+            .rejects.toMatchObject({ code: 'CROP_COST_NEEDS_COMMODITY' });
+        mockDb.costEntry.findFirst.mockResolvedValue(row());
+        await expect(updateCostEntry(ctx, 'ce-1', { commodityCanonical: 'wheat' }))
+            .rejects.toMatchObject({ code: 'COMMODITY_NOT_APPLICABLE' });
+        expect(mockDb.costEntry.update).not.toHaveBeenCalled();
     });
 });
 

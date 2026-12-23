@@ -97,6 +97,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import {
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -571,6 +572,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         operationId: 'updateCostEntry',
         summary: 'Update a cost entry',
         description: 'Refusal code: `COST_ENTRY_NOT_FOUND` (404).' +
+            '\n\nThe RESULTING row is validated, so a cost of one crop takes a new `amount` without repeating its `commodityCanonical`. Moving to another `allocationBasis` clears the crop.' +
             COST_WRITE_REFUSALS +
             COST_PATCH_ONLY_REFUSALS,
         tags: ['Grain'],
@@ -666,7 +668,8 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             'A forward sale. The calculator prices a contracted tonnage against the contract ' +
             'rather than the market reference, so this is an INPUT to net worth, not a record ' +
             'kept beside it.' +
-            CONTRACT_WRITE_REFUSALS,
+            CONTRACT_WRITE_REFUSALS +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Grain'],
         params: TenantParams,
         body: CreateContractSchema,
@@ -849,7 +852,8 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         description:
             'Merges several lots into a new one, recording a MERGE edge per source pair so the blend stays traceable in both directions — `/inventory/lots/{id}/trace` walks those edges. ' +
             '\n\nA lot may NOT appear twice in one blend (the edge is per-pair), every quantity must be positive, and at least one source is required. Each is a 400 with its own message. ' +
-            '\n\n`attributes` is the blended quality result — a weighted combination of the sources, or the overrides supplied.',
+            '\n\n`attributes` is the blended quality result — a weighted combination of the sources, or the overrides supplied.' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Grain'],
         params: TenantParams,
         body: BlendLotsSchema,
@@ -943,7 +947,8 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         operationId: 'createGrainDelivery',
         summary: 'Record a delivery',
         description:
-            'Appends to the contract’s delivery ledger. Over-delivery is ACCEPTED — the tickets say what they say — and shows up as a complete fulfilment with a `remainingTonnes` floored at zero rather than a negative.',
+            'Appends to the contract’s delivery ledger. Over-delivery is ACCEPTED — the tickets say what they say — and shows up as a complete fulfilment with a `remainingTonnes` floored at zero rather than a negative.' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing. The same key on another contract is a 409.',
         tags: ['Grain'],
         params: ContractParams,
         body: CreateGrainDeliverySchema,
@@ -991,6 +996,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
+            503: UPLOAD_SERVER_BUSY_503,
         }),
     });
 
@@ -1048,13 +1054,17 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413:
-                'TWO codes at this status. `INVOICE_SCAN_TOO_LARGE` — the document is '
+                'THREE codes at this status. `INVOICE_SCAN_TOO_LARGE` — the document is '
                 + 'larger than the READER will accept, measured on bytes already stored, '
                 + 'so a retry needs no re-upload.\n\n'
+                + '`INVOICE_SCAN_TOO_MANY_PAGES` — the PDF has more pages than one scan '
+                + 'reads. Params: `limitPages`, `invoiceFileId`. Refused before any AI '
+                + 'budget is spent; the remedy is a PDF holding only the invoice pages.\n\n'
                 + UPLOAD_BODY_LIMIT_413,
             415: 'INVOICE_SCAN_MEDIA_UNSUPPORTED — the RESOLVED type is neither a supported image nor a PDF. The shared upload allowlist is wider than what the model can read, so this is checked on what the bytes ARE, not what the client claimed.',
             422: 'INVOICE_NOT_RECOGNISED — the document could not be read as an invoice, which is an ORDINARY outcome (a photo of a delivery note, or into the sun) and deliberately not a 500: the remedy is "take it again in better light", which a 500 cannot say. `INVOICE_NO_USABLE_LINES` is the separate case where the invoice WAS read but no line can be recorded as a cost. Both carry `invoiceFileId` so a retry needs no re-upload.',
-            503: 'INVOICE_SCAN_UNAVAILABLE — no vision model is configured on this installation. A statement about the deployment, not about the farmer\'s document.',
+            503: 'INVOICE_SCAN_UNAVAILABLE — no vision model is configured on this installation. A statement about the deployment, not about the farmer\'s document.\n\n'
+                + UPLOAD_SERVER_BUSY_503,
         }),
     });
 

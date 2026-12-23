@@ -65,6 +65,7 @@ import { logger } from '@/lib/observability/logger';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { buildSessionClaims } from '@/auth';
 import { resolveBearerToken } from '@/lib/auth/native/bearer-principal';
+import { sanitizeRedirectPath } from '@/lib/auth/safe-redirect';
 import { SESSION_MAX_AGE_SECONDS } from '@/lib/auth/session-lifetime';
 // The cookie NAME and the Secure prefix are derived by sso-session exactly as
 // next-auth derives them — from NEXTAUTH_URL, not NODE_ENV. Reusing its two
@@ -74,21 +75,6 @@ import { sessionCookieName } from '@/lib/auth/sso-session';
 import { secureCookiesEnabled } from '@/lib/auth/secure-cookies';
 
 export const runtime = 'nodejs';
-
-/**
- * Where to land after adopting. Same-origin PATHS only.
- *
- * `next=//evil.example` and `next=https://evil.example` are both rejected: the
- * first is a protocol-relative URL that most naive checks let through, and this
- * route is reached with a valid credential, so an open redirect here would be a
- * genuine token-leak vector rather than a cosmetic one.
- */
-function safeNext(raw: string | null): string {
-    if (!raw) return '/';
-    if (!raw.startsWith('/')) return '/';
-    if (raw.startsWith('//')) return '/';
-    return raw;
-}
 
 async function handleAdopt(req: NextRequest): Promise<NextResponse> {
     const token = await resolveBearerToken();
@@ -146,7 +132,10 @@ async function handleAdopt(req: NextRequest): Promise<NextResponse> {
     logger.info('native-auth.adopted', { component: 'native-auth', userId });
 
     return NextResponse.redirect(
-        new URL(safeNext(req.nextUrl.searchParams.get('next')), req.nextUrl.origin),
+        // Same-origin PATHS only, by the rule every other `next` in the app is
+        // held to. This route is reached with a valid credential, so it does
+        // not keep a shorter rule of its own.
+        new URL(sanitizeRedirectPath(req.nextUrl.searchParams.get('next')), req.nextUrl.origin),
         // 303: the webview should GET the destination regardless of how it
         // arrived here.
         { status: 303 },

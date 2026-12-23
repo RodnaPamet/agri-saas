@@ -120,8 +120,9 @@ export default async function PrivacyPage() {
         // the same four facts the one-time consent screen states, so the
         // screen and the notice cannot tell a person different things.
         // Disclosure precedes use: every AI route refuses until the person
-        // agrees (`@/lib/legal/ai-consent`).
-        { key: 'ai', body: ['aiIntro', 'aiSent', 'aiTraining', 'aiWithdraw'] },
+        // agrees (`@/lib/legal/ai-consent`). `aiExtra` is the second switch
+        // (owner ruling 2026-12-22): what the assistant reads and sends with it.
+        { key: 'ai', body: ['aiIntro', 'aiSent', 'aiExtra', 'aiTraining', 'aiWithdraw'] },
         // Google user data — required by Google's OAuth consent-screen review
         // for the `drive.file` and `calendar.app.created` scopes (#3070).
         //

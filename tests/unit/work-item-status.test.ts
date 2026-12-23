@@ -144,7 +144,7 @@ describe('Deadline Monitor — TRIAGED tasks', () => {
             prisma: {
                 practice: { findMany: jest.fn().mockResolvedValue([]) },
                 policy: { findMany: jest.fn().mockResolvedValue([]) },
-                task: { findMany: (...args: unknown[]) => mockTaskFindMany(...args) },
+                task: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: (...args: unknown[]) => mockTaskFindMany(...args) },
                 risk: { findMany: jest.fn().mockResolvedValue([]) },
                 practiceTestPlan: { findMany: jest.fn().mockResolvedValue([]) },
                 // Epic G-7

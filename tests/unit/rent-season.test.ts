@@ -337,3 +337,13 @@ describe('isPaidPerPerson', () => {
         expect(isPaidPerPerson(input as Parameters<typeof isPaidPerPerson>[0])).toBe(expected);
     });
 });
+
+it('refuses a season whose contracts repeat one имот past counting', () => {
+    // The register is small; the contracts that name it are not.
+    const heirs: HeirRow[] = Array.from({ length: 200 }, (_, i) => ({ deceasedId: 'a', heirId: `h${i}`, n: 1, d: 200 }));
+    const people = ['a', ...heirs.map((h) => h.heirId)];
+    const contracts = (count: number) => Array.from({ length: count }, (_, i) => lease({ id: `l${i}`, properties: [property('p1')] }));
+    const read = (count: number) => season(contracts(count), [share('a', 'p1')], [], people, { deceased: ['a'], heirs });
+    expect(read(10).lines).toHaveLength(2_000);
+    expect(() => read(1_600)).toThrow(expect.objectContaining({ code: 'INHERITANCE_TOO_COMPLEX' }));
+});

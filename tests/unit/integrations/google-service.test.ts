@@ -17,6 +17,7 @@ const mockDb = {
         create: jest.fn(),
         findFirst: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn(),
         delete: jest.fn(),
         findMany: jest.fn(),
     },
@@ -234,10 +235,12 @@ describe('resolveGoogleConnectionToken', () => {
         });
 
         expect(out.accessToken).toBe('AT-new');
-        expect(mockDb.integrationConnection.update).toHaveBeenCalledTimes(1);
-        const persisted = JSON.parse(
-            mockDb.integrationConnection.update.mock.calls[0][0].data.secretEncrypted,
-        );
+        expect(mockDb.integrationConnection.updateMany).toHaveBeenCalledTimes(1);
+        const write = mockDb.integrationConnection.updateMany.mock.calls[0][0];
+        // Only onto a connection still enabled and still holding a secret, so
+        // an erasure that cleared it mid-refresh is not undone.
+        expect(write.where).toEqual({ id: 'conn-1', isEnabled: true, secretEncrypted: { not: null } });
+        const persisted = JSON.parse(write.data.secretEncrypted);
         expect(persisted.accessToken).toBe('AT-new');
         // Google does not return a refresh token on refresh; dropping the old
         // one would make the connection unrecoverable after an hour.

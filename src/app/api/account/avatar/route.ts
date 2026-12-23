@@ -15,6 +15,7 @@
  * of on the web canvas being the only path that meets it.
  */
 import type { NextRequest } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 import { getUserCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
@@ -60,7 +61,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
     const buf = Buffer.from(await file.arrayBuffer());
     const result = await uploadOwnAvatar(ctx.userId, buf);
     return jsonResponse(result, { status: 200 });
-});
+}, { rateLimit: { config: UPLOAD_LIMIT, scope: 'avatar-upload' } });
 
 export const DELETE = withApiErrorHandling(async (req: NextRequest) => {
     // `getUserCtx`, not `auth()` (#1579). It refuses three callers this route
