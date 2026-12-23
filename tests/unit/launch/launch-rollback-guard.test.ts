@@ -7,7 +7,11 @@ import RedisMock from 'ioredis-mock';
 
 let redis: InstanceType<typeof RedisMock> | null;
 jest.mock('@/lib/redis', () => ({ getRedis: () => redis }));
-jest.mock('@/lib/prisma', () => ({ __esModule: true, default: {}, prisma: {} }));
+const mockCount = jest.fn(async (_args: unknown) => 3);
+jest.mock('@/lib/prisma', () => {
+    const prisma = { contentReport: { count: (a: unknown) => mockCount(a) } };
+    return { __esModule: true, default: prisma, prisma };
+});
 
 const flagOn = new Set<string>();
 jest.mock('@/lib/feature-flags', () => ({
@@ -145,7 +149,24 @@ describe('the notice queue alone mails and never rolls back (P11.9)', () => {
         expect(launchOpen).toBe(true);
         expect(notify).toHaveBeenCalledTimes(1);
         expect(notify).toHaveBeenCalledWith(
-            expect.objectContaining({ kind: 'moderation_backlog', reason: 'moderationQueue' }),
+            expect.objectContaining({
+                kind: 'moderation_backlog',
+                reason: 'moderationQueue',
+                evidence: expect.objectContaining({ waitingNotices: 3 }),
+            }),
+        );
+        // The same two states the age is measured over: undecided reports only.
+        expect(mockCount).toHaveBeenCalledWith({ where: { status: { in: ['RECEIVED', 'TRIAGED'] } } });
+    });
+
+    it('a count that cannot be read does not stop the mail', async () => {
+        mockCount.mockRejectedValueOnce(new Error('db'));
+        verdictState = 'breached';
+        breachedSignals = ['moderationQueue'];
+        await evaluateLaunchGuard();
+        expect((await evaluateLaunchGuard()).outcome).toBe('backlog_alerted');
+        expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({ evidence: expect.objectContaining({ waitingNotices: null }) }),
         );
     });
 

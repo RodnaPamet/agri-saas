@@ -13,9 +13,14 @@
             "intro": "The launch was closed through the console. Reason: {reason}. New farmers need an access key again; everyone who joined while it was open keeps access."
         },
         "moderation_backlog": {
-            "subject": "Agrent — DSA notices are waiting for triage ({mode} still open)",
-            "intro": "The oldest unhandled DSA notice is older than the launch threshold. The launch was NOT closed: the notice queue alone never rolls it back. Signal: {reason}.",
-            "hint": "Open the moderation console and triage the waiting notices. Nothing else needs to change; the launch stays open."
+            "subject": "Agrent: a report has been waiting for more than {hours} hours",
+            "intro": "Somebody reported content in Agrent and there is no decision yet.",
+            "waiting": "Reports waiting: {count}",
+            "oldest": "The oldest has waited for more than {hours} hours.",
+            "open": "Open them here: {url}",
+            "hint": "Read each report and record a decision. Nothing else needs to change.",
+            "stillOpen": "Registration stays open.",
+            "rehearsal": "This is a rehearsal. Registration is not open to everybody."
         },
         "reopenHint": "Re-opening is manual: POST /api/admin/launch with the platform key, once the figures above are healthy again. The runbook is docs/runbooks/launch-rollback.md."
     },
