@@ -51,17 +51,8 @@ import { checkAuthRateLimit } from '@/lib/rate-limit/authRateLimit';
 /** A password POST is the strict tier: 10 per minute per client (#3869). */
 const HIGH_TIER_LIMIT = 10;
 
-let seq = 0;
 /** A distinct caller per test, so windows never bleed between them. */
-function req(path = '/api/auth/callback/credentials'): NextRequest {
-    return new NextRequest(`http://localhost:3000${path}`, {
-        method: 'POST',
-        headers: {
-            'x-forwarded-for': `198.51.100.${(seq % 200) + 1}`,
-            'user-agent': `retry-after-probe/${seq}`,
-        },
-    });
-}
+let seq = 0;
 
 /** Drive one caller to `n` calls and return every outcome in order. */
 async function drive(n: number, path?: string) {
