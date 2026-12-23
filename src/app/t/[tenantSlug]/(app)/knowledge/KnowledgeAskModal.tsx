@@ -106,6 +106,8 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
         setError(null);
         setResult(null);
         try {
+            // Again here: the server may have refused since the dialog opened.
+            if (!(await ensure())) return;
             const res = await apiPost<AskResponse>(buildUrl('/knowledge/ask'), {
                 query: query.trim(),
             });

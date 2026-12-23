@@ -70,6 +70,7 @@ import { isInBabhRegister } from '@/lib/operations/treatment-kind';
 import { invalidateSuspensionCache } from '@/lib/auth/suspension';
 
 import prisma from '@/lib/prisma';
+import { lockUserRow } from '@/lib/db/user-row-lock';
 import { invalidateDeletionPendingCache } from '@/lib/auth/deletion-pending';
 import { logger } from '@/lib/observability/logger';
 import { PERSONAL_DATA_REGISTRY, TENANT_SCOPED_PERSONAL_DATA } from '@/lib/privacy/personal-data-registry';
@@ -801,15 +802,6 @@ async function disableAuthorisedConnections(tx: TxClient, userId: string): Promi
     });
     for (const c of live) byTenant.set(c.tenantId, (byTenant.get(c.tenantId) ?? 0) + 1);
     return byTenant;
-}
-
-/**
- * `SELECT … FOR UPDATE` on one `User` row, inside the caller's transaction.
- * The erasure and every verb that can stop it (`cancelAccountDeletion`,
- * `liftSuspension`) take it as their first statement.
- */
-export async function lockUserRow(tx: TxClient, userId: string): Promise<void> {
-    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
 }
 
 /** The erasure transaction's budget: interactive default is 5 s. */

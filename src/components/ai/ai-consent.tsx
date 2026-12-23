@@ -8,6 +8,11 @@ import { Modal } from '@/components/ui/modal';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { ApiClientError, apiGet, apiPost } from '@/lib/api-client';
+import {
+    forgetAiConsentThisPage,
+    hasAgreedToAiThisPage,
+    rememberAiConsentThisPage,
+} from '@/lib/ai/ai-consent-memo';
 
 /**
  * The one-time AI consent screen (App Store 5.1.2(i); owner ruling
@@ -24,6 +29,11 @@ import { ApiClientError, apiGet, apiPost } from '@/lib/api-client';
  * resolves `true` at once when the person already agreed, `true` after they
  * turn «Функции с ИИ» on and press «Запазване», and `false` on «Не сега» or a
  * closed screen, in which case the caller simply does nothing.
+ *
+ * Call it on EVERY send, not only when a dialog opens: it costs nothing while
+ * the page remembers an agreement, and a refusal by the server clears that
+ * memo (`@/lib/ai/ai-consent-memo`), so the next press asks instead of being
+ * refused again.
  *
  * TWO switches since 2026-12-22 (owner ruling), both OFF when the screen
  * opens — consent is never pre-ticked. The second, «Асистентът да вижда
@@ -70,18 +80,7 @@ export interface AiConsentStateView {
 export const AI_CONSENT_URL = '/api/account/ai-consent';
 export const AI_EXTRA_DATA_URL = '/api/account/ai-consent/extra-data';
 
-/** Known-agreed in this page's lifetime, so a second feature does not re-fetch. */
-let agreedThisPage = false;
-
-/**
- * Forget the in-page memo. Called after a WITHDRAWAL, so the next AI feature
- * on the same page asks again instead of trusting a stale "agreed" (the
- * server would refuse it anyway, but the person would see an error where the
- * question belongs). Also the test seam.
- */
-export function forgetAiConsentThisPage(): void {
-    agreedThisPage = false;
-}
+export { forgetAiConsentThisPage };
 
 /** Whether a failed save means this page shows older words than the server's. */
 export function isStaleConsentText(err: unknown): boolean {
@@ -99,7 +98,7 @@ export function useAiConsentGate(): { ensure: () => Promise<boolean>; dialog: Re
     }, []);
 
     const ensure = useCallback(async (): Promise<boolean> => {
-        if (agreedThisPage) return true;
+        if (hasAgreedToAiThisPage()) return true;
         let current: AiConsentStateView;
         try {
             current = await apiGet<AiConsentStateView>(AI_CONSENT_URL);
@@ -109,7 +108,7 @@ export function useAiConsentGate(): { ensure: () => Promise<boolean>; dialog: Re
             return true;
         }
         if (!current.required) {
-            agreedThisPage = true;
+            rememberAiConsentThisPage();
             return true;
         }
         return new Promise<boolean>((resolve) => {
@@ -122,7 +121,7 @@ export function useAiConsentGate(): { ensure: () => Promise<boolean>; dialog: Re
         <AiConsentDialog
             state={state}
             onAgreed={() => {
-                agreedThisPage = true;
+                rememberAiConsentThisPage();
                 settle(true);
             }}
             onDismiss={() => settle(false)}
