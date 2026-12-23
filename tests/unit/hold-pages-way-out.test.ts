@@ -10,6 +10,7 @@
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { blankNonCode } from '../helpers/blank-non-code';
 
 import {
     isAccessKeyAllowedPath,
@@ -44,13 +45,13 @@ describe.each(Object.entries(HOLDS))('the %s hold', (_name, allowed) => {
 
 describe('each hold page offers the way out', () => {
     it.each(['accept-terms', 'confirm-age', 'access-key'])('/%s mounts HeldAccountExits', (page) => {
-        const src = readFileSync(join(process.cwd(), 'src/app', page, 'page.tsx'), 'utf8');
+        const src = blankNonCode(readFileSync(join(process.cwd(), 'src/app', page, 'page.tsx'), 'utf8'));
         expect(src).toMatch(/import \{ HeldAccountExits \} from '@\/app\/account\/security\/HeldAccountExits'/);
         expect(src).toMatch(/<HeldAccountExits userId=\{session\.user\.id\} \/>/);
     });
 
     it('the controls are the account page\u2019s own, not a copy', () => {
-        const src = readFileSync(join(process.cwd(), 'src/app/account/security/HeldAccountExits.tsx'), 'utf8');
+        const src = blankNonCode(readFileSync(join(process.cwd(), 'src/app/account/security/HeldAccountExits.tsx'), 'utf8'));
         expect(src).toMatch(/<DataExportSection \/>/);
         expect(src).toMatch(/<DeleteAccountSection graceDays=\{DELETION_GRACE_DAYS\} initialDeletion=\{deletion\} \/>/);
     });
