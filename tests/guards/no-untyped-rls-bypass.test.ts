@@ -316,7 +316,10 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // 16 -> 17: `ai/deployment-budget.ts` (`ai-deployment-usage`), one SUM
         // of AI tokens over every farm, compared with the deployment ceiling.
         // The question is about the sum, so no single tenant context can ask it.
-        expect(callers.length).toBeLessThanOrEqual(17);
+        //
+        // 17 → 18: `ended-sessions.ts`, moved out of `apns.ts` so both push
+        // senders ask one question about a session. Same reason, same two calls.
+        expect(callers.length).toBeLessThanOrEqual(18);
 
         // ── and the SITES, because the file count hid five of them ──
         //
@@ -475,7 +478,9 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // 37 -> 39: `apns.ts` asks whether the session that registered a phone
         // is still live, and removes the row when it is not. Same reason and
         // the same one-recipient bound as the reads beside them.
-        expect(sites.length).toBeLessThanOrEqual(39);
+        // 39 -> 40: `syncWebPushDevice` reads the caller's own rows for ONE
+        // browser, across their farms; the browser is not registered per farm.
+        expect(sites.length).toBeLessThanOrEqual(40);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

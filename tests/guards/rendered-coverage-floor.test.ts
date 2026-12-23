@@ -493,10 +493,12 @@ const ROOT = path.resolve(__dirname, '../..');
 // consent makes the next press ask, on every surface that sends to the provider.
 // 320 → 323: numbers, form options and dates, each rendered in BOTH languages
 // (#3854, #3855, #3864).
-// 323 → 325: `account-safety` — a person's own notices and blocks, with a failed
+// 323 → 324: `push-opt-in` — the alerts switch shows the server's answer for
+// this person and farm, and switches off.
+// 324 → 326: `account-safety` — a person's own notices and blocks, with a failed
 // load never read as «nothing»; and `exchange-thread-person-block` — the header
 // offers to lift a PERSON block, never confused with the farm's.
-const RENDERED_TEST_FLOOR = 325;
+const RENDERED_TEST_FLOOR = 326;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

@@ -74,7 +74,7 @@ it('signs out to the login page when this session cannot record a second factor'
     fireEvent.change(input, { target: { value: '123456' } });
     fireEvent.click(document.getElementById('mfa-challenge-submit')!);
 
-    await waitFor(() => expect(mockSignOut).toHaveBeenCalledWith({ callbackUrl: '/login' }));
+    await waitFor(() => expect(mockSignOut).toHaveBeenCalledWith({ callbackUrl: '/login', redirect: false }));
     // No code would ever clear it, so it must not look like a wrong one.
     expect(calls.some((c) => c.url === '/api/auth/session')).toBe(false);
 });

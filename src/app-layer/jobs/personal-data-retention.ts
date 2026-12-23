@@ -12,7 +12,10 @@
  *     still names: APNs delivery (`withoutEndedSessions`) reads a missing row
  *     as signed out and removes the registration, while a phone merely past
  *     its idle date must still receive. A revoked one goes regardless; the
- *     same check already drops its registration. Deleting a row this late
+ *     same check already drops its registration. A BROWSER's session is not
+ *     kept: it is silent from its date on, so nothing is owed to it, and its
+ *     web push registration goes in the same statement, because no send would
+ *     be sure to come and drop it. Deleting a row this late
  *     cannot make a token valid again, though the session check reads a
  *     missing row as not revoked: the period outlasts the longest token
  *     window (`retention-periods.ts`), and the native refresh tokens go with
@@ -251,7 +254,15 @@ async function applyKind(
             ? await db.$executeRaw(Prisma.sql`
                 UPDATE ${table} SET "userId" = NULL
                 WHERE id IN (SELECT id FROM ${table} WHERE ${where} LIMIT ${chunk})`)
-            : await db.$executeRaw(Prisma.sql`
+            : kind === 'sessions'
+              ? await db.$executeRaw(Prisma.sql`
+                WITH gone AS (SELECT id, "sessionId", "userId" FROM ${table} WHERE ${where} LIMIT ${chunk}),
+                dropped AS (
+                    DELETE FROM "PushSubscription" p USING gone
+                    WHERE p."platform" = 'WEB'
+                      AND p."userSessionId" = gone."sessionId" AND p."userId" = gone."userId")
+                DELETE FROM ${table} WHERE id IN (SELECT id FROM gone)`)
+              : await db.$executeRaw(Prisma.sql`
                 DELETE FROM ${table}
                 WHERE id IN (SELECT id FROM ${table} WHERE ${where} LIMIT ${chunk})`);
         onChunk(changed);

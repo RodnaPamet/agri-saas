@@ -3747,10 +3747,15 @@
         "gotIt": "Got it"
     },
     "pushOptIn": {
-        "alertsOn": "Field alerts on",
+        "alertsOn": "Alerts for this farm are on",
         "alertsBlocked": "Alerts blocked",
         "enabling": "Enabling…",
-        "enableAlerts": "Enable alerts"
+        "enableAlerts": "Enable alerts",
+        "turnOff": "Turn off alerts",
+        "turningOff": "Turning off…",
+        "statusUnknown": "Can't check whether alerts are on",
+        "turnOnFailed": "Alerts were not turned on. Try again.",
+        "turnOffFailed": "Alerts were not turned off. Try again."
     },
     "push": {
         "quietSummary": {
@@ -8263,6 +8268,7 @@
         "INSURANCE_QUOTE_INVALID": "That quote cannot be calculated.",
         "INVALID_ASSET": "Asset not found.",
         "INVALID_BBOX": "The map bounds are not valid. Pan or zoom the map and try again.",
+        "PUSH_ENDPOINT_REQUIRED": "This browser did not say where to send notifications. Reload the page and try again.",
         "SESSION_ID_REQUIRED": "Choose which device to sign out.",
         "INVALID_BODY": "The request is incomplete or malformed.",
         "INVALID_CROP_TYPE": "That crop was not found.",

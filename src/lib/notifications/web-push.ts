@@ -10,10 +10,10 @@
  *   - Per recipient: a user with no subscriptions is skipped.
  *   - Dead endpoints (404/410 from the push service) are pruned so they
  *     don't accumulate. A BLOCKED endpoint is never pruned — see the gate
- *     below: `PushOptIn.tsx:46-49` renders a static "alerts on" span with no
- *     button once the browser holds a subscription, and `public/sw.js` has no
- *     `pushsubscriptionchange` handler, so deleting the row would be permanent
- *     silent notification loss with no way for the operator to recover.
+ *     below: the block is OUR policy, not the push service saying the browser
+ *     is gone, and `public/sw.js` has no `pushsubscriptionchange` handler, so
+ *     a deleted row comes back only if the person switches alerts on again.
+ *   - A browser whose session has ended is skipped (`ended-sessions.ts`).
  *
  * Never holds a DB transaction open across the network send: the
  * subscriptions are read in a short tenant-scoped tx, the actual sends fan
@@ -28,6 +28,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { logger } from '@/lib/observability/logger';
 import { TransportOutcome, noSend } from './transport-outcome';
+import { withoutEndedSessions } from './ended-sessions';
 import { checkPushEndpoint, assertPublicAddress } from '@/lib/security/webhook-safety';
 import { BlockedRequestError, fetchPublicUrl } from '@/lib/security/safe-fetch';
 import { env } from '@/env';
@@ -91,13 +92,14 @@ export async function sendWebPushToUser(
          * The per-row dispatch that picks a transport belongs one level up;
          * this function's whole contract is Web Push, and it says so.
          */
-        const rows = await runInTenantContext(ctx, (db) =>
+        const stored = await runInTenantContext(ctx, (db) =>
             db.pushSubscription.findMany({
                 where: { tenantId: ctx.tenantId, userId: recipientUserId, platform: 'WEB' },
-                select: { id: true, endpoint: true, p256dh: true, auth: true },
+                select: { id: true, endpoint: true, p256dh: true, auth: true, userSessionId: true },
                 take: 25,
             }),
         );
+        const rows = await withoutEndedSessions(recipientUserId, 'WEB', stored);
         /**
          * The three columns are nullable in the schema and non-null for a WEB
          * row by `PushSubscription_web_shape`. This filter is what makes
@@ -160,13 +162,14 @@ export async function sendWebPushToPerson(
 
     let subs: WebSub[] = [];
     try {
-        const rows = await runWithoutRls({ reason: 'person-push-devices' }, (db) =>
+        const stored = await runWithoutRls({ reason: 'person-push-devices' }, (db) =>
             db.pushSubscription.findMany({
                 where: { userId: recipientUserId, platform: 'WEB' },
-                select: { id: true, endpoint: true, p256dh: true, auth: true },
+                select: { id: true, endpoint: true, p256dh: true, auth: true, userSessionId: true },
                 take: 25,
             }),
         );
+        const rows = await withoutEndedSessions(recipientUserId, 'WEB', stored);
         const seen = new Set<string>();
         subs = rows.flatMap((r) => {
             if (r.endpoint === null || r.p256dh === null || r.auth === null) return [];
