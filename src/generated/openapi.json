@@ -59569,7 +59569,7 @@
       "delete": {
         "operationId": "forgetAllRememberedPoints",
         "summary": "Forget everything the assistant remembers («Изтрий всичко»)",
-        "description": "Forgets every live point for the caller. Returns the COUNT rather than a bare success, so a client can say how many were forgotten — “nothing to forget” and “forgot everything” are different things to a person.\n\n**A forgotten point is never re-learned from the same evidence.** The row is kept as a tombstone precisely so that holds: a hard delete would let the next conversation that mentioned the same thing undo the decision, and «Изтрий» would not stick. It is re-learned only if the person says it again.\n\nIdempotent — forgetting an empty profile succeeds with `forgotten: 0`.",
+        "description": "Forgets every live point for the caller. Returns the COUNT rather than a bare success, so a client can say how many were forgotten — “nothing to forget” and “forgot everything” are different things to a person.\n\n**Forgetting DELETES the rows**, every version of every point the caller has, superseded ones included; the count is of the points the caller could see. The conversation a point came from is not read again, but a LATER conversation in which the person says the same thing can teach it again.\n\nIdempotent — forgetting an empty profile succeeds with `forgotten: 0`.",
         "tags": [
           "Account"
         ],
@@ -59696,7 +59696,7 @@
       "delete": {
         "operationId": "forgetRememberedPoint",
         "summary": "Forget one remembered point",
-        "description": "Forgets a single point. Kept as a tombstone for the reason `forgetAllRememberedPoints` describes.\n\n**A point that is not the caller’s answers NOT FOUND, never FORBIDDEN.** A 403 would confirm the id exists, and these ids are about people.\n\nRefusal code: `MEMORY_POINT_NOT_FOUND` — unknown id, already forgotten, or somebody else’s. The three are deliberately indistinguishable.",
+        "description": "Forgets a single point by DELETING its row — see `forgetAllRememberedPoints` for what that does and does not prevent.\n\n**A point that is not the caller’s answers NOT FOUND, never FORBIDDEN.** A 403 would confirm the id exists, and these ids are about people.\n\nRefusal code: `MEMORY_POINT_NOT_FOUND` — unknown id, already forgotten, or somebody else’s. The three are deliberately indistinguishable.",
         "tags": [
           "Account"
         ],
@@ -60106,7 +60106,7 @@
       "delete": {
         "operationId": "deleteAllPastConversations",
         "summary": "Delete every past exchange («Изтрий всичко»)",
-        "description": "Deletes every exchange the caller can see, across every farm.\n\nA TOMBSTONE rather than an erasure, and the reason is that FOUR readers touch these turns — the conversation replay, the id resolver, the memory-extraction sweep and recall. A hard delete would be a claim about every one of them, including readers not written yet; a column they each filter is checkable. The rows go for good with account erasure.\n\nReturns the COUNT, and it counts only what was VISIBLE — so the number matches what the person was looking at. Reporting more than they could see is a worse answer than reporting fewer.",
+        "description": "Deletes every exchange the caller can see, across every farm.\n\nThe conversations and their turns are DELETED from the live database. An extraction already running for one of them writes nothing from it.\n\nReturns the COUNT, and it counts only what was VISIBLE — so the number matches what the person was looking at. Reporting more than they could see is a worse answer than reporting fewer.",
         "tags": [
           "Account"
         ],
@@ -60370,7 +60370,7 @@
       "delete": {
         "operationId": "deletePastConversation",
         "summary": "Delete one past exchange",
-        "description": "Deletes a single exchange. A TOMBSTONE, for the reason `deleteAllPastConversations` describes.\n\n**An exchange that is not the caller’s answers NOT FOUND, never FORBIDDEN.** A 403 would confirm the id exists, and these ids are about people.\n\nRefusal code: `CONVERSATION_NOT_FOUND` — unknown id, already deleted, or somebody else’s. The three are deliberately indistinguishable.\n\nDeleting an exchange does NOT delete the profile points learned from it: those are separate rows with their own delete, because a person may want to forget a conversation and keep the conclusion, or the reverse.",
+        "description": "Deletes a single exchange and its turns from the live database.\n\n**An exchange that is not the caller’s answers NOT FOUND, never FORBIDDEN.** A 403 would confirm the id exists, and these ids are about people.\n\nRefusal code: `CONVERSATION_NOT_FOUND` — unknown id, already deleted, or somebody else’s. The three are deliberately indistinguishable.\n\nDeleting an exchange does NOT delete the profile points learned from it: those are separate rows with their own delete, because a person may want to forget a conversation and keep the conclusion, or the reverse.",
         "tags": [
           "Account"
         ],

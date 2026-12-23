@@ -26,18 +26,17 @@
  * function in this file taking a userId from a request body is the defect the
  * allowlist entry could hide, and is the thing to check in review.
  *
- * ## Deleting is a TOMBSTONE
+ * ## Deleting DELETES (owner ruling 2026-12-22)
  *
- * Rule 5's reason, one level up from a profile point: FIVE readers touch
- * turns — the window replay, the id resolver, the extraction sweep, recall and
- * the detail reader (#2721) — so a hard delete would let any of them bring a
- * deleted exchange back. A
- * tombstone they all filter is checkable; a hard delete is a claim about every
- * future reader.
- *
- * The tombstone is the CONVERSATION row. Its turns are deleted with it: they
- * are the text the person asked to be rid of, and a reader that forgot the
- * filter then finds an empty exchange rather than the words.
+ * It used to be a tombstone: FIVE readers touch turns — the window replay, the
+ * id resolver, the extraction sweep, recall and the detail reader (#2721) —
+ * and a `deletedAt` they all filtered was the checkable shape. The owner ruled
+ * that «Изтрий» removes the rows, and a row that does not exist is filtered by
+ * every reader, present and future, with nothing to remember. The readers keep
+ * `deletedAt: null` for tombstones written before the ruling, which
+ * `personal-data-retention` removes. The one reader that can still hold the
+ * text after the delete is an extraction already in flight, and its stamp is
+ * conditional on the row still existing (`memory-extract`).
  */
 import { prisma } from '@/lib/prisma';
 import { readContentPerTenant, readableOrNull } from '@/lib/db/per-tenant-content';
@@ -131,17 +130,19 @@ export async function listPastConversations(userId: string): Promise<PastConvers
  * Delete ONE exchange. Idempotent, and a conversation that is not this
  * person's answers NOT FOUND rather than forbidden — a 403 would confirm the
  * id exists, which is P5.2b's posture and the one the profile verbs use.
+ *
+ * A REAL delete (owner ruling 2026-12-22): the row goes, and its turns with
+ * it by the FK cascade. It used to set `deletedAt` and keep both. A row still
+ * carrying `deletedAt` from before the ruling is not addressable here (it
+ * answers NOT FOUND, as it always did) and is removed by
+ * `personal-data-retention`. An extraction already running for this
+ * conversation cannot write points from it afterwards — `memory-extract`
+ * commits its points only while the conversation still exists.
  */
 export async function deletePastConversation(userId: string, id: string): Promise<void> {
-    const [{ count }] = await prisma.$transaction([
-        prisma.assistantConversation.updateMany({
-            where: { id, userId, deletedAt: null },
-            data: { deletedAt: new Date() },
-        }),
-        prisma.assistantTurn.deleteMany({
-            where: { conversation: { id, userId, deletedAt: { not: null } } },
-        }),
-    ]);
+    const { count } = await prisma.assistantConversation.deleteMany({
+        where: { id, userId, deletedAt: null },
+    });
     if (count === 0) {
         throw codedNotFound('CONVERSATION_NOT_FOUND', 'That conversation was not found.');
     }
@@ -178,9 +179,9 @@ export interface PastConversationDetail {
  *
  * ## This is the FIFTH reader of turns, and the filter is the whole risk
  *
- * `deletePastConversation` is a tombstone rather than a hard delete precisely
- * because several readers touch turns — the window replay, the id resolver,
- * the extraction sweep, recall, and now this. Each filters `deletedAt: null`.
+ * Several readers touch turns — the window replay, the id resolver, the
+ * extraction sweep, recall, and now this. Each filters `deletedAt: null`,
+ * which since the real delete (2026-12-22) only matters for older tombstones.
  * A detail reader that forgot it would show an exchange that has already
  * disappeared from the list, which is the one inconsistency a person would
  * notice, and it would be silent.
@@ -279,17 +280,10 @@ export async function getPastConversation(
  * larger than the person could see is a worse answer than a smaller one.
  */
 export async function deleteAllPastConversations(userId: string): Promise<number> {
-    const [{ count }] = await prisma.$transaction([
-        prisma.assistantConversation.updateMany({
-            where: { userId, deletedAt: null },
-            data: { deletedAt: new Date() },
-        }),
-        // Every DELETED exchange of theirs, not only the ones this call marked:
-        // one deleted before turns went with it still held its text.
-        prisma.assistantTurn.deleteMany({
-            where: { conversation: { userId, deletedAt: { not: null } } },
-        }),
-    ]);
+    // A real delete, turns by cascade — see `deletePastConversation`.
+    const { count } = await prisma.assistantConversation.deleteMany({
+        where: { userId, deletedAt: null },
+    });
     return count;
 }
 

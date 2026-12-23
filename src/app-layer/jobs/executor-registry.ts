@@ -1271,6 +1271,14 @@ executorRegistry.register('usage-event-retention', async (payload) => {
     return result;
 });
 
+// ── personal-data-retention ──────────────────────────────────────────
+
+executorRegistry.register('personal-data-retention', async (payload) => {
+    const { runPersonalDataRetentionJob } = await import('./personal-data-retention');
+    const { result } = await runPersonalDataRetentionJob({ dryRun: payload.dryRun as boolean | undefined });
+    return result;
+});
+
 // ── machine-area-alert ───────────────────────────────────────────────
 
 executorRegistry.register('machine-area-alert', async (payload) => {

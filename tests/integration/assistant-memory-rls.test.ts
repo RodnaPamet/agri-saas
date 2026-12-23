@@ -203,8 +203,7 @@ describeFn('#2671 — assistant memory RLS', () => {
     it('§4 app_user cannot DELETE its own fact — SILENTLY zero, not a throw', async () => {
         // P5.1's finding: with no permissive DELETE arm the statement affects
         // zero rows and returns normally. «Изтрий» therefore goes through the
-        // privileged client in a usecase, which is also what lets rule 5 keep
-        // the row as a tombstone instead of really deleting it.
+        // privileged client in a usecase, scoped by the session's `userId`.
         const affected = await runInUserContext(userCtx(owner), (db) =>
             (db as PrismaClient).$executeRawUnsafe(
                 `DELETE FROM "AssistantMemoryFact" WHERE "id" = $1`, factId,

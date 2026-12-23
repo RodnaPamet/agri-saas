@@ -477,4 +477,19 @@ describeFn('the profile is on the GLOBAL KEK, so it never needed a tenant', () =
             await prisma.assistantMemoryFact.delete({ where: { id: fact.id } });
         }
     });
+
+    it('§10 «Изтрий» DELETES the conversation and its turns from the database (owner ruling 2026-12-22)', async () => {
+        const ctx = ctxFor(FARM_A, userOne);
+        const id = await resolveConversation(ctx, undefined);
+        await recordTurn(ctx, id, 'user', 'изтрийпроверка уникална дума');
+        await recordTurn(ctx, id, 'assistant', 'отговор');
+
+        await deletePastConversation(userOne, id);
+
+        // Read with the bare client: no tombstone row, and no turn left behind.
+        expect(await prisma.assistantConversation.count({ where: { id } })).toBe(0);
+        expect(await prisma.assistantTurn.count({ where: { conversationId: id } })).toBe(0);
+        // And recall cannot find the words again.
+        expect(await searchPastConversations(userOne, { query: 'изтрийпроверка' })).toEqual([]);
+    });
 });
