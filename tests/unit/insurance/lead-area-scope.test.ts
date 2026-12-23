@@ -63,6 +63,14 @@ describe('the area scope reaches the operator email', () => {
         expect(mail.bodyText).not.toContain('dca');
     });
 
+    it('keeps the third decimal, because the field accepts square metres', async () => {
+        const quote = { ...QUOTE, areaDca: 1240.125 };
+        const inEnglish = await buildInsuranceLeadEmail({ ...BASE, quote }, 'en');
+        const inBulgarian = await buildInsuranceLeadEmail({ ...BASE, quote }, 'bg');
+        expect(inEnglish.bodyText).toContain('1,240.125 dca');
+        expect(inBulgarian.bodyText).toContain('1\u00A0240,125 дка');
+    });
+
     it('uses the singular for one covered parcel', async () => {
         const mail = await buildInsuranceLeadEmail(
             { ...BASE, quote: { ...QUOTE, areaScope: 'crop-at-location', coveredParcelCount: 1 } },

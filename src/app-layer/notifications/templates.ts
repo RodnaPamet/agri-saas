@@ -289,8 +289,11 @@ export async function buildInsuranceLeadEmail(
          * The unit is TRANSLATED, not hardcoded. This line read
          * `${quote.areaDca} dca` until #1121 — an English unit in an email that
          * goes out in Bulgarian, where it is "дка".
+         *
+         * THREE decimals: the area field accepts square metres (0.001 dca), and
+         * the operator prices exactly what the farmer entered.
          */
-        const areaValue = await t('areaUnit', { dca: formatDecimal(quote.areaDca, locale) });
+        const areaValue = await t('areaUnit', { dca: formatDecimal(quote.areaDca, locale, 3) });
         /**
          * What the area covers, appended to the area itself so the operator
          * reads one figure with its meaning: "1240 dca — all 12 wheat parcels
