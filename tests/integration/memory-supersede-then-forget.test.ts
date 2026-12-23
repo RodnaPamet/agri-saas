@@ -50,7 +50,9 @@ describeFn('supersede, then «Изтрий»', () => {
     beforeAll(async () => {
         const email = `${T}@example.test`;
         userId = (await prisma.user.create({
-            data: { email, emailHash: hashForLookup(email), aiConsentAt: new Date(), aiConsentVersion: AI_CONSENT_VERSION },
+            data: { email, emailHash: hashForLookup(email), aiConsentAt: new Date(), aiConsentVersion: AI_CONSENT_VERSION,
+                // Remembered notes need the second switch too (#3789).
+                aiExtraDataConsentAt: new Date(), aiExtraDataConsentVersion: AI_CONSENT_VERSION },
         })).id;
         tenantId = (await prisma.tenant.create({ data: { name: `T ${T}`, slug: T } })).id;
     });
