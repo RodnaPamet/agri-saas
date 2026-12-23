@@ -3,8 +3,8 @@
  * (owner decision 2026-12-22).
  *
  * Erasure pseudonymises the person and keeps the only owner's membership row
- * (or, once #3784 lands, ends it) — either way the farm is left with no owner
- * anybody can sign in as. An administrator can still invite people and change
+ * (#3784 keeps a sole owner's row), so the farm is left with no owner anybody
+ * can sign in as. An administrator can still invite people and change
  * roles; what is lost is an owner, and with it the ability to appoint one,
  * manage billing or close the farm. This module is what the deletion screens
  * (web and phone) offer BEFORE the request, and still during the 30-day
@@ -147,6 +147,7 @@ export async function listFarmsLeftWithoutOwner(
             tenantId: true,
             userId: true,
             role: true,
+            entraGateDeniedAt: true,
             user: {
                 select: {
                     name: true,
@@ -176,7 +177,10 @@ export async function listFarmsLeftWithoutOwner(
             candidates: owed
                 ? []
                 : members
-                      .filter((m) => m.role !== 'MECHANISATOR' && usable(m.user))
+                      // A member the farm's Entra group gate refused is not
+                      // offered: making them owner would lift that lock
+                      // without anybody deciding to.
+                      .filter((m) => m.role !== 'MECHANISATOR' && m.entraGateDeniedAt == null && usable(m.user))
                       .slice(0, MAX_CANDIDATES)
                       .map((m) => ({
                           userId: m.userId,
@@ -264,6 +268,7 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
                       id: theirRow.id,
                       status: 'ACTIVE',
                       role: { not: 'MECHANISATOR' },
+                      entraGateDeniedAt: null,
                       user: { suspendedAt: null, deletionRequestedAt: null, pseudonymisedAt: null },
                   },
                   select: {

@@ -6070,7 +6070,7 @@
                         "handoverSignedOut": "We could not check whether “{farm}” was handed over, because your session has ended.",
                         "checkAgain": "Check again",
                         "handoverFailed": "Ownership was not handed over. Try again or choose someone else.",
-                        "confirmBody": "The change takes effect at once. If you later cancel the deletion of your account, it will not be undone.",
+                        "confirmBody": "The change takes effect at once, and the new owner gets an email about it. If you later cancel the deletion of your account, it will not be undone.",
                         "confirmTitle": "Make {name} the owner of “{farm}”?",
                         "title": "Farms that will be left without an owner",
                         "explanation": "After the deletion the farm will have no owner. Administrators keep their rights and can invite people and change roles, but nobody will be able to appoint a new owner. The farm and its records stay, but its public page will be taken down.",
@@ -6081,6 +6081,7 @@
                         "skipWarning": "If you continue, “{farm}” will have no owner and nobody will be able to appoint one.",
                         "alone": "Only you are on “{farm}”. It will be left without an owner, but there is nobody else on it.",
                         "mechanisatorNote": "A machine operator cannot become the owner. Give them another role in “Members” first.",
+                        "mechanisatorNotePending": "A machine operator cannot become the owner, and while your account is waiting for deletion roles cannot be changed. To hand the farm to them, cancel the deletion first, give them another role in “Members”, then ask for the deletion again.",
                         "done": "{name} is now the owner of “{farm}”. You are an administrator until your account is deleted.",
                         "unnamedMember": "Unnamed member",
                         "nobodyEligible": "There are other people on “{farm}”, but none of them can become the owner right now.",
@@ -7570,7 +7571,14 @@
             "cancelled": "The deletion is cancelled. Access to the account stays suspended.",
             "failed": "The deletion was not cancelled. Please try again.",
             "signedOut": "Your session has ended.",
-            "signInAgain": "Sign in again"
+            "signInAgain": "Sign in again",
+            "codeNeeded": "“{farm}” asks for a code from your authenticator app. Enter it to cancel the deletion.",
+            "codeLabel": "Code from the app",
+            "codeSubmit": "Confirm the code",
+            "codeWrong": "That code is not right. Please try again.",
+            "codeNotSetUp": "“{farm}” asks for a code and you have not set up an authenticator app, so the deletion cannot be cancelled from here. Write to us and we will cancel it:",
+            "codeNotSetUpNoAddress": "“{farm}” asks for a code and you have not set up an authenticator app, so the deletion cannot be cancelled from here. Contact us and we will cancel it:",
+            "privacyLink": "contact details"
         },
         "title": "Your account is suspended",
         "body": "You cannot open your farm while the suspension is in force. Everything already recorded is kept.",
@@ -7806,7 +7814,7 @@
     },
     "errors": {
         "FARM_NOT_OWNED": "You are not an owner of this farm, so you cannot hand its ownership over.",
-        "HANDOVER_CANDIDATE_INELIGIBLE": "This person cannot become the owner: they must be an active member who is not a machine operator and whose account is not suspended or awaiting deletion.",
+        "HANDOVER_CANDIDATE_INELIGIBLE": "This person cannot become the owner: they must be an active member who is not a machine operator, is not refused by the farm's group check, and whose account is not suspended or awaiting deletion.",
         "HANDOVER_INPUT_REQUIRED": "Choose a farm and a new owner.",
         "EPORD_PRODUCT_REQUIRED": "Every product needs a name.",
         "EPORD_TIME_INVALID": "ЕПОРД takes whole hours, an end after the start and at most 24 hours.",
@@ -8925,7 +8933,7 @@
     "accountDeletion": {
         "handover": {
             "emailSubject": "You are now the owner of “{farm}”",
-            "emailBody": "{previousOwner} has handed the farm “{farm}” over to you because they are closing their Agrent account. As the owner you can invite people, change roles and manage the farm.",
+            "emailBody": "{previousOwner} has handed the farm “{farm}” on Agrent over to you. As the owner you can invite people, change roles and manage the farm.",
             "emailPreviousOwnerFallback": "The previous owner"
         }
     }

@@ -3474,7 +3474,7 @@ here is "telling people their data was erased when it was not". It also pins
 sweep cannot disagree about the date.
 
 **A sole owner is offered a handover first (owner decision 2026-12-22, #3792).**
-The only owner's membership row survives erasure (or is ended, #3784), so the
+The only owner's membership row survives erasure (#3784 keeps it), so the
 farm is left with no owner anybody can sign in as. An administrator can still
 invite people and change roles, but nobody can appoint an owner.
 
@@ -3486,8 +3486,8 @@ ADMIN. Four things hold that are easy to get wrong:
   OWNER role's rights. #3795 is the same gap in the two older promote paths.
 - **Both membership rows are locked FOR UPDATE in id order** before the checks,
   so two handovers at once leave one owner.
-- **The farm's second factor is checked per farm** with `isSecondFactorOwed`,
-  because a native bearer passes `getUserCtx` while still owing a farm's code
+- **The farm's second factor is checked per farm** against the context's
+  `mfaPendingTenantIds`, because a native bearer passes `getUserCtx` while still owing a farm's code
   (#3199).
 - **A handover is permanent.** Cancelling the deletion does not undo it, and
   the web confirms it in a dialog that says so.

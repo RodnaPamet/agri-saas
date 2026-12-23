@@ -44,6 +44,7 @@ jest.mock('next-intl', () => ({
 }));
 
 const signOut = jest.fn();
+jest.mock('next-auth/react', () => ({ getCsrfToken: async () => 'csrf' }));
 jest.mock('@/lib/auth/sign-out', () => ({ signOutAndPurge: (...a: unknown[]) => signOut(...a) }));
 
 import { DeleteAccountSection } from '@/app/account/security/DeleteAccountSection';
@@ -651,6 +652,15 @@ describe('DeleteAccountSection', () => {
         expect(screen.queryByText(`${D}.requestOutcome.failed`)).not.toBeInTheDocument();
     });
 
+    it('while the deletion is pending, the machine-operator note says to cancel first', async () => {
+        serve([{ tenantSlug: 'mech', farmName: 'Нива', otherActiveMembers: 1, excludedMechanisators: 1, needsSecondFactor: false, candidates: [] }]);
+        render(<DeleteAccountSection graceDays={30} initialDeletion={PENDING} />);
+        const row = (await screen.findByText(`${FARMS}.row:Нива|1`)).closest('li')!;
+        // The role change the plain note asks for is refused by the freeze.
+        expect(within(row).getByText(`${FARMS}.mechanisatorNotePending`)).toBeInTheDocument();
+        expect(within(row).queryByText(`${FARMS}.mechanisatorNote`)).not.toBeInTheDocument();
+    });
+
     it('a pending deletion shows its date, the farm rows without skip, and cancels with a status line', async () => {
         const user = userEvent.setup();
         serve([IZGREV]);
@@ -739,10 +749,116 @@ describe('DeleteAccountSection', () => {
 });
 
 describe('CancelErasure on /suspended', () => {
+    const STRICT = { tenantId: 't-strict', slug: 'strict', name: 'Строго', canPresent: true };
+    const OTHER = { tenantId: 't-other', slug: 'other', name: 'Друго', canPresent: true };
+    const VERIFY = (slug: string) => `POST /api/t/${slug}/security/mfa/challenge/verify`;
+    /** The re-mint answers with whatever the test says is still owed. */
+    const remintOwing = (owed: string[]) => () => respond(200, { user: { mfaPendingTenantIds: owed } });
+
+    it('a farm that asks for a code: the code first, then the cancel', async () => {
+        const user = userEvent.setup();
+        serve([], {
+            [VERIFY('strict')]: () => respond(200, { success: true }),
+            'POST /api/auth/session': remintOwing([]),
+        });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[STRICT]} contactEmail={null} />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        // Nothing is cancelled before the code is in.
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(0);
+        expect(screen.getByText('suspended.erasure.codeNeeded:Строго')).toBeInTheDocument();
+        await user.type(screen.getByLabelText('suspended.erasure.codeLabel'), '123456');
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.codeSubmit' }));
+        expect(await screen.findByText('suspended.erasure.cancelled')).toBeInTheDocument();
+        expect(calls('POST', '/api/t/strict/security/mfa/challenge/verify')).toHaveLength(1);
+        expect(calls('POST', '/api/auth/session')).toHaveLength(1);
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(1);
+    });
+
+    it('several farms: one code after another, then the cancel', async () => {
+        const user = userEvent.setup();
+        let owed = ['t-other'];
+        serve([], {
+            [VERIFY('strict')]: () => respond(200, { success: true }),
+            [VERIFY('other')]: () => respond(200, { success: true }),
+            'POST /api/auth/session': () => {
+                const answer = respond(200, { user: { mfaPendingTenantIds: owed } });
+                owed = [];
+                return answer;
+            },
+        });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[STRICT, OTHER]} contactEmail={null} />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        await user.type(screen.getByLabelText('suspended.erasure.codeLabel'), '111111');
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.codeSubmit' }));
+        expect(await screen.findByText('suspended.erasure.codeNeeded:Друго')).toBeInTheDocument();
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(0);
+        await user.type(screen.getByLabelText('suspended.erasure.codeLabel'), '222222');
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.codeSubmit' }));
+        expect(await screen.findByText('suspended.erasure.cancelled')).toBeInTheDocument();
+        expect(calls('POST', '/api/t/other/security/mfa/challenge/verify')).toHaveLength(1);
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(1);
+    });
+
+    it('a wrong code says so and cancels nothing', async () => {
+        const user = userEvent.setup();
+        serve([], { [VERIFY('strict')]: () => respond(200, { success: false }) });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[STRICT]} contactEmail={null} />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        await user.type(screen.getByLabelText('suspended.erasure.codeLabel'), '000000');
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.codeSubmit' }));
+        expect(await screen.findByText('suspended.erasure.codeWrong')).toBeInTheDocument();
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(0);
+    });
+
+    it('a cancel refused on a stale cookie re-mints and retries once', async () => {
+        const user = userEvent.setup();
+        let refusals = 1;
+        serve([], {
+            'DELETE /api/account/deletion': () => (refusals-- > 0
+                ? respond(403, { error: { code: 'MFA_REQUIRED' } })
+                : respond(200, { requested: false, wasRequested: true })),
+            'POST /api/auth/session': remintOwing([]),
+        });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[]} contactEmail={null} />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        expect(await screen.findByText('suspended.erasure.cancelled')).toBeInTheDocument();
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(2);
+    });
+
+    it('a refusal that keeps coming back after a re-mint says so rather than looping', async () => {
+        const user = userEvent.setup();
+        serve([], {
+            'DELETE /api/account/deletion': () => respond(403, { error: { code: 'MFA_REQUIRED' } }),
+            'POST /api/auth/session': remintOwing([]),
+        });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[]} contactEmail={null} />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        expect(await screen.findByText('suspended.erasure.failed')).toBeInTheDocument();
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(2);
+    });
+
+    it('a farm whose code was never set up names the contact, with no cancel button', () => {
+        serve([]);
+        const { rerender } = render(
+            <CancelErasure
+                erasesAt="2026-12-31T10:00:00Z"
+                owing={[{ ...STRICT, canPresent: false }]}
+                contactEmail="privacy@example.test"
+            />,
+        );
+        expect(screen.getByText(/suspended\.erasure\.codeNotSetUp:Строго/)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'privacy@example.test' })).toHaveAttribute('href', 'mailto:privacy@example.test');
+        expect(screen.queryByRole('button', { name: 'suspended.erasure.cancel' })).not.toBeInTheDocument();
+        rerender(
+            <CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[{ ...STRICT, canPresent: false }]} contactEmail={null} />,
+        );
+        expect(screen.getByRole('link', { name: 'suspended.erasure.privacyLink' })).toHaveAttribute('href', '/privacy');
+    });
+
     it('shows the date and cancels, saying access stays suspended', async () => {
         const user = userEvent.setup();
         serve([]);
-        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" />);
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[]} contactEmail={null} />);
         expect(screen.getByText(/^suspended\.erasure\.pending:/)).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
         expect(await screen.findByText('suspended.erasure.cancelled')).toBeInTheDocument();
@@ -752,7 +868,7 @@ describe('CancelErasure on /suspended', () => {
     it('a failed cancel says so and keeps the button', async () => {
         const user = userEvent.setup();
         serve([], { 'DELETE /api/account/deletion': () => respond(403) });
-        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" />);
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[]} contactEmail={null} />);
         await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
         expect(await screen.findByText('suspended.erasure.failed')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'suspended.erasure.cancel' })).toBeInTheDocument();
@@ -761,7 +877,7 @@ describe('CancelErasure on /suspended', () => {
     it('a 401 offers signing in again, back to /suspended', async () => {
         const user = userEvent.setup();
         serve([], { 'DELETE /api/account/deletion': () => respond(401) });
-        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" />);
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" owing={[]} contactEmail={null} />);
         await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
         expect(await screen.findByText(/suspended\.erasure\.signedOut/)).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'suspended.erasure.signInAgain' })).toHaveAttribute(

@@ -1423,7 +1423,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         description:
             'Every live farm where the caller is the only OWNER with a usable account, for the '
             + 'deletion screen to show before the request (owner decision 2026-12-22). Erasure keeps '
-            + 'the only owner\u2019s membership row, or ends it, and either way nobody can sign in as '
+            + 'the only owner\u2019s membership row, and nobody can sign in as '
             + 'that owner: an administrator can still invite people and change roles, but nobody can '
             + 'appoint an owner, manage billing or close the farm.'
             + '\n\nA farm with a second owner who can act is left out; a second owner who is '

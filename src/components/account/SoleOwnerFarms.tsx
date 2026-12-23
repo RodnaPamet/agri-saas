@@ -123,11 +123,14 @@ function candidateNames(candidates: Candidate[], unnamed: string): Map<string, s
 export function SoleOwnerFarmList({
     farms,
     allowSkip,
+    deletionPending = false,
     locked,
     onAllResolvedChange,
 }: {
     farms: FarmLeftWithoutOwner[];
     allowSkip: boolean;
+    /** While the deletion is pending, a role change is frozen: say to cancel first. */
+    deletionPending?: boolean;
     locked: boolean;
     onAllResolvedChange?: (allResolved: boolean) => void;
 }) {
@@ -152,6 +155,7 @@ export function SoleOwnerFarmList({
                         resolution={resolved[farm.tenantSlug]}
                         locked={locked}
                         allowSkip={allowSkip}
+                        deletionPending={deletionPending}
                         onHandedOver={(name) =>
                             setResolved((r) => ({
                                 ...r,
@@ -183,6 +187,7 @@ function FarmRow({
     resolution,
     locked,
     allowSkip,
+    deletionPending,
     onHandedOver,
     onSkip,
 }: {
@@ -190,6 +195,7 @@ function FarmRow({
     resolution: Resolution | undefined;
     locked: boolean;
     allowSkip: boolean;
+    deletionPending: boolean;
     /** Null: the farm is gone, to an owner this tab cannot name. */
     onHandedOver: (name: string | null) => void;
     onSkip: () => void;
@@ -348,7 +354,10 @@ function FarmRow({
                     ) : null}
                     {options.length > 0 ? (
                         <div className="flex flex-wrap items-end gap-compact">
-                            <FormField label={t('picker')}>
+                            {/* A long «Име (имейл) — роля» must ellipsise at phone width
+                                rather than be cut: the field may shrink, and the trigger
+                                fills it so its own truncation applies. */}
+                            <FormField label={t('picker')} className="w-full min-w-0">
                                 <Combobox
                                     id={`handover-${farm.tenantSlug}`}
                                     options={options}
@@ -356,6 +365,7 @@ function FarmRow({
                                     setSelected={(opt) => setPickedId(opt?.value ?? null)}
                                     placeholder={t('picker')}
                                     matchTriggerWidth
+                                    buttonProps={{ className: 'w-full' }}
                                 />
                             </FormField>
                             <Button
@@ -393,7 +403,9 @@ function FarmRow({
                         </Button>
                     ) : null}
                     {farm.excludedMechanisators > 0 ? (
-                        <p className="text-xs text-content-muted">{t('mechanisatorNote')}</p>
+                        <p className="text-xs text-content-muted">
+                            {t(deletionPending ? 'mechanisatorNotePending' : 'mechanisatorNote')}
+                        </p>
                     ) : null}
                     {allowSkip ? (
                         <Button

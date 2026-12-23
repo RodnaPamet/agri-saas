@@ -166,7 +166,10 @@ describeFn('sole-owner handover before account deletion', () => {
         const mail = sendEmailMock.mock.calls[0][0];
         expect(mail).toMatchObject({ purpose: 'ownership-handover', to: next.email });
         expect(mail.subject).toBe('You are now the owner of “Ферма Слънце”');
-        expect(mail.text).toContain('closing their Agrent account');
+        expect(mail.text).toContain('has handed the farm “Ферма Слънце” on Agrent over to you');
+        // The handover comes before any deletion is asked for, and may outlive
+        // a cancel: the mail must not say the sender is leaving.
+        expect(mail.text).not.toMatch(/clos|delet|leav/i);
 
         // Handed over once, the farm is no longer the caller's to hand over.
         await expect(
@@ -181,7 +184,8 @@ describeFn('sole-owner handover before account deletion', () => {
         await handOverFarm(ctx(f.ownerId), { tenantSlug: f.slug, newOwnerUserId: next.id });
         const mail = sendEmailMock.mock.calls[0][0];
         expect(mail.subject).toBe('Вече сте собственик на „Ферма Роса“');
-        expect(mail.text).toContain('закрива профила си в Agrent');
+        expect(mail.text).toContain('Ви предаде собствеността на стопанството „Ферма Роса“ в Agrent');
+        expect(mail.text).not.toMatch(/закрива|изтри|профила си/);
     });
 
     it.each([
@@ -230,6 +234,22 @@ describeFn('sole-owner handover before account deletion', () => {
         expect(notOwner).toMatchObject({ code: 'FARM_NOT_OWNED' });
         expect(nothing).toMatchObject({ code: 'FARM_NOT_OWNED' });
         expect((notOwner as Error).message).toBe((nothing as Error).message);
+    });
+
+    it('a member the farm\'s Entra gate refused is not a candidate, in the list or under the lock', async () => {
+        const f = await farm();
+        const passed = await member(f.tenantId, 'EDITOR');
+        const refused = await member(f.tenantId, 'EDITOR');
+        await prisma.tenantMembership.updateMany({
+            where: { tenantId: f.tenantId, userId: refused.id },
+            data: { entraGateDeniedAt: new Date() },
+        });
+        const row = (await listFarmsLeftWithoutOwner({ userId: f.ownerId })).find((x) => x.tenantSlug === f.slug);
+        // Control: the colleague who passed IS offered, so the absence is the gate.
+        expect(row?.candidates.map((c) => c.userId)).toEqual([passed.id]);
+        await expect(
+            handOverFarm(ctx(f.ownerId), { tenantSlug: f.slug, newOwnerUserId: refused.id }),
+        ).rejects.toMatchObject({ code: 'HANDOVER_CANDIDATE_INELIGIBLE' });
     });
 
     it('a candidate suspended after the list was read cannot become owner', async () => {

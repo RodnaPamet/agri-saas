@@ -227,6 +227,7 @@ export function DeleteAccountSection({
             key={runId}
             farms={listed}
             allowSkip={allowSkip}
+            deletionPending={pending}
             locked={busy || stage === 'confirm'}
             onAllResolvedChange={setRowsResolved}
         />

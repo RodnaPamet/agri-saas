@@ -5,7 +5,7 @@
 ## Design
 
 Erasure (P5.6b) pseudonymises the person and keeps the only owner's
-`TenantMembership` row. #3784 ends that row instead. Either way, the farm is left
+`TenantMembership` row (#3784 keeps a sole owner's row too), so the farm is left
 with no owner anybody can sign in as. An administrator can still invite people
 and change roles. What is lost is an owner, and with it the ability to appoint
 one, manage billing or close the farm.
@@ -128,5 +128,16 @@ A pending deletion is also visible outside that screen:
 - **A handover is permanent.** It is confirmed in a dialog naming the person
   and the farm, because it isn't reversed if the deletion is cancelled. The
   API description says the same.
+- **A suspended person cancels from `/suspended`, and a farm's code is asked
+  for there.** The cancel is not exempt from the second factor, and the farm's
+  code page is behind the suspension redirect, so `/suspended` lists the farms
+  the session owes (`listFarmsOwingCodeToCancel`), takes each code through that
+  farm's `challenge/verify`, re-mints, and then cancels. A farm that requires a
+  code the person never set up cannot be answered there: the page names the
+  privacy contact instead of a button that cannot work.
+- **A member refused by the farm's Entra gate is not a candidate**, in the list
+  or under the lock: promoting them would lift that lock.
+- **The new owner's email says nothing about why.** The handover happens
+  before any deletion is requested and may outlive a cancel.
 - Follow-up, not here: warn about unsent offline work before confirming
   (#3796).
