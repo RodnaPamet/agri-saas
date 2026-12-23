@@ -84,16 +84,16 @@ export function SignInMethodList({ graceDays }: { graceDays: number }) {
         }
     }, []);
 
-    const refused = (err: unknown) => {
+    const refused = useCallback((err: unknown) => {
         const refusal = err instanceof Refusal ? err : null;
         if (refusal?.code === 'RECENT_SIGN_IN_REQUIRED') {
             setMustSignIn(true);
             return;
         }
         setNotice({ tone: 'bad', text: refusal?.sentence ?? t('failed') });
-    };
+    }, [t]);
 
-    const finish = async (code: string, move: boolean, provider?: Provider) => {
+    const finish = useCallback(async (code: string, move: boolean, provider?: Provider) => {
         setBusy(true);
         try {
             const done = await call<Outcome>('/connect/complete', 'POST', { code, move });
@@ -114,7 +114,7 @@ export function SignInMethodList({ graceDays }: { graceDays: number }) {
             setBusy(false);
             await load();
         }
-    };
+    }, [formatDate, load, refused, t]);
 
     useEffect(() => {
         // Once per visit, whatever re-renders: the code is single-use.
@@ -128,17 +128,16 @@ export function SignInMethodList({ graceDays }: { graceDays: number }) {
             for (const key of ['connect_code', 'connect_error', 'connect_provider']) url.searchParams.delete(key);
             window.history.replaceState(null, '', url.toString());
         }
-        if (code) {
-            void finish(code, false, provider);
-            return;
-        }
-        if (error) {
-            const known = error === 'cancelled' || error === 'expired' ? error : 'failed';
-            setNotice({ tone: 'bad', text: t(known) });
-        }
-        void load();
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once; see the ref above.
-    }, []);
+        const arrive = async () => {
+            await load();
+            if (code) await finish(code, false, provider);
+            else if (error) {
+                const known = error === 'cancelled' || error === 'expired' ? error : 'failed';
+                setNotice({ tone: 'bad', text: t(known) });
+            }
+        };
+        void arrive();
+    }, [finish, load, t]);
 
     const connect = async (provider: Provider) => {
         setBusy(true);

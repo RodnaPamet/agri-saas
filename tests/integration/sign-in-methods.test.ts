@@ -362,6 +362,11 @@ describeFn('sign-in methods (#3741)', () => {
             );
             expect(await prisma.userSession.count({ where: { userId: stray.userId, revokedAt: null } })).toBe(0);
 
+            const told = mail.sentMessages.filter((m) => m.to === `${stray.userId}@example.test`);
+            expect(told).toHaveLength(1);
+            // The reader's language, a readable date.
+            expect(told[0].text).toMatch(/ще бъде изтрит на \d{1,2} \p{L}+ 20\d\d/u);
+
             const entry = await prisma.platformAuditLog.findFirstOrThrow({
                 where: { scope: 'account', actorUserId: me.userId },
             });

@@ -39,9 +39,9 @@ export function sha256(raw: string): string {
     return createHash('sha256').update(raw).digest('hex');
 }
 
-function derive(purpose: 'state' | 'pkce' | 'nonce', input: string): string {
+function derive(use: 'state' | 'pkce' | 'nonce', input: string): string {
     return createHmac('sha256', env.AUTH_SECRET ?? '')
-        .update(`sign-in-connect:${purpose}:${input}`)
+        .update(`sign-in-connect:${use}:${input}`)
         .digest('base64url');
 }
 

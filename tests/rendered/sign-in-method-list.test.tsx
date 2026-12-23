@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 jest.mock('next/navigation', () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }) }));
 
 import { SignInMethodList } from '@/app/account/security/SignInMethodList';
+import { restoreViewport, setViewport } from './viewport';
 import messages from '../../messages/en/app.json';
 
 const M = messages.account.security.signInMethods;
@@ -38,68 +39,73 @@ const show = () => render(<SignInMethodList graceDays={30} />);
 
 const COMPLETE = '/api/account/sign-in-methods/connect/complete';
 
-it('spends the returned code once and cleans the address', async () => {
-    window.history.replaceState(null, '', '/account/security?connect_code=abc&connect_provider=apple');
-    answers = [{ status: 200, body: { provider: 'apple', outcome: 'connected', otherAccountErasesAt: null } }];
-    show();
-    await screen.findByText(named(M.doneConnected, 'Apple'));
-    expect(calls).toEqual([{ url: COMPLETE, method: 'POST', body: { code: 'abc', move: false } }]);
-    expect(window.location.search).toBe('');
-});
+describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
+    beforeEach(() => setViewport(viewport));
+    afterEach(restoreViewport);
 
-it('asks before moving from an empty account, and moves with the same code', async () => {
-    window.history.replaceState(null, '', '/account/security?connect_code=abc&connect_provider=apple');
-    answers = [
-        { status: 409, body: { error: { code: 'IDENTITY_ON_EMPTY_ACCOUNT', message: 'x' } } },
-        { status: 200, body: { provider: 'apple', outcome: 'moved', otherAccountErasesAt: '2027-01-22T10:00:00.000Z' } },
-    ];
-    show();
-    await screen.findAllByText(named(M.moveBody, 'Apple'));
-    expect(calls).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: named(M.moveConfirm, 'Apple') }));
-    await screen.findByText(/The empty account will be deleted on/);
-    expect(calls[1].body).toEqual({ code: 'abc', move: true });
-});
-
-it('shows the server’s sentence when the other account is in use', async () => {
-    window.history.replaceState(null, '', '/account/security?connect_code=abc&connect_provider=google');
-    answers = [{ status: 409, body: { error: { code: 'IDENTITY_ON_ACTIVE_ACCOUNT', message: 'We cannot combine them.' } } }];
-    show();
-    await screen.findByText('We cannot combine them.');
-    expect(screen.queryByText(named(M.moveTitle, 'Google'))).not.toBeInTheDocument();
-});
-
-it.each([['cancelled', M.cancelled], ['expired', M.expired], ['<b>x', M.failed]])(
-    'says what happened when the provider step ended in %s',
-    async (error, text) => {
-        window.history.replaceState(null, '', `/account/security?connect_error=${encodeURIComponent(error)}`);
+    it('spends the returned code once and cleans the address', async () => {
+        window.history.replaceState(null, '', '/account/security?connect_code=abc&connect_provider=apple');
+        answers = [{ status: 200, body: { provider: 'apple', outcome: 'connected', otherAccountErasesAt: null } }];
         show();
-        await screen.findByText(text);
+        await screen.findByText(named(M.doneConnected, 'Apple'));
+        expect(calls).toEqual([{ url: COMPLETE, method: 'POST', body: { code: 'abc', move: false } }]);
+        expect(window.location.search).toBe('');
+    });
+
+    it('asks before moving from an empty account, and moves with the same code', async () => {
+        window.history.replaceState(null, '', '/account/security?connect_code=abc&connect_provider=apple');
+        answers = [
+            { status: 409, body: { error: { code: 'IDENTITY_ON_EMPTY_ACCOUNT', message: 'x' } } },
+            { status: 200, body: { provider: 'apple', outcome: 'moved', otherAccountErasesAt: '2027-01-22T10:00:00.000Z' } },
+        ];
+        show();
+        await screen.findAllByText(named(M.moveBody, 'Apple'));
+        expect(calls).toHaveLength(1);
+        fireEvent.click(screen.getByRole('button', { name: named(M.moveConfirm, 'Apple') }));
+        await screen.findByText(/The empty account will be deleted on/);
+        expect(calls[1].body).toEqual({ code: 'abc', move: true });
+    });
+
+    it('shows the server’s sentence when the other account is in use', async () => {
+        window.history.replaceState(null, '', '/account/security?connect_code=abc&connect_provider=google');
+        answers = [{ status: 409, body: { error: { code: 'IDENTITY_ON_ACTIVE_ACCOUNT', message: 'We cannot combine them.' } } }];
+        show();
+        await screen.findByText('We cannot combine them.');
+        expect(screen.queryByText(named(M.moveTitle, 'Google'))).not.toBeInTheDocument();
+    });
+
+    it.each([['cancelled', M.cancelled], ['expired', M.expired], ['<b>x', M.failed]])(
+        'says what happened when the provider step ended in %s',
+        async (error, text) => {
+            window.history.replaceState(null, '', `/account/security?connect_error=${encodeURIComponent(error)}`);
+            show();
+            await screen.findByText(text);
+            expect(calls).toEqual([]);
+        },
+    );
+
+    it('removes after a confirmation', async () => {
+        answers = [{ status: 200, body: { sessionsRevoked: 1 } }];
+        show();
+        fireEvent.click(await screen.findByRole('button', { name: M.remove }));
         expect(calls).toEqual([]);
-    },
-);
+        fireEvent.click(await screen.findByRole('button', { name: named(M.removeConfirm, 'Google') }));
+        await screen.findByText(named(M.doneRemoved, 'Google'));
+        expect(calls).toEqual([{ url: '/api/account/sign-in-methods/google', method: 'DELETE', body: null }]);
+    });
 
-it('removes after a confirmation', async () => {
-    answers = [{ status: 200, body: { sessionsRevoked: 1 } }];
-    show();
-    fireEvent.click(await screen.findByRole('button', { name: M.remove }));
-    expect(calls).toEqual([]);
-    fireEvent.click(await screen.findByRole('button', { name: named(M.removeConfirm, 'Google') }));
-    await screen.findByText(named(M.doneRemoved, 'Google'));
-    expect(calls).toEqual([{ url: '/api/account/sign-in-methods/google', method: 'DELETE', body: null }]);
-});
+    it('offers no removal for the last way in', async () => {
+        list.methods = [method('google', { connected: true })];
+        show();
+        await screen.findByText(M.last);
+        expect(screen.queryByRole('button', { name: M.remove })).not.toBeInTheDocument();
+    });
 
-it('offers no removal for the last way in', async () => {
-    list.methods = [method('google', { connected: true })];
-    show();
-    await screen.findByText(M.last);
-    expect(screen.queryByRole('button', { name: M.remove })).not.toBeInTheDocument();
-});
-
-it('an old session signs in again first, and comes back here', async () => {
-    list.signedInRecently = false;
-    show();
-    const again = await screen.findByRole('link', { name: M.signInAgain });
-    expect(again).toHaveAttribute('href', '/login?next=/account/security');
-    await waitFor(() => expect(screen.getByRole('button', { name: named(M.connect, 'Apple') })).toBeDisabled());
+    it('an old session signs in again first, and comes back here', async () => {
+        list.signedInRecently = false;
+        show();
+        const again = await screen.findByRole('link', { name: M.signInAgain });
+        expect(again).toHaveAttribute('href', '/login?next=/account/security');
+        await waitFor(() => expect(screen.getByRole('button', { name: named(M.connect, 'Apple') })).toBeDisabled());
+    });
 });

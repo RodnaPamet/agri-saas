@@ -8,6 +8,7 @@
 import { prisma } from '@/lib/prisma';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
+import { createDateFormatters } from '@/lib/format-date';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { sendEmail } from '@/lib/mailer';
 import { logger } from '@/lib/observability/logger';
@@ -21,7 +22,7 @@ const PROVIDER_NAMES: Record<string, string> = {
 
 type Mail = 'signInConnected' | 'signInDisconnected' | 'signInMovedAway';
 
-async function send(userId: string, mail: Mail, provider: string, params: Record<string, string>, path: string) {
+async function send(userId: string, mail: Mail, provider: string, path: string, erasesAt?: string | null) {
     try {
         const user = await prisma.user.findUnique({
             where: { id: userId },
@@ -29,7 +30,10 @@ async function send(userId: string, mail: Mail, provider: string, params: Record
         });
         if (!user?.email) return;
         const locale = resolveRecipientLocale(user.uiLanguage);
-        const values = { provider: PROVIDER_NAMES[provider] ?? provider, ...params };
+        const values = {
+            provider: PROVIDER_NAMES[provider] ?? provider,
+            date: erasesAt ? createDateFormatters(locale).formatDateLong(erasesAt) : '',
+        };
         const t = (key: string) => translateFor(locale, `auth.email.${key}`, values);
         const [subject, body, ignore, cta] = await Promise.all([
             t(`${mail}Subject`),
@@ -64,7 +68,7 @@ export async function sendSignInMethodEmail(
     change: 'connected' | 'disconnected',
     provider: string,
 ): Promise<void> {
-    await send(userId, change === 'connected' ? 'signInConnected' : 'signInDisconnected', provider, {}, '/account/security');
+    await send(userId, change === 'connected' ? 'signInConnected' : 'signInDisconnected', provider, '/account/security');
 }
 
 /** To the EMPTY account whose sign-in moved: what happened, and when it goes. */
@@ -73,5 +77,5 @@ export async function sendAccountClosedEmail(
     provider: string,
     erasesAt: string | null,
 ): Promise<void> {
-    await send(userId, 'signInMovedAway', provider, { date: erasesAt?.slice(0, 10) ?? '' }, '/login');
+    await send(userId, 'signInMovedAway', provider, '/login', erasesAt);
 }
