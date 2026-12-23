@@ -13,7 +13,6 @@
  * session pass: `auth` is mocked to throw, and the answer comes from the
  * cookie names alone.
  */
-import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 const auth = jest.fn(() => {
