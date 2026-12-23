@@ -310,7 +310,7 @@ describe('the write', () => {
         // The older version holds the person's own sentence; kept beside the
         // new point it would survive «Изтрий» on that point (2026-12-22).
         // `userId` in the WHERE keeps the delete to this person's rows.
-        expect(mockFactDelete).toHaveBeenCalledWith({ where: { id: 'f-old', userId: 'u1' } });
+        expect(mockFactDelete).toHaveBeenCalledWith({ where: { id: 'f-old', userId: 'u1', editedByPerson: false } });
         expect(mockFactUpdate).not.toHaveBeenCalled();
     });
 

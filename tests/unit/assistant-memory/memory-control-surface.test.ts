@@ -23,6 +23,7 @@ const findFirstOrThrow = jest.fn<Promise<unknown>, unknown[]>();
 const deleteMany = jest.fn<Promise<{ count: number }>, unknown[]>();
 const deleteOne = jest.fn<Promise<unknown>, unknown[]>();
 
+const convStamp = jest.fn(async () => ({ count: 0 }));
 jest.mock('@/lib/prisma', () => ({
     prisma: {
         assistantMemoryFact: {
@@ -38,7 +39,10 @@ jest.mock('@/lib/prisma', () => ({
         },
         // forget-all runs both deletes in one transaction.
         $transaction: (cb: (tx: unknown) => unknown) =>
-            cb({ assistantMemoryFact: { deleteMany: (...a: unknown[]) => deleteMany(...a) } }),
+            cb({
+                assistantMemoryFact: { deleteMany: (...a: unknown[]) => deleteMany(...a) },
+                assistantConversation: { updateMany: (...a: unknown[]) => convStamp(...a) },
+            }),
     },
 }));
 jest.mock('@/lib/db-context', () => ({
@@ -128,6 +132,12 @@ describe('forget — a real delete (owner ruling 2026-12-22)', () => {
         // «Everything» leaves no older version behind.
         expect(second.where).toEqual({ userId: ME });
         expect(updateMany).not.toHaveBeenCalled();
+        // The person's conversations not yet read are marked read, in the
+        // same transaction, so none of them can bring a point back.
+        expect(convStamp).toHaveBeenCalledWith({
+            where: { userId: ME, extractedAt: null },
+            data: { extractedAt: expect.any(Date) },
+        });
     });
 });
 
