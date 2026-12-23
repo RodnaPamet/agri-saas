@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTenantSWR, usePrefetchTenant } from '@/lib/hooks/use-tenant-swr';
-import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { apiPost } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
@@ -55,6 +55,7 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
     const [showStreetSlope, setShowStreetSlope] = useState(false);
     const tStreet = useTranslations('ag.streetSlope');
     const { isPlatformTenant } = useTenantContext();
+    const canExport = usePermissions().reports.export;
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -123,7 +124,9 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                     </div>
                     <div className="flex items-center gap-compact">
                         {/* The whole farm's СЕУ pack (#3540); a block's own is in its page's menu. */}
-                        <Button variant="secondary" size="sm" onClick={() => setShowSeu(true)}>{tSeu('menuItem')}</Button>
+                        {canExport ? (
+                            <Button variant="secondary" size="sm" onClick={() => setShowSeu(true)}>{tSeu('menuItem')}</Button>
+                        ) : null}
                         {/* Worldwide street slope (#3597) — the platform farm only (owner 2026-12-19). */}
                         {isPlatformTenant ? (
                             <Button id="street-slope-open" variant="secondary" size="sm" onClick={() => setShowStreetSlope(true)}>{tStreet('menuItem')}</Button>

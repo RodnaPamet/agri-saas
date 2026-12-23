@@ -3,7 +3,7 @@
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { codedErrorResponses, op } from './helpers';
+import { codedErrorResponses, op, EXPORT_SWITCH_NOTE } from './helpers';
 import { SeuBlocksBodySchema, SeuExportQuerySchema } from '@/app-layer/schemas/seu-export.schemas';
 
 const TenantParams = z.object({
@@ -35,7 +35,8 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
             'In the format ДФЗ\'s СЕУ itself exports (read from a real export): Polygon, WGS84 lon/lat, '
             + 'dBASE III with UTF-8 text and СЕУ\'s 20 fields; name, label, ЕКАТТЕ, масив and area (decares) '
             + 'filled. Checked against ДФЗ\'s rules first (valid geometry, at most 5,000 points); a parcel that '
-            + 'fails is left out and named in README.txt. `X-Agrent-Seu-Rejected` carries how many.',
+            + 'fails is left out and named in README.txt. `X-Agrent-Seu-Rejected` carries how many.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Exports'],
         params: TenantParams,
         query: SeuExportQuerySchema,
@@ -59,7 +60,8 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
             + 'boom switches off; none for a parcel whose width is not yet known (named in the README). And '
             + '`TASKDATA/TASKDATA.XML`, ISO 11783-10 v4: per parcel a partfield with its boundary (PLN 1), its zones '
             + '(PLN 11, BufferZone) and its AB line (GGP › GPN type 1). At most 1,000 parcels a pack, and 30 packs '
-            + 'per person per hour across this route and the per-block one.',
+            + 'per person per hour across this route and the per-block one.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Exports'],
         params: TenantParams,
         query: SeuExportQuerySchema,
@@ -73,6 +75,8 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/agro/exports/seu/preview',
         operationId: 'previewSeuExport',
         summary: 'What the СЕУ pack would hold, and which parcels would be refused',
+        description: 'Counts and names only; the pack itself is `/agro/exports/seu`.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Exports'],
         params: TenantParams,
         query: SeuExportQuerySchema,
@@ -95,7 +99,7 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
             path: `/api/t/{tenantSlug}/agro/locations/{locationId}/exports/${suffix}`,
             operationId,
             summary,
-            description: `As \`/agro/exports/${suffix}?locationId=\`, with the block in the path for clients that must not put an id in a query (the phone).`,
+            description: `As \`/agro/exports/${suffix}?locationId=\`, with the block in the path for clients that must not put an id in a query (the phone).${EXPORT_SWITCH_NOTE}`,
             tags: ['Exports'],
             params: BlockParams,
             extraResponses: codedErrorResponses(refusals),
@@ -107,7 +111,8 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/agro/locations/{locationId}/exports/seu/preview',
         operationId: 'previewBlockSeuExport',
         summary: 'What one block\'s СЕУ pack would hold',
-        description: 'As `/agro/exports/seu/preview?locationId=`, with the block in the path (the phone).',
+        description: 'As `/agro/exports/seu/preview?locationId=`, with the block in the path (the phone).'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Exports'],
         params: BlockParams,
         success: { status: 200, description: 'The preview.', schema: SeuPreviewSchema },
@@ -118,7 +123,8 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/agro/exports/seu/blocks/preview',
         operationId: 'previewSeuBlocks',
         summary: 'What the СЕУ pack for selected ФБ would hold',
-        description: 'The ФБ as `/ortho/blocks` or `/ortho/blocks/search` returned them, 1–200, in the body. Checked as a parcel is; refused outlines listed.',
+        description: 'The ФБ as `/ortho/blocks` or `/ortho/blocks/search` returned them, 1–200, in the body. Checked as a parcel is; refused outlines listed.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Exports'],
         params: TenantParams,
         body: SeuBlocksBodySchema,
@@ -129,7 +135,8 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/agro/exports/seu/blocks',
         operationId: 'downloadSeuBlocks',
         summary: 'The СЕУ pack for selected ФБ',
-        description: 'A shapefile zip of the selected МЗХ physical blocks, in the shape ДФЗ\'s СЕУ imports (`block` = PHBIDENT). Behind `agro.orthophoto`.',
+        description: 'A shapefile zip of the selected МЗХ physical blocks, in the shape ДФЗ\'s СЕУ imports (`block` = PHBIDENT). Behind `agro.orthophoto`.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Exports'],
         params: TenantParams,
         body: SeuBlocksBodySchema,

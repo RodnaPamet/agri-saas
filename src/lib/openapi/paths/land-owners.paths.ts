@@ -3,7 +3,7 @@
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { codedErrorResponses, op } from './helpers';
+import { codedErrorResponses, op, EXPORT_SWITCH_NOTE } from './helpers';
 import {
     LandOwnerHeirsSchema,
     LandOwnerSchema,
@@ -382,7 +382,8 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         summary: '«Рента за година»: each person\'s rent from the register',
         description:
             'Each имот on a contract × its area × each holder\'s share, read down the heirs, × the contract\'s (or the имот\'s own) rent per дка. '
-            + 'Paid is what was paid out to the person for the season, plus their part of any payment recorded on a contract, in proportion to each holder\'s rent on it. `format=csv` returns the rows as CSV.',
+            + 'Paid is what was paid out to the person for the season, plus their part of any payment recorded on a contract, in proportion to each holder\'s rent on it. `format=csv` returns the rows as CSV.'
+            + '\n\n`format=csv` only; the JSON needs no export permission:' + EXPORT_SWITCH_NOTE,
         tags: ['Leases'],
         params: TenantParams,
         query: RentQuery,
@@ -459,7 +460,8 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/arenda/rent/payouts/{payoutId}/receipt',
         operationId: 'getRentPayoutReceipt',
         summary: '«Разписка» for one payout',
-        description: 'PDF bytes. Needs the plan feature PDF_EXPORTS.',
+        description: 'PDF bytes. Needs the plan feature PDF_EXPORTS.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Leases'],
         params: PayoutParams,
         extraResponses: codedErrorResponses({ 404: 'RENT_PAYOUT_NOT_FOUND.' }),
@@ -470,7 +472,8 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/arenda/rent/statement',
         operationId: 'getRentStatement',
         summary: '«Ведомост»: the season\'s rent, one row per person, with room to sign',
-        description: 'PDF bytes, for the same filters as the roll. Needs the plan feature PDF_EXPORTS.',
+        description: 'PDF bytes, for the same filters as the roll. Needs the plan feature PDF_EXPORTS.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Leases'],
         params: TenantParams,
         query: RentQuery.omit({ format: true }),

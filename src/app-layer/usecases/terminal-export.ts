@@ -16,7 +16,7 @@
  */
 import JSZip from 'jszip';
 import type { RequestContext } from '../types';
-import { assertCanRead } from '../policies/common';
+import { assertCanExport, assertCanRead } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { seuExportPartsSql } from '@/lib/db/geo';
 import { codedBadRequest } from '@/lib/errors/types';
@@ -83,6 +83,7 @@ export interface TerminalPack {
 
 export async function buildTerminalExport(ctx: RequestContext, locationId: string | null, now: Date = new Date()): Promise<TerminalPack> {
     assertCanRead(ctx);
+    assertCanExport(ctx);
     const rows = await runInTenantContext(ctx, (db) => db.$queryRaw<PartRow[]>(seuExportPartsSql(ctx.tenantId, locationId)));
     const byParcel = new Map<string, PartRow[]>();
     for (const r of rows) byParcel.set(r.parcelId, [...(byParcel.get(r.parcelId) ?? []), r]);

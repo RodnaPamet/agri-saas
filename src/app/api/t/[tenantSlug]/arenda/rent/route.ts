@@ -3,13 +3,14 @@
  * 2026-12-21): each person's rent from the «Аренда» register, with paid and
  * due. `leaseId`, `locality` and `landCategory` narrow it; `format=csv` is
  * the same rows as a UTF-8 (BOM'd) CSV. Read-only, authorised by
- * `assertCanRead` inside the usecase. An unreadable `year` is a 400.
+ * `assertCanRead` inside the usecase; the CSV also needs `reports.export`. An unreadable `year` is a 400.
  *
  * Not cached: the names are third parties' (the register is personal data,
  * as `/leases` is), and a cached roll would go on showing a payment as due.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
+import { assertCanExport } from '@/app-layer/policies/common';
 import { getOwnerRentRoll, type OwnerRentRoll } from '@/app-layer/usecases/land-rent';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
@@ -60,9 +61,12 @@ function toCsv(roll: OwnerRentRoll): string {
 export const GET = withApiErrorHandling(async (req: NextRequest, { params }: Ctx) => {
     const ctx = await getTenantCtx(await params, req);
     const search = req.nextUrl.searchParams;
+    const csv = search.get('format') === 'csv';
+    // The file is an export; the JSON is the screen's own figures.
+    if (csv) assertCanExport(ctx);
     const filters = readRentFilters(search);
     const roll = await getOwnerRentRoll(ctx, filters);
-    if (search.get('format') === 'csv') {
+    if (csv) {
         return new NextResponse(toCsv(roll), {
             headers: {
                 'Content-Type': 'text/csv; charset=utf-8',

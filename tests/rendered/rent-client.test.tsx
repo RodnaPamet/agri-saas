@@ -19,11 +19,15 @@ jest.mock('next/navigation', () => ({
     useSearchParams: () => new URLSearchParams(),
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
+let mockCanExport = true;
+afterEach(() => { mockCanExport = true; });
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
     // RentRollCard's PDF link is wrapped in <UpgradeGate>, which reads the plan.
     useTenantContext: () => ({ plan: 'ENTERPRISE' }),
+    // Whose role may export decides whether the downloads are offered.
+    usePermissions: () => ({ reports: { export: mockCanExport } }),
 }));
 
 const apiPatch = jest.fn(async (..._a: unknown[]) => ({}));
@@ -164,4 +168,13 @@ it('reads the contracts again once one\'s parcels are saved: they decide where i
     expect(rentRollMutate).toHaveBeenCalled();
     // And the parcels themselves, so the form opened again starts from them.
     expect(registerMutate).toHaveBeenCalled();
+});
+
+it.each([[true, 2], [false, 0]])('offers the rent-roll files only to a role that may export (%s)', (mayExport, links) => {
+    mockCanExport = mayExport;
+    // The card offers its files only once there is a contract to list.
+    rentRollData = { totalLeasedDca: 60, totals: [{ unit: 'лв/дка', total: 3600, paid: 0, outstanding: 3600 }], activeLeaseCount: 1, lessorCount: 1, seasonYear: 2026, truncated: false, leaseCap: 2000, byLessor: [], expiringSoon: [] };
+    renderClient();
+    const files = Array.from(document.querySelectorAll('a')).filter((a) => a.href.includes('/reports/rent-roll'));
+    expect(files).toHaveLength(links);
 });

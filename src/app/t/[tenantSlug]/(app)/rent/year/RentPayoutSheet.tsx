@@ -28,7 +28,7 @@ import { money } from '@/lib/arenda/rent-season';
 import { farmToday } from '@/lib/calendar-day-key';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { refusalMessage } from '../refusal-message';
 import { moneyAndKg, num, type OwnerRentRollData, type OwnerRentRow } from './rent-roll-data';
 
@@ -103,6 +103,7 @@ export function RentPayoutSheet({
 }) {
     const t = useTranslations('ag.rentYear');
     const apiUrl = useTenantApiUrl();
+    const canExport = usePermissions().reports.export;
     const { formatDate } = useDateFormat();
     const fanfare = useDownloadFanfare();
     const triggerUndoToast = useToastWithUndo();
@@ -186,16 +187,18 @@ export function RentPayoutSheet({
                                     {p.receivedBy ? <p className="text-content-muted">{t('receivedByLine', { name: p.receivedBy })}</p> : null}
                                     {p.note ? <p className="whitespace-pre-wrap text-content-muted">{p.note}</p> : null}
                                     <div className="flex items-center gap-default">
-                                        <UpgradeGate feature="PDF_EXPORTS">
-                                            <a
-                                                href={apiUrl(`/arenda/rent/payouts/${p.id}/receipt`)}
-                                                onClick={fanfare}
-                                                className="text-content-link hover:underline"
-                                                aria-label={t('receiptOf', { number: p.number })}
-                                            >
-                                                {t('receipt')}
-                                            </a>
-                                        </UpgradeGate>
+                                        {canExport ? (
+                                            <UpgradeGate feature="PDF_EXPORTS">
+                                                <a
+                                                    href={apiUrl(`/arenda/rent/payouts/${p.id}/receipt`)}
+                                                    onClick={fanfare}
+                                                    className="text-content-link hover:underline"
+                                                    aria-label={t('receiptOf', { number: p.number })}
+                                                >
+                                                    {t('receipt')}
+                                                </a>
+                                            </UpgradeGate>
+                                        ) : null}
                                         {canWrite ? (
                                             <button
                                                 type="button"

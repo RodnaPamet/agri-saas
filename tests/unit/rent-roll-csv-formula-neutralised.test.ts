@@ -10,7 +10,7 @@
 import { NextRequest } from 'next/server';
 
 jest.mock('@/app-layer/context', () => ({
-    getTenantCtx: jest.fn(async () => ({ tenantId: 't1', userId: 'u1' })),
+    getTenantCtx: jest.fn(async () => ({ tenantId: 't1', userId: 'u1', appPermissions: { reports: { export: true } } })),
 }));
 jest.mock('@/app-layer/usecases/rent-roll', () => ({
     getRentRoll: jest.fn(async () => ({

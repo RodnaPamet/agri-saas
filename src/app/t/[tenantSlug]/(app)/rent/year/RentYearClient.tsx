@@ -33,7 +33,7 @@ import { Heading } from '@/components/ui/typography';
 import { apiPut } from '@/lib/api-client';
 import { hasFeature } from '@/lib/entitlements';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
-import { useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { RentPayoutSheet } from './RentPayoutSheet';
 import { moneyAndKg, num, type OwnerRentRollData, type OwnerRentRow, type RentUnresolvedRow } from './rent-roll-data';
 
@@ -45,6 +45,7 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
     const tenantHref = useTenantHref();
     const apiUrl = useTenantApiUrl();
     const { plan } = useTenantContext();
+    const canExport = usePermissions().reports.export;
     const fanfare = useDownloadFanfare();
     const thisYear = new Date().getFullYear();
     const [year, setYear] = useState(thisYear);
@@ -196,28 +197,31 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                             </p>
                         ) : null}
                     </div>
-                    <ActionCluster
-                        data-testid="rent-year-actions"
-                        overflow={[
-                            {
-                                label: t('statement'),
-                                icon: pdfAllowed ? FileContent : Lock,
-                                'data-testid': 'rent-year-statement',
-                                onClick: () => {
-                                    if (pdfAllowed) fanfare();
-                                    window.location.assign(
-                                        pdfAllowed ? apiUrl(`/arenda/rent/statement?${query}`) : tenantHref('/admin/billing'),
-                                    );
+                    {/* Both items are exports, so without the switch there is no menu. */}
+                    {canExport ? (
+                        <ActionCluster
+                            data-testid="rent-year-actions"
+                            overflow={[
+                                {
+                                    label: t('statement'),
+                                    icon: pdfAllowed ? FileContent : Lock,
+                                    'data-testid': 'rent-year-statement',
+                                    onClick: () => {
+                                        if (pdfAllowed) fanfare();
+                                        window.location.assign(
+                                            pdfAllowed ? apiUrl(`/arenda/rent/statement?${query}`) : tenantHref('/admin/billing'),
+                                        );
+                                    },
                                 },
-                            },
-                            {
-                                label: t('csv'),
-                                icon: TableIcon,
-                                'data-testid': 'rent-year-csv',
-                                onClick: () => window.location.assign(apiUrl(`/arenda/rent?${query}&format=csv`)),
-                            },
-                        ]}
-                    />
+                                {
+                                    label: t('csv'),
+                                    icon: TableIcon,
+                                    'data-testid': 'rent-year-csv',
+                                    onClick: () => window.location.assign(apiUrl(`/arenda/rent?${query}&format=csv`)),
+                                },
+                            ]}
+                        />
+                    ) : null}
                 </div>
             </ListPageShell.Header>
             <ListPageShell.Filters>

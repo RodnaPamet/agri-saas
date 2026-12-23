@@ -3,6 +3,7 @@
  * The tenant-context DB is mocked so we assert the mapping, not Prisma.
  */
 import type { RequestContext } from '@/app-layer/types';
+import { ADMIN_APP_PERMISSIONS } from '../helpers/make-context';
 
 const db = {
     season: { findFirst: jest.fn(), findMany: jest.fn() },
@@ -35,7 +36,10 @@ interface SeasonAggregateArgs {
     where?: { netTonnesStd?: unknown };
 }
 
-const ctx = { tenantId: 't1', userId: 'u', requestId: 'r', permissions: { canRead: true } } as unknown as RequestContext;
+const ctx = {
+    tenantId: 't1', userId: 'u', requestId: 'r', role: 'ADMIN',
+    permissions: { canRead: true }, appPermissions: ADMIN_APP_PERMISSIONS,
+} as unknown as RequestContext;
 
 /** Reset all mocks to an "empty tenant" baseline. */
 function resetEmpty() {

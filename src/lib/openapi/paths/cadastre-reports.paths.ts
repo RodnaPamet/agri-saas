@@ -55,7 +55,7 @@ import {
     FieldCadastreResponseSchema,
 } from '@/lib/dto/cadastre-search.dto';
 import { FieldsByDistrictSchema } from '@/lib/dto/fields-by-district.dto';
-import { codedErrorResponses, op } from './helpers';
+import { codedErrorResponses, op, EXPORT_SWITCH_NOTE } from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -383,7 +383,8 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
         summary: 'Rent roll and obligations',
         description:
             'THREE media types from one URL, chosen by `format`. Default is JSON; `?format=csv` is a UTF-8 CSV **with a BOM** so Excel renders Cyrillic lessor names rather than mojibake; `?format=pdf` is the Cyrillic PDF. Both file formats set `Content-Disposition: attachment`. ' +
-            '\n\nRemember that rent settled in GRAIN and rent settled in MONEY are separate obligations here — the roll reports them side by side rather than summing them. `paid` and `outstanding` on a row are in that row’s `rentUnit`; a payment booked in another unit is listed in `paidOther` and is NOT deducted. Sent `private, no-store` in every format.',
+            '\n\nRemember that rent settled in GRAIN and rent settled in MONEY are separate obligations here — the roll reports them side by side rather than summing them. `paid` and `outstanding` on a row are in that row’s `rentUnit`; a payment booked in another unit is listed in `paidOther` and is NOT deducted. Sent `private, no-store` in every format.'
+            + '\n\n`format=csv` and `format=pdf` only; the JSON needs no export permission:' + EXPORT_SWITCH_NOTE,
         tags: ['Reports'],
         params: TenantParams,
         query: z.object({
@@ -489,7 +490,8 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             'contributing a lone cover page.\n\n' +
             'This replaced a fallback that composed up to 25 locations as blank ruled tables ' +
             'so the file was "a usable blank ДНЕВНИК" — which stopped being true once empty ' +
-            'sections began to be omitted, because the result was 25 cover pages.',
+            'sections began to be omitted, because the result was 25 cover pages.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Reports'],
         extraResponses: codedErrorResponses({
             404:
@@ -528,7 +530,8 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             + '**Rows are not capped.** The per-block register caps field SHEETS but '
             + 'deliberately not lines, because a vanished spray is an unrecorded chemical '
             + 'application; a campaign row is the same kind of record. A farm with years of '
-            + 'history can therefore request a large document.',
+            + 'history can therefore request a large document.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Reports'],
         extraResponses: codedErrorResponses({
             400:
@@ -566,7 +569,8 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
         operationId: 'generateYearOnFarmPdf',
         summary: 'Generate the year-on-the-farm PDF',
         description:
-            'POST for the same reason as the diary. Returns PDF BYTES. Its Certification section was removed deliberately — it was always empty, and an empty section on a printed record reads as missing data rather than as absent data.',
+            'POST for the same reason as the diary. Returns PDF BYTES. Its Certification section was removed deliberately — it was always empty, and an empty section on a printed record reads as missing data rather than as absent data.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Reports'],
         params: TenantParams,
         body: z.object({}).passthrough().openapi('YearOnFarmRequest'),

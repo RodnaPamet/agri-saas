@@ -14,7 +14,7 @@
  */
 import JSZip from 'jszip';
 import type { RequestContext } from '../types';
-import { assertCanRead, assertNotWithheld } from '../policies/common';
+import { assertCanExport, assertCanRead } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { seuBlocksPartsSql, seuExportPartsSql } from '@/lib/db/geo';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
@@ -122,7 +122,7 @@ function plan(rows: PartRow[], source: Source = 'parcels') {
 
 async function readParts(ctx: RequestContext, locationId: string | null): Promise<PartRow[]> {
     assertCanRead(ctx);
-    assertNotWithheld(ctx, 'reports.export');
+    assertCanExport(ctx);
     return runInTenantContext(ctx, (db) => db.$queryRaw<PartRow[]>(seuExportPartsSql(ctx.tenantId, locationId)));
 }
 
@@ -157,7 +157,7 @@ export interface SeuBlockInput {
 
 async function readBlockParts(ctx: RequestContext, blocks: readonly SeuBlockInput[]): Promise<PartRow[]> {
     assertCanRead(ctx);
-    assertNotWithheld(ctx, 'reports.export');
+    assertCanExport(ctx);
     // The ФБ come from the orthophoto map, which is behind this flag.
     await assertFeatureEnabled(ORTHO_FLAG, ctx.userId);
     return runInTenantContext(ctx, (db) => db.$queryRaw<PartRow[]>(seuBlocksPartsSql(blocks)));

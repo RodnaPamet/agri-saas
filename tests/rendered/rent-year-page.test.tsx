@@ -20,10 +20,14 @@ jest.mock('next/navigation', () => ({
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
 
+let mockCanExport = true;
+afterEach(() => { mockCanExport = true; });
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
     useTenantContext: () => ({ tenantName: 'Acme', tenantSlug: 'acme' }),
+    // Whose role may export decides whether the downloads are offered.
+    usePermissions: () => ({ reports: { export: mockCanExport } }),
 }));
 
 const mockPost = jest.fn();
@@ -492,5 +496,19 @@ describe('a person\'s payouts', () => {
         expect(list.querySelector('a')).not.toBeNull();
         expect(list.querySelector('button')).toBeNull();
         expect(document.getElementById('rent-payout-form')).toBeNull();
+    });
+});
+
+describe('a role that may not export', () => {
+    it('is offered neither the statement, the CSV nor a receipt', () => {
+        mockCanExport = false;
+        payouts = PAYOUTS;
+        mount(true);
+        expect(screen.queryByTestId('action-cluster-more')).toBeNull();
+        fireEvent.click(screen.getByText('Синт Иванов'));
+        const list = document.getElementById('rent-payout-list')!;
+        // The payout itself is still there to read.
+        expect(list.textContent).toContain('№ 7');
+        expect(list.querySelector('a')).toBeNull();
     });
 });

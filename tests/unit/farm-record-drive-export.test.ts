@@ -45,6 +45,7 @@ jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, fn: (db: typeof mockDb) => unknown) => fn(mockDb),
 }));
 jest.mock('@/app-layer/policies/common', () => ({
+    ...jest.requireActual('@/app-layer/policies/common'),
     __esModule: true,
     assertCanAdmin: (...a: unknown[]) => assertCanAdminMock(...a),
 }));
@@ -91,6 +92,7 @@ const ctx = {
     tenantId: 't1',
     userId: 'u1',
     permissions: { canAdmin: true, canWrite: true, canRead: true },
+    appPermissions: { reports: { export: true } },
 } as unknown as RequestContext;
 
 const NOW = new Date('2026-10-27T09:30:00.000Z');

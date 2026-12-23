@@ -99,7 +99,7 @@ export default function JournalDetailPage() {
     const params = useParams();
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
-    const { permissions, tenantSlug, googleIntegrationEnabled } = useTenantContext();
+    const { permissions, appPermissions, tenantSlug, googleIntegrationEnabled } = useTenantContext();
     const t = useTranslations('journal.detail');
     const te = useTranslations('journalEnums');
     const fanfare = useDownloadFanfare();
@@ -384,7 +384,7 @@ export default function JournalDetailPage() {
             actions={
                 <div className="flex items-center gap-compact">
 
-                    {entry.fieldOperation && (
+                    {entry.fieldOperation && appPermissions.reports.export && (
                         <Button
                             variant="secondary"
                             size="sm"

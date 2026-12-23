@@ -12,7 +12,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { getRentRoll } from '../../usecases/rent-roll';
 import { REPORT_DAYS } from '@/lib/agro/lease-expiry';
 import { rentTotalSuffix } from '@/lib/agro/rent-units';
-import { assertNotWithheld } from '@/app-layer/policies/common';
+import { assertCanExport } from '@/app-layer/policies/common';
 
 const INK = '#0f172a';
 const MUTED = '#64748b';
@@ -62,7 +62,7 @@ export async function generateRentRollPdf(
     ctx: RequestContext,
     opts: { locationId?: string } = {},
 ): Promise<PDFKit.PDFDocument> {
-    assertNotWithheld(ctx, 'reports.export');
+    assertCanExport(ctx);
     const data = await getRentRoll(ctx, { expiringWithinDays: REPORT_DAYS, locationId: opts.locationId });
     const tenantName = await runInTenantContext(ctx, (db) =>
         db.tenant

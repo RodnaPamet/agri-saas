@@ -49,6 +49,8 @@ jest.mock('next/navigation', () => ({
 /** Flipped per test — it is the flag half of the gate. */
 let flagOn = true;
 
+let mockCanExport = true;
+afterEach(() => { mockCanExport = true; });
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
@@ -58,6 +60,8 @@ jest.mock('@/lib/tenant-context-provider', () => ({
         currencySymbol: '€',
         googleIntegrationEnabled: flagOn,
     }),
+    // Whose role may export decides whether the downloads are offered.
+    usePermissions: () => ({ reports: { export: mockCanExport } }),
 }));
 
 const toasts: Array<{ kind: 'error' | 'success'; message: string }> = [];
@@ -390,4 +394,10 @@ describe('the Drive export at mobile width (#2019)', () => {
         const drive = screen.queryByTestId('treatment-drive-handle-1');
         expect(drive === null).toBe(pdf === null);
     });
+});
+
+it('is not offered to an admin whose role may not export', async () => {
+    mockCanExport = false;
+    await mountWithRow([folded], true, /Тестов препарат/);
+    expect(screen.queryByTestId('treatment-drive-handle-1')).toBeNull();
 });

@@ -28,13 +28,15 @@ jest.mock('next/navigation', () => ({
 }));
 
 // ─── tenant API url helper (mirrors the real `/api/t/{slug}` prefix) ─
+let mockCanExport = true;
+afterEach(() => { mockCanExport = true; });
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p.startsWith('/') ? p : `/${p}`}`,
     useTenantHref: () => (p: string) => `/t/acme${p.startsWith('/') ? p : `/${p}`}`,
     // The farm's map markers (#3664) read who may write.
     useTenantContext: () => ({ tenantSlug: 'acme', permissions: { canWrite: true } }),
     // «Обясни» on a warning (#3773) reads who may ask.
-    usePermissions: () => ({ knowledge: { view: true } }),
+    usePermissions: () => ({ knowledge: { view: true }, reports: { export: mockCanExport } }),
 }));
 
 // ─── typed API client — capture POST bodies ────────────────────────
@@ -178,5 +180,15 @@ describe('Location detail — merge toolbar', () => {
         expect(url).toBe('/api/t/acme/locations/loc1/parcels/merge');
         expect(body).toEqual({ parcelIds: ['p1', 'p2'], name: 'Combined' });
         await waitFor(() => expect(mutate).toHaveBeenCalled());
+    });
+});
+
+describe('Location detail — the СЕУ files need the export switch', () => {
+    it.each([[true, 1], [false, 0]])('mayExport %s', async (mayExport, items) => {
+        mockCanExport = mayExport;
+        openMapTab();
+        fireEvent.click(screen.getByRole('button', { name: 'Manage parcels' }));
+        expect(await screen.findByText('Import parcels')).toBeInTheDocument();
+        expect(screen.queryAllByText('Files for SEU and GPS (.zip)')).toHaveLength(items);
     });
 });

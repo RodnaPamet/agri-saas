@@ -119,6 +119,7 @@ export const PERMISSION_SCHEMA: Record<keyof PermissionSet, string[]> = {
  * 
  * The API reads this grid through `requirePermission` on wrapped routes and, for a
  * switch a custom role turned off, `assertNotWithheld` in `policies/common.ts`.
+ * `reports.export` decides for every role, built-in included: `assertCanExport`.
  */
 /**
  * Every `Role`, enumerated once — and exhaustively, by the TYPE SYSTEM.

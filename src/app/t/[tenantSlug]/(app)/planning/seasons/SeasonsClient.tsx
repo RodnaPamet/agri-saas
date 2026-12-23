@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiPost, apiPatch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Plus, CalendarIcon, PenWriting } from '@/components/ui/icons/nucleo';
@@ -43,6 +43,7 @@ export function SeasonsClient({ initialSeasons, tenantSlug, permissions }: Seaso
     const fanfare = useDownloadFanfare();
     const tenantHref = (path: string) => `/t/${tenantSlug}${path}`;
     const buildUrl = useTenantApiUrl();
+    const canExport = usePermissions().reports.export;
     const toast = useToast();
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [editSeason, setEditSeason] = useState<SeasonRow | null>(null);
@@ -149,26 +150,28 @@ export function SeasonsClient({ initialSeasons, tenantSlug, permissions }: Seaso
                                     </button>
                                 </Tooltip>
                             )}
-                            <Tooltip content={t('diaryTooltip')}>
-                                <button
-                                    type="button"
-                                    aria-label={t('diaryAria')}
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-content-muted hover:bg-bg-muted hover:text-content-emphasis"
-                                    data-testid={`season-diary-${row.original.id}`}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        void downloadSeasonDiary(row.original);
-                                    }}
-                                >
-                                    <CalendarIcon className="h-3.5 w-3.5" aria-hidden />
-                                </button>
-                            </Tooltip>
+                            {canExport && (
+                                <Tooltip content={t('diaryTooltip')}>
+                                    <button
+                                        type="button"
+                                        aria-label={t('diaryAria')}
+                                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-content-muted hover:bg-bg-muted hover:text-content-emphasis"
+                                        data-testid={`season-diary-${row.original.id}`}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            void downloadSeasonDiary(row.original);
+                                        }}
+                                    >
+                                        <CalendarIcon className="h-3.5 w-3.5" aria-hidden />
+                                    </button>
+                                </Tooltip>
+                            )}
                         </div>
                     ),
                     meta: { mobileCard: { slot: 'actions' } },
                 },
             ]),
-        [downloadSeasonDiary, t, permissions.canWrite, formatDate],
+        [downloadSeasonDiary, t, permissions.canWrite, canExport, formatDate],
     );
 
     return (

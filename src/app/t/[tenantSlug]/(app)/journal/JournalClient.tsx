@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useTenantSWR, usePrefetchTenant } from '@/lib/hooks/use-tenant-swr';
-import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { PullToRefresh, useCursorPagination, useDownloadFanfare, useToast, useToastWithUndo } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
 import { CACHE_KEYS } from '@/lib/swr-keys';
@@ -255,6 +255,9 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
      * default-OFF.
      */
     const { googleIntegrationEnabled } = useTenantContext();
+    // Every document below is an export, which the server refuses to a role
+    // whose `reports.export` is off.
+    const canExport = usePermissions().reports.export;
     const driveExportEnabled = !!googleIntegrationEnabled && permissions.canAdmin;
     const onResolveConflict = useCallback(
         async (id: string, resolution: ConflictResolution) => {
@@ -704,7 +707,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                         // Only a row that STANDS FOR a treatment. On a
                         // free-hand entry the route would 404, so offering
                         // the button there would be offering a failure.
-                        if (!tr || tr.parcelCount === 0) return null;
+                        if (!canExport || !tr || tr.parcelCount === 0) return null;
                         const busy = pdfBusyFor === tr.treatmentGroupId;
                         const driveBusy = driveBusyFor === tr.treatmentGroupId;
                         return (
@@ -764,7 +767,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                 },
             ]),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- read 2026-10-17 for #1730: no state value is omitted. `pdfBusyFor` and `downloadTreatmentPdf` ARE listed, which is what keeps the per-row PDF button from firing a stale handler (#2033 is the sibling that was not so lucky)
-        [tenantSlug, t, te, pdfBusyFor, downloadTreatmentPdf, driveBusyFor, exportTreatmentToDrive, driveExportEnabled],
+        [tenantSlug, t, te, pdfBusyFor, downloadTreatmentPdf, driveBusyFor, exportTreatmentToDrive, driveExportEnabled, canExport],
     );
 
     return (

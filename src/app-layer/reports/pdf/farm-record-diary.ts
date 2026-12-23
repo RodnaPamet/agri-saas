@@ -21,7 +21,7 @@
  */
 import type { RequestContext } from '@/app-layer/types';
 import { recordingStoredObjects, reserveTenantStorage } from '@/lib/upload/storage-quota';
-import { assertCanRead, assertNotWithheld } from '@/app-layer/policies/common';
+import { assertCanExport, assertCanRead } from '@/app-layer/policies/common';
 import { codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
 import { resolveOperationType } from '@/app-layer/usecases/field-operation';
@@ -1209,7 +1209,7 @@ export async function gatherFarmRecord(
     // admin-settings permission) — the Epic B extension still decrypts
     // eik/urn transparently on this read.
     assertCanRead(ctx);
-    assertNotWithheld(ctx, 'reports.export');
+    assertCanExport(ctx);
     // A treatment-scoped document's period is the treatment's own DAY, which
     // is only known once its lines are read — so these are assigned below for
     // that scope. `toD` is load-bearing beyond the line filter: it also picks
@@ -1863,7 +1863,7 @@ export async function generateSeasonDiaryPdf(
     opts: { seasonId: string },
 ): Promise<PDFKit.PDFDocument> {
     assertCanRead(ctx);
-    assertNotWithheld(ctx, 'reports.export');
+    assertCanExport(ctx);
 
     const { from, to, seasonName, locationIds } = await runInTenantContext(ctx, async (db) => {
         const season = await db.season.findFirst({
