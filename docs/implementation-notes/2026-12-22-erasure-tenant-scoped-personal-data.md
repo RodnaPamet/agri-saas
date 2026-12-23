@@ -109,14 +109,23 @@ an ordering and an exception:
   certificates when a line is completed again or a correction adds a parcel.
   For an erased applicator it now keeps the prior entry's values (or a
   sibling entry's on the same task) instead of writing nulls over them.
-- **A line with no journal entry has nowhere to hold the copy.** It prints
-  blank afterwards. Counted as `diary.linesWithoutEntry` in the outcome and the
-  `account-erasure.completed` log line, never hidden.
+- **A line with no journal entry keeps the copy on the line** (follow-up,
+  2026-12-22). `OperationParcel.certificatesJson`, a nullable column written by
+  erasure only, holds what the diary prints for a line of the person's with no
+  entry (a farm with the journal off), in any status, so a line still pending
+  at the erasure prints the same once it is done. The diary reads it after the
+  entry's snapshot and before the membership, and a re-completion of an erased
+  person's line takes it when the line has no entry of its own. Completing the
+  line with anybody else as applicator removes it in the same write, so their
+  work prints their certificates; a revert to PENDING keeps it. The job read
+  (`getFieldOperation`, which a mechanisator and the offline snapshot receive)
+  omits the column. Counted as `diary.linesFilled` and per farm as
+  `diaryLinesFilled`. The earlier text here said such a line printed blank; it
+  no longer does.
 - **Measured in production 2026-12-22 (read only, by the coordinator):** 17
   DONE treatment lines, 1 of them with no `INPUT_APPLICATION` entry, and 0
   memberships carrying any certificate number or agronomist name. So an
-  erasure today loses nothing from any ДНЕВНИК; the `diary.linesWithoutEntry`
-  counter stays in the `account-erasure.completed` log for when that changes.
+  erasure today loses nothing from any ДНЕВНИК.
 - **Then remove.** The three columns are cleared on every membership and each
   is set `REMOVED` — except a farm's only ACTIVE OWNER, whose row stays ACTIVE
   with the fields cleared, because the last-OWNER trigger would raise P0001 and
@@ -207,9 +216,10 @@ No migration.
 - **The outbox sender marks with `updateMany`**, so a row erased mid-send is a
   zero count rather than an exception that aborts the batch.
 - **The erasure transaction has an explicit budget**: 60 s, 10 s to acquire.
-- **The export caps assistant turns** (`TURN_LIMIT`) with `turnsTruncated` on
-  each conversation, and splits the usage line: product events go after their
-  own 90 days, AI usage loses the name at erasure.
+- **The export caps assistant turns** per farm, keeping the newest, and says
+  so in the collection's `truncated` (the shape #3766 documented, kept when the
+  two were merged). It also splits the usage line: product events go after
+  their own 90 days, AI usage loses the name at erasure.
 
 ## Third screening (same PR)
 
@@ -241,12 +251,37 @@ No migration.
   grant's owner. The grant at Google or Microsoft is the person's to revoke.
 - **Attachment keys.** A storage delete that fails after COMMIT logs the keys,
   so an operator can remove the bytes by hand.
-- **Not done: an entry for a line that has none.** A DONE line with no journal
-  entry prints the membership, and blank after erasure. Creating an
+- **Not done: an entry for a line that has none.** A line with no journal
+  entry keeps the copy on the line instead (above). Creating an
   `INPUT_APPLICATION` entry to hold the copy was measured and is NOT
   invisible: the season recap's activity count, the satellite briefing's
   journal count and possibly the journaling streak move; a later
   re-completion of that line finds the entry and records no stock
   consumption (`recordInputApplication` answers `already_applied`); and with
   a fresh treatment handle a withdrawal orphans it into the journal list. The
-  line stays counted in `linesWithoutEntry`; the decision went to the owner.
+  decision went to the owner, and the line-level column above replaced it.
+
+## Fourth screening (certificates-on-the-line PR)
+
+- **Farm memberships are exported** (`farmMemberships`): farm name, role,
+  status, dates, both certificate numbers and the agronomist, because erasure
+  clears those fields. `TenantMembership` is `exported` in the tenant-scoped
+  list, and the column guard and the export suite now range over the
+  tenant-scoped exported models as well as the tenantless ones.
+  `OperationParcel.certificatesJson` is not exported: erasure alone writes it,
+  so there is no export afterwards to carry it.
+- **Preferences reset.** `uiLanguage`, `bottomTabOrder`, `newsTagPreferences`,
+  `channelDigestOptIn`, `channelDigestSentOn`, `epordReminderEnabled`,
+  `navTrialLayout` and `isPrivateRelay` return to their schema defaults with the
+  tombstone. Nothing after that point composes text in `uiLanguage`.
+- **An undecryptable address stops the erasure.** The address is the only key
+  for the outbox, invitation and code rows, and a failed decrypt reads back as
+  NULL (the PII middleware) or as ciphertext (the field extension), which
+  matches none of them. The erasure throws instead, so the
+  sweep records the attempt and retries.
+- **A token refresh in flight cannot restore a cleared secret.** The Google and
+  SharePoint refresh write-backs update only a connection still enabled and
+  still holding a secret.
+- **Export wording.** The credentials line no longer says sessions are deleted,
+  and the attachments line names voice notes and says they are removed at
+  erasure.

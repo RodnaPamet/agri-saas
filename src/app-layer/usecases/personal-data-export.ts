@@ -145,6 +145,13 @@ export interface PersonalDataExport {
     readonly followedKeywords: ExportCollection<Record<string, unknown>>;
     readonly notificationPreferences: ExportCollection<Record<string, unknown>>;
     readonly organisationMemberships: ExportCollection<Record<string, unknown>>;
+    /**
+     * The farms they are or were a member of: the farm's name, their role and
+     * status, when they joined and left, and the certificate numbers and
+     * agronomist they recorded there. Erasure clears those three fields and
+     * ends the membership, so this is the only copy they can take with them.
+     */
+    readonly farmMemberships: ExportCollection<Record<string, unknown>>;
     readonly featureCohorts: ExportCollection<Record<string, unknown>>;
     /**
      * Direct messages — P8.1 (#2795). Four collections, one per registry
@@ -186,10 +193,10 @@ const NOT_INCLUDED: readonly string[] = [
     'Farm records you authored (journal entries, tasks, parcels). These belong to '
     + 'the farm, which has its own retention duties, and are available from the farm '
     + 'rather than from your own account.',
-    'Credentials and sessions (sign-in links, password reset tokens, OAuth tokens, '
-    + 'two-factor secrets). '
-    + 'These are deleted when you delete your account and are never exported, '
-    + 'because a copy of a credential in a file is a risk to you.',
+    'Credentials (sign-in links, password reset tokens, OAuth tokens, two-factor '
+    + 'secrets). These are deleted when you delete your account and are never '
+    + 'exported, because a copy of a credential in a file is a risk to you. '
+    + 'Sessions are a separate line below.',
     'Blocks that other people have made against you. Social blocks are silent by '
     + 'design, in both directions.',
     'Platform and organisation audit trails. These record actions by and about '
@@ -215,10 +222,12 @@ const NOT_INCLUDED: readonly string[] = [
     // and `PER_COLLECTION_LIMIT` bounds rows rather than megabytes, so bytes
     // would make the export a different artefact. Naming the omission is what
     // Art 15 requires; a silent one would be the worse answer.
-    'The image files attached to your messages. Each message below lists its '
-    + 'photograph\'s type, size and digest, and the photographs themselves stay '
-    + 'in the conversation they were sent to rather than being copied into this '
-    + 'file. Open the conversation to save one.',
+    'The image files and voice notes attached to your messages and channel posts. '
+    + 'Each one below lists its type, size and digest (and a voice note its length), '
+    + 'and the files themselves stay in the conversation or channel they were sent '
+    + 'to rather than being copied into this file. They are removed when your '
+    + 'account is erased, so open the conversation or channel to save any you want '
+    + 'to keep before then.',
     /*
      * #2969, owner ruling 2026-11-13 — "positions: rely on the 30-day sweep;
      * WorkedParcel: retain". The issue offered three options and this is
@@ -338,6 +347,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         promotionLeads,
         assistantMemory,
         orgMemberships,
+        farmMemberships,
         cohorts,
         conversationsIOpened,
         conversationMemberships,
@@ -548,6 +558,18 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         prisma.orgMembership.findMany({
             where: { userId },
             select: { id: true, organizationId: true, role: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take,
+        }),
+        prisma.tenantMembership.findMany({
+            where: { userId },
+            select: {
+                id: true, tenantId: true, role: true, status: true,
+                createdAt: true, invitedAt: true, deactivatedAt: true,
+                applicatorCertNo: true, agronomistCertNo: true, agronomistName: true,
+                entraGateDeniedAt: true,
+                tenant: { select: { name: true } },
+            },
             orderBy: { createdAt: 'desc' },
             take,
         }),
@@ -894,6 +916,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             notificationPreferences as Record<string, unknown>[],
         ),
         organisationMemberships: collection(orgMemberships as Record<string, unknown>[]),
+        farmMemberships: collection(
+            farmMemberships.map(({ tenant, ...m }) => ({ ...m, farmName: tenant.name })) as Record<string, unknown>[],
+        ),
         featureCohorts: collection(cohorts as Record<string, unknown>[]),
         referralCode: collection(referralCodes as Record<string, unknown>[]),
         referredRegistration: collection(referralAttributions as Record<string, unknown>[]),
