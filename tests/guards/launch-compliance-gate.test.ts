@@ -16,6 +16,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { blankNonCode } from '../helpers/blank-non-code';
+
 const ROOT = join(__dirname, '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
@@ -52,7 +54,8 @@ describe('launch compliance gate (OD39, OD40, OD45)', () => {
         expect(after).toContain('TERMS_VERSION');
         expect(after).toContain('RETIRED_TERMS_VERSIONS');
         // The names must be real, or the item points at nothing.
-        const terms = read('src/lib/legal/terms.ts');
+        // Comments blanked: a docblock naming the constant is not the constant.
+        const terms = blankNonCode(read('src/lib/legal/terms.ts'));
         expect(terms).toMatch(/export const TERMS_VERSION = /);
         expect(terms).toMatch(/export const RETIRED_TERMS_VERSIONS/);
     });
