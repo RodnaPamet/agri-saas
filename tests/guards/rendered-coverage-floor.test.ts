@@ -498,7 +498,11 @@ const ROOT = path.resolve(__dirname, '../..');
 // 324 → 326: `account-safety` — a person's own notices and blocks, with a failed
 // load never read as «nothing»; and `exchange-thread-person-block` — the header
 // offers to lift a PERSON block, never confused with the farm's.
-const RENDERED_TEST_FLOOR = 326;
+// 326 → 328 (#3741): `sign-in-method-list` — adding, moving and removing Google
+// and Apple; `relay-account-notice` — who is told they may have an account.
+// 328 → 329 (#3741): `passkey-list-refusals` — what the passkey list says when
+// the server asks for a new sign-in, or keeps the last way in.
+const RENDERED_TEST_FLOOR = 329;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

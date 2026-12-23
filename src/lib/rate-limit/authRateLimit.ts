@@ -135,6 +135,8 @@ function classifyEndpoint(method: string, pathname: string): EndpointTier {
         pathname.startsWith('/api/auth/callback') ||
         pathname.startsWith('/api/auth/signout') ||
         pathname.startsWith('/api/auth/passkey/') ||
+        // Takes the phone's browser to Google to connect it (#3741).
+        pathname.startsWith('/api/auth/connect/') ||
         NATIVE_HANDOFF_LEGS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
     ) {
         return 'signin';

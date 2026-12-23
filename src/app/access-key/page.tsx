@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import { auth } from '@/auth';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 import { sanitizeRedirectPath } from '@/lib/auth/guard';
+import { RelayAccountNotice } from '@/components/auth/RelayAccountNotice';
 import { Heading } from '@/components/ui/typography';
 import { Card } from '@/components/ui/card';
 import { HeldAccountExits } from '@/app/account/security/HeldAccountExits';
@@ -52,6 +53,7 @@ export default async function AccessKeyPage({ searchParams }: PageProps) {
             {held ? (
                 <>
                     <p className="text-content-muted">{t('why')}</p>
+                    <RelayAccountNotice userId={session.user.id} />
                     <Card className="p-6 space-y-default">
                         <AccessKeyForm next={destination} />
                     </Card>

@@ -38,7 +38,7 @@ import Google from 'next-auth/providers/google';
 // Microsoft's product rename. v4 still ships under the original name.
 // Same provider, same OAuth endpoints, same scopes.
 import AzureAD from 'next-auth/providers/azure-ad';
-import Apple from 'next-auth/providers/apple';
+import Apple, { type AppleProfile } from 'next-auth/providers/apple';
 import { PrismaAdapter } from '@next-auth/prisma-adapter';
 import type { Adapter } from 'next-auth/adapters';
 import { refuseImplicitAccountLinks } from '@/lib/auth/refuse-implicit-links';
@@ -562,6 +562,18 @@ if (appleClientSecret && env.APPLE_SERVICES_ID) {
             // the form_post flow, and Apple then omits the email on every
             // subsequent sign-in. The account is keyed on `sub` for exactly
             // that reason — see `src/app/api/auth/native/apple/route.ts`.
+            //
+            // The provider's own `profile`, plus Apple's relay claim. The
+            // adapter creates the row from it, so a first web sign-in records
+            // the fact the native route already did, and the new account can be
+            // told it may not be the person's first (#3741).
+            profile: (profile: AppleProfile) => ({
+                id: profile.sub,
+                name: profile.name,
+                email: profile.email,
+                image: null,
+                isPrivateRelay: String(profile.is_private_email) === 'true',
+            }),
         }),
     );
 } else if (env.APPLE_BUNDLE_ID) {

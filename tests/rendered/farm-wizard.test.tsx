@@ -425,6 +425,8 @@ describe('step 1 where passwords are closed', () => {
         const { container } = open();
         await userClick(provider === 'google' ? 'continueWithGoogle' : 'continueWithApple');
         expect(mockSignIn).toHaveBeenCalledWith(provider, { callbackUrl: '/start?signin=1' });
+        // Where a second account gets made: told how to keep the first (#3741).
+        expect(screen.getByText('appleExistingAccount')).toBeInTheDocument();
         // No password, e-mail or code anywhere, and nothing was sent to register.
         expect(container.querySelectorAll('input')).toHaveLength(0);
         expect(calls.filter((c) => c.url.includes('/register/'))).toEqual([]);
@@ -435,6 +437,7 @@ describe('step 1 where passwords are closed', () => {
         await screen.findByRole('button', { name: 'continueWithGoogle' });
         await act(async () => undefined);
         expect(screen.queryByRole('button', { name: 'continueWithApple' })).not.toBeInTheDocument();
+        expect(screen.queryByText('appleExistingAccount')).not.toBeInTheDocument();
     });
 
     it('carries on at the farm step once signed in, counting from there', () => {

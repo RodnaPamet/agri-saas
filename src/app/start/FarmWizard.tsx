@@ -660,6 +660,7 @@ export function FarmWizard({
                                 {t('continueWithApple')}
                             </Button>
                         )}
+                        {appleAvailable && <p className="text-xs text-content-muted">{t('appleExistingAccount')}</p>}
                     </>
                 )}
 

@@ -451,6 +451,9 @@ function LoginForm() {
                                     {t('continueWithApple')}
                                 </Button>
                             ) : null}
+                            {appleAvailable ? (
+                                <p className="text-xs text-content-muted">{t('appleExistingAccount')}</p>
+                            ) : null}
                             {/* «Вход с passkey» (#3478). Existing accounts only —
                                 a passkey is added on the security page after
                                 signing in the usual way. */}

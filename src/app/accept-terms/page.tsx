@@ -6,6 +6,7 @@ import { auth } from '@/auth';
 import { TERMS_VERSION } from '@/lib/legal/terms';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 import { sanitizeRedirectPath } from '@/lib/auth/guard';
+import { RelayAccountNotice } from '@/components/auth/RelayAccountNotice';
 import { Heading } from '@/components/ui/typography';
 import { Card } from '@/components/ui/card';
 import { OpenAccepted } from '@/app/invite/accepted/OpenAccepted';
@@ -77,6 +78,7 @@ export default async function AcceptTermsPage({ searchParams }: PageProps) {
             {held ? (
                 <>
                     <p className="text-content-muted">{t('why')}</p>
+                    <RelayAccountNotice userId={session.user.id} />
                     <Card className="p-6 space-y-default">
                         <AcceptTermsForm termsVersion={TERMS_VERSION} next={destination} />
                     </Card>

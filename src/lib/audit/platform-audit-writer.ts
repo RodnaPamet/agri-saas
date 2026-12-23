@@ -75,6 +75,10 @@ export const PLATFORM_AUDIT_SCOPES = [
     // rollback restores, and a reader of "what did the launch change" must not
     // have flag edits or key rotations interleaved into it.
     'launch',
+    // #3741 — a person changing how they sign in. Its own chain: these are the
+    // person's own acts, not the platform's, and must not interleave with
+    // moderation, which also acts on accounts.
+    'account',
 ] as const;
 export type PlatformAuditScope = (typeof PLATFORM_AUDIT_SCOPES)[number];
 

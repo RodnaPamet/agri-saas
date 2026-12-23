@@ -847,6 +847,7 @@ model User {
   /// #3478 — passkeys this person signs in with, and their pending ceremonies.
   passkeys                      PasskeyCredential[]
   passkeyChallenges             PasskeyChallenge[]
+  signInLinkAttempts            SignInLinkAttempt[]
   assignedTasks                 Task[]                       @relation("TaskAssignee")
   createdTasks                  Task[]                       @relation("TaskCreator")
   reviewingTasks                Task[]                       @relation("TaskReviewer")
@@ -1604,6 +1605,44 @@ model PasskeyChallenge {
   user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt DateTime
   createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// One attempt by a signed-in person to add Google or Apple to their account
+/// (#3741). It binds the provider's answer to the SESSION that asked for it:
+/// the callback records WHO the provider named, and only that session can then
+/// attach it. Ten minutes long, single-use, and no secret is stored raw.
+model SignInLinkAttempt {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// `UserSession.sessionId` of the session that started it. Another session of
+  /// the same person cannot finish it.
+  userSessionId     String
+  /// `google` or `apple`, the `Account.provider` spelling.
+  provider          String
+  /// `WEB`, `NATIVE_BROWSER` (Google from the phone) or `NATIVE_APPLE`.
+  channel           String
+  /// SHA-256 of the random value the attempt starts from. For native Apple that
+  /// value is the nonce handed to the phone.
+  ticketHash        String    @unique
+  /// SHA-256 of the OAuth `state`.
+  stateHash         String    @unique
+  /// SHA-256 of the cookie in the browser that must bring the answer back. NULL
+  /// for native Apple, which has no browser.
+  browserHash       String?
+  /// Where the phone's browser sheet returns to. Checked against the allowlist
+  /// again before it is used.
+  redirectUri       String?
+  /// The provider's subject, once the provider has answered.
+  providerAccountId String?
+  /// SHA-256 of the one-time code that finishes the attempt.
+  codeHash          String?   @unique
+  consumedAt        DateTime?
+  expiresAt         DateTime
+  createdAt         DateTime  @default(now())
 
   @@index([userId])
   @@index([expiresAt])
