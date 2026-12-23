@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Heading } from '@/components/ui/typography';
-import { formatDateTime } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import type { UsageInsights } from '@/app-layer/usecases/usage-insights';
 
 /**
@@ -18,6 +18,7 @@ import type { UsageInsights } from '@/app-layer/usecases/usage-insights';
  */
 export function UsageConsoleClient({ insights }: { insights: UsageInsights }) {
     const t = useTranslations('admin.usage');
+    const { formatDateTime } = useDateFormat();
 
     const farmColumns = useMemo(
         () =>
@@ -49,7 +50,7 @@ export function UsageConsoleClient({ insights }: { insights: UsageInsights }) {
                     meta: { mobileCard: { slot: 'meta' } },
                 },
             ]),
-        [t],
+        [t, formatDateTime],
     );
 
     const nameColumns = (label: string, showSurface: boolean) =>

@@ -21,7 +21,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { apiGet, apiDelete } from '@/lib/api-client';
-import { formatDate } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 
 const ENDPOINT = '/api/account/assistant-memory';
 
@@ -33,6 +33,7 @@ interface RememberedPoint {
 
 export function AssistantMemoryCard({ enabled }: { enabled: boolean }) {
     const t = useTranslations('account.assistantMemory');
+    const { formatDate } = useDateFormat();
     const triggerUndoToast = useToastWithUndo();
     const [confirmAll, setConfirmAll] = useState(false);
 

@@ -3,10 +3,11 @@ import { Group } from "@visx/group";
 import { Line } from "@visx/shape";
 import { useMemo } from "react";
 
+import { useDateFormat } from "@/lib/i18n/use-date-format";
+
 import { useChartContext, useChartTooltipContext } from "./chart-context";
 import {
     AXIS_LABEL_FONT_SIZE,
-    formatShortDate,
     pickXAxisTickCount,
     pickXAxisTickValues,
 } from "./layout";
@@ -24,7 +25,7 @@ export type XAxisProps = {
     /** Whether to highlight the latest tick label when no other area is hovered. */
     highlightLast?: boolean;
 
-    /** Custom formatting function for tick labels. */
+    /** Custom tick label. Defaults to day + month in the viewer's language. */
     tickFormat?: (date: Date) => string;
 };
 
@@ -40,8 +41,10 @@ export function XAxis({
     showGridLines = false,
     highlightLast = true,
     showAxisLine = true,
-    tickFormat = formatShortDate,
+    tickFormat: tickFormatProp,
 }: XAxisProps) {
+    const { formatDateCompact } = useDateFormat();
+    const tickFormat = tickFormatProp ?? formatDateCompact;
     const { data, margin, width, height, xScale, startDate, endDate } =
         useChartContext();
 

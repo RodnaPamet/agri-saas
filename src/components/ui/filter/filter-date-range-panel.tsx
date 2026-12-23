@@ -55,7 +55,7 @@
  * is cheaper than deciding what a half-parsed filter means at read time.
  */
 
-import { formatDate } from "@/lib/format-date";
+import { useDateFormat } from "@/lib/i18n/use-date-format";
 import { useTranslations } from "next-intl";
 import { useCallback, useMemo, type Ref } from "react";
 import type { DateRange as RDPDateRange } from "react-day-picker";
@@ -91,6 +91,7 @@ export function FilterDateRangePanel({
   scrollRef,
 }: FilterDateRangePanelProps) {
   const t = useTranslations("ui.filter");
+  const { formatDate } = useDateFormat();
 
   const value = useMemo(
     () => normalizeRange(parseDateRangeToken(activeToken)),
