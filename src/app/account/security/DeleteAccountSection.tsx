@@ -51,6 +51,7 @@ import {
     SoleOwnerFarmList,
     type FarmsState,
 } from '@/components/account/SoleOwnerFarms';
+import { SecondFactorOwedNotice, secondFactorOwedBy } from '@/components/account/SecondFactorOwed';
 import { signOutAndPurge } from '@/lib/auth/sign-out';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
@@ -88,6 +89,8 @@ export function DeleteAccountSection({
     const [busy, setBusy] = useState(false);
     const [requestOutcome, setRequestOutcome] = useState<RequestOutcome>(null);
     const [cancelState, setCancelState] = useState<'idle' | 'failed' | 'signedOut' | 'done'>('idle');
+    // A request or cancel refused with `MFA_REQUIRED`: which farm owes its code.
+    const [owedBy, setOwedBy] = useState<{ farm: string | null } | null>(null);
 
     // Focus follows the step, so a keyboard or screen-reader user is taken to
     // what just appeared rather than left on a button that is gone.
@@ -129,6 +132,7 @@ export function DeleteAccountSection({
         setRowsResolved(false);
         setRequestOutcome(null);
         setCancelState('idle');
+        setOwedBy(null);
         setStage('review');
         await loadFarms();
     };
@@ -136,6 +140,7 @@ export function DeleteAccountSection({
     const request = async () => {
         setBusy(true);
         setRequestOutcome(null);
+        setOwedBy(null);
         let res: Response;
         try {
             res = await fetch('/api/account/deletion', { method: 'POST' });
@@ -155,6 +160,12 @@ export function DeleteAccountSection({
         if (res.status >= 500) {
             // A server failure can come after the write committed.
             setRequestOutcome('unknown');
+            setBusy(false);
+            return;
+        }
+        const requestOwedBy = await secondFactorOwedBy(res);
+        if (requestOwedBy !== undefined) {
+            setOwedBy({ farm: requestOwedBy });
             setBusy(false);
             return;
         }
@@ -187,10 +198,17 @@ export function DeleteAccountSection({
 
     const cancel = async () => {
         setBusy(true);
+        setOwedBy(null);
         try {
             const res = await fetch('/api/account/deletion', { method: 'DELETE' });
             if (res.status === 401) {
                 setCancelState('signedOut');
+                return;
+            }
+            const cancelOwedBy = await secondFactorOwedBy(res);
+            if (cancelOwedBy !== undefined) {
+                setCancelState('idle');
+                setOwedBy({ farm: cancelOwedBy });
                 return;
             }
             if (!res.ok) throw new Error('cancel');
@@ -240,7 +258,9 @@ export function DeleteAccountSection({
     );
 
     const farmsFailure =
-        farms.status === 'signedOut' ? (
+        farms.status === 'secondFactor' ? (
+            <SecondFactorOwedNotice farm={farms.farm} anchor="#delete-account" />
+        ) : farms.status === 'signedOut' ? (
             <p role="status" className="text-xs text-content-error">
                 {t('failed.signedOut')} {signInAgain}
             </p>
@@ -292,6 +312,8 @@ export function DeleteAccountSection({
                                 <p role="status" className="text-xs text-content-error">
                                     {t('failed.signedOut')} {signInAgain}
                                 </p>
+                            ) : owedBy ? (
+                                <SecondFactorOwedNotice farm={owedBy.farm} anchor="#delete-account" />
                             ) : null}
                         </div>
                     ) : null}
@@ -404,6 +426,9 @@ export function DeleteAccountSection({
                                     {t('back')}
                                 </Button>
                             </div>
+                            {owedBy ? (
+                                <SecondFactorOwedNotice farm={owedBy.farm} anchor="#delete-account" />
+                            ) : null}
                             {requestOutcome ? (
                                 <p
                                     role="status"

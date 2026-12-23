@@ -13,7 +13,11 @@
  * either, so the rules for deletion (sole-owner farms, the confirm word, the
  * cancel) are the same wherever it is started. Collapsed by default, so the
  * page's own question stays first — and open when a deletion is pending,
- * because then the cancel is what the person came back for.
+ * because then the cancel is what the person came back for, and the line
+ * under the heading says so.
+ *
+ * The id sits on the item, not the trigger: Radix gives the trigger its own
+ * id, which the content region is labelled by.
  */
 import { getTranslations } from 'next-intl/server';
 
@@ -35,13 +39,13 @@ export async function HeldAccountExits({ userId }: { userId: string }) {
             defaultValue={deletion ? 'exits' : undefined}
             className="rounded-lg border border-border-subtle"
         >
-            <AccordionItem value="exits" density="compact">
-                <AccordionTrigger size="sm" className="px-4" id="held-account-exits">
+            <AccordionItem value="exits" density="compact" id="held-account-exits">
+                <AccordionTrigger size="sm" className="px-4">
                     <span className="font-medium">{t('title')}</span>
                 </AccordionTrigger>
                 <AccordionContent size="sm">
                     <div className="space-y-section px-4 pb-4">
-                        <p className="text-content-muted">{t('why')}</p>
+                        <p className="text-content-muted">{t(deletion ? 'whyPending' : 'why')}</p>
                         <DataExportSection />
                         <DeleteAccountSection graceDays={DELETION_GRACE_DAYS} initialDeletion={deletion} />
                     </div>

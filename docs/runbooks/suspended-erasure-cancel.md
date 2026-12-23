@@ -22,13 +22,29 @@ make it for them.
   different address, ask them to write from the registered one.
 - Ask them to confirm by replying from that address. The reply is the proof:
   it shows they hold the mailbox that can already reset the password.
-- Note the account's user id in the moderation console. Do not paste their
-  address or name into an issue, a commit or this repository.
+- Do not paste their address or name into an issue, a commit or this
+  repository.
 
-## 2. Decide what the suspension should be
+## 2. Find the account and the suspension's reason
 
-Read the suspension's reason in the moderation console
-(`/t/{platform}/admin/moderation`).
+The moderation console has no people lookup and does not show a
+suspension's reason, so neither comes from there.
+
+- **The account id.** Ask the person whether they have it: it is `account.id` in
+  a data export (`/account/security`, «Изтеглете данните си») they
+  may have downloaded before the suspension. A suspended session cannot
+  download one now.
+- **Without an id, stop and escalate to the owner.** Finding an account by its
+  email needs the app's lookup hash, and the shipped image carries no command
+  that computes it. Do not reimplement the hash or the decryption in a shell
+  one-off, and never run SQL against an encrypted column (`email`, `name`,
+  `ModerationAction.rationale`): a hand-rolled match that misses reads as "no
+  such account".
+- **The reason.** The suspension sent the person a statement of reasons at
+  their registered address; its «Основание:» / "Why:" line is the reason as it was
+  recorded. Ask them to quote it in their reply from that address.
+
+## 3. Decide what the suspension should be
 
 **A. The suspension was wrong, or an appeal is upheld.** Lift it ("Reinstate
 access" in the console, or `DELETE /api/admin/moderation/suspensions` with

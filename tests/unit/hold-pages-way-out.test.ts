@@ -12,6 +12,9 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { blankNonCode } from '../helpers/blank-non-code';
 
+import { NextRequest } from 'next/server';
+
+import { assertNoSessionHold } from '@/lib/auth/session-holds';
 import {
     isAccessKeyAllowedPath,
     isAgeConfirmationAllowedPath,
@@ -31,8 +34,21 @@ const WAY_OUT = [
     '/api/account/deletion/handover',
 ];
 
+const CODE_PAGE = [
+    '/t/kod/auth/mfa',
+    '/api/t/kod/security/mfa/enroll',
+    '/api/t/kod/security/mfa/challenge/verify',
+];
+
 describe.each(Object.entries(HOLDS))('the %s hold', (_name, allowed) => {
     it.each(WAY_OUT)('admits %s', (path) => {
+        expect(allowed(path)).toBe(true);
+    });
+
+    // An account route refused with MFA_REQUIRED sends the person to the farm's
+    // code page and back: the page, and the calls it makes, must clear every
+    // hold, or the way out loops between a hold and a code it cannot enter.
+    it.each(CODE_PAGE)('admits the code page path %s', (path) => {
         expect(allowed(path)).toBe(true);
     });
 
@@ -40,6 +56,16 @@ describe.each(Object.entries(HOLDS))('the %s hold', (_name, allowed) => {
         expect(allowed('/api/account/profile')).toBe(false);
         expect(allowed('/api/account/deletion/anything-else')).toBe(false);
         expect(allowed('/account/security')).toBe(false);
+    });
+});
+
+describe('the server half admits the code page calls under each hold', () => {
+    const claims = { terms: { termsPending: true }, age: { agePending: true }, accessKey: { accessPending: true } } as const;
+    it.each(Object.entries(claims))('%s: the verify call passes, a farm page does not (control)', async (_name, claim) => {
+        const session = { sub: 'u-1', ...claim } as unknown as Parameters<typeof assertNoSessionHold>[0];
+        const at = (path: string) => new NextRequest(`https://app.example${path}`);
+        await expect(assertNoSessionHold(session, at('/api/t/kod/security/mfa/challenge/verify'))).resolves.toBeUndefined();
+        await expect(assertNoSessionHold(session, at('/api/t/kod/journal'))).rejects.toMatchObject({ status: 403 });
     });
 });
 
@@ -54,5 +80,13 @@ describe('each hold page offers the way out', () => {
         const src = blankNonCode(readFileSync(join(process.cwd(), 'src/app/account/security/HeldAccountExits.tsx'), 'utf8'));
         expect(src).toMatch(/<DataExportSection \/>/);
         expect(src).toMatch(/<DeleteAccountSection graceDays=\{DELETION_GRACE_DAYS\} initialDeletion=\{deletion\} \/>/);
+    });
+
+    it('the anchor id is on the item, not the trigger, so Radix keeps the trigger id the region is labelled by', () => {
+        const src = blankNonCode(readFileSync(join(process.cwd(), 'src/app/account/security/HeldAccountExits.tsx'), 'utf8'));
+        expect(src).toMatch(/<AccordionItem [^>]*id="held-account-exits"/);
+        expect(src).not.toMatch(/<AccordionTrigger [^>]*\bid=/);
+        // With a deletion pending, the line under the heading names the cancel.
+        expect(src).toMatch(/t\(deletion \? 'whyPending' : 'why'\)/);
     });
 });

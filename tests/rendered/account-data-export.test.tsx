@@ -36,13 +36,14 @@ const revokeObjectURL = jest.fn();
 let clickSpy: jest.SpyInstance;
 
 /** A fetch answer: jsdom has no `Response`, so only what the component reads. */
-function answer(status: number, headers: Record<string, string> = {}) {
+function answer(status: number, headers: Record<string, string> = {}, body: unknown = {}) {
     const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
     return {
         ok: status >= 200 && status < 300,
         status,
         headers: { get: (name: string) => lower[name.toLowerCase()] ?? null },
         blob: async () => new Blob(['{"user":{}}'], { type: 'application/json' }),
+        json: async () => body,
     } as unknown as Response;
 }
 
@@ -130,5 +131,24 @@ describe.each(['mobile', 'desktop'] as const)('the data export at %s width', (vi
         expect(await screen.findByRole('status')).toHaveTextContent(`${X}.signedOut`);
         expect(screen.getByRole('link', { name: `${X}.signInAgain` })).toHaveAttribute('href', SIGN_IN_AGAIN_HREF);
         expect(saved).toEqual([]);
+    });
+
+    it('a farm owing its code says so and links to that farm’s code page, coming back here', async () => {
+        window.history.replaceState({}, '', '/confirm-age');
+        fetchMock.mockResolvedValue(
+            answer(403, {}, { error: { code: 'MFA_REQUIRED', message: 'x', params: { tenantSlug: 'kod' } } }),
+        );
+        render(<DataExportSection />);
+        await userEvent.click(screen.getByRole('button', { name: `${X}.action` }));
+
+        const link = await screen.findByRole('link', { name: 'account.security.secondFactorOwed.link' });
+        expect(link).toHaveAttribute('href', `/t/kod/auth/mfa?next=${encodeURIComponent('/confirm-age#download-data')}`);
+        expect(screen.queryByText(`${X}.failed`)).not.toBeInTheDocument();
+        expect(saved).toEqual([]);
+        // Control: any other 403 is the plain failure.
+        fetchMock.mockResolvedValue(answer(403, {}, { error: { code: 'FORBIDDEN' } }));
+        await userEvent.click(screen.getByRole('button', { name: `${X}.action` }));
+        expect(await screen.findByText(`${X}.failed`)).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: 'account.security.secondFactorOwed.link' })).not.toBeInTheDocument();
     });
 });
