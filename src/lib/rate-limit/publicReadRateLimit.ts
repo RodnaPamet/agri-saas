@@ -24,15 +24,21 @@
  *
  * ## Which requests it claims
  *
- * Two of the sixteen entries in `PUBLIC_PATH_PREFIXES` — worth stating,
- * because "public read tier" sounds like it covers every public GET and it does
- * not. See `PUBLIC_READ_PREFIXES` for why each of the other fourteen is out.
+ * Five prefixes, in two groups that do not share a count: the farm pages and
+ * directory (`PUBLIC_READ_PREFIXES`), and the steps on the way to a farm
+ * (`JOIN_STEP_PREFIXES`). Worth stating, because "public read tier" sounds like
+ * it covers every public GET and it does not; the first list says why the
+ * other public prefixes are out.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { env } from '@/env';
-import { PUBLIC_READ_LIMIT } from '@/lib/security/rate-limit';
+import {
+    JOIN_STEP_ADDRESS_LIMIT,
+    PUBLIC_READ_LIMIT,
+    type RateLimitConfig,
+} from '@/lib/security/rate-limit';
 import { edgeLogger } from '@/lib/observability/edge-logger';
 import { isThrottledReadMethod } from './read-methods';
 import {
@@ -45,13 +51,9 @@ import {
 } from './edge-bucket';
 
 /**
- * The public prefixes this tier covers, and NOTHING else.
- *
- * The first two are the public, unauthenticated, token-parameterised DATA
- * reads — four GET routes between them (`/api/invites/[token]`,
- * `/api/invites/[token]/start-signin`, and the `/api/org/invite/` pair of the
- * same shape). The third is the public farm directory (P6.8), which is the
- * same class: an anonymous data read that costs a database query.
+ * The public farm pages this tier covers: the directory (P6.8) and a farm's
+ * own page. Anonymous reads that cost a database query. With
+ * `JOIN_STEP_PREFIXES` below, that is everything the tier claims.
  *
  * Why every other public prefix is EXCLUDED:
  *
@@ -101,8 +103,6 @@ import {
  * defends — nor narrower.
  */
 const PUBLIC_READ_PREFIXES: readonly string[] = [
-    '/api/invites/',
-    '/api/org/invite/',
     // P6.8 (#1817) — the public farm directory. A public, unauthenticated DATA
     // read, which is exactly what this tier is for, and the 60/min it applies
     // IS P6.10's requirement that the 61st anonymous request in a minute gets
@@ -143,13 +143,24 @@ const PUBLIC_READ_PREFIXES: readonly string[] = [
     // 60/min page budget workable where the exclusion note above says it is
     // not for `/login` — there the assets were the problem.
     '/f/',
-    // P11.9 — the referral landing `/r/{code}` (P10.5). The same shape as
-    // `/f/`: anonymous, `force-dynamic`, a database read per view (the code,
-    // then the inviter's published name). The trailing slash is load-bearing
-    // for the `/f/` reason: a bare `/r` would claim `/robots.txt`,
-    // `/register` and `/reset-password`.
-    '/r/',
 ];
+
+/**
+ * The same tier, for the steps on the way to a farm: opening an invitation and
+ * the referral landing. Their own count and `JOIN_STEP_ADDRESS_LIMIT`, because
+ * at 60 a minute the people registering behind one mobile operator's address
+ * refused each other, and people reading farm pages there refused them too
+ * (#3869). An invitation token is 256 bits and a referral code 49, so what
+ * this bounds is the database read, not a guess.
+ *
+ * `/r/{code}` is anonymous and `force-dynamic` like `/f/` (P11.9). Its trailing
+ * slash is load-bearing for the `/f/` reason: a bare `/r` would claim
+ * `/robots.txt`, `/register` and `/reset-password`.
+ */
+const JOIN_STEP_PREFIXES: readonly string[] = ['/api/invites/', '/api/org/invite/', '/r/'];
+
+const isJoinStep = (pathname: string): boolean =>
+    JOIN_STEP_PREFIXES.some((p) => pathname.startsWith(p));
 
 /**
  * Which requests this tier claims. The ONE definition — the middleware calls
@@ -163,11 +174,11 @@ export function isPublicReadRateLimited(method: string, pathname: string): boole
     // GET and HEAD (#3315) — see `isThrottledReadMethod`. This tier is
     // UNAUTHENTICATED, so the gap needed no credential to use.
     if (!isThrottledReadMethod(method)) return false;
-    return PUBLIC_READ_PREFIXES.some((p) => pathname.startsWith(p));
+    return isJoinStep(pathname) || PUBLIC_READ_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
 const _memoryCache = new Map<string, { count: number; resetAt: number }>();
-let _limiter: Ratelimit | null = null;
+let _limiters: { read: Ratelimit; join: Ratelimit } | null = null;
 let _initialized = false;
 
 function init(): void {
@@ -175,14 +186,17 @@ function init(): void {
     _initialized = true;
     if (env.RATE_LIMIT_MODE !== 'upstash') return;
     try {
-        _limiter = new Ratelimit({
-            redis: Redis.fromEnv(),
-            limiter: Ratelimit.slidingWindow(
-                PUBLIC_READ_LIMIT.maxAttempts,
-                `${PUBLIC_READ_LIMIT.windowMs} ms`,
-            ),
-            prefix: 'rl:public-read',
-        });
+        const redis = Redis.fromEnv();
+        const limiter = (config: RateLimitConfig, prefix: string) =>
+            new Ratelimit({
+                redis,
+                limiter: Ratelimit.slidingWindow(config.maxAttempts, `${config.windowMs} ms`),
+                prefix,
+            });
+        _limiters = {
+            read: limiter(PUBLIC_READ_LIMIT, 'rl:public-read'),
+            join: limiter(JOIN_STEP_ADDRESS_LIMIT, 'rl:join-step'),
+        };
     } catch (err) {
         edgeLogger.error('Failed to initialize Upstash for the public read tier', {
             component: 'rate-limit',
@@ -195,7 +209,7 @@ function init(): void {
 export function _clearPublicReadRateLimitMemory(): void {
     _memoryCache.clear();
     _initialized = false;
-    _limiter = null;
+    _limiters = null;
 }
 
 export interface PublicReadRateLimitResult {
@@ -210,8 +224,9 @@ export interface PublicReadRateLimitResult {
  * Keyed by IP ALONE — there is no authenticated user on these paths, which is
  * the whole reason they need a tier of their own. That makes the budget coarser
  * than it looks: carrier-grade NAT puts many subscribers behind one public
- * IPv4, so 60/min is shared by everyone behind a village's cell tower. The
- * figure is a deliberate compromise between that and what it defends against.
+ * IPv4, so 60/min is shared by everyone behind a village's cell tower. For the
+ * farm pages that is a deliberate compromise; for the way in it was refusing
+ * people their registration, so those paths have their own 300 (#3869).
  *
  * Fail OPEN on a backend outage, like every other tier here: a Redis outage
  * must not stop someone accepting an invite.
@@ -222,13 +237,18 @@ export async function checkPublicReadRateLimit(
     if (isRateLimitBypassed()) return { ok: true };
     init();
 
-    const key = `rl:public-read:ip:${getClientIp(req)}`;
+    const join = isJoinStep(req.nextUrl.pathname);
+    const key = `rl:${join ? 'join-step' : 'public-read'}:ip:${getClientIp(req)}`;
 
     let bucket: Bucket;
     try {
-        bucket = _limiter
-            ? toBucket(await _limiter.limit(key))
-            : checkMemoryBucket(_memoryCache, key, PUBLIC_READ_LIMIT);
+        bucket = _limiters
+            ? toBucket(await (join ? _limiters.join : _limiters.read).limit(key))
+            : checkMemoryBucket(
+                  _memoryCache,
+                  key,
+                  join ? JOIN_STEP_ADDRESS_LIMIT : PUBLIC_READ_LIMIT,
+              );
     } catch (err) {
         edgeLogger.error('Public read rate limit check failed; allowing request', {
             component: 'rate-limit',

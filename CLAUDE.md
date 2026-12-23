@@ -738,9 +738,16 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
   `src/lib/rate-limit/` and refuses an inline method comparison, and it also
   holds the count of routes exporting their own `HEAD` at zero — #3310's
   cadastre 405 was a stopgap for this class and was retired by the fix.
-- **Auth tier** — tiered per-endpoint at the Edge, keyed `(IP, ua-hash)`
-  because it runs pre-authentication. The caller writes the User-Agent,
-  so a second counter caps ONE IP at ten times the tier.
+- **Auth tier** — tiered per-endpoint at the Edge. **One mobile operator's
+  address is thousands of people** (#3869), so only a PASSWORD attempt
+  (`isPasswordAttempt`) keeps the tight per-address number and the
+  `LOGIN_LIMIT` lockout. Provider sign-in, native legs, renewal, invitations
+  and the referral page are counted under what the person holds (a hash of the
+  session, refresh token or invitation) plus an address ceiling with no lockout.
+  A new anonymous step on the way in names one of the `*_ADDRESS_LIMIT`
+  presets, never `LOGIN_LIMIT`; the sum behind them is in
+  `docs/rate-limiting.md` and `shared-address-traffic.test.ts` executes it.
+  The User-Agent tells nobody apart: every iPhone on one version sends the same.
 - **An in-memory counter is written with `putCounter`** (`bounded-store.ts`),
   never `map.set`, so no key a caller invents can grow a Map for ever.
 - **Storage is Upstash with an in-process Map fallback**, degrading

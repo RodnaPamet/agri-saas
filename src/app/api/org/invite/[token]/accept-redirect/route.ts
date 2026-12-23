@@ -17,7 +17,7 @@
  * On failure the caller is redirected to /invite/org/<token>?error=<CODE>, a
  * closed set the page translates. It carried `err.message` until #3348.
  *
- * Sign-in required. Rate limited per IP, mirroring the tenant flow.
+ * Sign-in required. Rate limited per invitation, mirroring the tenant flow.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { authWithSuspension } from '@/lib/auth/session-gate';
@@ -25,12 +25,7 @@ import { recordSuspendedRefusal } from '@/lib/auth/suspended-refusal-audit';
 import { resolvePublicOrigin } from '@/lib/http/request-origin';
 import { redeemOrgInvite } from '@/app-layer/usecases/org-invites';
 import { acceptedInvitePath } from '@/lib/invites/accepted';
-import { INVITE_REDEEM_LIMIT } from '@/lib/security/rate-limit';
-import {
-    enforceRateLimit,
-    getClientIp,
-    isRateLimitBypassed,
-} from '@/lib/security/rate-limit-middleware';
+import { limitInviteStep } from '@/lib/invites/redeem-limit';
 
 /**
  * The codes an invite failure may carry, as a CLOSED set — #3348.
@@ -68,16 +63,10 @@ async function handle(
     req: NextRequest,
     routeArgs: { params: Promise<{ token: string }> },
 ) {
-    if (!isRateLimitBypassed()) {
-        const enforcement = await enforceRateLimit(req, {
-            scope: 'org-invite-redeem',
-            config: INVITE_REDEEM_LIMIT,
-            ip: getClientIp(req),
-        });
-        if (enforcement.response) return enforcement.response;
-    }
-
     const { token } = await routeArgs.params;
+    const limited = await limitInviteStep(req, 'org-invite-redeem', token);
+    if (limited) return limited;
+
     const origin = resolvePublicOrigin(req);
     // Non-throwing, for the reason given on the tenant accept-redirect: a
     // browser navigates here, so a JSON 403 would be shown as JSON (#1652).

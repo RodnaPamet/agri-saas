@@ -2,7 +2,7 @@
  * Per-identifier (email) rate limiting for the credentials auth path.
  *
  * Sits alongside the per-IP NextAuth middleware
- * (`src/lib/rate-limit/authRateLimit.ts`, 10/min per IP). That middleware
+ * (`src/lib/rate-limit/authRateLimit.ts`, 10/min per client). That middleware
  * catches volumetric abuse from a single source; this module catches
  * credential-stuffing where the attacker rotates IPs but hammers a
  * single account. Both run on the same login request.
