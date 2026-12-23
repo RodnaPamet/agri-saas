@@ -16,10 +16,9 @@
  *
  * ## What makes this worth a gate rather than a convention
  *
- * `assertAiBudget` carries P3.5f's unverified-farm rule — a SaaS tenant whose
- * farm is not verified has NO budget, whatever its plan. That has shipped, so
- * "an unverified farm cannot spend" is a guarantee the product makes today, and
- * an ungated path is not a cost inefficiency but a false guarantee.
+ * `assertAiBudget` holds every farm to a monthly limit, and a farm that is not
+ * verified to a smaller one (OD71). An ungated path is not a cost inefficiency
+ * but a way around both.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -228,8 +227,8 @@ describe('§2 every spending path is gated, or recorded as not', () => {
                     `(nor assertAiBudget / completeWithRouting).\n\n` +
                     `Either gate it, or add an entry to DELIBERATELY_UNGATED in this file ` +
                     `with the reason. An ungated path is not a cost inefficiency: ` +
-                    `assertAiBudget carries P3.5f's unverified-farm rule, so bypassing it ` +
-                    `means an unverified farm CAN spend, which the product says it cannot.`,
+                    `assertAiBudget holds every farm to its monthly limit, and an unverified ` +
+                    `farm to a smaller one, so bypassing it means unbounded spend.`,
             );
         }
         // Not both — an exemption for a file that gates anyway is a stale
