@@ -39,6 +39,10 @@ jest.mock('@/app-layer/usecases/tenant-invites', () => ({
     previewInviteByToken: jest.fn(async () => null),
     redeemInvite: jest.fn(),
 }));
+jest.mock('@/app-layer/usecases/org-invites', () => ({
+    previewOrgInviteByToken: jest.fn(async () => null),
+    redeemOrgInvite: jest.fn(),
+}));
 jest.mock('@/lib/auth/session-gate', () => ({
     authWithSuspension: jest.fn(async () => ({ session: null, suspended: false })),
 }));
@@ -54,7 +58,12 @@ import { POST as passkeyOptionsPost } from '@/app/api/auth/passkey/options/route
 import { POST as exchangePost } from '@/app/api/auth/native/exchange/route';
 import { POST as referralOpenPost } from '@/app/api/public/referrals/open/route';
 import { POST as inviteAcceptPost } from '@/app/api/invites/[token]/accept-redirect/route';
-import { clearAllRateLimits, TOKEN_REFRESH_ADDRESS_LIMIT } from '@/lib/security/rate-limit';
+import { POST as orgInviteAcceptPost } from '@/app/api/org/invite/[token]/accept-redirect/route';
+import {
+    clearAllRateLimits,
+    JOIN_STEP_ADDRESS_LIMIT,
+    TOKEN_REFRESH_ADDRESS_LIMIT,
+} from '@/lib/security/rate-limit';
 
 const IPHONE = 'Agrent/412 CFNetwork/3860.100.1 Darwin/25.0.0';
 const BROWSER =
@@ -292,5 +301,24 @@ describe('renewing a session', () => {
         expect(through).toBe(limit);
         clock += 60_001;
         expect(await send(ip, renewal('honest'))).toBe(401);
+    });
+});
+
+describe('accepting an invitation', () => {
+    it.each([
+        ['/api/invites', inviteAcceptPost, '203.0.113.40'],
+        ['/api/org/invite', orgInviteAcceptPost, '203.0.113.41'],
+    ])('%s: made-up invitations stop at the address ceiling', async (base, handler, ip) => {
+        const accept = (token: string): Step => ({
+            path: `${base}/${token}/accept-redirect`,
+            method: 'POST',
+            route: plain(handler, { token }),
+        });
+        const limit = JOIN_STEP_ADDRESS_LIMIT.maxAttempts;
+        let through = 0;
+        for (let i = 0; i < limit + 50; i++) {
+            if ((await send(ip, accept(`made-up-${i}`))) !== 429) through++;
+        }
+        expect(through).toBe(limit);
     });
 });

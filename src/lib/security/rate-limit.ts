@@ -71,9 +71,10 @@ export interface RateLimitResult {
  *
  * @param key - Unique identifier (e.g., `mfa:${userId}`, `login:${ip}`)
  * @param config - Rate limit configuration
+ * @param record - false only looks: the answer, with nothing stored
  * @returns Whether the request is allowed and how many attempts remain
  */
-export function checkRateLimit(key: string, config: RateLimitConfig): RateLimitResult {
+export function checkRateLimit(key: string, config: RateLimitConfig, record = true): RateLimitResult {
     startCleanup();
 
     const now = Date.now();
@@ -106,6 +107,14 @@ export function checkRateLimit(key: string, config: RateLimitConfig): RateLimitR
             allowed: false,
             remaining: 0,
             retryAfterMs: oldestInWindow + config.windowMs - now,
+        };
+    }
+
+    if (!record) {
+        return {
+            allowed: true,
+            remaining: config.maxAttempts - entry.timestamps.length,
+            retryAfterMs: 0,
         };
     }
 
@@ -756,6 +765,19 @@ export const EMAIL_DISPATCH_LIMIT: RateLimitConfig = {
 export const VERIFICATION_RESEND_LIMIT: RateLimitConfig = {
     maxAttempts: 3,
     windowMs: 60 * 60 * 1000,
+};
+
+/**
+ * The same mail, for one NETWORK address: 60 in 15 minutes, no lockout (#3869).
+ *
+ * The limit above is per mailbox, and the caller names the mailbox, so alone it
+ * lets one caller work through a list of them. An operator's address reaches
+ * this honestly only if one in five of its 300 arrivals in the busiest quarter
+ * hour registers by email AND loses the first link.
+ */
+export const VERIFICATION_RESEND_ADDRESS_LIMIT: RateLimitConfig = {
+    maxAttempts: 60,
+    windowMs: 15 * 60 * 1000,
 };
 
 /**

@@ -40,6 +40,11 @@ The numbers and the sum behind them are in `docs/rate-limiting.md`.
   refused on its own token and never spends its neighbours' share. At the Edge
   the refresh token is in the body and cannot be seen, so the Edge number for
   renewal is only a flood shield, five times the route's ceiling.
+- **The address is looked at before the secret is written.** Counting an
+  invented secret for a request that is refused anyway would leave a key per
+  request in the durable Redis, which evicts nothing and also holds the job
+  queue. The look and the write are two calls, so requests in flight together
+  can pass the ceiling by their own number; the charge itself is still atomic.
 - **The User-Agent was dropped as a way to tell people apart** outside the
   password tier. Every iPhone on one app version sends the same string.
 - **No credential is verified at the Edge.** A caller can invent one per

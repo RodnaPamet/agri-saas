@@ -251,6 +251,8 @@ export function registerAuthPublicPaths(registry: OpenAPIRegistry): void {
             '**Uniform by design, like `forgot-password`:** the same 200 and the same body '
             + 'whether the address is registered, already verified, rate-limited, or the mailer '
             + 'errored. Any variation would leak whether an address has an account.'
+            + '\n\nThe one other answer is a 429, when the caller’s network has asked 60 times in '
+            + '15 minutes. It is decided before the body is read, so it says nothing about a mailbox.'
             + '\n\nPer-address rate limiting still runs underneath, three an hour and counted '
             + 'apart from sign-in, so this cannot be used to flood verification mail to a '
             + 'third party’s address. The limit being tripped is invisible in the response, '
