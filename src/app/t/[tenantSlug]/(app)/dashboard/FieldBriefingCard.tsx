@@ -153,8 +153,8 @@ export function FieldBriefingCard() {
 
                 {/* W2/#90 — a grounded answer whose sources are invisible reads
                     exactly like an ungrounded one. `data.sources` is empty
-                    whenever retrieval found nothing (no crop mapped yet, or a
-                    keyword-only miss) — the footer simply doesn't render, it
+                    whenever the knowledge base has no passage about the farm's
+                    crop, or no crop is mapped yet — the footer simply doesn't render, it
                     never claims a grounding that didn't happen. `?? []` covers
                     a Redis-cached payload written by a pre-W1 deploy (up to the
                     6h cache TTL) that predates this field. */}

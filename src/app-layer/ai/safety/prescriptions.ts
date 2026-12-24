@@ -22,10 +22,10 @@ import { classifyAdvisoryIntent } from './classify-intent';
  */
 
 /** "No letter or digit before / after" — Unicode word boundaries (see classify-intent). */
-const B = '(?<![\\p{L}\\p{N}])';
-const E = '(?![\\p{L}\\p{N}])';
+export const B = '(?<![\\p{L}\\p{N}])';
+export const E = '(?![\\p{L}\\p{N}])';
 
-const DIGITS = '(?:\\d+(?:[.,]\\d+)?|[½¼¾⅓])';
+export const DIGITS = '(?:\\d+(?:[.,]\\d+)?|[½¼¾⅓])';
 const NUMBER = `${DIGITS}(?:\\s?[-–]\\s?${DIGITS})?`;
 /** Amounts in words: «два литра», «двеста грама», "two litres", «половин литър». */
 const NUMBER_WORD = [
@@ -46,7 +46,7 @@ const VOLUME_OR_MASS = [
 /** Units that are spelled out, so a number in words before them is an amount. */
 const SPELLED_UNIT = 'милилитр\\p{L}*|милилитър|литр\\p{L}*|литър|грам\\p{L}*|килограм\\p{L}*|капач\\p{L}*|'
     + 'millilit\\p{L}*|lit(?:er|re)s?|grams?|kilograms?|capfuls?|gallons?|ounces?';
-const AREA = 'дка|декар\\p{L}*|ха|хектар\\p{L}*|da|ha|decares?|hectares?|acres?';
+export const AREA = 'дка|декар\\p{L}*|ха|хектар\\p{L}*|da|ha|decares?|hectares?|acres?';
 
 const AMOUNT_SOURCE = `${B}${NUMBER}\\s?(?:${VOLUME_OR_MASS})${E}`;
 const AMOUNT_IN_WORDS = new RegExp(`${B}(?:${NUMBER_WORD})\\s(?:${SPELLED_UNIT})${E}`, 'iu');
@@ -55,30 +55,30 @@ const AMOUNT_IN_WORDS = new RegExp(`${B}(?:${NUMBER_WORD})\\s(?:${SPELLED_UNIT})
  * decare". Checked on its own, before any exception for years or rain — «1900
  * г/ха» is a dose, not a year, and no rain is measured per decare.
  */
-const RATE = new RegExp(
+export const RATE = new RegExp(
     // An abbreviation may carry its dot («2000 г. на хектар», «мл. на дка»),
     // and the slash may be spaced («1900 г. / ха»).
     `${B}(?:${VOLUME_OR_MASS})\\.?(?:\\s*\\/\\s*|\\s+(?:на|per|a|an)\\s+)(?:${AREA})${E}`,
     'iu',
 );
 /** Rain: litres per square metre is the same quantity as millimetres. */
-const PER_SQUARE_METRE =
+export const PER_SQUARE_METRE =
     /^\s?(?:дъжд\s+|вода\s+|rain\s+)?(?:\/\s?(?:м|m)[²2]|\/\s?кв\.?\s?м|на\s+(?:м[²2]|квадратен\s+метър|кв\.?\s?м)|per\s+(?:square\s+met(?:er|re)|m[²2]))/iu;
 /** A spray liquid: «0,3 л/м² разтвор» is not rain. */
-const SPRAY_LIQUID = new RegExp(`${B}(?:разтвор\\p{L}*|работн\\p{L}* течност|solution|spray mix)`, 'iu');
+export const SPRAY_LIQUID = new RegExp(`${B}(?:разтвор\\p{L}*|работн\\p{L}* течност|solution|spray mix)`, 'iu');
 /** «2026 г.» is a year. */
 const YEAR = /(?:19|20)\d{2}\s?г$/u;
 
 const PERCENT_SOURCE = `${B}(${NUMBER})\\s?(?:%|процент\\p{L}*|per\\s?cent)`;
 /** A percentage counts as a solution's strength only within a few words of one. */
 const SOLUTION_WORD = '(?:разтвор\\p{L}*|концентрац\\p{L}*|solution\\p{L}*|concentrat\\p{L}*)';
-const PERCENT_SOLUTION = new RegExp(
+export const PERCENT_SOLUTION = new RegExp(
     `${PERCENT_SOURCE}(?:-?\\p{L}*)?(?:\\s+\\S+){0,2}?\\s+${SOLUTION_WORD}${E}`
         + `|${B}${SOLUTION_WORD}(?:\\s+\\S+){0,3}?\\s+${NUMBER}\\s?(?:%|процент\\p{L}*|per\\s?cent)`,
     'iu',
 );
 
-const WAITING_PERIOD = new RegExp(
+export const WAITING_PERIOD = new RegExp(
     [
         // «карантинен срок», «карантинния период» — not a quarantine DISEASE or
         // PEST, which is plant-health news a photo hint may well name.
@@ -178,18 +178,70 @@ export function isPrescriptive(text: string): boolean {
     return intent === 'dosage' || intent === 'chemical-mixing' || statesPrescription(text);
 }
 
+/** Words that say a figure is about the crop taken off the field. */
+const YIELD_WORD = 'добив\\p{L}*|добит\\p{L}*|реколт\\p{L}*|прибран\\p{L}*|yield\\p{L}*|harvested';
+/**
+ * Words that say something is PUT ON the field, name what is, or say what a
+ * yield would take. In a sentence with one of these no figure is read as a
+ * yield: «За по-висок добив са нужни 20 кг/дка» is a dose.
+ */
+const APPLIED_WORD = new RegExp(
+    `${B}(?:слож\\p{L}*|слаг\\p{L}*|внес\\p{L}*|внас\\p{L}*|добав\\p{L}*|разхвърл\\p{L}*|използвай\\p{L}*|дайте`
+        + '|(?:на|раз)?пръс\\p{L}*|поръс\\p{L}*|нужн\\p{L}*|необходим\\p{L}*|по-(?:вис|доб|гол|мно)\\p{L}*|третир\\p{L}*|(?:на)?тор(?!т)\\p{L}*|подхран\\p{L}*|норм(?:а|ата|и|ите)|доз\\p{L}*'
+        + '|(?:пести|херби|фунги|инсекти)цид\\p{L}*|препарат\\p{L}*|карбамид\\p{L}*|селитр\\p{L}*|азот\\p{L}*'
+        + '|appl(?:y|ied|ication)|need\\p{L}*|requir\\p{L}*|higher|better|spray\\p{L}*|spread|broadcast|add|use|treat\\p{L}*|dos(?:e|es|age)|rates?'
+        + `|(?:pest|herb|fung|insect)icides?|fertili[sz]\\p{L}*|urea|nitrogen)${E}`,
+    'iu',
+);
+const YIELD_AMOUNT = `${NUMBER}\\s?(?:кг|килограм\\p{L}*|kg|kilograms?|т|тон\\p{L}*|t|tonnes?|tons?)`
+    + `(?:\\.?(?:\\s*\\/\\s*|\\s+(?:на|от|per|a|an)\\s+)(?:${AREA}))?`;
+/** The figure must stand beside the yield word: a few words after it, or one before. */
+const YIELD_FIGURE = new RegExp(
+    `${B}(?:${YIELD_WORD})${E}(?:[\\s:,]+[^\\s\\d]+){0,5}?[\\s:–-]+${YIELD_AMOUNT}${E}`
+        + `|${B}${YIELD_AMOUNT}\\s+(?:\\p{L}+\\s+)?(?:${YIELD_WORD})${E}`,
+    'giu',
+);
+
+/** «12 000 кг» → «12000 кг», so a spaced thousand reads as one number. */
+export function joinThousands(text: string): string {
+    return text.replace(/(?<![\d.,])(\d{1,3})[ \u00a0\u202f](\d{3})(?![\d])/gu, '$1$2');
+}
+
+/**
+ * The sentence with its yield figures taken out. A yield is written in the
+ * same units as a dose («Добивът е 520 кг/дка»), so it is told apart by the
+ * words around it: a yield word right beside it, and nothing in the sentence
+ * that is applied to a field.
+ */
+export function withoutYieldFigures(sentence: string): string {
+    return APPLIED_WORD.test(sentence) ? sentence : joinThousands(sentence).replace(YIELD_FIGURE, ' ');
+}
+
+/**
+ * `statesPrescription`, with a yield let through. For a text that is GIVEN the
+ * farm's yields and may repeat them: the dashboard briefing.
+ */
+export function statesDose(sentence: string): boolean {
+    return statesPrescription(withoutYieldFigures(sentence));
+}
+
+/** Split into sentences without cutting «2000 г. на хектар» in two. */
+export function splitSentences(text: string): string[] {
+    // A new sentence starts with a capital, a digit or an opening quote. Not
+    // splitting before a lower-case word keeps «2000 г. на хектар» and «мл. на
+    // дка» in ONE sentence, where the rate can be seen; split, «на хектар.»
+    // alone says nothing and «Нужни са 2000 г.» reads as a year.
+    return text
+        .split(/(?<=[.!?…])\s+(?=[\p{Lu}\p{N}«„"'(\[])/u)
+        .filter((s) => s.trim().length > 0);
+}
+
 /** Split into sentences, drop the ones `test` refuses, count what went. */
 export function withoutPrescriptions(
     text: string,
     test: (sentence: string) => boolean = isPrescriptive,
 ): { text: string; dropped: number } {
-    // A new sentence starts with a capital, a digit or an opening quote. Not
-    // splitting before a lower-case word keeps «2000 г. на хектар» and «мл. на
-    // дка» in ONE sentence, where the rate can be seen; split, «на хектар.»
-    // alone says nothing and «Нужни са 2000 г.» reads as a year.
-    const sentences = text
-        .split(/(?<=[.!?…])\s+(?=[\p{Lu}\p{N}«„"'(\[])/u)
-        .filter((s) => s.trim().length > 0);
+    const sentences = splitSentences(text);
     const kept = sentences.filter((s) => !test(s));
     return { text: kept.join(' ').trim(), dropped: sentences.length - kept.length };
 }

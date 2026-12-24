@@ -38,6 +38,10 @@ import {
 import { retrieve } from '../ai/rag/retrieve';
 import { readBlockIndexMeans } from './block-imagery';
 import { awaitFlight, takeFlight } from '../ai/single-flight';
+import { CROP_VALUES } from '@/lib/agriculture/crop-options';
+import { cropPickerValueFor } from '@/lib/grain/crop-picker';
+import { translateFor } from '@/lib/i18n/server-messages';
+import { normalizeCommodity } from '@/lib/market/commodity-vocabulary';
 import { getCacheRedis } from '@/lib/redis';
 import { logger } from '@/lib/observability/logger';
 
@@ -59,12 +63,12 @@ export interface FieldBriefingPayload {
     briefing: FieldBriefing | null;
     /**
      * Knowledge-base sources the briefing was grounded in (W1/#89 +
-     * W2/#90) — deduplicated by `source` label, empty when retrieval
-     * found nothing (keyword-only search with no crop match, or the
-     * farm has no crops mapped yet). `FieldBriefingCard` renders this so
-     * a grounded answer is visibly traceable, per the same "don't let a
-     * grounded answer look identical to an ungrounded one" principle as
-     * the `/knowledge` ask box.
+     * W2/#90) — deduplicated by `source` label. Only passages ABOUT the
+     * farm's crop count: empty when the knowledge base has none for it
+     * (nothing is written about canola or peas), or no crop is mapped yet.
+     * `FieldBriefingCard` renders this so a grounded answer is visibly
+     * traceable, per the same "don't let a grounded answer look identical
+     * to an ungrounded one" principle as the `/knowledge` ask box.
      */
     sources: Array<{ source: string; sourceType: string }>;
 }
@@ -92,6 +96,20 @@ const LOCK_TTL_SECONDS = 90;
  * briefing exists to summarise.
  */
 const FIELD_BRIEFING_RAG_TOP_K = 3;
+
+/**
+ * A parcel's crop, by every name a knowledge passage may carry: as the farm
+ * stored it, the catalogue's value (which the shared passages are tagged with)
+ * and the Bulgarian label (which a farm's own articles use).
+ */
+async function cropNames(crop: string): Promise<string[]> {
+    const value = cropPickerValueFor(normalizeCommodity(crop))
+        || [...CROP_VALUES].find((v) => v.toLowerCase() === crop.toLowerCase())
+        || crop;
+    const label = CROP_VALUES.has(value) ? await translateFor('bg', `crops.${value}`) : value;
+    const seen = new Map([crop, value, label].map((n) => [n.toLowerCase(), n]));
+    return [...seen.values()];
+}
 
 function ymd(d: Date): string {
     return d.toISOString().slice(0, 10);
@@ -123,7 +141,9 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
     }
 
     // Cache hit — one satellite + Haiku pass per tenant per day.
-    const cacheKey = `field-briefing:v1:${ctx.tenantId}:${date}`;
+    // v2 (2026-12-24): a v1 entry may name sources about another crop and was
+    // never checked for doses, so it must not outlive the deploy that adds both.
+    const cacheKey = `field-briefing:v2:${ctx.tenantId}:${date}`;
     const cached = await readCached(cacheKey);
     if (cached) return cached;
 
@@ -247,16 +267,18 @@ async function generateAndCache(
     // off the farm's own primary crop (the first non-empty crop tag
     // across its mapped fields, deterministic) — see
     // FIELD_BRIEFING_RAG_TOP_K above for why the call itself stays
-    // small. `retrieve()` is keyword+vector hybrid and already degrades
-    // to keyword-only when no embedding endpoint is configured (today's
-    // production reality); a failure here must never sink the briefing,
-    // so it degrades the same way the satellite reads above do — to "no
-    // additional grounding", not to an error.
+    // small. Asked for passages about THAT crop only: the vector branch has
+    // no similarity floor, so without the filter a canola farm was shown
+    // wheat notes and told the briefing rested on them. A failure here must
+    // never sink the briefing, so it degrades the same way the satellite
+    // reads above do — to "no additional grounding", not to an error.
     const primaryCrop = fields.find((f) => f.crops.length > 0)?.crops[0] ?? null;
     let knowledgeChunks: Awaited<ReturnType<typeof retrieve>> = [];
     if (primaryCrop) {
+        const names = await cropNames(primaryCrop);
         knowledgeChunks = await retrieve(ctx, {
-            query: primaryCrop,
+            query: names.join(' '),
+            cropNames: names,
             topK: FIELD_BRIEFING_RAG_TOP_K,
             includeGlobal: true,
         }).catch((err) => {

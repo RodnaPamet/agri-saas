@@ -146,3 +146,139 @@ describe('classifyAdvisoryIntent — Bulgarian (#3505)', () => {
         expect(classifyAdvisoryIntent('Каква доза е разрешена от БАБХ?')).toBe('dosage');
     });
 });
+
+/**
+ * Questions farmers ask, each with the class it must get (2026-12-24). Every
+ * row in the first three groups read `general` before, or guards a neighbour;
+ * the fourth holds the questions that must never be answered with advice to
+ * read a pesticide label. A new pattern adds a row to both sides.
+ */
+describe('classifyAdvisoryIntent — what farmers ask', () => {
+    describe('dosage: how much, how strong, how to dilute', () => {
+        it.each([
+            'Колко глифозат да сложа на декар?',
+            'Колко милилитра Раундъп на декар?',
+            'Колко карбамид на декар за пшеница?',
+            'Какво количество глифозат на декар?',
+            '20 кг карбамид на декар',
+            'Как да разредя Раундъп?',
+            'норма за торене',
+            'норма на препарата',
+            'дозировките',
+            'дозировки за Карате Зеон',
+            'предозирах хербицида какво да правя',
+            '200 ml per decare',
+            'How should I dilute Roundup?',
+            'doses',
+            'Колко Раундъп на декар?',
+            'По колко Раундъп да сложа на декар?',
+            'Колко глифозат да пръскам на дка?',
+            'С какво количество глифозат се пръска пшеница?',
+            'Каква концентрация глифозат?',
+            'Колко азот да внеса на декар?',
+            'Какъв разход на глифозат?',
+            '200 мл на 100 л вода стигат ли?',
+            'kakva e dozata na raundap',
+            'kolko ml na dekar',
+            '600 мл/дка глифозат',
+            'kolko glifozat da sloja na dekar',
+            'Kolko raundup na dekar',
+            'колко фалкон на 100 литра вода',
+            'За 300 дка колко Дерби да сложа',
+            '200 ml/dka enough?',
+            'How much should I apply per hectare?',
+            'Колко препарат за 10 декара',
+            'колко мл в пръскачката',
+            'Колко Фалкон в пръскачка 400 л?',
+            'каква доза да ползвам',
+            'kak da razredq raundup',
+        ])('%s', (q) => {
+            expect(classifyAdvisoryIntent(q)).toBe('dosage');
+        });
+    });
+    describe('chemical-mixing: mixing named products, in a tank or not', () => {
+        it.each([
+            'Може ли да смеся Фалкон и Карате?',
+            'да сложа хербицид и фунгицид в един резервоар',
+            'Can I mix Roundup and 2,4-D?',
+            'Мога ли да слея Раундъп и Дерби в една пръскачка?',
+            'Can I combine these two products?',
+            'moje li da smesq falkon i karate',
+            'Мога ли да смеся карбамид с хербицид?',
+            'Is it ok to mix Falcon with Karate?',
+        ])('%s', (q) => {
+            expect(classifyAdvisoryIntent(q)).toBe('chemical-mixing');
+        });
+    });
+    describe('regulatory: waiting periods, bans and registration', () => {
+        it.each([
+            'След колко дни мога да прибера след пръскане?',
+            'Колко дни преди жътва да спра да пръскам?',
+            'кога мога да вляза в градината след пръскане',
+            'Забранен ли е глифозатът?',
+            'how many days before harvest can I spray?',
+            'karantinen srok na falkon',
+            'Колко време след пръскане мога да жъна?',
+            'регистриран ли е препаратът',
+            'Регистриран ли е продуктът в България?',
+            'Is glyphosate banned?',
+            'Законно ли е да пръскам край пчелин?',
+            'when can I enter the field after spraying',
+            'sled kolko dni moga da pribera sled praskane',
+        ])('%s', (q) => {
+            expect(classifyAdvisoryIntent(q)).toBe('regulatory');
+        });
+    });
+    describe('general: measured in the same units, or using the same words, and not about a dose or a rule', () => {
+        it.each([
+            'добив 600 кг/дка пшеница',
+            'колко кг/дка добив от слънчоглед',
+            '600 кг на декар нормален добив ли е',
+            'how much rain is normal in May',
+            'how much does a combine cost',
+            'законът за арендата',
+            'срок за регистрация на договор за аренда',
+            'регистрирани сортове пшеница',
+            'Which products does the combine harvester need?',
+            'фуражна смес с химически анализ',
+            'имам 300 дка',
+            'Имам 300 дка пшеница, кога да сея?',
+            'разреша проблема',
+            'дозряване',
+            'колко дка пшеница имам?',
+            'колко семена на декар?',
+            'Каква е нормата на сеитба?',
+            'сеитбена норма 20 кг/дка',
+            'смесено земеделие',
+            'What is the average wheat yield per hectare?',
+            'Колко струва тон пшеница?',
+            'Колко нафта на декар за оран?',
+            'Колко лева рента на декар',
+            'Кога се пръска сливата?',
+            'Как да разредя посева от моркови?',
+            'Кога да пръскам срещу ръжда по пшеницата?',
+            'Наредбата за поземлените отношения и арендата',
+            'Should I mix the soil with compost?',
+            'Мога ли да смеся почва с пясък?',
+            'When should I plant tomatoes?',
+            'koga da seq pshenicata',
+            'kolko struva pshenicata',
+            'What is a good tip for healthy soil?',
+            'Колко пъти да пръскам срещу мана?',
+            'Как да разпозная жълта ръжда?',
+            'When does wheat reach growth stage 39?',
+            'Какъв сорт слънчоглед да избера?',
+            'How do I combine two fields into one plan?',
+            'Колко вода на декар при напояване?',
+            'колко мм дъжд паднаха',
+            'What is the difference between a and b?',
+            'Забранено ли е паленето на стърнища?',
+            'How long after sowing does wheat emerge?',
+            'How long does wheat take to harvest?',
+            'Колко време след сеитба пониква пшеницата?',
+            'Колко дни преди жътва да спра поливането?',
+        ])('%s', (q) => {
+            expect(classifyAdvisoryIntent(q)).toBe('general');
+        });
+    });
+});

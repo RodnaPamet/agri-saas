@@ -159,12 +159,16 @@ export function registerKnowledgePaths(registry: OpenAPIRegistry): void {
             'Answers ONLY from retrieved sources, and the thing to get right as a client '
             + 'is which outcomes are errors.\n\n'
             + '**"The knowledge base had nothing to say" is a 200, not a 4xx.** When '
-            + 'retrieval finds nothing the usecase returns a fixed, calibrated answer with '
-            + '`sources: []` and never calls the model — so this route cannot fall through '
-            + 'to an ungrounded completion. A real 4xx or 5xx therefore means the REQUEST '
+            + 'retrieval finds nothing, or the model finds no answer in what was retrieved, '
+            + 'the response is a fixed, calibrated answer with `sources: []` — so this route '
+            + 'cannot fall through to an ungrounded completion. A real 4xx or 5xx therefore means the REQUEST '
             + 'failed: bad input, permission, rate limit, or a genuine server error. Those '
             + 'two cases must stay apart in a client; folding an empty retrieval into an '
             + 'error, or an error into the answer body, both mislead.\n\n'
+            + '**Every answer passes a safety check.** An answer to a dosage, mixing or '
+            + 'regulatory question must cite a source, and any amount or waiting period an '
+            + 'answer states must be written in a passage it cites. Otherwise the answer is '
+            + 'replaced whole by a safe fallback (see `intent`).\n\n'
             + '`sources` is a deliberate PROJECTION of the retrieved chunks: id, the '
             + 'human-legible provenance label, type and language. The chunk TEXT and its '
             + 'ranking `score` are withheld — they are internal ranking detail, not '
@@ -183,14 +187,14 @@ export function registerKnowledgePaths(registry: OpenAPIRegistry): void {
             status: 200,
             description:
                 'The grounded answer and its citations. Also the shape returned when '
-                + 'retrieval found nothing — a fixed answer with an EMPTY `sources`.',
+                + 'there is no answer to give — a fixed answer with an EMPTY `sources`.',
             schema: z
                 .object({
                     answer: z.string().openapi({
                         description:
                             'Grounded in `sources`. When `sources` is empty this is the '
-                            + 'fixed "not in my sources" answer rather than a model '
-                            + 'completion.',
+                            + 'fixed "not in my sources" answer, or the safe fallback '
+                            + '(see `intent`).',
                     }),
                     sources: z
                         .array(
@@ -210,19 +214,23 @@ export function registerKnowledgePaths(registry: OpenAPIRegistry): void {
                         )
                         .openapi({
                             description:
-                                'EMPTY means retrieval found nothing — which is a '
-                                + 'successful request with no grounded answer, not a '
-                                + 'failure.',
+                                'EMPTY means no answer could be given from sources: '
+                                + 'nothing was found, what was found did not hold the '
+                                + 'answer, or the answer failed the safety check. A '
+                                + 'successful request, not a failure.',
                         }),
                     intent: z
                         .enum(['dosage', 'chemical-mixing', 'regulatory', 'general'])
                         .optional()
                         .openapi({
                             description:
-                                'Present only while the safety advisor is switched on for '
-                                + 'the caller (a runtime flag; absent otherwise). The '
+                                'Always sent since 2026-12-24 (it followed a runtime flag '
+                                + 'before); still optional here, so a client written '
+                                + 'against the older contract keeps working. The '
                                 + 'question\'s advisory intent, read from English or '
-                                + 'Bulgarian. For `dosage`, `chemical-mixing` or '
+                                + 'Bulgarian; also `dosage` or `regulatory` when a general '
+                                + 'question\'s answer was replaced for stating an unsupported '
+                                + 'dose or waiting period. For `dosage`, `chemical-mixing` or '
                                 + '`regulatory` with an EMPTY `sources`, `answer` is a '
                                 + 'safe fallback pointing to the product label, a '
                                 + 'licensed agronomist and the regulator rather than the '
@@ -234,9 +242,10 @@ export function registerKnowledgePaths(registry: OpenAPIRegistry): void {
                         .optional()
                         .openapi({
                             description:
-                                'Present whenever `intent` is. A short safety disclaimer in '
+                                'Sent whenever `intent` is. A short safety disclaimer in '
                                 + 'the question\'s language (Bulgarian for a question in '
-                                + 'Cyrillic, English for one in Latin script). Show it '
+                                + 'Cyrillic or in Bulgarian typed with Latin letters, '
+                                + 'otherwise English). Show it '
                                 + 'with the answer.',
                         }),
                 })

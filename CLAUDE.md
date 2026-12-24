@@ -1561,6 +1561,20 @@ on the `agrent` VM via `docker compose exec app node dist/seed.mjs
 <subcommand>`. **See the "Knowledge-base seeding (production)" section
 of `docs/deployment.md`** for the full operator runbook.
 
+**Every knowledge answer goes through the safety guard, and no flag turns it
+off** (owner decision 2026-12-24; `ai.advisor-routing` is retired, and a row
+left for it is read by nothing). `/knowledge/ask` calls `askAdvisor`, never
+`askKnowledgeBase` directly. The vector branch has no similarity floor, so
+"sources came back" never means "this was answered": the model's own refusal is
+returned with NO sources, a dose, mixing or regulatory answer must cite one, and
+any amount or waiting period an answer states must be in a passage it cites
+(`ai/safety/answer-support.ts`), or the farmer gets the safe fallback and an
+`AI_ADVISORY_REFUSED` row naming why. For the same reason a caller that wants
+passages ABOUT something says so in the query's `where` (`retrieve()`'s
+`cropNames`), never by trusting the top results. A new question pattern in
+`classify-intent.ts` adds a row to BOTH tables in its test: what must match and
+what must not.
+
 ### Billing & entitlements (GAP-18)
 
 The codebase has two billing modes, decided by a single env var:
