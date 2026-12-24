@@ -772,7 +772,10 @@ const ImportJobStatus = z
                     'looked fine. `unpackedBytes` is the declared total when the archive was ' +
                     'honest about it, and the bytes counted when the cap was crossed when it ' +
                     'was not. Before #3309 every one of these arrived with a NULL ' +
-                    'code. Then, for a file it read: ' +
+                    'code. `FILE_SCAN_REJECTED` and `FILE_SCAN_PENDING` (no params) when the ' +
+                    'staged file\'s scan verdict no longer allows it to be opened: the upload is ' +
+                    'scanned before it is queued, and the job asks again before it reads. ' +
+                    'Then, for a file it read: ' +
                     '`SPATIAL_PARSE_TIMEOUT` (`params.seconds`) when the parse outran its ' +
                     'budget; `SPATIAL_FILE_TOO_COMPLEX` (no params) when a KML or KMZ holds ' +
                     'more elements than one import may read, whatever they are, so export ' +
@@ -1546,7 +1549,10 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             400:
                 'Missing, non-file, or empty upload. `error.code` is `FILE_REQUIRED` when no ' +
                 'file part was sent and `FILE_EMPTY` when one was sent with no bytes — a ' +
-                'different fix for the person uploading, which is why they are two codes.',
+                'different fix for the person uploading, which is why they are two codes. ' +
+                '`UPLOAD_INFECTED` when the malware scanner identified something, and ' +
+                '`UPLOAD_SCANNER_UNAVAILABLE` when it could not check the file and the deployment ' +
+                'fails closed: nothing is stored or queued in either case.',
             411: UPLOAD_LENGTH_REQUIRED_411,
             413:
                 'Over the per-format byte cap. `error.code` is `SPATIAL_UPLOAD_TOO_LARGE`, with ' +

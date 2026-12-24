@@ -57,6 +57,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { isStoredAsEuro } from '@/lib/grain/currencies';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { COST_CATEGORY_VALUES } from './filter-defs';
@@ -618,11 +619,9 @@ export function CostEntryFormModal({
             );
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
-                const msg =
-                    typeof data.error === 'string'
-                        ? data.error
-                        : data.message || `Failed to ${isEdit ? 'update' : 'create'} cost entry`;
-                throw new Error(msg);
+                throw new Error(
+                    refusalSentence(data) ?? `Failed to ${isEdit ? 'update' : 'create'} cost entry`,
+                );
             }
             // The invoice is a SECOND request, and it needs the entry's id —
             // which on create only exists once the response lands. Doing it
@@ -639,11 +638,7 @@ export function CostEntryFormModal({
                 });
                 if (!up.ok) {
                     const data = await up.json().catch(() => ({}));
-                    throw new Error(
-                        typeof data.error === 'string'
-                            ? data.error
-                            : t('invoiceUploadFailed'),
-                    );
+                    throw new Error(refusalSentence(data) ?? t('invoiceUploadFailed'));
                 }
             }
 

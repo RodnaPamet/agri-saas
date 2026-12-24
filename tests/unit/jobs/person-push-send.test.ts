@@ -109,6 +109,16 @@ jest.mock('@/app-layer/usecases/my-farms', () => ({
     },
 }));
 
+/**
+ * The send-time recheck (#3793) is a set of database questions, so it is
+ * answered here and executed in `tests/integration/person-push-recheck`.
+ */
+const recheck = jest.fn();
+jest.mock('@/app-layer/notifications/push-recheck', () => ({
+    __esModule: true,
+    recheckPushItems: (...a: unknown[]) => recheck(...a),
+}));
+
 jest.mock('@/lib/notifications/web-push', () => ({
     __esModule: true,
     sendWebPushToPerson: (...a: unknown[]) => webPush(...a),
@@ -158,6 +168,7 @@ beforeEach(() => {
         { platform: 'WEB', deviceToken: null, endpoint: 'https://push.example/a' },
         { platform: 'IOS', deviceToken: 'tok-1', endpoint: null },
     ];
+    recheck.mockImplementation(async (_id: string, items: unknown[]) => ({ kept: items, dropped: {} }));
     webPush.mockResolvedValue({ sent: 1, retryable: 0 });
     apns.mockResolvedValue({ sent: 1, retryable: 0 });
     at(AWAKE);
@@ -207,6 +218,29 @@ describe('the strictest preference wins', () => {
         // Without this, a function that always returned DISABLED would satisfy
         // every case above.
         expect(strictestPreference([{ delivery: 'IMMEDIATE' }] as never)).toBe('IMMEDIATE');
+    });
+});
+
+describe('the recheck at send time (#3793)', () => {
+    it('a dropped push reaches neither transport and asks for no farm', async () => {
+        recheck.mockResolvedValue({ kept: [], dropped: { blocked: 1 } });
+        expect(await runPersonPushSend(INPUT)).toEqual({ attempted: 0, delivered: 0 });
+        expect(webPush).not.toHaveBeenCalled();
+        expect(apns).not.toHaveBeenCalled();
+        expect(farmLookups).toHaveLength(0);
+    });
+
+    it('a recheck that cannot be answered throws, so the job is retried', async () => {
+        recheck.mockRejectedValue(new Error('database away'));
+        await expect(runPersonPushSend(INPUT)).rejects.toThrow('database away');
+        expect(webPush).not.toHaveBeenCalled();
+    });
+
+    it('a push held for quiet hours is not asked about — the summary asks', async () => {
+        at(ASLEEP);
+        await runPersonPushSend(INPUT);
+        expect(recheck).not.toHaveBeenCalled();
+        expect(deferralsWritten).toHaveLength(1);
     });
 });
 

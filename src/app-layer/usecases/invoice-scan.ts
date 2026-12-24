@@ -40,6 +40,7 @@ import {
 import { pdfPageCount } from '@/lib/files/pdf-page-count';
 import { isStoredAsEuro } from '@/lib/grain/currencies';
 import { ingestUploadedFile } from '@/lib/upload/ingest';
+import { assertStoredFileMayOpen } from '@/lib/upload/scan-verdict';
 import { FileRepository } from '@/app-layer/repositories/FileRepository';
 import { runInTenantContext } from '@/lib/db-context';
 import { getProviderByName } from '@/lib/storage';
@@ -317,10 +318,10 @@ export async function scanInvoice(
         /**
          * Ingest BEFORE the model call, and that order is the point.
          *
-         * `ingestUploadedFile` is allowlist → write → MIME-reconcile → scan,
-         * and it carries this module's `'upload'` past-due gate. So an
-         * INFECTED or past-due upload is refused before a single token is
-         * spent — the security answer and the cheap one at once.
+         * `ingestUploadedFile` carries this module's `'upload'` past-due gate,
+         * and refuses a file the scanner refused — or could not check, where
+         * the deployment fails closed — with nothing written. So neither
+         * reaches the page count or the model below, and not a token is spent.
          */
         const ingested = await ingestUploadedFile(ctx.tenantId, input.file, {
             domain: INVOICE_DOMAIN,
@@ -376,7 +377,7 @@ export async function scanInvoice(
             return db.fileRecord.findFirst(
                 withDeleted({
                     where: { id: fileId, tenantId: ctx.tenantId },
-                    select: { id: true, pathKey: true, mimeType: true, storageProvider: true },
+                    select: { id: true, pathKey: true, mimeType: true, storageProvider: true, scanStatus: true },
                 }),
             );
         });
@@ -392,6 +393,9 @@ export async function scanInvoice(
                 'An invoice must be a photo (JPEG, PNG, GIF or WebP) or a PDF.',
             );
         }
+        // Reading the file for a model is opening it, so the row's verdict is
+        // asked first, as a download asks it. `documentId` arrives here too.
+        assertStoredFileMayOpen(file.scanStatus, { component: 'invoice-scan', subjectId: file.id });
         invoiceFileId = file.id;
         mimeType = file.mimeType;
         bytes = await readInvoiceBytes(file.storageProvider, file.pathKey);

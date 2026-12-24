@@ -129,19 +129,21 @@ export async function scanBuffer(buffer: Buffer): Promise<ScanResult> {
             const durationMs = Math.round(performance.now() - startTime);
             const cleaned = response.replace(/\0/g, '').trim();
 
-            if (cleaned.includes('OK')) {
-                resolve({
-                    status: 'CLEAN',
-                    engine: 'clamav',
-                    durationMs,
-                    rawOutput: cleaned,
-                });
-            } else if (cleaned.includes('FOUND')) {
+            // A finding wins over everything else in the reply, so it is asked
+            // first: the text beside it is a name the scanner chose.
+            if (cleaned.includes('FOUND')) {
                 // Extract virus name: "stream: Eicar-Signature FOUND"
                 const match = cleaned.match(/stream:\s*(.+?)\s*FOUND/);
                 resolve({
                     status: 'INFECTED',
                     threat: match?.[1] || 'unknown',
+                    engine: 'clamav',
+                    durationMs,
+                    rawOutput: cleaned,
+                });
+            } else if (cleaned.includes('OK')) {
+                resolve({
+                    status: 'CLEAN',
                     engine: 'clamav',
                     durationMs,
                     rawOutput: cleaned,
