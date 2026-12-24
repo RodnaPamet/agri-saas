@@ -8,7 +8,8 @@
  *     is a finding to surface, not a 500. The run is audit-logged
  *     (`LEDGER_RECONCILIATION_RUN`) and emits the `ag.operation`
  *     SLO metric whose `failure` outcome drives the
- *     `AgLedgerReconciliationDrift` alert.
+ *     `AgLedgerReconciliationDrift` alert. A lot below zero is reported
+ *     (`negativeCount`) and does not raise it.
  *
  * Gated by `admin.manage` — operator-driven fleet integrity operation
  * (same tier as key-rotation). Rate-limited tighter than the default

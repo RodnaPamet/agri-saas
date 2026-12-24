@@ -14,6 +14,7 @@ import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import type { Geometry } from 'geojson';
 import { Button } from '@/components/ui/button';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { AgStatusBadge } from '@/components/ag/ag-status';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
@@ -59,6 +60,11 @@ interface FieldOpView {
     progress: { total: number; done: number };
 }
 
+/** What this panel reads of the PATCH answer: why the store was left alone. */
+interface MarkResult {
+    application?: { note?: string } | null;
+}
+
 export interface FieldOperationPanelProps {
     taskId: string;
 }
@@ -81,6 +87,14 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
     // 403 while fully online. That, not the offline case, is the common
     // failure here. (#887)
     const [markError, setMarkError] = useState<{ lineId: string; message: string } | null>(null);
+
+    // Lines completed here whose dose the stock's unit cannot hold (litres used,
+    // kilograms in the store). The mark is good and nothing was taken off, so
+    // the store now shows more than there is; the row says so until it is
+    // marked again. A set, because one job usually has the same product on
+    // every parcel. The answer is the only place the note exists today, so a
+    // reload loses it.
+    const [stockUntouched, setStockUntouched] = useState<ReadonlySet<string>>(new Set());
 
     const doneIds = useMemo(
         () => (data?.lines ?? [])
@@ -114,7 +128,7 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
             // degrades to the previous behaviour, which is what a cached
             // payload from an older build will do.
             const line = data?.lines?.find((l) => l.id === lineId);
-            await apiPatch(
+            const result = await apiPatch<MarkResult | null>(
                 buildUrl(`/field-operations/${taskId}/parcels/${lineId}`),
                 { status },
                 undefined,
@@ -122,6 +136,13 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
                     ? { headers: { 'If-Match': String(line.version) } }
                     : undefined,
             );
+            setMarkError((prev) => (prev?.lineId === lineId ? null : prev));
+            setStockUntouched((prev) => {
+                const next = new Set(prev);
+                if (result?.application?.note === 'unit_mismatch') next.add(lineId);
+                else next.delete(lineId);
+                return next;
+            });
             // Sensory confirmation — a DONE feels weightier than a skip/reopen.
             const kind = status === 'DONE' ? 'success' : 'tap';
             haptic(kind);
@@ -235,6 +256,11 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
                             <div role="alert" className="mt-2 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">
                                 {markError.message}
                             </div>
+                        )}
+                        {stockUntouched.has(l.id) && (
+                            <InlineNotice variant="warning" className="mt-2">
+                                {t('fieldOp.stockUnitMismatch')}
+                            </InlineNotice>
                         )}
                     </li>
                 ))}

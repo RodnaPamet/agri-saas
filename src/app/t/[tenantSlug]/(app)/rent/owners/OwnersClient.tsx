@@ -27,7 +27,7 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { cn } from '@/lib/cn';
-import { refusalMessage } from '../refusal-message';
+import { refusalMessage } from '@/lib/errors/refusal-message';
 import { PropertiesSection, propertyLabel, type LandPropertyRow } from './PropertiesSection';
 
 export interface LandOwnerRow {

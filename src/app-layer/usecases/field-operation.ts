@@ -26,6 +26,7 @@ import { jobIdFor } from '@/app-layer/jobs/job-id';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import type { FieldOperationType } from '@prisma/client';
 import { appliesAProduct } from '@/lib/operations/line-kind';
+import { lockStockLedger } from '@/lib/inventory/stock-ledger';
 import { composeFarmActivityTitle } from '@/lib/journal/auto-title';
 import { createLogEntryWithAudit } from './journal-write';
 import { ACTIVITY_LABELS_BG, isBareActivityKind } from '@/lib/operations/activity-labels';
@@ -1199,6 +1200,15 @@ async function markOperationParcelImpl(
                 currentStatus: fresh?.status ?? null,
                 expectedVersion,
             });
+        }
+
+        // `recordInputApplication` below may deduct stock, and the audit row
+        // comes first: the stock lock has to be taken before it, or this mark
+        // and a delete on another task wait for each other. See the lock order
+        // on `lockStockLedger`. A diary mark deducts nothing, so it skips it;
+        // the day it does deduct, that condition has to go.
+        if (status === 'DONE' && fromStatus !== 'DONE' && appliesAProduct(line) && !opts?.recordedInDiary) {
+            await lockStockLedger(db, ctx);
         }
 
         await logEvent(db, ctx, {
