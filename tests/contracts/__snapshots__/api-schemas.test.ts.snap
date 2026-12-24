@@ -16611,6 +16611,107 @@ exports[`API contract — per-schema snapshots schema: IntegrationValidateResult
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: InventoryDeliveryReceipt 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "item": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "symbol": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "key",
+            "symbol"
+          ]
+        },
+        "created": {
+          "type": "boolean",
+          "description": "True when this delivery put the product in the catalogue."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "category",
+        "unit",
+        "created"
+      ]
+    },
+    "lot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "lotCode": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "unitCostAmount": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Euro per unit of the lot. \`null\` = no price is recorded (also for an old lot priced in another currency: nothing is converted). \`0\` = it was free. Show the two differently."
+        }
+      },
+      "required": [
+        "id",
+        "lotCode",
+        "quantity",
+        "unitCostAmount"
+      ]
+    },
+    "onHandBefore": {
+      "type": "number",
+      "description": "Of the product, over all its lots, before this delivery."
+    },
+    "onHandAfter": {
+      "type": "number"
+    },
+    "costEntryId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The purchase in the costs. Null when none was recorded."
+    }
+  },
+  "required": [
+    "item",
+    "lot",
+    "onHandBefore",
+    "onHandAfter",
+    "costEntryId"
+  ],
+  "description": "What a delivery recorded. Quantities and the price per unit are in the PRODUCT’s unit, not the one the delivery was typed in. The on-hand pair is of the whole product, for a line like «120 → 220 kg»."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: InventoryLedgerEntry 1`] = `
 "{
   "type": "object",
@@ -16758,6 +16859,12 @@ exports[`API contract — per-schema snapshots schema: InventoryLot 1`] = `
       ],
       "format": "date-time"
     },
+    "unitCostAmount": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
     "lowStock": {
       "type": "boolean"
     }
@@ -16858,6 +16965,20 @@ exports[`API contract — per-schema snapshots schema: InventoryLotDetail 1`] = 
       ],
       "format": "date-time"
     },
+    "unitCostAmount": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Euro per unit of the lot. \`null\` = no price is recorded (also for an old lot priced in another currency: nothing is converted). \`0\` = it was free. Show the two differently."
+    },
+    "supplier": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Who the delivery came from, as typed. Null when nobody said."
+    },
     "ledger": {
       "type": "array",
       "items": {
@@ -16874,6 +16995,8 @@ exports[`API contract — per-schema snapshots schema: InventoryLotDetail 1`] = 
     "quantityOnHand",
     "expiresAt",
     "receivedAt",
+    "unitCostAmount",
+    "supplier",
     "ledger"
   ],
   "description": "A lot with its recent ledger embedded. NOT the same shape as a list row: this has \`ledger\` and no \`lowStock\`. For deep history use GET /lots/{lotId}/ledger, which is cursor-paginated."
@@ -16893,6 +17016,13 @@ exports[`API contract — per-schema snapshots schema: InventoryLotMoveAck 1`] =
         "null"
       ]
     },
+    "unitCostAmount": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Euro per unit of the lot. \`null\` = no price is recorded (also for an old lot priced in another currency: nothing is converted). \`0\` = it was free. Show the two differently."
+    },
     "moved": {
       "type": "boolean"
     }
@@ -16900,9 +17030,10 @@ exports[`API contract — per-schema snapshots schema: InventoryLotMoveAck 1`] =
   "required": [
     "id",
     "locationId",
+    "unitCostAmount",
     "moved"
   ],
-  "description": "A move acknowledgement. \`moved: false\` means the lot was already there — the request succeeded and changed nothing, which is different from a failure and different from a move."
+  "description": "What the lot looks like after the change. \`moved\` is about the location only: \`false\` means the lot was already there or no location was sent. A price-only change answers \`moved: false\` and the new \`unitCostAmount\`."
 }"
 `;
 
@@ -18936,7 +19067,7 @@ exports[`API contract — per-schema snapshots schema: LedgerReconciliationRepor
     },
     "negativeCount": {
       "type": "integer",
-      "description": "Lots whose on-hand went negative — never legitimate."
+      "description": "Lots whose on-hand went negative: more was used than was received, usually a delivery that has not been entered. Reported, never paged."
     }
   },
   "required": [
@@ -23003,7 +23134,9 @@ exports[`API contract — per-schema snapshots schema: OperationParcelMarkResult
             "no_lot_available",
             "zero_quantity",
             "already_applied",
-            "over_consumption"
+            "over_consumption",
+            "diary_record_only",
+            "unit_mismatch"
           ]
         }
       },
@@ -23012,7 +23145,7 @@ exports[`API contract — per-schema snapshots schema: OperationParcelMarkResult
         "consumed",
         "deductedFromLotId"
       ],
-      "description": "The inventory + journal effect of COMPLETING a line — non-null only when this write moved the line into DONE from a non-DONE state. \`note\` says why no stock moved, or (\`over_consumption\`) that it moved and drove the lot negative. Un-completing does NOT reverse it; the ledger is append-only."
+      "description": "The inventory + journal effect of COMPLETING a line — non-null only when this write moved the line into DONE from a non-DONE state. \`note\` says why no stock moved, or (\`over_consumption\`) that it moved and drove the lot negative. \`unit_mismatch\`: the dose cannot be expressed in the unit the lot is kept in (litres used, kilograms in stock), so stock was left alone and the journal entry carries the amount in the unit of the dose. Un-completing does NOT reverse it; the ledger is append-only."
     },
     "version": {
       "type": "integer",

@@ -250,8 +250,11 @@ groups:
 
       # --- COMPLIANCE-CRITICAL: a stock-ledger reconciliation reported drift.
       # --- The reconcile usecase emits ag_outcome="failure" when the
-      # --- append-only StockTransaction hash-chain fails to verify — a
-      # --- potential tamper / integrity event, not a routine ops alert.
+      # --- append-only StockTransaction hash-chain fails to verify, or a lot's
+      # --- on-hand cache disagrees with its ledger sum — a potential tamper /
+      # --- integrity event, not a routine ops alert. A lot merely BELOW ZERO
+      # --- (used before its delivery was entered) records "success": normal
+      # --- farm use must not page anyone.
       - alert: AgLedgerReconciliationDrift
         expr: increase(ag_operation_count_total{ag_operation="inventory.reconcileStockLedger",ag_outcome="failure"}[1h]) > 0
         for: 5m
@@ -261,7 +264,8 @@ groups:
         annotations:
           summary: "COMPLIANCE: stock-ledger reconciliation reported drift"
           description: >-
-            inventory.reconcileStockLedger has reported a hash-chain break
+            inventory.reconcileStockLedger has reported a hash-chain break or an
+            on-hand figure that disagrees with the ledger
             ({{ $value | humanize }} failed reconciliations in the last hour).
             The append-only StockTransaction ledger may have been tampered
             with or written out-of-band — treat as an integrity/compliance

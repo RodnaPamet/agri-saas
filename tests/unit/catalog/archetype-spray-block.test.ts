@@ -21,6 +21,8 @@
  *    exactly the data it exists to clean up.
  */
 const mockDb = {
+    // The stock lock, taken before the audit row of a line with a product.
+    $executeRawUnsafe: jest.fn(async () => 1),
     operationParcel: { findFirst: jest.fn(), updateMany: jest.fn(), update: jest.fn(), count: jest.fn() },
     task: { findFirst: jest.fn(), update: jest.fn() },
     // Touched after the status flip — the cert snapshot and the

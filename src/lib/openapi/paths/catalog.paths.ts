@@ -200,7 +200,7 @@ export function registerCatalogPaths(registry: OpenAPIRegistry): void {
         operationId: 'createCatalogItem',
         summary: 'Create a catalogue item',
         description:
-            'Adds a product. Requires the INVENTORY module. `defaultUnitId` must name a unit that exists — a bad one is a 400, not a 500. ' +
+            'Adds a product. Requires the INVENTORY module. `defaultUnitId` must name a unit that exists: 400 `PRODUCT_UNIT_NOT_FOUND` otherwise. A name with nothing left once sanitised is 400 `PRODUCT_NAME_REQUIRED`. ' +
             '\n\nItem names are unique per tenant case-insensitively (a partial unique index on `lower(name)`), so a duplicate is a **409**. ' +
             '\n\nAnswers with the id, name and category ONLY.',
         tags: ['Catalog'],
@@ -234,7 +234,7 @@ export function registerCatalogPaths(registry: OpenAPIRegistry): void {
         operationId: 'updateCatalogItem',
         summary: 'Update a catalogue item',
         description:
-            'Every field is optional; only what is sent changes. A rename colliding with another item is a **409** on the same case-insensitive unique index as create. Answers with the id, name and category ONLY.',
+            'Every field is optional; only what is sent changes. A rename colliding with another item is a **409** on the same case-insensitive unique index as create, and a unit or a name is refused with the same 400 codes. Answers with the id, name and category ONLY.',
         tags: ['Catalog'],
         params: ItemParams,
         body: UpdateItemSchema,
@@ -242,7 +242,8 @@ export function registerCatalogPaths(registry: OpenAPIRegistry): void {
         extraResponses: {
             409: {
                 description:
-                    '`ITEM_NAME_ALREADY_EXISTS` — the rename collides with another item, case-insensitively. Same index, same code and same remedy as create: a different name, not a re-read.',
+                    '`ITEM_NAME_ALREADY_EXISTS` — the rename collides with another item, case-insensitively. Same index, same code and same remedy as create: a different name, not a re-read. ' +
+                    '`PRODUCT_UNIT_FIXED_BY_STOCK` — `defaultUnitId` differs from the stored one and the product has a lot (an emptied or removed lot counts): the stock is kept in the old unit, so add a new product instead. Sending the SAME `defaultUnitId` is never refused.',
                 content: { 'application/json': { schema: ItemNameConflictError } },
             },
         },
