@@ -6,8 +6,10 @@
  * Mocks the repositories + the ledger writer + db-context + audit, and
  * uses the REAL `resolveEnabledModules` so the WP-2 gating in
  * `recordInputApplication` is exercised for real. Covers lot CRUD, the
- * RECEIPT/ADJUSTMENT ledger paths, and the full spray-completion matrix
- * (modules off / journal-only / FEFO consumption / no-lot / dose math).
+ * RECEIPT/ADJUSTMENT ledger paths, and what completing a spray line writes
+ * and answers (modules off / journal-only / dose math / the stock note). Which
+ * lots a use comes off, in what unit and at what cost is proved against the
+ * real ledger in `tests/integration/stock-use-sync.test.ts`.
  */
 
 const mockDb = {
@@ -35,7 +37,6 @@ jest.mock('@/app-layer/repositories/InventoryRepository', () => ({
         lotLedger: jest.fn(),
         getItem: jest.fn(),
         createLot: jest.fn(),
-        getFefoLot: jest.fn(),
     },
 }));
 
@@ -51,6 +52,8 @@ jest.mock('@/lib/inventory/stock-ledger', () => ({
     appendStockTransaction: jest.fn(),
 }));
 
+jest.mock('@/app-layer/usecases/stock-use-sync', () => ({ syncInputConsumption: jest.fn() }));
+
 jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn() }));
 
 jest.mock('@/lib/security/sanitize', () => ({
@@ -61,6 +64,7 @@ import { InventoryRepository } from '@/app-layer/repositories/InventoryRepositor
 import { JournalRepository } from '@/app-layer/repositories/JournalRepository';
 import { ModuleSettingsRepository } from '@/app-layer/repositories/ModuleSettingsRepository';
 import { appendStockTransaction } from '@/lib/inventory/stock-ledger';
+import { syncInputConsumption, type LineStock } from '@/app-layer/usecases/stock-use-sync';
 import { logEvent } from '@/app-layer/events/audit';
 import {
     listLots,
@@ -190,27 +194,37 @@ function primeParcelProductUnits(measure = 'RATE') {
     ]);
 }
 
-/** The FEFO lot, in the unit it was opened in. */
-const LITRE_LOT = { id: 'lot-7', unitId: 'u-l', unit: { id: 'u-l', measure: 'VOLUME', key: 'l' } };
+/** What the engine answers for the line. */
+function primeStock(stock: Partial<LineStock>) {
+    jest.mocked(syncInputConsumption).mockResolvedValue({
+        lines: new Map([[line.id, { note: null, posted: [], overdrawn: false, ...stock }]]),
+        used: { movements: 0, lots: [] },
+        returned: { movements: 0, lots: [] },
+    });
+}
+
+const twentyLitres = [{ lotId: 'lot-7', quantity: 20, unitKey: 'l' }];
 
 describe('recordInputApplication', () => {
+    beforeEach(() => primeStock({ note: 'NO_STOCK' }));
+
     it('is a no-op when both JOURNAL and INVENTORY are disabled', async () => {
         (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue({ enabledModules: ['CERTIFICATION'] });
         const res = await recordInputApplication(mockDb, editorCtx, line as any);
         expect(res).toEqual({ journalEntryId: null, consumed: 0, deductedFromLotId: null, note: 'inventory_disabled' });
         expect(JournalRepository.createLogEntry).not.toHaveBeenCalled();
-        expect(appendStockTransaction).not.toHaveBeenCalled();
+        expect(syncInputConsumption).not.toHaveBeenCalled();
     });
 
-    it('JOURNAL-only: writes the LogEntry, no consumption', async () => {
+    it('JOURNAL-only: writes the LogEntry and answers with no stock note', async () => {
         (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue({ enabledModules: ['JOURNAL'] });
         primeParcelProductUnits('RATE');
+        primeStock({ note: 'MODULE_OFF' });
         (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
         const res = await recordInputApplication(mockDb, editorCtx, line as any);
         expect(JournalRepository.createLogEntry).toHaveBeenCalledTimes(1);
-        expect(appendStockTransaction).not.toHaveBeenCalled();
-        expect(res.journalEntryId).toBe('log-1');
-        expect(res.consumed).toBe(20); // dose 2 (RATE) × 10 ha
+        // 2 (RATE) × 10 ha
+        expect(res).toEqual({ journalEntryId: 'log-1', consumed: 20, deductedFromLotId: null, note: undefined });
     });
 
     // The auto-generated entry is freely editable/deletable, so the hash chain
@@ -255,53 +269,64 @@ describe('recordInputApplication', () => {
         );
     });
 
-    it('deducts CONSUMPTION from the FEFO lot (dose × area) linked to the journal entry', async () => {
+    it('hands the line to the stock engine and answers with the lot it came off', async () => {
         (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue(null); // all modules
         primeParcelProductUnits('RATE');
+        primeStock({ posted: twentyLitres });
         (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
-        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue(LITRE_LOT);
 
-        const res = await recordInputApplication(mockDb, editorCtx, line as any);
+        const res = await recordInputApplication(mockDb, editorCtx, line);
 
-        expect(res.consumed).toBe(20);
-        expect(res.deductedFromLotId).toBe('lot-7');
-        expect(appendStockTransaction).toHaveBeenCalledWith(
-            mockDb, editorCtx,
-            expect.objectContaining({ lotId: 'lot-7', type: 'CONSUMPTION', quantityDelta: -20, logEntryId: 'log-1' }),
+        expect(syncInputConsumption).toHaveBeenCalledWith(
+            mockDb, editorCtx, [line.id], expect.objectContaining({ recordComesFirst: false }),
         );
+        expect(res).toEqual({ journalEntryId: 'log-1', consumed: 20, deductedFromLotId: 'lot-7', note: undefined });
     });
 
-    it('skips the deduction (note: no_lot_available) when the product has no lot with stock', async () => {
+    it('a diary record is saved whatever the ledger does', async () => {
         (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue(null);
         primeParcelProductUnits('RATE');
         (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
-        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue(null);
+        await recordInputApplication(mockDb, editorCtx, { ...line, recordedInDiary: true });
+        expect(syncInputConsumption).toHaveBeenCalledWith(
+            mockDb, editorCtx, [line.id], expect.objectContaining({ recordComesFirst: true }),
+        );
+    });
 
-        const res = await recordInputApplication(mockDb, editorCtx, line as any);
+    it.each<[string, Partial<LineStock>, string]>([
+        ['no lot of the product', { note: 'NO_STOCK' }, 'no_lot_available'],
+        ['a unit the lot is not kept in', { note: 'UNIT_MISMATCH' }, 'unit_mismatch'],
+        ['no area to work it out from', { note: 'NO_QUANTITY' }, 'zero_quantity'],
+        ['a diary the stock does not follow', { note: 'DIARY_OFF' }, 'diary_record_only'],
+        ['a day before the opening count', { note: 'BEFORE_START' }, 'before_start'],
+        ['a ledger that refused', { note: 'FAILED' }, 'stock_failed'],
+        ['more than there was', { posted: twentyLitres, overdrawn: true }, 'over_consumption'],
+    ])('says why: %s', async (_why, stock, note) => {
+        (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue(null);
+        primeParcelProductUnits('RATE');
+        primeStock(stock);
+        (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
 
-        expect(res.note).toBe('no_lot_available');
-        expect(res.deductedFromLotId).toBeNull();
-        expect(appendStockTransaction).not.toHaveBeenCalled();
-        expect(res.journalEntryId).toBe('log-1'); // record still stands
+        const res = await recordInputApplication(mockDb, editorCtx, line);
+
+        expect(res.note).toBe(note);
+        expect(res.deductedFromLotId).toBe(stock.posted ? 'lot-7' : null);
+        expect(res.journalEntryId).toBe('log-1'); // the record stands either way
     });
 
     it('a flat (non-RATE) dose is taken as-is (not multiplied by area)', async () => {
         (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue(null);
         primeParcelProductUnits('VOLUME'); // dose unit measure not RATE
         (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
-        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue(LITRE_LOT);
 
         const res = await recordInputApplication(mockDb, editorCtx, line as any);
         expect(res.consumed).toBe(2); // flat dose, no area multiply
-        expect(appendStockTransaction).toHaveBeenCalledWith(
-            mockDb, editorCtx, expect.objectContaining({ quantityDelta: -2 }),
-        );
     });
 
-    it('a PARTIAL treated area is deducted over the treated area, not the parcel (#2284)', async () => {
-        // The sibling of the `dose × area` case above, which deducts 20 for the
+    it('a PARTIAL treated area is counted over the treated area, not the parcel (#2284)', async () => {
+        // The sibling of the `dose × area` case above, which answers 20 for the
         // same dose over the whole 10 ha. Here the line says 4 ha were treated,
-        // so 8 is the honest draw-down — and it is also what the journal entry
+        // so 8 is the honest amount — and it is also what the journal entry
         // records, which is the half of #2284 an inspector reads.
         //
         // This case is also what keeps the `operationParcel.findFirst` stub
@@ -311,7 +336,6 @@ describe('recordInputApplication', () => {
         primeParcelProductUnits();
         (mockDb.operationParcel.findFirst as jest.Mock).mockResolvedValue({ treatedAreaHa: 4 });
         (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
-        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue(LITRE_LOT);
 
         // No `as any` on `line`, unlike its siblings above: the literal already
         // satisfies `InputApplicationLine`, and the cast would spend the last
@@ -319,9 +343,6 @@ describe('recordInputApplication', () => {
         // 1584) on nothing.
         const res = await recordInputApplication(mockDb, editorCtx, line);
         expect(res.consumed).toBe(8);
-        expect(appendStockTransaction).toHaveBeenCalledWith(
-            mockDb, editorCtx, expect.objectContaining({ quantityDelta: -8 }),
-        );
     });
 
     // ── The unit the stock is kept in ──────────────────────────────────
@@ -340,27 +361,8 @@ describe('recordInputApplication', () => {
         (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
     }
 
-    it('posts NOTHING when the dose cannot be expressed in the lot\'s unit (litres into kilograms)', async () => {
-        primeKilogramProduct();
-        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue({
-            id: 'lot-kg', unitId: 'u-kg', unit: { id: 'u-kg', measure: 'WEIGHT', key: 'kg' },
-            unitCostAmount: 4, unitCostCurrency: 'EUR',
-        });
-
-        const res = await recordInputApplication(mockDb, editorCtx, line);
-
-        // It used to take 20 KILOGRAMS off the lot for 20 litres used.
-        expect(appendStockTransaction).not.toHaveBeenCalled();
-        expect(res.note).toBe('unit_mismatch');
-        expect(res.deductedFromLotId).toBeNull();
-        // The work still happened, and its record still stands.
-        expect(res.journalEntryId).toBe('log-1');
-    });
-
     it('records a dose the product\'s unit cannot hold in the unit the farmer used', async () => {
         primeKilogramProduct();
-        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue(null);
-
         await recordInputApplication(mockDb, editorCtx, line);
 
         // 2 l/ha over 10 ha is 20 LITRES. The entry said «20 kg».
@@ -368,29 +370,5 @@ describe('recordInputApplication', () => {
         expect(written.quantities).toEqual([
             expect.objectContaining({ measure: 'VOLUME', value: 20, unitId: 'u-l' }),
         ]);
-    });
-
-    it('posts the draw-down in the LOT\'s unit when it differs from the product\'s, and prices it', async () => {
-        (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue(null);
-        primeParcelProductUnits('RATE');
-        (mockDb.operationParcel.findFirst as jest.Mock).mockResolvedValue({ treatedAreaHa: null });
-        (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
-        // The product is kept in litres; this older lot was opened in millilitres.
-        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue({
-            id: 'lot-ml', unitId: 'u-ml', unit: { id: 'u-ml', measure: 'VOLUME', key: 'ml' },
-            unitCostAmount: 0.01, unitCostCurrency: 'EUR',
-        });
-
-        const res = await recordInputApplication(mockDb, editorCtx, line);
-
-        // 20 l is 20 000 ml, not 20 ml; and a price per ml is valid once the
-        // quantity is in ml.
-        expect(appendStockTransaction).toHaveBeenCalledWith(
-            mockDb, editorCtx,
-            expect.objectContaining({ quantityDelta: -20_000, unitId: 'u-ml', costAmount: 200, costCurrency: 'EUR' }),
-        );
-        // `consumed` stays in the product's own unit.
-        expect(res.consumed).toBe(20);
-        expect(res.note).toBeUndefined();
     });
 });

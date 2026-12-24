@@ -1,4 +1,6 @@
 import type { TaskLinkEntityType } from '@prisma/client';
+import { STOCK_REVERSAL_TX } from './stock-consumption';
+import { lockUsesOfTasks, syncInputConsumption } from './stock-use-sync';
 import { RequestContext } from '../types';
 import { WorkItemRepository, TaskLinkRepository, TaskCommentRepository, TaskFilters, TaskListParams, taskListSelect } from '../repositories/WorkItemRepository';
 import { ParcelRepository, type ParcelSummaryGeo } from '../repositories/ParcelRepository';
@@ -503,7 +505,14 @@ export async function deleteTask(ctx: RequestContext, taskId: string) {
         // through this route" are different answers and the caller should get
         // the permission one first when both apply.
         assertTaskIsNotTreatmentShare(existing);
+        // Work that is not on record any more used nothing: its product goes
+        // back to the store with it.
+        const uses = await lockUsesOfTasks(db, ctx, [taskId]);
         await db.task.delete({ where: { id: taskId } });
+        await syncInputConsumption(db, ctx, uses, {
+            reason: 'TASK_DELETED',
+            subject: { entityType: 'Task', entityId: taskId },
+        });
         await logEvent(db, ctx, {
             action: 'TASK_DELETED',
             entityType: 'Task',
@@ -513,7 +522,7 @@ export async function deleteTask(ctx: RequestContext, taskId: string) {
             metadata: { title: existing.title, type: existing.type },
         });
         return { id: taskId };
-    });
+    }, STOCK_REVERSAL_TX);
     await bumpEntityCacheVersion(ctx, 'task');
     return result;
 }
@@ -571,8 +580,14 @@ export async function bulkDeleteTask(
             );
         }
 
+        const ids = rows.map((r) => r.id);
+        const uses = await lockUsesOfTasks(db, ctx, ids);
         await db.task.deleteMany({
-            where: { id: { in: rows.map((r) => r.id) }, tenantId: ctx.tenantId },
+            where: { id: { in: ids }, tenantId: ctx.tenantId },
+        });
+        await syncInputConsumption(db, ctx, uses, {
+            reason: 'TASK_DELETED',
+            subject: { entityType: 'Task', entityId: ids[0] },
         });
 
         for (const t of rows) {
@@ -586,7 +601,7 @@ export async function bulkDeleteTask(
             });
         }
         return { deleted: rows.length };
-    });
+    }, STOCK_REVERSAL_TX);
     await bumpEntityCacheVersion(ctx, 'task');
     return result;
 }

@@ -37,6 +37,7 @@ import {
     lockStockLedger,
     type StockBatchInput,
 } from '@/lib/inventory/stock-ledger';
+import type { StockNote } from './stock-use-sync';
 
 /**
  * Why a movement was taken back. Stored on the ledger row as a CODE, never a
@@ -47,7 +48,13 @@ export type StockReversalReason =
     /** The whole diary record was deleted. */
     | 'DIARY_RECORD_DELETED'
     /** One parcel was taken out of a record that stays. */
-    | 'DIARY_PARCEL_REMOVED';
+    | 'DIARY_PARCEL_REMOVED'
+    /** The record stays, with another product, dose, area or day. */
+    | 'USE_CORRECTED'
+    /** The parcel was marked as not done. */
+    | 'USE_UNMARKED'
+    /** The whole task was deleted. */
+    | 'TASK_DELETED';
 
 /**
  * Dedup keys. Keyed on the ORIGINAL movement, so a second call for the same
@@ -58,6 +65,11 @@ const HARVEST_REVERSAL_PREFIX = 'harvest-rev:';
 
 export interface StockReversalInput {
     logEntryIds: string[];
+    /**
+     * The operation lines behind the entries. Only they can find what was used
+     * while the farm's journal was switched off, when there was no entry.
+     */
+    lineIds?: string[];
     reason: StockReversalReason;
 }
 
@@ -77,7 +89,7 @@ export interface StockReversalResult {
 export const STOCK_REVERSAL_TX = { timeout: 60_000 } as const;
 
 /** The most lots one audit row lists; the counts beside it are always whole. */
-const AUDIT_LOT_CAP = 50;
+export const AUDIT_LOT_CAP = 50;
 
 const round = (n: number, scale: number) => Math.round(n * 10 ** scale) / 10 ** scale;
 
@@ -97,7 +109,8 @@ const round = (n: number, scale: number) => Math.round(n * 10 ** scale) / 10 ** 
  *
  * A line completed from Задачи gets a group id of its own, so the handle alone
  * misses its entry — the one kind that did move stock. The line alone misses an
- * entry whose line is already gone.
+ * entry whose line is already gone. A plain task belongs to no treatment and
+ * passes null.
  *
  * The order (lines, tasks, entries, then the farm-wide locks) is the one on
  * `lockStockLedger`.
@@ -105,7 +118,7 @@ const round = (n: number, scale: number) => Math.round(n * 10 ** scale) / 10 ** 
 export async function lockTreatmentRows(
     db: PrismaTx,
     ctx: RequestContext,
-    treatment: { taskIds: string[]; treatmentGroupId: string },
+    treatment: { taskIds: string[]; treatmentGroupId: string | null },
 ): Promise<Array<{ id: string; operationParcelId: string | null }>> {
     const { taskIds, treatmentGroupId } = treatment;
     const lines = await db.$queryRaw<Array<{ id: string }>>`
@@ -144,17 +157,62 @@ export async function lockEntryRows(
     return rows.length > 0;
 }
 
-/** The entries' movements of one type that were not taken back yet, oldest first. */
-async function openMovements(
+/** One use of a product on the ledger: a CONSUMPTION that is not itself a reversal. */
+export interface UseMovement {
+    id: string;
+    lotId: string;
+    quantityDelta: unknown;
+    unitId: string;
+    occurredAt: Date;
+    logEntryId: string | null;
+    costAmount: unknown;
+    costCurrency: string | null;
+    /** From the dedup key, when the movement was posted for an operation line. */
+    lineId: string | null;
+    /** Already given back. */
+    reversed: boolean;
+}
+
+/** `spray:<line>` for a line's first movement, `spray:<line>:<n>` for each later one. */
+export const useKey = (lineId: string, earlier: number) =>
+    earlier === 0 ? `spray:${lineId}` : `spray:${lineId}:${earlier}`;
+
+/**
+ * Every use posted for these entries or lines, taken back or not, oldest first.
+ *
+ * A line's uses are found by their key as well as by its entry: a movement keeps
+ * the id of the entry it was posted for, also after that entry is deleted and
+ * the line has a new one.
+ */
+export async function useMovements(
     db: PrismaTx,
     ctx: RequestContext,
-    type: 'CONSUMPTION' | 'HARVEST_IN',
-    prefix: string,
-    logEntryIds: string[],
-) {
+    of: { logEntryIds: string[]; lineIds: string[] },
+): Promise<UseMovement[]> {
+    if (of.logEntryIds.length === 0 && of.lineIds.length === 0) return [];
+    return db.$queryRaw<UseMovement[]>`
+        SELECT t."id", t."lotId", t."quantityDelta", t."unitId", t."occurredAt", t."logEntryId",
+               t."costAmount", t."costCurrency",
+               CASE WHEN t."idempotencyKey" LIKE 'spray:%'
+                    THEN split_part(t."idempotencyKey", ':', 2) END AS "lineId",
+               EXISTS (SELECT 1 FROM "StockTransaction" r
+                        WHERE r."tenantId" = t."tenantId"
+                          AND r."idempotencyKey" = ${CONSUMPTION_REVERSAL_PREFIX} || t."id") AS "reversed"
+          FROM "StockTransaction" t
+         WHERE t."tenantId" = ${ctx.tenantId}
+           AND t."type" = 'CONSUMPTION'
+           AND COALESCE(t."idempotencyKey", '') NOT LIKE ${`${CONSUMPTION_REVERSAL_PREFIX}%`}
+           AND (t."logEntryId" = ANY(${of.logEntryIds}::text[])
+                OR (t."idempotencyKey" LIKE 'spray:%'
+                    AND split_part(t."idempotencyKey", ':', 2) = ANY(${of.lineIds}::text[])))
+         ORDER BY t."createdAt", t."id"`;
+}
+
+/** The entries' harvest movements that were not taken back yet, oldest first. */
+async function openHarvests(db: PrismaTx, ctx: RequestContext, logEntryIds: string[]) {
     if (logEntryIds.length === 0) return [];
     const rows = await db.stockTransaction.findMany({
-        where: { tenantId: ctx.tenantId, type, logEntryId: { in: logEntryIds } },
+        where: { tenantId: ctx.tenantId, type: 'HARVEST_IN', logEntryId: { in: logEntryIds } },
         select: {
             id: true,
             lotId: true,
@@ -171,12 +229,14 @@ async function openMovements(
         // cut here would leave stock behind with no entry to find it by.
     });
     // A reversal carries its original's entry, so one read holds both halves.
-    // A reversal is never itself an original: that would post the use again.
+    // A reversal is never itself an original: that would post the harvest again.
     const keys = new Set(rows.map((r) => r.idempotencyKey));
-    return rows.filter((r) => !r.idempotencyKey?.startsWith(prefix) && !keys.has(`${prefix}${r.id}`));
+    return rows.filter(
+        (r) => !r.idempotencyKey?.startsWith(HARVEST_REVERSAL_PREFIX) && !keys.has(`${HARVEST_REVERSAL_PREFIX}${r.id}`),
+    );
 }
 
-function perLot(returned: Array<{ lotId: string; quantity: number }>): StockReversalResult {
+export function perLot(returned: Array<{ lotId: string; quantity: number }>): StockReversalResult {
     const byLot = new Map<string, number>();
     for (const r of returned) byLot.set(r.lotId, round((byLot.get(r.lotId) ?? 0) + r.quantity, 4));
     return {
@@ -197,7 +257,8 @@ export async function reverseInputConsumption(
     ctx: RequestContext,
     input: StockReversalInput,
 ): Promise<StockReversalResult> {
-    const open = await openMovements(db, ctx, 'CONSUMPTION', CONSUMPTION_REVERSAL_PREFIX, input.logEntryIds);
+    const uses = await useMovements(db, ctx, { logEntryIds: input.logEntryIds, lineIds: input.lineIds ?? [] });
+    const open = uses.filter((u) => !u.reversed);
     const { rows } = await appendStockTransactions(db, ctx, open.map((o) => reversalOf(o, input.reason)));
     // Deduplicated: a concurrent delete took it back first.
     return perLot(
@@ -208,10 +269,7 @@ export async function reverseInputConsumption(
 }
 
 /** The row that answers one consumption: everything the same, quantity and cost negated. */
-function reversalOf(
-    original: Awaited<ReturnType<typeof openMovements>>[number],
-    reason: StockReversalReason,
-): StockBatchInput {
+export function reversalOf(original: UseMovement, reason: StockReversalReason): StockBatchInput {
     return {
         lotId: original.lotId,
         type: 'CONSUMPTION',
@@ -224,25 +282,6 @@ function reversalOf(
         costCurrency: original.costCurrency,
         idempotencyKey: `${CONSUMPTION_REVERSAL_PREFIX}${original.id}`,
     };
-}
-
-/**
- * Was this consumption already taken back?
- *
- * `recordInputApplication` keys a spray line's movement on the line, which
- * outlives a deleted entry. Marked again, the same key finds the movement that
- * was returned and would deduct nothing.
- */
-export async function isConsumptionReversed(
-    db: PrismaTx,
-    ctx: RequestContext,
-    transactionId: string,
-): Promise<boolean> {
-    const row = await db.stockTransaction.findFirst({
-        where: { tenantId: ctx.tenantId, idempotencyKey: `${CONSUMPTION_REVERSAL_PREFIX}${transactionId}` },
-        select: { id: true },
-    });
-    return row !== null;
 }
 
 /**
@@ -261,7 +300,7 @@ async function takeBackHarvest(
     ctx: RequestContext,
     input: StockReversalInput,
 ): Promise<StockReversalResult> {
-    const open = await openMovements(db, ctx, 'HARVEST_IN', HARVEST_REVERSAL_PREFIX, input.logEntryIds);
+    const open = await openHarvests(db, ctx, input.logEntryIds);
     if (open.length === 0) return { movements: 0, lots: [] };
 
     // The quantity depends on the balance, so nobody may sell from the lot
@@ -360,6 +399,18 @@ export async function undoEntryEffects(
     const consumption = await reverseInputConsumption(db, ctx, input);
     const harvest = await takeBackHarvest(db, ctx, input);
     const yieldRecords = await retractMintedYields(db, ctx, input.logEntryIds);
+    // A line that outlives its record is still «done», and must not be deducted
+    // again by the next delivery or correction.
+    if (input.logEntryIds.length > 0) {
+        await db.operationParcel.updateMany({
+            where: {
+                tenantId: ctx.tenantId,
+                productItemId: { not: null },
+                logEntries: { some: { id: { in: input.logEntryIds } } },
+            },
+            data: { stockNote: 'RECORD_DELETED' satisfies StockNote },
+        });
+    }
 
     if (consumption.movements + harvest.movements + yieldRecords > 0) {
         const parts = [
