@@ -23,6 +23,7 @@ import { Input } from '@/components/ui/input';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Plus } from '@/components/ui/icons/nucleo';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 interface SeasonOption {
     id: string;
@@ -71,6 +72,9 @@ export function NewCropPlanModal({
 }: NewCropPlanModalProps) {
     const t = useTranslations('planning.newPlan');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
+    /** A season, crop or variety made on the way to the plan. */
+    const catalogKey = useWriteKey();
 
     const METHOD_OPTIONS: ComboboxOption[] = useMemo(
         () => [
@@ -175,7 +179,7 @@ export function NewCropPlanModal({
         if (!trimmed) return false;
         try {
             const year = new Date().getUTCFullYear();
-            const created = await apiPost<{ id: string; name: string }>(buildUrl('/planning/seasons'), {
+            const created = await catalogKey.post<{ id: string; name: string }>(buildUrl('/planning/seasons'), {
                 name: trimmed,
                 status: 'PLANNING',
                 startDate: new Date(Date.UTC(year, 2, 1)).toISOString(),
@@ -197,7 +201,7 @@ export function NewCropPlanModal({
         const trimmed = search.trim();
         if (!trimmed) return false;
         try {
-            const created = await apiPost<{ id: string; name: string }>(
+            const created = await catalogKey.post<{ id: string; name: string }>(
                 buildUrl('/planning/crop-types'),
                 { name: trimmed },
             );
@@ -218,7 +222,7 @@ export function NewCropPlanModal({
         if (!cropTypeId || !nvName.trim() || nvSaving) return;
         setNvSaving(true);
         try {
-            const created = await apiPost<{ id: string; name: string }>(
+            const created = await catalogKey.post<{ id: string; name: string }>(
                 buildUrl('/planning/crop-varieties'),
                 {
                     cropTypeId,
@@ -318,7 +322,7 @@ export function NewCropPlanModal({
         setSubmitting(true);
         setError(null);
         try {
-            const plan = await apiPost<{ id: string }>(buildUrl('/planning/crop-plans'), {
+            const plan = await writeKey.post<{ id: string }>(buildUrl('/planning/crop-plans'), {
                 name: name.trim(),
                 seasonId,
                 cropTypeId,

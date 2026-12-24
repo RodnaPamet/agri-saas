@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTenantSWR, usePrefetchTenant } from '@/lib/hooks/use-tenant-swr';
 import { usePermissions, useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
-import { apiPost } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { DataTable, createColumns } from '@/components/ui/table';
@@ -23,6 +22,7 @@ import { Fab } from '@/components/ui/fab';
 import { PullToRefresh } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
 import { Plus } from '@/components/ui/icons/nucleo';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 interface LocationItem {
     id: string;
@@ -57,6 +57,7 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
     const { isPlatformTenant } = useTenantContext();
     const canExport = usePermissions().reports.export;
     const [name, setName] = useState('');
+    const writeKey = useWriteKey();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -65,7 +66,7 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
         setBusy(true);
         setError(null);
         try {
-            await apiPost(buildUrl('/locations'), { name });
+            await writeKey.post(buildUrl('/locations'), { name });
             setShowNew(false);
             setName('');
             await mutate();
