@@ -174,6 +174,8 @@ let reconciled = false;
 let persistenceRequested = false;
 /** Shared across every hook instance — two surfaces must not double-drain. */
 let flushing = false;
+/** Settles when the flush holding that lock ends. */
+let flushEnded: Promise<void> = Promise.resolve();
 
 function emit(next: OutboxSnapshot): void {
     snapshot = next;
@@ -201,6 +203,12 @@ export function getServerOutboxSnapshot(): OutboxSnapshot {
 
 function toManifestEntry(item: OutboxItem): ManifestEntry {
     return { id: item.id, label: item.label, createdAt: item.createdAt };
+}
+
+/** Queued on this device by somebody other than the signed-in person. */
+export function isForeign(item: OutboxItem): boolean {
+    const owner = getCurrentUserId();
+    return Boolean(owner && item.queuedByUserId && item.queuedByUserId !== owner);
 }
 
 /**
@@ -263,9 +271,6 @@ export async function refreshOutboxState(
     // it in the same pass and only an unexplained disappearance is left over.
     writeManifest(all.map(toManifestEntry));
 
-    const owner = getCurrentUserId();
-    const isForeign = (i: OutboxItem) =>
-        Boolean(owner && i.queuedByUserId && i.queuedByUserId !== owner);
     const live = all.filter((i) => !i.conflict && !isForeign(i));
     // Counted over `live`, so `blocked` is a strict subset of `pending` and the
     // two can be shown as "N waiting, of which M cannot move" rather than as
@@ -315,11 +320,23 @@ export async function noteWorkQueued(): Promise<void> {
 export async function runExclusiveFlush<T>(run: () => Promise<T>): Promise<T | null> {
     if (flushing) return null;
     flushing = true;
+    let end!: () => void;
+    flushEnded = new Promise((resolve) => (end = resolve));
     try {
         return await run();
     } finally {
         flushing = false;
+        end();
     }
+}
+
+/**
+ * Resolves once no flush holds the shared lock. For a caller that has to
+ * report how the queue ended up: its own `flush()` returns at once, having
+ * sent nothing, when another surface is already draining.
+ */
+export function whenFlushEnds(): Promise<void> {
+    return flushEnded;
 }
 
 /**
@@ -389,4 +406,5 @@ export function __resetOutboxStateForTests(): void {
     reconciled = false;
     persistenceRequested = false;
     flushing = false;
+    flushEnded = Promise.resolve();
 }
