@@ -6,9 +6,9 @@
  * Unit tests for `src/app-layer/usecases/grain-net-worth.ts` —
  * COST_METRICS.GRAIN_NET_WORTH.
  *
- * `db` reads are mocked (mirrors cost-rollup-usecase.test.ts); the two
+ * `db` reads are mocked (mirrors cost-rollup-usecase.test.ts); the three
  * sibling usecases this module composes (`getCostRollupByPlanting`,
- * `getMarketReferences`) are mocked as boundaries so each test can drive
+ * `getStockUseCost`, `getMarketReferences`) are mocked as boundaries so each test can drive
  * exactly the scenario it means to assert, without re-deriving either
  * usecase's own logic.
  */
@@ -32,6 +32,11 @@ jest.mock('@/lib/db-context', () => ({
 const mockGetCostRollupByPlanting = jest.fn();
 jest.mock('@/app-layer/usecases/cost-rollup', () => ({
     getCostRollupByPlanting: (...args: any[]) => mockGetCostRollupByPlanting(...args),
+}));
+
+const mockGetStockUseCost = jest.fn();
+jest.mock('@/app-layer/usecases/stock-use-cost', () => ({
+    getStockUseCost: (...args: any[]) => mockGetStockUseCost(...args),
 }));
 
 const mockGetMarketReferences = jest.fn();
@@ -89,7 +94,33 @@ function resetMocks() {
     // right default for a test that is not about seasons.
     mockDb.season.findMany.mockResolvedValue([]);
     mockGetCostRollupByPlanting.mockResolvedValue({ rows: [], truncated: false, unvalued: { noUnitCost: 0, unitMismatch: 0 } });
+    mockGetStockUseCost.mockResolvedValue({ shares: [], capped: false });
     mockGetMarketReferences.mockResolvedValue(new Map());
+}
+
+/** Stock used on a wheat planting in the season the fixtures share. */
+function stockShare(over: Partial<Record<string, any>> = {}) {
+    const { amount = 100, currency = 'EUR', category = 'FERTILIZER', unpricedReason = null, use, ...rest } = over;
+    return {
+        use: use ?? {
+            logEntryId: 'e-1',
+            lotId: 'lot-1',
+            itemId: 'item-1',
+            productName: 'Product',
+            category,
+            usedOn: new Date('2026-03-01T00:00:00Z'),
+            parcelId: 'pa-1',
+            amount,
+            currency,
+            unpricedReason,
+        },
+        amount,
+        commodity: 'wheat',
+        plantingId: 'p-1',
+        seasonId: 's-1',
+        harvestYear: 2026,
+        ...rest,
+    };
 }
 
 beforeEach(resetMocks);
@@ -268,7 +299,7 @@ describe('getGrainNetWorth — grain on hand', () => {
 });
 
 describe('getGrainNetWorth — attributed crop cost (reused from cost-rollup)', () => {
-    it('sums getCostRollupByPlanting rows per commodity and passes its currency/mixed flags through as-is', async () => {
+    it('sums the journal money of getCostRollupByPlanting per commodity, with its currencies', async () => {
         mockDb.planting.findMany.mockResolvedValue([
             planting({ id: 'p-1' }),
             planting({ id: 'p-2' }),
@@ -284,8 +315,8 @@ describe('getGrainNetWorth — attributed crop cost (reused from cost-rollup)', 
                 // asserting a union of two currencies that the rollup, after
                 // #2397, can only produce when one of them is genuinely
                 // foreign. So the fixture is corrected, not the expectation.
-                { plantingId: 'p-1', totalCost: 1000, currencies: ['USD'], currencyMixed: false, unvaluedNoUnitCost: 0, unvaluedUnitMismatch: 0 },
-                { plantingId: 'p-2', totalCost: 500, currencies: ['EUR'], currencyMixed: false, unvaluedNoUnitCost: 0, unvaluedUnitMismatch: 0 },
+                { plantingId: 'p-1', logEntryCost: 1000, logEntryCurrencies: ['USD'] },
+                { plantingId: 'p-2', logEntryCost: 500, logEntryCurrencies: ['EUR'] },
             ],
             truncated: false,
             unvalued: { noUnitCost: 0, unitMismatch: 0 },
@@ -304,7 +335,7 @@ describe('getGrainNetWorth — attributed crop cost (reused from cost-rollup)', 
 
     it('names a cost-rollup row whose planting has no resolvable commodity', async () => {
         mockGetCostRollupByPlanting.mockResolvedValue({
-            rows: [{ plantingId: 'p-orphan', totalCost: 50, currencies: ['EUR'], currencyMixed: false, unvaluedNoUnitCost: 0, unvaluedUnitMismatch: 0 }],
+            rows: [{ plantingId: 'p-orphan', logEntryCost: 50, logEntryCurrencies: ['EUR'] }],
             truncated: false,
             unvalued: { noUnitCost: 0, unitMismatch: 0 },
         });
@@ -832,7 +863,7 @@ describe('getGrainNetWorth — currency handling and net worth', () => {
     it('refuses to blend currencies into net worth — null with a stated reason on mismatch', async () => {
         mockDb.planting.findMany.mockResolvedValue([planting({ id: 'p-1', plannedYieldKgPerHa: 3000 })]);
         mockGetCostRollupByPlanting.mockResolvedValue({
-            rows: [{ plantingId: 'p-1', totalCost: 100, currencies: ['EUR'], currencyMixed: false, unvaluedNoUnitCost: 0, unvaluedUnitMismatch: 0 }],
+            rows: [{ plantingId: 'p-1', logEntryCost: 100, logEntryCurrencies: ['EUR'] }],
             truncated: false,
             unvalued: { noUnitCost: 0, unitMismatch: 0 },
         });
@@ -869,7 +900,7 @@ describe('getGrainNetWorth — currency handling and net worth', () => {
             planting({ id: 'p-1', areaM2: 10_000, plannedYieldKgPerHa: 3000 }),
         ]);
         mockGetCostRollupByPlanting.mockResolvedValue({
-            rows: [{ plantingId: 'p-1', totalCost: 100, currencies: [], currencyMixed: false, unvaluedNoUnitCost: 0, unvaluedUnitMismatch: 0 }],
+            rows: [{ plantingId: 'p-1', logEntryCost: 100, logEntryCurrencies: [] }],
             truncated: false,
             unvalued: { noUnitCost: 0, unitMismatch: 0 },
         });
@@ -1002,12 +1033,12 @@ describe('getGrainNetWorth — divergence from ATTRIBUTED_CROP_COST (the fourth-
             // which tests the refusal instead of the composition.
             { id: 'pay-1', category: 'PAYROLL', amount: 40, currency: 'EURO', plantingId: 'p-1', seasonId: null },
         ]);
-        const rollupRows = [{ plantingId: 'p-1', totalCost: 100, currencies: ['EUR'], currencyMixed: false, unvaluedNoUnitCost: 0, unvaluedUnitMismatch: 0 }];
+        const rollupRows = [{ plantingId: 'p-1', logEntryCost: 100, logEntryCurrencies: ['EUR'] }];
         mockGetCostRollupByPlanting.mockResolvedValue({ rows: rollupRows, truncated: false });
 
         const result = await netWorthResult(ctx, { seasonId: 's-1' });
 
-        const rollupTotal = rollupRows.reduce((sum, r) => sum + r.totalCost, 0);
+        const rollupTotal = rollupRows.reduce((sum, r) => sum + r.logEntryCost, 0);
         const netWorthTotal = result.rows.reduce((sum, r) => sum + r.cashCostTotal, 0);
 
         expect(rollupTotal).toBe(100);
@@ -1029,12 +1060,12 @@ describe('getGrainNetWorth — divergence from ATTRIBUTED_CROP_COST (the fourth-
 
     it('matches getCostRollupByPlanting\'s total when no payroll or rent is present', async () => {
         mockDb.planting.findMany.mockResolvedValue([planting({ id: 'p-1' })]);
-        const rollupRows = [{ plantingId: 'p-1', totalCost: 100, currencies: ['EUR'], currencyMixed: false, unvaluedNoUnitCost: 0, unvaluedUnitMismatch: 0 }];
+        const rollupRows = [{ plantingId: 'p-1', logEntryCost: 100, logEntryCurrencies: ['EUR'] }];
         mockGetCostRollupByPlanting.mockResolvedValue({ rows: rollupRows, truncated: false });
 
         const result = await netWorthResult(ctx);
 
-        const rollupTotal = rollupRows.reduce((sum, r) => sum + r.totalCost, 0);
+        const rollupTotal = rollupRows.reduce((sum, r) => sum + r.logEntryCost, 0);
         const netWorthTotal = result.rows.reduce((sum, r) => sum + r.cashCostTotal, 0);
         expect(netWorthTotal).toBe(rollupTotal);
     });
@@ -1055,6 +1086,12 @@ describe('getGrainNetWorth — access control + truncation', () => {
         expect(result.truncated).toBe(true);
     });
 
+    it('propagates truncation from the read of used stock', async () => {
+        mockGetStockUseCost.mockResolvedValue({ shares: [], capped: true });
+        const result = await netWorthResult(ctx);
+        expect([result.truncated, result.stockUse.capped]).toEqual([true, true]);
+    });
+
     it('every batched findMany is bounded with take', async () => {
         await netWorthResult(ctx);
         for (const call of mockDb.planting.findMany.mock.calls) expect(call[0].take).toBeGreaterThan(0);
@@ -1065,40 +1102,31 @@ describe('getGrainNetWorth — access control + truncation', () => {
 });
 
 describe('getGrainNetWorth — unvalued consumptions', () => {
-    it('sums the per-commodity counts and passes the farm-wide total through UNSUMMED', async () => {
-        // The rollup counts TRANSACTIONS for its farm-wide figure and
-        // increments a whole 1 per planting for its rows, so a transaction
-        // shared by two plantings is 1 farm-wide and 1 on each row. This
-        // module must carry that distinction, not re-derive it: summing
-        // rows here would multiply a shared transaction by the commodities
-        // it touched and report more unvalued movements than exist.
-        mockDb.planting.findMany.mockResolvedValue([
-            planting({ id: 'p-1', plannedYieldKgPerHa: 3000 }),
-            planting({ id: 'p-2', plannedYieldKgPerHa: 3000 }),
-        ]);
-        mockGetCostRollupByPlanting.mockResolvedValue({
-            rows: [
-                { plantingId: 'p-1', totalCost: 100, currencies: ['EUR'], currencyMixed: false, unvaluedNoUnitCost: 1, unvaluedUnitMismatch: 0 },
-                { plantingId: 'p-2', totalCost: 100, currencies: ['EUR'], currencyMixed: false, unvaluedNoUnitCost: 1, unvaluedUnitMismatch: 2 },
+    it('counts a use on each crop it touched, and once for the farm', async () => {
+        // A use shared by two crops lacks a price on both, and is still one
+        // use: summing the rows would report more of them than exist.
+        mockDb.planting.findMany.mockResolvedValue([planting({ id: 'p-1', plannedYieldKgPerHa: 3000 })]);
+        const shared = stockShare({ amount: null, unpricedReason: 'noUnitCost' });
+        const mismatch = () => stockShare({ amount: null, unpricedReason: 'unitMismatch' });
+        mockGetStockUseCost.mockResolvedValue({
+            shares: [
+                shared,
+                // The same crop again, through a second planting: still one.
+                stockShare({ ...shared, plantingId: 'p-2' }),
+                stockShare({ ...shared, plantingId: 'p-3', commodity: 'maize' }),
+                mismatch(),
+                mismatch(),
             ],
-            truncated: false,
-            // ONE transaction, attributed to both plantings.
-            unvalued: { noUnitCost: 1, unitMismatch: 2 },
+            capped: false,
         });
-        mockGetMarketReferences.mockResolvedValue(
-            new Map([['wheat', { commodity: 'wheat', pricePerTonne: 250, currency: 'EUR', observedAt: '2026-01-01', source: 'ec-agrifood' }]]),
-        );
 
         const result = await netWorthResult(ctx);
+        const row = (c: string) => result.rows.find((r) => r.commodity === c)!;
 
-        // Both plantings are wheat, so the row counts add up.
-        const wheat = result.rows.find((r) => r.commodity === 'wheat')!;
-        expect(wheat.unvaluedNoUnitCost).toBe(2);
-        expect(wheat.unvaluedUnitMismatch).toBe(2);
-
-        // …but the farm-wide figure is the rollup's DISTINCT count, which
-        // is 1, not the rows' 2. Re-deriving from rows would break this.
+        expect([row('wheat').unvaluedNoUnitCost, row('wheat').unvaluedUnitMismatch]).toEqual([1, 2]);
+        expect([row('maize').unvaluedNoUnitCost, row('maize').unvaluedUnitMismatch]).toEqual([1, 0]);
         expect(result.unvalued).toEqual({ noUnitCost: 1, unitMismatch: 2 });
+        expect(result.stockUse.unpriced.count).toBe(3);
     });
 
     it('reports zeroes when every consumption was valued', async () => {
@@ -1110,10 +1138,13 @@ describe('getGrainNetWorth — unvalued consumptions', () => {
         mockDb.planting.findMany.mockResolvedValue([
             planting({ id: 'p-1', areaM2: 10_000, plannedYieldKgPerHa: 3000 }),
         ]);
-        mockGetCostRollupByPlanting.mockResolvedValue({
-            rows: [{ plantingId: 'p-1', totalCost: 100, currencies: ['EUR'], currencyMixed: false, unvaluedNoUnitCost: 5, unvaluedUnitMismatch: 3 }],
-            truncated: false,
-            unvalued: { noUnitCost: 5, unitMismatch: 3 },
+        mockGetStockUseCost.mockResolvedValue({
+            shares: [
+                stockShare({ amount: 100 }),
+                stockShare({ amount: null, unpricedReason: 'noUnitCost' }),
+                stockShare({ amount: null, unpricedReason: 'unitMismatch' }),
+            ],
+            capped: false,
         });
         mockGetMarketReferences.mockResolvedValue(
             new Map([['wheat', { commodity: 'wheat', pricePerTonne: 250, currency: 'EUR', observedAt: '2026-01-01', source: 'ec-agrifood' }]]),
@@ -1122,7 +1153,7 @@ describe('getGrainNetWorth — unvalued consumptions', () => {
         const result = await netWorthResult(ctx);
         const wheat = result.rows.find((r) => r.commodity === 'wheat')!;
 
-        // Eight unvalued movements, and the money is untouched: 750 − 100.
+        // Two uses without a price, and the money is untouched: 750 − 100.
         expect(wheat.cashCostTotal).toBe(100);
         expect(wheat.netWorth).toBe(650);
         expect(wheat.netWorthUnavailableReason).toBeNull();
@@ -1137,7 +1168,7 @@ describe('getGrainNetWorth — unvalued consumptions', () => {
 // into this module can recreate that in a single line, so the rule is
 // pinned by EXECUTING tests rather than a comment:
 //
-//   • crop cost stays CONSUMPTION-based (cost-rollup counts only
+//   • crop cost stays CONSUMPTION-based (stock-use-cost reads only
 //     CONSUMPTION movements; RECEIPT is excluded as working capital);
 //   • an INPUT-category CostEntry is a PURCHASE and reaches CASH-OUT
 //     only — counting it as cost too bills the same sack of fertiliser
@@ -1191,20 +1222,8 @@ function typedCropCost(over: Record<string, unknown> = {}) {
     });
 }
 
-const ROLLUP_WHEAT = {
-    rows: [
-        {
-            plantingId: 'p-1',
-            totalCost: 31_200,
-            currencies: ['EUR'],
-            currencyMixed: false,
-            unvaluedNoUnitCost: 0,
-            unvaluedUnitMismatch: 0,
-        },
-    ],
-    truncated: false,
-    unvalued: { noUnitCost: 0, unitMismatch: 0 },
-};
+/** Fertiliser measured on wheat — the kind `typedCropCost` types. */
+const USED_ON_WHEAT = { shares: [stockShare({ amount: 31_200 })], capped: false };
 
 describe('getGrainNetWorth — the farmer\'s own per-crop cost (#1530)', () => {
     it('reaches cashCostTotal as its OWN slice, not folded into attributed', () => {
@@ -1223,11 +1242,11 @@ describe('getGrainNetWorth — the farmer\'s own per-crop cost (#1530)', () => {
         });
     });
 
-    it('SUPERSEDES the consumption cost for the same crop AND season', async () => {
+    it('REPLACES the measured use of the same kind, crop AND season', async () => {
         // The owner's exclusivity ruling, with the typed figure winning. The
         // sum of the two (79 200) is the number this must NOT produce.
         mockDb.planting.findMany.mockResolvedValue([planting({ id: 'p-1' })]);
-        mockGetCostRollupByPlanting.mockResolvedValue(ROLLUP_WHEAT);
+        mockGetStockUseCost.mockResolvedValue(USED_ON_WHEAT);
         mockDb.costEntry.findMany.mockResolvedValue([typedCropCost({ seasonId: 's-1' })]);
 
         const result = await netWorthResult(ctx);
@@ -1239,6 +1258,64 @@ describe('getGrainNetWorth — the farmer\'s own per-crop cost (#1530)', () => {
         // Reported, not silent: a total that quietly stopped counting measured
         // consumption reads exactly like a farm that recorded none.
         expect(result.exclusions.consumptionSupersededByTyped.map((e) => e.id)).toEqual(['p-1']);
+        expect(result.stockUse.replacedByTyped).toEqual([
+            { commodity: 'wheat', category: 'FERTILIZER', amount: 31_200 },
+        ]);
+        expect(result.stockUse.total).toBe(31_200);
+    });
+
+    it('does NOT replace a DIFFERENT kind of use', async () => {
+        // Owner request 2026-12-24. Until then a typed fuel bill took the
+        // measured fertiliser and seed of that crop out of the figure too.
+        mockDb.planting.findMany.mockResolvedValue([planting({ id: 'p-1' })]);
+        mockGetStockUseCost.mockResolvedValue({
+            shares: [stockShare({ amount: 300 }), stockShare({ amount: 200, category: 'SEED' })],
+            capped: false,
+        });
+        mockDb.costEntry.findMany.mockResolvedValue([
+            typedCropCost({ category: 'FERTILIZER', amount: 1000, seasonId: 's-1' }),
+            typedCropCost({ id: 'ce-fuel', category: 'FUEL', amount: 50, seasonId: 's-1' }),
+        ]);
+
+        const result = await netWorthResult(ctx);
+
+        const wheat = result.rows.find((r) => r.commodity === 'wheat')!;
+        expect(wheat.stockUseByCategory).toEqual([{ category: 'SEED', amount: 200 }]);
+        expect(wheat.cashCostTotal).toBe(1000 + 50 + 200);
+        expect(result.stockUse.replacedByTyped).toEqual([
+            { commodity: 'wheat', category: 'FERTILIZER', amount: 300 },
+        ]);
+    });
+
+    it('does NOT replace money typed on a journal entry, which names no kind', async () => {
+        mockDb.planting.findMany.mockResolvedValue([planting({ id: 'p-1' })]);
+        mockGetCostRollupByPlanting.mockResolvedValue({
+            rows: [{ plantingId: 'p-1', logEntryCost: 70, logEntryCurrencies: ['EUR'] }],
+            truncated: false,
+        });
+        mockDb.costEntry.findMany.mockResolvedValue([typedCropCost({ amount: 1000, seasonId: 's-1' })]);
+
+        const result = await netWorthResult(ctx);
+
+        expect(result.rows[0]).toMatchObject({ attributedCropCost: 70, cashCostTotal: 1070, stockUseByCategory: [] });
+    });
+
+    it('a use with no planting matches on the HARVEST year of the typed cost', async () => {
+        // The farm that keeps its crop on the parcel. An October cost and an
+        // October use both feed next year's harvest.
+        const use = (harvestYear: number) =>
+            stockShare({ amount: 40, plantingId: null, seasonId: null, harvestYear });
+        mockGetStockUseCost.mockResolvedValue({ shares: [use(2026), use(2027)], capped: false });
+        mockDb.costEntry.findMany.mockResolvedValue([
+            typedCropCost({ amount: 100, incurredOn: new Date('2026-10-20T00:00:00Z') }),
+        ]);
+
+        const result = await netWorthResult(ctx);
+
+        expect(result.rows[0]).toMatchObject({ attributedCropCost: 40, cashCostTotal: 140 });
+        expect(result.stockUse.replacedByTyped[0].amount).toBe(40);
+        // No planting to name: `replacedByTyped` is what reports it.
+        expect(result.exclusions.consumptionSupersededByTyped).toEqual([]);
     });
 
     it('does NOT supersede a DIFFERENT season', async () => {
@@ -1246,7 +1323,7 @@ describe('getGrainNetWorth — the farmer\'s own per-crop cost (#1530)', () => {
         // silence 2025's measured consumption — that would be a cost total
         // quietly dropping a whole year.
         mockDb.planting.findMany.mockResolvedValue([planting({ id: 'p-1' })]);
-        mockGetCostRollupByPlanting.mockResolvedValue(ROLLUP_WHEAT);
+        mockGetStockUseCost.mockResolvedValue(USED_ON_WHEAT);
         mockDb.costEntry.findMany.mockResolvedValue([
             typedCropCost({ seasonId: 's-OTHER' }),
         ]);
@@ -1262,7 +1339,7 @@ describe('getGrainNetWorth — the farmer\'s own per-crop cost (#1530)', () => {
 
     it('does NOT supersede a DIFFERENT crop', async () => {
         mockDb.planting.findMany.mockResolvedValue([planting({ id: 'p-1' })]);
-        mockGetCostRollupByPlanting.mockResolvedValue(ROLLUP_WHEAT);
+        mockGetStockUseCost.mockResolvedValue(USED_ON_WHEAT);
         mockDb.costEntry.findMany.mockResolvedValue([
             typedCropCost({ commodityCanonical: 'maize', seasonId: 's-1' }),
         ]);
@@ -1277,7 +1354,7 @@ describe('getGrainNetWorth — the farmer\'s own per-crop cost (#1530)', () => {
         // A farm that split one cost across two invoices. Treating the second
         // as a conflict would refuse a shape farms really have.
         mockDb.planting.findMany.mockResolvedValue([planting({ id: 'p-1' })]);
-        mockGetCostRollupByPlanting.mockResolvedValue(ROLLUP_WHEAT);
+        mockGetStockUseCost.mockResolvedValue(USED_ON_WHEAT);
         mockDb.costEntry.findMany.mockResolvedValue([
             typedCropCost({ id: 'ce-a', amount: 20_000, seasonId: 's-1' }),
             typedCropCost({ id: 'ce-b', amount: 28_000, seasonId: 's-1' }),
@@ -1377,25 +1454,12 @@ describe('getGrainNetWorth — purchases never enter crop cost', () => {
     it('a FERTILIZER entry AND a CONSUMPTION of the same fertiliser counts ONCE', async () => {
         // THE regression this rule exists for. The farm bought 500 of
         // fertiliser and applied 400 of it. Crop cost is the APPLICATION
-        // (via cost-rollup); the purchase is cash out. Summing both would
+        // (from the stock ledger); the purchase is cash out. Summing both would
         // report 900 for one sack.
         mockDb.planting.findMany.mockResolvedValue([
             planting({ id: 'p-1', areaM2: 10_000, plannedYieldKgPerHa: 3000 }),
         ]);
-        mockGetCostRollupByPlanting.mockResolvedValue({
-            rows: [
-                {
-                    plantingId: 'p-1',
-                    totalCost: 400, // the CONSUMPTION, from the stock ledger
-                    currencies: ['EUR'],
-                    currencyMixed: false,
-                    unvaluedNoUnitCost: 0,
-                    unvaluedUnitMismatch: 0,
-                },
-            ],
-            truncated: false,
-            unvalued: { noUnitCost: 0, unitMismatch: 0 },
-        });
+        mockGetStockUseCost.mockResolvedValue({ shares: [stockShare({ amount: 400 })], capped: false });
         mockDb.costEntry.findMany.mockResolvedValue([
             costEntry({ category: 'FERTILIZER', amount: 500, plantingId: 'p-1' }),
         ]);

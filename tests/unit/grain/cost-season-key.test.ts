@@ -1,8 +1,8 @@
 /**
  * The season a typed cost and a planting are talking about.
  *
- * #1530's exclusivity rule is keyed on (commodity, season), so these keys
- * decide which consumption cost a typed figure replaces. Every failure here
+ * #1530's replacement rule is keyed on (commodity, kind, season), so these keys
+ * decide which measured use a typed figure replaces. Every failure here
  * is a WRONG ANSWER about money:
  *
  *   · a cost that resolves to the wrong season supersedes the wrong year's
@@ -14,9 +14,11 @@
  */
 import {
     costSeasonKey,
+    costSeasonKeys,
     cropSeasonKey,
     plantingSeasonKey,
     seasonKeyOf,
+    useSeasonKey,
     yearKeyOf,
     type SeasonWindow,
 } from '@/lib/grain/cost-season-key';
@@ -56,7 +58,7 @@ describe('costSeasonKey', () => {
         expect(costSeasonKey(cost('2026-08-31T23:59:59Z'), SEASONS)).toBe(seasonKeyOf('s26'));
     });
 
-    it('falls back to the CALENDAR YEAR when no season contains the date', () => {
+    it('falls back to the HARVEST YEAR when no season contains the date', () => {
         expect(costSeasonKey(cost('2030-05-01T00:00:00Z'), SEASONS)).toBe(yearKeyOf(2030));
     });
 
@@ -66,12 +68,12 @@ describe('costSeasonKey', () => {
         expect(costSeasonKey(cost('2026-03-01T00:00:00Z'), [])).toBe(yearKeyOf(2026));
     });
 
-    it('uses UTC, not the runner local year', () => {
-        // `getFullYear()` would read the machine's zone and put a 1 January
-        // cost in the previous season on any runner behind UTC — green in
-        // Sofia, red in CI, or the other way round.
-        expect(costSeasonKey(cost('2026-01-01T00:30:00Z'), [])).toBe(yearKeyOf(2026));
-        expect(costSeasonKey(cost('2026-12-31T23:30:00Z'), [])).toBe(yearKeyOf(2026));
+    it('an autumn cost belongs to the harvest it feeds, by the clock in Sofia', () => {
+        // The runner's own zone must not decide it: the hour before midnight
+        // UTC on 30 September is already October in Sofia.
+        expect(costSeasonKey(cost('2026-09-30T20:30:00Z'), [])).toBe(yearKeyOf(2026));
+        expect(costSeasonKey(cost('2026-09-30T21:30:00Z'), [])).toBe(yearKeyOf(2027));
+        expect(costSeasonKey(cost('2026-12-31T23:30:00Z'), [])).toBe(yearKeyOf(2027));
     });
 
     it('resolves OVERLAPPING seasons deterministically', () => {
@@ -94,6 +96,35 @@ describe('costSeasonKey', () => {
 
         expect(costSeasonKey(d, [a, b])).toBe(seasonKeyOf('aaa'));
         expect(costSeasonKey(d, [b, a])).toBe(seasonKeyOf('aaa'));
+    });
+});
+
+describe('costSeasonKeys', () => {
+    it('a cost inside a season also covers the uses of its harvest year', () => {
+        // A parcel's use has no season of its own, only the year.
+        expect(costSeasonKeys(cost('2026-03-01T00:00:00Z'), SEASONS)).toEqual([seasonKeyOf('s26'), yearKeyOf(2026)]);
+    });
+
+    it('the year the farm gave the season wins over its dates', () => {
+        const named = { ...S2026, year: 2027 };
+        expect(costSeasonKeys(cost('2026-03-01T00:00:00Z', 's26'), [named])).toEqual([seasonKeyOf('s26'), yearKeyOf(2027)]);
+    });
+
+    it('a calendar-year season is that year, although it ends in December', () => {
+        const calendar = season('c26', '2026-01-01T00:00:00Z', '2026-12-31T23:59:59Z');
+        expect(costSeasonKeys(cost('2026-03-01T00:00:00Z'), [calendar])).toEqual([seasonKeyOf('c26'), yearKeyOf(2026)]);
+    });
+
+    it('a cost in no known season covers its own year, or the unknown season alone', () => {
+        expect(costSeasonKeys(cost('2030-05-01T00:00:00Z'), SEASONS)).toEqual([yearKeyOf(2030)]);
+        expect(costSeasonKeys(cost('2030-05-01T00:00:00Z', 'gone'), SEASONS)).toEqual([seasonKeyOf('gone')]);
+    });
+});
+
+describe('useSeasonKey', () => {
+    it('is the season of the planting that carries the use, else its harvest year', () => {
+        expect(useSeasonKey({ seasonId: 's26', harvestYear: 2026 })).toBe(seasonKeyOf('s26'));
+        expect(useSeasonKey({ seasonId: null, harvestYear: 2026 })).toBe(yearKeyOf(2026));
     });
 });
 
@@ -123,8 +154,10 @@ describe('the key space', () => {
         expect(yearKeyOf(2025)).not.toBe(yearKeyOf(2026));
     });
 
-    it('the crop+season key separates crops AND seasons', () => {
-        const k = (c: string, s: string) => cropSeasonKey(c, s);
+    it('the key separates crops, seasons AND kinds of cost', () => {
+        const k = (c: string, s: string, kind = 'FERTILIZER') => cropSeasonKey(c, kind, s);
+
+        expect(k('wheat', seasonKeyOf('s26'))).not.toBe(k('wheat', seasonKeyOf('s26'), 'FUEL'));
 
         expect(k('wheat', seasonKeyOf('s26'))).not.toBe(k('maize', seasonKeyOf('s26')));
         expect(k('wheat', seasonKeyOf('s26'))).not.toBe(k('wheat', seasonKeyOf('s25')));

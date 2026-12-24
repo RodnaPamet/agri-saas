@@ -8,6 +8,7 @@ import type { RequestContext } from '../types';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { assertCanRead } from '../policies/common';
 import { getCostRollupByPlanting } from './cost-rollup';
+import { getStockUseCost } from './stock-use-cost';
 import { getMarketReferences } from './trends';
 import type {
     ImputedLandChargeRefusalCode,
@@ -15,6 +16,14 @@ import type {
 } from '@/lib/grain/uncertainty';
 import { foldFarmTotals, type FarmNetWorthTotal } from '@/lib/grain/farm-total';
 import { foldFarmPerArea, type FarmPerAreaFigures } from '@/lib/grain/farm-per-area';
+import {
+    categoryAmounts,
+    summariseStockUse,
+    type CategoryAmount,
+    type ReplacedUse,
+    type StockUseShare,
+    type StockUseSummary,
+} from '@/lib/grain/stock-use';
 import { computePerArea, type PerAreaFigures } from '@/lib/grain/per-area';
 import { computeBreakEven, type BreakEvenFigures } from '@/lib/grain/break-even';
 import {
@@ -33,11 +42,11 @@ import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
 import { UNKNOWN_RENT_CURRENCY } from '@/lib/grain/cost-metrics';
 import { canonicalCostCurrency, normaliseCostToEur } from '@/lib/grain/currencies';
 import { canConvert, convert } from '@/lib/units/unit-conversion';
-import type { CostAllocationBasis, Prisma } from '@prisma/client';
+import type { CostAllocationBasis, CostCategory, Prisma } from '@prisma/client';
 import {
-    costSeasonKey,
+    costSeasonKeys,
     cropSeasonKey,
-    plantingSeasonKey,
+    useSeasonKey,
     type SeasonWindow,
 } from '@/lib/grain/cost-season-key';
 
@@ -46,9 +55,9 @@ import {
  *
  * The fourth cost definition this product reports, and the first to include
  * OVERHEADS: land rent (`ParcelLease`, via `resolveRentBasis`) and payroll
- * (`CostEntry` rows in the PAYROLL category) alongside the attributed
- * field/stock cost reused
- * verbatim from `getCostRollupByPlanting`. Its cost figure will NOT match
+ * (`CostEntry` rows in the PAYROLL category) alongside the attributed field cost
+ * reused verbatim from `getCostRollupByPlanting` and the stock used on the crop
+ * (`stock-use-cost.ts`). Its cost figure will NOT match
  * `COST_METRICS.ATTRIBUTED_CROP_COST` for the same season whenever rent or
  * payroll is present — see cost-metrics.ts's "fourth metric" section for why
  * that is intentional, not a bug.
@@ -65,15 +74,19 @@ import {
  *      (`@/lib/units/unit-conversion`), never assumed to already be tonnes.
  *      A lot whose unit cannot be resolved to a WEIGHT unit is excluded and
  *      named, not coerced.
- *   3. COSTS — three sources, kept as separate figures rather than folded
+ *   3. COSTS — four sources, kept as separate figures rather than folded
  *      into one silently-blended number:
- *        - `attributedCropCost` is `getCostRollupByPlanting`'s OWN output,
- *          summed per commodity. This is a REUSE, not a re-implementation —
- *          see cost-rollup.ts's movement-type policy docblock for why only
- *          CONSUMPTION counts. Its currency/mixed flags are passed through
- *          AS-IS: this module does not claim a currency strictness that
- *          cost-rollup's own "first non-null currency, magnitudes still
- *          sum" composition does not have.
+ *        - `attributedCropCost` is two halves. The money typed on a journal
+ *          entry is `getCostRollupByPlanting`'s `logEntryCost`, summed per
+ *          commodity. The stock used is `stock-use-cost.ts`'s read, NOT the
+ *          rollup's: the rollup reaches a movement only through a planting
+ *          and at the price stored that day, and most farms here have parcels
+ *          with a crop and no plantings. Reading the rollup's stock half too
+ *          would bill the same bag twice.
+ *        - `typedCropCost` — the farmer's own per-crop figure (a `CROP`-basis
+ *          `CostEntry`). It replaces the used stock of the SAME kind, crop
+ *          and season, and nothing else; `stockUse.replacedByTyped` says by
+ *          how much.
  *        - `rentCostMoneyAmount` / `rentCostProduceKg` — a lease's rent,
  *          resolved to an annual per-hectare figure by `resolveRentBasis`
  *          and attributed `ParcelLease.parcelId → Parcel → Planting`, split
@@ -104,9 +117,9 @@ import {
  *   4. PRICE — `getMarketReferences` (src/app-layer/usecases/trends.ts),
  *      the SAME commodity-vocabulary bridge `contract.ts` already uses.
  *      This module does not re-derive the commodity→price join.
- *   5. CURRENCY — no FX rate is ever invented. `attributedCropCost` passes
- *      through cost-rollup's own blend (its `currencyMixed` flag is
- *      surfaced, not hidden). `payrollCost` DOES track its own currencies
+ *   5. CURRENCY — no FX rate is ever invented. `attributedCropCost` names the
+ *      currency of every journal row and every use in it, so a mix is
+ *      surfaced, not hidden. `payrollCost` DOES track its own currencies
  *      precisely, because this module reads the raw PAYROLL-category
  *      `CostEntry` rows itself. Money rent's currency is unknown by construction (no column
  *      on `ParcelLease`) and is folded into `cashCostCurrencies` under the
@@ -359,9 +372,15 @@ export interface CommodityNetWorthRow {
     /** Reused verbatim from `getCostRollupByPlanting`, summed per commodity. */
     attributedCropCost: number;
     attributedCropCostCurrencies: string[];
-    /** True when the underlying rollup rows themselves mixed currencies —
-     *  passed through, not re-derived. */
+    /** True when the journal money and the used stock of this crop were
+     *  recorded in more than one currency. */
     attributedCropCostCurrencyMixed: boolean;
+    /**
+     * The used-stock part of `attributedCropCost`, by kind, largest first. NET
+     * of what a typed cost replaced, so it adds up to its place in the total;
+     * the rest of `attributedCropCost` is money typed on journal entries.
+     */
+    stockUseByCategory: CategoryAmount[];
 
     /**
      * The farm's own typed per-crop cost (#1530) — the FOURTH slice of
@@ -373,10 +392,10 @@ export interface CommodityNetWorthRow {
      * short of the printed total, which is the contradiction #556 exists to
      * prevent.
      *
-     * It and `attributedCropCost` are MUTUALLY EXCLUSIVE per (commodity,
-     * season), with the typed figure winning — owner ruling 2026-10-10. A
-     * commodity can carry both across DIFFERENT seasons, so neither being
-     * zero is not a bug.
+     * A typed figure and the measured use OF THE SAME KIND are mutually
+     * exclusive per crop and season, with the typed one winning — owner
+     * ruling 2026-10-10, narrowed to the same category on 2026-12-24. So a
+     * crop can carry both: typed fuel beside measured fertiliser.
      */
     typedCropCost: number;
     typedCropCostCurrencies: string[];
@@ -579,10 +598,12 @@ export interface GrainNetWorthExclusions {
      */
     typedCostNoCommodity: ExclusionEntry[];
     /**
-     * Plantings whose consumption cost a typed figure replaced (#1530).
+     * Plantings some of whose measured use a typed figure of the same kind
+     * replaced (#1530; per kind since 2026-12-24). `stockUse.replacedByTyped`
+     * says which kind and how much, and covers the parcels without a planting.
      *
-     * NOT a loss and not an error — the owner's exclusivity ruling working,
-     * with the farmer's own figure winning. Reported because a cost total
+     * NOT a loss and not an error — the owner's ruling working, with the
+     * farmer's own figure winning. Reported because a cost total
      * that quietly stopped counting measured consumption is indistinguishable
      * from a farm that recorded none.
      */
@@ -647,15 +668,20 @@ export interface GrainNetWorthResult {
     farm: GrainFarmNetWorth;
     exclusions: GrainNetWorthExclusions;
     /**
-     * Farm-wide DISTINCT counts of unvalued consumptions, passed through
-     * from the cost rollup.
+     * Farm-wide DISTINCT counts of uses without a price, on a crop or not.
      *
      * NOT the sum of the per-row counts, and the two may legitimately
-     * disagree: one transaction attributed to two plantings of different
+     * disagree: one use attributed to two plantings of different
      * commodities is 1 here and 1 on each row. Summing rows would
      * multiply it by the commodities it touched.
      */
     unvalued: { noUnitCost: number; unitMismatch: number };
+    /**
+     * Everything that left the store, on a crop or not — see
+     * `src/lib/grain/stock-use.ts`. A USE, and never added to `cashOut`: that
+     * is the purchase of the same bag.
+     */
+    stockUse: StockUseSummary;
     /**
      * What LEFT THE BANK, per currency — `COST_METRICS.GRAIN_CASH_OUT`.
      *
@@ -720,7 +746,8 @@ interface CommodityAcc {
     grainOnHandLotIds: string[];
     attributedCropCost: number;
     attributedCropCostCurrencies: Set<string>;
-    attributedCropCostCurrencyMixed: boolean;
+    /** The used-stock part of `attributedCropCost`, by kind. */
+    stockUseByCategory: Map<CostCategory, number>;
     rentCostMoneyAmount: number;
     /**
      * The currencies the money rent arrived in — always EUR, because `€/дка`
@@ -812,7 +839,7 @@ function newAcc(): CommodityAcc {
         grainOnHandLotIds: [],
         attributedCropCost: 0,
         attributedCropCostCurrencies: new Set(),
-        attributedCropCostCurrencyMixed: false,
+        stockUseByCategory: new Map(),
         rentCostMoneyAmount: 0,
         rentCostMoneyCurrencies: new Set(),
         rentCostProduceKg: 0,
@@ -1020,10 +1047,6 @@ function computeGrainOnHand(
 }
 
 /**
- * 3a. ATTRIBUTED CROP COST — `getCostRollupByPlanting`'s own rows, summed
- * per commodity. Reused verbatim; never re-derives `costAmount`.
- */
-/**
  * 3a-bis. THE FARMER'S OWN PER-CROP FIGURE — `cashCostTotal`'s fourth term.
  *
  * A `CROP`-basis cost entry is the farm saying "this money was for this crop".
@@ -1039,21 +1062,27 @@ function computeGrainOnHand(
  * other category is a purchase or a cash settlement of an accrual, and both
  * would double-count against consumption-based crop cost. That reasoning is
  * about costs the farm did NOT scope to a crop. A CROP-basis entry is scoped
- * by construction, and it does not double-count because it SUPERSEDES the
- * consumption figure for its (commodity, season) rather than adding to it.
+ * by construction, and it does not double-count because it REPLACES the
+ * measured use of its own kind on that crop and season rather than adding to it.
  *
- * ## The exclusivity rule, and which side wins
+ * ## What a typed figure replaces
  *
- * Owner ruling 2026-10-10: a crop+season uses EITHER a typed figure or the
- * consumption-derived one, never both — and the TYPED figure wins. The
- * reasoning is that the typed figure exists precisely because entering
- * consumption is too heavy, so typing one is a deliberate statement that it is
- * the better number for that crop and season.
+ * Owner ruling 2026-10-10: for one crop and season the typed figure wins over
+ * the measured one, never both — it exists because entering consumption is too
+ * heavy, so typing one is a deliberate statement that it is the better number.
  *
- * The returned set is that decision, as keys. `computeAttributedCost` consumes
- * it and skips the rollup rows it covers. Nothing else may read it: two
- * consumers of an exclusivity set is how one of them ends up disagreeing about
- * what was excluded.
+ * Owner request 2026-12-24 narrows it to THE SAME CATEGORY. A typed fuel bill
+ * used to silence the measured fertiliser on that crop, and the crop came out
+ * cheaper the more the farm recorded. `consumption-category.ts` says which kind
+ * a product is; a category no product falls under replaces nothing.
+ *
+ * Money typed on a journal entry (`LogEntry.costAmount`) has no category, so
+ * nothing says a typed cost is about the same thing and none of it is replaced.
+ *
+ * The returned set is that decision, as keys. `computeStockUseCost` consumes it
+ * and leaves out the uses it covers. Nothing else may read it: two consumers of
+ * an exclusivity set is how one of them ends up disagreeing about what was
+ * excluded.
  *
  * ## It does NOT spread across land
  *
@@ -1066,6 +1095,7 @@ function computeGrainOnHand(
 function computeTypedCropCost(
     entries: readonly {
         id: string;
+        category: CostCategory;
         allocationBasis: CostAllocationBasis;
         commodityCanonical: string | null;
         amount: Prisma.Decimal | number;
@@ -1098,67 +1128,108 @@ function computeTypedCropCost(
         a.typedCropCostCurrencies.add(row.currency);
 
         // The key is recorded even when several entries share it: two typed
-        // figures for one crop+season SUM, and together they supersede that
-        // season's consumption once. Treating the second as a conflict would
-        // refuse a farm that split one cost across two invoices.
-        superseded.add(cropSeasonKey(commodity, costSeasonKey(row, seasons)));
+        // figures for one crop, season and kind SUM, and together they replace
+        // that use once. Treating the second as a conflict would refuse a farm
+        // that split one cost across two invoices.
+        for (const key of costSeasonKeys(row, seasons)) {
+            superseded.add(cropSeasonKey(commodity, row.category, key));
+        }
     }
 
     return superseded;
 }
 
-function computeAttributedCost(
-    rollupRows: readonly {
-        plantingId: string;
-        totalCost: number;
-        currencies: string[];
-        currencyMixed: boolean;
-        unvaluedNoUnitCost: number;
-        unvaluedUnitMismatch: number;
-    }[],
+/**
+ * 3a. JOURNAL MONEY — what was typed on the journal entries of each planting,
+ * from `getCostRollupByPlanting`'s own rows. Reused verbatim; never re-derives
+ * `costAmount`.
+ *
+ * Only that half of the rollup. Its stock half reaches plantings alone and
+ * holds the price of the day; `computeStockUseCost` below is the one path for
+ * used stock, and reading both would bill every use twice.
+ */
+function computeJournalCost(
+    rollupRows: readonly { plantingId: string; logEntryCost: number; logEntryCurrencies: string[] }[],
     plantingInfo: Map<string, PlantingInfo>,
     acc: Map<CanonicalCommodity, CommodityAcc>,
     exclusions: RawExclusions,
-    /**
-     * (commodity, season) keys a TYPED figure already covers — see
-     * `computeTypedCropCost`. Required rather than optional: a caller that
-     * forgot it would double-count every superseded crop, and a default of
-     * "nothing is superseded" is exactly the wrong direction to fail in.
-     */
-    supersededByTyped: ReadonlySet<string>,
 ): void {
     for (const row of rollupRows) {
-        const info = plantingInfo.get(row.plantingId);
-        const commodity = info?.commodity ?? null;
+        const commodity = plantingInfo.get(row.plantingId)?.commodity ?? null;
         if (commodity == null) {
             exclusions.plantingsUnknownCommodity.push(row.plantingId);
             continue;
         }
-        // The exclusivity rule (#1530): the farmer's typed figure wins for
-        // this crop AND this season, so the consumption-derived cost is left
-        // out rather than added to it.
-        //
-        // Scoped per (commodity, season) and not per commodity, which is what
-        // keeps the rule narrow: a typed wheat figure for 2026 must not
-        // silence wheat's measured consumption in 2025. A planting with NO
-        // season keys to null and is superseded only by a typed cost that
-        // also resolved to no season.
-        const seasonKey = plantingSeasonKey(info?.seasonId);
-        if (seasonKey != null && supersededByTyped.has(cropSeasonKey(commodity, seasonKey))) {
-            exclusions.consumptionSupersededByTyped.push(row.plantingId);
+        const a = ensureAcc(acc, commodity);
+        a.attributedCropCost = round2(a.attributedCropCost + row.logEntryCost);
+        for (const c of row.logEntryCurrencies) a.attributedCropCostCurrencies.add(c);
+    }
+}
+
+/**
+ * 3a-ter. USED STOCK — each use on the crop it was used on, unless the farm
+ * typed a figure of the same kind for that crop and season.
+ *
+ * What a typed figure replaced is returned by crop and kind: a cost that
+ * quietly stopped counting measured use reads exactly like a farm that recorded
+ * none.
+ */
+function computeStockUseCost(
+    shares: readonly StockUseShare[],
+    acc: Map<CanonicalCommodity, CommodityAcc>,
+    exclusions: RawExclusions,
+    /**
+     * The keys a TYPED figure already covers — see `computeTypedCropCost`.
+     * Required rather than optional: a caller that forgot it would count every
+     * replaced use twice, and a default of "nothing is replaced" is exactly
+     * the wrong direction to fail in.
+     */
+    supersededByTyped: ReadonlySet<string>,
+): ReplacedUse[] {
+    const replaced = new Map<string, ReplacedUse>();
+    /** One use on two plantings of one crop is one use without a price. */
+    const countedOn = new Map<CanonicalCommodity, Set<StockUseShare['use']>>();
+
+    for (const share of shares) {
+        const { commodity, use } = share;
+        // No crop to charge. `summariseStockUse` still reports the money.
+        if (commodity == null) continue;
+        const euro = use.currency === EXCHANGE_CURRENCY;
+
+        if (supersededByTyped.has(cropSeasonKey(commodity, use.category, useSeasonKey(share)))) {
+            if (share.plantingId) exclusions.consumptionSupersededByTyped.push(share.plantingId);
+            if (share.amount == null || !euro) continue;
+            const key = `${commodity}/${use.category}`;
+            const line = replaced.get(key) ?? { commodity, category: use.category, amount: 0 };
+            line.amount = round2(line.amount + share.amount);
+            replaced.set(key, line);
             continue;
         }
+
         const a = ensureAcc(acc, commodity);
-        a.attributedCropCost = round2(a.attributedCropCost + row.totalCost);
-        for (const c of row.currencies) a.attributedCropCostCurrencies.add(c);
-        a.attributedCropCostCurrencyMixed = a.attributedCropCostCurrencyMixed || row.currencyMixed;
-        // Carried, not recomputed: the rollup already classified WHY each
-        // consumption went unpriced. Summing per commodity is the same
-        // reduction `attributedCropCost` gets one line above, so the count
-        // always travels with the cost it qualifies.
-        a.unvaluedNoUnitCost += row.unvaluedNoUnitCost;
-        a.unvaluedUnitMismatch += row.unvaluedUnitMismatch;
+        if (share.amount == null) {
+            const counted = countedOn.get(commodity) ?? new Set();
+            countedOn.set(commodity, counted);
+            if (counted.has(use)) continue;
+            counted.add(use);
+            if (use.unpricedReason === 'unitMismatch') a.unvaluedUnitMismatch += 1;
+            else a.unvaluedNoUnitCost += 1;
+            continue;
+        }
+        // A foreign amount is named and withheld, as cost-rollup does: the
+        // extra currency is what makes every total built on this one refuse.
+        a.attributedCropCostCurrencies.add(use.currency);
+        if (!euro) continue;
+        a.attributedCropCost = round2(a.attributedCropCost + share.amount);
+        a.stockUseByCategory.set(
+            use.category,
+            round2((a.stockUseByCategory.get(use.category) ?? 0) + share.amount),
+        );
     }
+
+    return [...replaced.values()].sort(
+        (x, y) => byCanonicalOrder(x.commodity, y.commodity) || x.category.localeCompare(y.category),
+    );
 }
 
 /**
@@ -1715,10 +1786,9 @@ function finalizeRow(
     }
 
     // FOUR terms since #1530. The fourth is the farmer's own per-crop figure,
-    // and it does not double-count: `computeTypedCropCost` returns the
-    // (commodity, season) keys it covers and `computeAttributedCost` leaves
-    // those rollup rows out, so for any one crop and season exactly one of
-    // `attributedCropCost` and `typedCropCost` contributes.
+    // and it does not double-count: `computeTypedCropCost` returns the (crop,
+    // kind, season) keys it covers and `computeStockUseCost` leaves those uses
+    // out, so one kind of input is either measured or typed, never both.
     const cashCostTotal = round2(
         a.attributedCropCost + a.rentCostMoneyAmount + a.payrollCost + a.typedCropCost,
     );
@@ -1750,7 +1820,7 @@ function finalizeRow(
         ...a.rentCostMoneyCurrencies,
     ]);
     const cashCostCurrencyMixed =
-        a.attributedCropCostCurrencyMixed || cashCostCurrencies.size > 1;
+        cashCostCurrencies.size > 1;
 
     const netAssetPosition =
         pricePerTonne != null
@@ -1852,7 +1922,8 @@ function finalizeRow(
 
         attributedCropCost: a.attributedCropCost,
         attributedCropCostCurrencies: [...a.attributedCropCostCurrencies].sort(),
-        attributedCropCostCurrencyMixed: a.attributedCropCostCurrencyMixed,
+        attributedCropCostCurrencyMixed: a.attributedCropCostCurrencies.size > 1,
+        stockUseByCategory: categoryAmounts(a.stockUseByCategory),
 
         typedCropCost: round2(a.typedCropCost),
         typedCropCostCurrencies: [...a.typedCropCostCurrencies].sort(),
@@ -2147,7 +2218,7 @@ async function loadTenantRows(db: PrismaTx, ctx: RequestContext, seasonId: strin
     // calendar-year key and change which plantings it supersedes.
     const seasonRows = await db.season.findMany({
         where: { tenantId: ctx.tenantId, deletedAt: null },
-        select: { id: true, startDate: true, endDate: true },
+        select: { id: true, startDate: true, endDate: true, year: true },
         orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
         take: SEASON_TAKE + 1,
     });
@@ -2177,6 +2248,14 @@ async function loadTenantRows(db: PrismaTx, ctx: RequestContext, seasonId: strin
     };
 }
 
+/** Uses without a price, each once however many crops share it. */
+function countUnpriced(shares: readonly StockUseShare[]): { noUnitCost: number; unitMismatch: number } {
+    const uses = new Set(shares.map((s) => s.use));
+    const of = (reason: StockUseShare['use']['unpricedReason']) =>
+        [...uses].filter((u) => u.unpricedReason === reason).length;
+    return { noUnitCost: of('noUnitCost'), unitMismatch: of('unitMismatch') };
+}
+
 export async function getGrainNetWorth(
     ctx: RequestContext,
     opts: { seasonId?: string } = {},
@@ -2189,6 +2268,7 @@ export async function getGrainNetWorth(
     // Sibling usecase calls — their own transactions/global reads, not
     // nested inside ours (see module docblock).
     const costRollup = await getCostRollupByPlanting(ctx, { seasonId, take: PLANTING_TAKE });
+    const stockUse = await getStockUseCost(ctx, { seasonId });
 
     const exclusions = emptyExclusions();
     const acc = new Map<CanonicalCommodity, CommodityAcc>();
@@ -2206,8 +2286,8 @@ export async function getGrainNetWorth(
 
     // ── 3a-bis. The farmer's own per-crop figures, FIRST ──
     //
-    // Before the rollup, because its result decides which rollup rows are
-    // superseded. Reversing the two would accumulate the consumption cost and
+    // Before the uses, because its result decides which of them are
+    // replaced. Reversing the two would accumulate the consumption cost and
     // then have nothing to remove it from — the skip has to happen as the
     // rows are read, not afterwards.
     const supersededByTyped = computeTypedCropCost(
@@ -2217,8 +2297,11 @@ export async function getGrainNetWorth(
         exclusions,
     );
 
-    // ── 3a. Attributed crop cost (reused from cost-rollup) ──
-    computeAttributedCost(costRollup.rows, plantingInfo, acc, exclusions, supersededByTyped);
+    // ── 3a. Money typed on journal entries (reused from cost-rollup) ──
+    computeJournalCost(costRollup.rows, plantingInfo, acc, exclusions);
+
+    // ── 3a-ter. Stock used on the crop, by planting or by parcel ──
+    const replacedByTyped = computeStockUseCost(stockUse.shares, acc, exclusions, supersededByTyped);
 
     // ── 3b. Rent, attributed parcel → planting ──
     const plantingsByParcel = new Map<string, PlantingInfo[]>();
@@ -2452,10 +2535,10 @@ export async function getGrainNetWorth(
                 .sort(),
         },
         exclusions: labelled,
-        // Passed straight through, NOT recomputed from `rows` — the rollup
-        // counted TRANSACTIONS, and summing the per-commodity counts would
-        // multiply a shared one by the commodities it touched.
-        unvalued: costRollup.unvalued,
+        // Counted per USE, NOT summed from `rows`: one use on two crops is on
+        // both rows, and the per-commodity counts would double it.
+        unvalued: countUnpriced(stockUse.shares),
+        stockUse: summariseStockUse(stockUse.shares, replacedByTyped, stockUse.capped),
         // Beside the cost side, never inside it. Per currency, never
         // blended — see COST_METRICS.GRAIN_CASH_OUT.
         cashOut,
@@ -2464,6 +2547,6 @@ export async function getGrainNetWorth(
         // makes the conservation visible instead of merely true.
         unallocatedToCrop: finalizeUnallocated(unallocated),
         imputedLandCharge,
-        truncated: fetched.truncated || costRollup.truncated,
+        truncated: fetched.truncated || costRollup.truncated || stockUse.capped,
     };
 }
