@@ -10,10 +10,11 @@ import { blankNonCode } from '../helpers/blank-non-code';
  * ## The hazard
  *
  * A job holds a `RequestContext` whose `userId` is a string that names no
- * `User` row. That is correct for what the context is used for — permissions,
- * the audit actor, the RLS `app.actor_user_id` session variable, none of which
- * is an FK — and it satisfies **none of the 43 NOT-NULL `*userId` columns in
- * the schema**.
+ * `User` row. That is correct for what the context is used for — permissions
+ * and the RLS `app.actor_user_id` session variable, neither of which is an FK,
+ * and the audit actor, which IS one and which `appendAuditEntry` turns into
+ * NULL when the id starts with `system` (#3880; the last case below) — and it
+ * satisfies **none of the 43 NOT-NULL `*userId` columns in the schema**.
  *
  * Writing `ctx.userId` into a `createdByUserId` column is the obvious thing to
  * do with it. It typechecks (`String` to `String`), it passes every mocked
@@ -202,5 +203,30 @@ describe('every job context with a literal userId is registered', () => {
             (UNSAFE_KINDS as readonly string[]).includes(r.kind),
         );
         expect(unsafe.map(([f]) => f)).toEqual([]);
+    });
+});
+
+/**
+ * `appendAuditEntry` recognises a made-up actor by its prefix. One spelled any
+ * other way reaches `AuditLog.userId` and the row is refused by the database.
+ */
+describe('a made-up actor is spelled so the audit writer recognises it (#3880)', () => {
+    const literalActors = (source: string): string[] =>
+        [...codeOf(source).matchAll(/\b(?:userId|actorUserId):\s*'([^']*)'/g)].map((m) => m[1]!);
+
+    it('everywhere in src, not only in jobs', () => {
+        const actors = collectSourceFiles({ roots: ['src'], floor: 1000 }).flatMap((abs) =>
+            literalActors(fs.readFileSync(abs, 'utf8')).map(
+                (id) => `${path.relative(REPO_ROOT, abs)}: ${id}`,
+            ),
+        );
+        console.log(`[system-ctx] ${actors.length} literal actor id(s) in src`);
+        // The registered jobs, and the usecases that build such a context.
+        expect(actors.length).toBeGreaterThan(Object.keys(REGISTERED).length);
+        expect(actors.filter((a) => !/: system(:|$)/.test(a))).toEqual([]);
+    });
+
+    it('sees one that is not', () => {
+        expect(literalActors("run({ actorUserId: 'data-stream-device' })")).toEqual(['data-stream-device']);
     });
 });

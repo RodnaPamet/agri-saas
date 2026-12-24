@@ -246,7 +246,7 @@ export async function ingestReadings(
     return runWithAuditContext(
         {
             tenantId,
-            actorUserId: 'data-stream-device',
+            actorUserId: 'system:data-stream-device',
             requestId: `data-stream-ingest:${stream.id}`,
         },
         async () => {

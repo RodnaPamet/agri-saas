@@ -10,7 +10,8 @@ import { logger } from '@/lib/observability/logger';
  *
  * Five of the six `makeSystemCtx` helpers across `src/app-layer/jobs/` set
  * `userId: 'system'`, and that works for a `RequestContext`: it feeds
- * permissions, the audit actor and `app.actor_user_id`, none of which is an FK.
+ * permissions, `app.actor_user_id` and the audit actor. Only the last is an FK,
+ * and `appendAuditEntry` stores NULL there for an id starting with `system`.
  * `Task.createdByUserId` IS an FK (`String`, NOT NULL, `TaskCreator` to
  * `User`), so the sentinel cannot satisfy it — which is exactly how
  * `retention-notifications` came to call `task.create` through an `as any`
