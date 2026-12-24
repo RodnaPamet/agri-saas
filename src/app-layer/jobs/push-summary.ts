@@ -197,6 +197,12 @@ export async function runPushSummary(payload: PushSummaryPayload): Promise<PushS
         });
     }
 
+    // One collapse key per night AND farm. A retry replaces its own banner,
+    // while a second farm's summary at the same 06:00 stands beside it: one
+    // browser is registered in every farm of the person, and without the farm
+    // the later summary silently replaced the earlier one (#3860).
+    const summaryKey = `quiet-summary-${nightKey}-${tenantId}`;
+
     const title = await translateFor(locale, 'push.quietSummary.title');
     // Two keys rather than one with an ICU plural. `translateFor`'s
     // interpolation is a plain `{name}` replacement — it does not evaluate
@@ -234,15 +240,13 @@ export async function runPushSummary(payload: PushSummaryPayload): Promise<PushS
                           // target. See above for why it is tenant-prefixed,
                           // and why an unresolved slug sends no link at all.
                           ...(link ? { url: link } : {}),
-                          // One collapse key per night, so a retry or a second
-                          // process cannot stack two summaries for one window.
-                          tag: `quiet-summary-${nightKey}`,
+                          tag: summaryKey,
                       })
                     : await sendApnsToUser(ctx, recipientUserId, {
                           title,
                           body,
                           ...(link ? { link } : {}),
-                          collapseId: `quiet-summary-${nightKey}`,
+                          collapseId: summaryKey,
                       });
             if (outcome.sent > 0) delivered += 1;
             if (outcome.retryable > 0) {

@@ -480,7 +480,9 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // the same one-recipient bound as the reads beside them.
         // 39 -> 40: `syncWebPushDevice` reads the caller's own rows for ONE
         // browser, across their farms; the browser is not registered per farm.
-        expect(sites.length).toBeLessThanOrEqual(40);
+        // 40 -> 42 (#3860): the writes beside it, switching that browser on and
+        // off for the caller's farms. Both name the caller and one endpoint.
+        expect(sites.length).toBeLessThanOrEqual(42);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

@@ -224,6 +224,7 @@ const ROOT_PAGE_SENDERS: Readonly<Record<string, string>> = {
     '/privacy': 'Linked from the consent checkbox, `/terms`, `/dsa-contact` and the offer modal. Public by legal duty.',
     '/terms': 'Linked from the shared consent control, which is why it must stay public: a login wall there would mean the only way to read the terms is to already hold the account you need them for.',
     '/dsa-contact': 'Linked from `/terms`. DSA Art 11/12 wants the contact point FINDABLE by an authority or a court — none of whom are signed in.',
+    '/social/message/[handle]': 'Linked from «Пиши» on a farm\'s public page, `/f/[handle]` (#3861), while `social.direct-messages` is on. That page is anonymous, so the Edge sends a signed-out visitor through `/login` and back.',
     '/share': 'EXTERNAL: Android\'s share sheet (P11.5). The manifest\'s `share_target` POSTs to `/share-target`, which `public/sw.js` answers on the device with a 303 here; the server fallback at `src/app/share-target/route.ts` redirects here too. No screen in the product links it, and none should: without a shared photo there is nothing for it to show.',
     '/': 'EXTERNAL: somebody typing the domain, or any inbound link from outside the product. It IS the origin, so there is no path for a screen to link, which is why the reachability check skips it — see the docblock on index routes.',
 };
@@ -414,6 +415,10 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
     //     always linked and the guard can never fail. It is also the one path
     //     that did work for `/admin/public-profile` — asking the assistant to
     //     navigate — which is not a way a farmer finds a screen.
+    //   * `src/lib/assistant/actions/` is the hand-written list of everything
+    //     the app can do, and its guard makes it name EVERY page. Same
+    //     argument as the generated inventory: asking the assistant is not
+    //     how a farmer finds a screen.
     //   * `src/lib/nav/canonical-parents.ts` maps a page to its BREADCRUMB
     //     PARENT. It says where you came from, not that anything takes you
     //     there. P6 had no hub tile and this entry would have excused it.
@@ -465,6 +470,7 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
     const NOT_A_WAY_IN = [
         'src/generated/',
         'src/lib/assistant/generated/page-routes.ts',
+        'src/lib/assistant/actions/',
         'src/lib/nav/canonical-parents.ts',
         'src/app/robots.ts',
         'src/app/sitemap.ts',

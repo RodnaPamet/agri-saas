@@ -47,8 +47,11 @@ import {
     type ElementType,
     type HTMLAttributes,
 } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { DayPicker, type DayPickerProps } from 'react-day-picker';
+// These carry the screen-reader words («Днес», «избрано») as well as the names.
+import { bg } from 'react-day-picker/locale/bg';
+import { enUS } from 'react-day-picker/locale/en-US';
 
 import { Tooltip } from '../tooltip';
 
@@ -105,7 +108,7 @@ export function Calendar({
     numberOfMonths = 1,
     showYearNavigation = false,
     disabled: disabledDays,
-    locale,
+    locale: ownLocale,
     className,
     classNames,
     startMonth,
@@ -113,6 +116,9 @@ export function Calendar({
     ...props
 }: CalendarProps) {
     const t = useTranslations('ui');
+    const viewerLocale = useLocale();
+    // Decided here so a caller that says nothing gets the reader's language.
+    const locale = ownLocale ?? (viewerLocale === 'bg' ? bg : enUS);
     const [month, setMonth] = useState<Date>(
         (props as { defaultMonth?: Date }).defaultMonth ?? new Date(),
     );

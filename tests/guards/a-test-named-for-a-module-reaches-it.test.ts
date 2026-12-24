@@ -43,8 +43,8 @@
  * because the real instance was recovered from `a89fa83ed^` and run through
  * this detector: 209 lines, 43 assertions, 4 own declarations, and **zero**
  * matches for the deliberately generous reach pattern below. Its basename maps
- * to `src/app-layer/usecases/onboarding-automation.ts`, which still exists, so
- * the join fires and the file is reported.
+ * to `src/app-layer/usecases/onboarding-automation.ts`, which existed at that
+ * commit (it went with #3864), so the join fires and the file is reported.
  *
  * That history cannot be read here — the `test` job checks out at depth 1 — so
  * the control below is a compact fixture of the same shape, and this docblock

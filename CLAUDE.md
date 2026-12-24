@@ -2449,6 +2449,12 @@ only checks its own callers.
   causes the break, and a server-side check cannot know what a client calls.
   Same argument as `public-routes-self-authenticate.test.ts`, where "either
   half alone is worse than neither".
+- **A new write, download or page also needs an entry in
+  `src/lib/assistant/actions`** (or a reason in its `exclusions.ts`), then
+  `npm run assistant-actions:generate`.
+  `tests/guards/assistant-actions-complete.test.ts` prints the entry to add;
+  `docs/implementation-notes/2026-12-24-assistant-action-registry.md` says how
+  to choose its `way`.
 
 ## Runtime feature flags and the social dark-launch rail
 
@@ -4823,6 +4829,8 @@ twice before it worked, and each version passed its own tests:
   EVERY route, so a naive scan finds every page linked and the guard can never
   fail. It is also the one path that did work for `/admin/public-profile` —
   asking the assistant to navigate — which is not how a farmer finds a screen.
+  `src/lib/assistant/actions/` names every page too, and is left out for the
+  same reason.
 - **`src/lib/nav/canonical-parents.ts`** maps a page to its BREADCRUMB PARENT.
   It says where you came from, not that anything takes you there.
 - **COMMENTS.** `/admin/public-profile` is named in two docblocks, and that was
@@ -6219,7 +6227,8 @@ mechanism.
 - **Zod schemas** for all API input validation live in `src/app-layer/schemas/` (backend) and `src/lib/schemas/` (shared).
 - **A conflict in a committed generated artifact: run `npm run merge:main`, do
   not resolve it by hand (#1608).** `src/generated/openapi.json`,
-  `src/generated/route-inventory.json`, `tests/contracts/__snapshots__/*.snap`
+  `src/generated/route-inventory.json`, `src/generated/assistant-actions.json`,
+  `tests/contracts/__snapshots__/*.snap`
   and `package-lock.json` conflict on most concurrent PRs — `openapi.json` is
   one ~1 MB document, so two PRs touching *different* endpoints still edit the
   same file. `scripts/merge-main-regenerating.sh` (that alias) merges first and
@@ -7197,13 +7206,11 @@ AutomationRule, 0 AutomationExecution, 0 ProcessMap, 0 ProcessNode, 0
 ProcessEdge**. The engine ran for every farm and fired for none, because no farm
 ever authored a rule.
 
-Three things survive deliberately, and the first two read like the engine:
+Two things survive deliberately, and the first reads like the engine:
 
   - **`src/lib/security/webhook-safety.ts`** — MOVED out of the automation
     module rather than deleted. The rule engine's webhook action was one caller;
     integration webhooks and Web Push are the others, and they are live.
-  - **`src/app-layer/usecases/onboarding-automation.ts`** — the wizard's step
-    actions. The name is the collision; it has never touched a rule.
   - **`ModuleKey.AUTOMATION` / `.PROCESSES`**, their plan tiers in
     `MODULE_MIN_PLAN` and their `MODULE_LABELS` entries, which stay until
     `automation.prisma` is dropped (that enum is Prisma's, and the labels map is

@@ -1,6 +1,7 @@
 {
     "publicFarm": {
         "aboutTitle": "За стопанството",
+        "write": "Пиши",
         "cropsTitle": "Култури",
         "logoAlt": "Логото на {farm}",
         "morePhotos": "Още {n} снимки",

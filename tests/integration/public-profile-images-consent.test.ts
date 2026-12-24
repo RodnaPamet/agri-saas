@@ -73,6 +73,10 @@ describeIfDb('public-profile images and the consent text that names them', () =>
         await prisma.tenant.create({ data: { id: tenantId, name: 'Снимки', slug: tenantId } });
         const email = `${userId}@example.test`;
         await prisma.user.create({ data: { id: userId, email, emailHash: hashForLookup(email) } });
+        // The farm's only OWNER: publishing needs one who can answer for the page.
+        await prisma.tenantMembership.create({
+            data: { tenantId, userId, role: 'OWNER', status: 'ACTIVE' },
+        });
         const ctx = makeRequestContext('ADMIN', { tenantId, userId });
 
         const hashes: string[] = [];
@@ -410,9 +414,6 @@ describeIfDb('public-profile images and the consent text that names them', () =>
 
         async function aLiveFarmWithImages() {
             const { ctx, hashes } = await aFarm(1);
-            await prisma.tenantMembership.create({
-                data: { tenantId: ctx.tenantId, userId: ctx.userId, role: 'OWNER', status: 'ACTIVE' },
-            });
             const handle = await publishUnder(ctx, 'v3');
             await updateFarmBrand(ctx, { logoMediaHash: hashes[0] });
             for (const h of hashes) {
@@ -524,9 +525,6 @@ describeIfDb('public-profile images and the consent text that names them', () =>
             expect(await withdrawalRows(kept.ctx.tenantId)).toHaveLength(0);
 
             const { ctx: bare } = await aFarm(0);
-            await prisma.tenantMembership.create({
-                data: { tenantId: bare.tenantId, userId: bare.userId, role: 'OWNER', status: 'ACTIVE' },
-            });
             await suspendAccount({ userId: bare.userId, actor: ACTOR, reason: 'измама' });
             expect(await withdrawalRows(bare.tenantId)).toHaveLength(0);
         }, 60_000);

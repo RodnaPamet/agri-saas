@@ -10,6 +10,7 @@ import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
 import type { PrismaClient } from '@prisma/client';
 import { hashForLookup } from '@/lib/security/encryption';
+import { resolveTenantContext } from '@/lib/tenant-context';
 
 // Must import after env skip is set (jest.setup.js sets SKIP_ENV_VALIDATION=1).
 import {
@@ -232,6 +233,42 @@ describeFn('tenant-lifecycle usecases', () => {
             select: { role: true },
         });
         expect(oldOwnerMembership?.role).toBe('ADMIN');
+    });
+
+    it('clears a custom role on transfer, so the new owner holds an owner’s rights (#3795)', async () => {
+        const slug = slugFor('transfer-custom');
+        const email = emailFor('transfer-custom-new');
+        const r = await createTenantWithOwner({
+            name: 'Transfer custom-role test',
+            slug,
+            ownerEmail: emailFor('transfer-custom-owner'),
+            requestId: 'test-req-transfer-custom',
+        });
+        const next = await prisma.user.create({ data: { email }, select: { id: true } });
+        const role = await prisma.tenantCustomRole.create({
+            data: { tenantId: r.tenant.id, name: 'Агроном', baseRole: 'EDITOR', permissionsJson: {} },
+        });
+        await prisma.tenantMembership.create({
+            data: { tenantId: r.tenant.id, userId: next.id, role: 'EDITOR', status: 'ACTIVE', customRoleId: role.id },
+        });
+
+        await transferTenantOwnership({
+            tenantId: r.tenant.id,
+            currentOwnerUserId: r.ownerUserId,
+            newOwnerEmail: email,
+        });
+
+        // Through the resolver every request uses: the column alone reads OWNER
+        // even while the custom role grants an EDITOR's rights.
+        const resolved = await resolveTenantContext({ tenantSlug: slug }, next.id);
+        expect(resolved.role).toBe('OWNER');
+        expect(resolved.appPermissions.admin.owner_management).toBe(true);
+
+        const audit = await prisma.auditLog.findFirst({
+            where: { tenantId: r.tenant.id, action: 'TENANT_OWNERSHIP_TRANSFERRED' },
+            select: { detailsJson: true },
+        });
+        expect(audit?.detailsJson).toMatchObject({ newOwnerClearedCustomRoleId: role.id });
     });
 
     it('rejects transferOwnership when the new owner is not a tenant member', async () => {

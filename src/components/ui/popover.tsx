@@ -180,7 +180,7 @@ function PopoverRoot({
           </Drawer.Trigger>,
         )}
         <Drawer.Portal>
-          <Drawer.Overlay className="bg-bg-subtle fixed inset-0 z-50 bg-opacity-10 backdrop-blur" />
+          <Drawer.Overlay className="bg-bg-subtle fixed inset-0 z-50 backdrop-blur" />
           <Drawer.Content
             className="surface-popup-texture fixed bottom-0 left-0 right-0 z-50 mt-24 rounded-t-[10px]"
             // P3.1 — keyboard-avoidance. When a focused input inside the

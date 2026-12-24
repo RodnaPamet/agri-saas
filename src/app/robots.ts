@@ -63,6 +63,8 @@ export default function robots(): MetadataRoute.Robots {
                     '/accept-terms',
                     '/suspended',
                     '/account',
+                    // «Пиши» on every `/f/` page leads there, to a sign-in.
+                    '/social/',
                 ],
             },
         ],

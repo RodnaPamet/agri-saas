@@ -64,6 +64,11 @@ const DIFF_ACTIONS = new Set(['update', 'upsert']);
 // ─── Models to exclude from audit logging ───
 const EXCLUDED_MODELS = new Set([
     'AuditLog', // Prevent infinite recursion
+    // Written only by a device, at a rate the device sets. A chain row per post
+    // would push every person off the audit screen (it shows the newest 100) and
+    // take the farm's chain lock each time. The readings carry their own time
+    // and stream, and setting a stream up or changing it is still audited.
+    'DataStreamReading',
 ]);
 
 /**

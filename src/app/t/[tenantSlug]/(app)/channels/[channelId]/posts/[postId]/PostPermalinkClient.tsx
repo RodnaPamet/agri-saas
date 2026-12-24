@@ -40,6 +40,7 @@ import {
     MessageTimeline,
     type TimelineMessage,
 } from '@/components/chat/message-timeline';
+import { MessageFarmButton } from '@/components/messaging/MessageFarmButton';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -93,6 +94,8 @@ export function PostPermalinkClient({
     postId,
     myUserId,
     personBlocksEnabled = false,
+    directMessagesEnabled = false,
+    myFarmHandles = [],
 }: {
     tenantSlug: string;
     channelId: string;
@@ -100,8 +103,13 @@ export function PostPermalinkClient({
     myUserId: string;
     /** `social.person-blocks`, resolved on the server page. */
     personBlocksEnabled?: boolean;
+    /** `social.direct-messages`, resolved on the server page. */
+    directMessagesEnabled?: boolean;
+    /** The reader's own farms, which get no «Пиши». */
+    myFarmHandles?: readonly string[];
 }) {
     const t = useTranslations('channels');
+    const tMessage = useTranslations('messageFarm');
     const tChat = useTranslations('chat');
     const attachmentLabels: AttachmentLabels = React.useMemo(
         () => ({
@@ -190,6 +198,17 @@ export function PostPermalinkClient({
         }));
     }, [posts, authorLabel, membership, attachmentLabels, isBlockable, isDeletedHere]);
 
+    // «Пиши» to the farm the post was written as (#3861), on the opened post
+    // alone — the iPhone's rule. A hidden post has no author, so no farm either.
+    const author = data && !isDeletedHere(data.post.id) ? data.post.author : null;
+    const writeToHandle =
+        directMessagesEnabled
+        && data?.post.authorUserId !== myUserId
+        && author?.farmHandle
+        && !myFarmHandles.includes(author.farmHandle)
+            ? author.farmHandle
+            : null;
+
     return (
         <div className="flex h-full min-h-0 flex-col">
             <div className="shrink-0 space-y-tight pb-default">
@@ -244,6 +263,20 @@ export function PostPermalinkClient({
                         className="min-h-0 flex-1"
                         {...safety.timelineProps}
                     />
+
+                    {writeToHandle ? (
+                        <MessageFarmButton
+                            handle={writeToHandle}
+                            tenantSlug={tenantSlug}
+                            variant="secondary"
+                            className="shrink-0 pt-default"
+                            label={
+                                author?.farmName
+                                    ? tMessage('writeTo', { farm: author.farmName })
+                                    : tMessage('writeToFarm')
+                            }
+                        />
+                    ) : null}
 
                     {wantsReplies && thread?.hasMore ? (
                         /*

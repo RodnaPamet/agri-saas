@@ -176,6 +176,9 @@ describe('every page allowed outside /t/ is EITHER public or session-gated on pu
             'the P11.5 share-target farm picker — a shared photo is handed to a ' +
             "farm's photo hint, so it needs a signed-in person; signed out, the " +
             'Edge sends them to /login?next=/share and the stash survives',
+        social:
+            '«Пиши» to a farm (#3861) — a message has a sender, so it needs a ' +
+            "signed-in person; the public page's link goes through /login?next=…",
         onboarding: 'post-signup, always authenticated',
         dashboard: 'legacy redirect shim into a tenant',
         org: 'org surfaces resolve an OrgContext, which needs a session',

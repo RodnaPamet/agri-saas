@@ -215,11 +215,14 @@ describe('runPushSummary', () => {
         expect(apns).toHaveBeenCalledTimes(1);
     });
 
-    it('collapses on the night, so a second summary replaces rather than stacks', async () => {
+    it('collapses on the night AND the farm, so only the same farm’s summary is replaced', async () => {
         await runPushSummary(payload);
 
-        expect(webPush.mock.calls[0][2]).toMatchObject({ tag: 'quiet-summary-2026-11-05' });
-        expect(apns.mock.calls[0][2]).toMatchObject({ collapseId: 'quiet-summary-2026-11-05' });
+        const key = `quiet-summary-2026-11-05-${payload.tenantId}`;
+        expect(webPush.mock.calls[0][2]).toMatchObject({ tag: key });
+        expect(apns.mock.calls[0][2]).toMatchObject({ collapseId: key });
+        // Apple refuses a longer one. A cuid is 25 characters, a uuid 36.
+        expect(key.length - payload.tenantId.length + 36).toBeLessThanOrEqual(64);
     });
 
     describe('copy', () => {

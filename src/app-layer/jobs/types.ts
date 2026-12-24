@@ -298,6 +298,11 @@ export interface PersonPushSendPayload {
      */
     subject?: PersonPushSubject;
     /**
+     * This push is the 07:15 digest itself (#3860), so it still goes to a
+     * person who chose the digest over single pushes.
+     */
+    isDigest?: boolean;
+    /**
      * P11.2 — ISO instant the message or post was COMMITTED, so the delivery
      * SLO can time commit → sent. Optional, like `subject`, for the deploy
      * window: a payload from the previous image is simply not sampled.

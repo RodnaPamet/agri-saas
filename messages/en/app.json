@@ -1,4 +1,17 @@
 {
+    "messageFarm": {
+        "write": "Write",
+        "writeTo": "Write to {farm}",
+        "writeToFarm": "Write to the farm",
+        "explain": "This opens a conversation with the farm's owner. They will see it once you send your first message.",
+        "fromFarm": "Which farm are you writing from?",
+        "ownFarm": "This is your own farm, so you cannot write to it.",
+        "backToFarm": "To the farm's page",
+        "failed": "The conversation could not be opened.",
+        "limit": "You started many conversations in a short time. Try again in {minutes} min.",
+        "limitNoTime": "You started many conversations in a short time. Try again later.",
+        "offline": "No internet connection. Try again once you have one."
+    },
     "launchRollbackAlert": {
         "rolled_back": {
             "subject": "Agrent — the launch went back to cohort ({mode})",
@@ -451,7 +464,7 @@
             "fieldPractice": "Practice (optional)",
             "practicePlaceholder": "Link a practice…",
             "fieldFolder": "Folder",
-            "folderPlaceholder": "e.g. SOC2/2026 — clear to unfile",
+            "folderPlaceholder": "e.g. Contracts/2026 — clear to unfile",
             "fieldRetention": "Retention date",
             "retentionFieldDescription": "When this evidence's retention period ends. Clear to remove the retention policy.",
             "retentionPlaceholder": "No retention date",
@@ -495,7 +508,7 @@
             "fieldCategory": "Category",
             "folderLabel": "Folder",
             "folderOptional": "(optional)",
-            "folderPlaceholder": "e.g. SOC2/2026 or Quarterly access reviews",
+            "folderPlaceholder": "e.g. Contracts/2026 or Soil samples",
             "fieldContent": "Content",
             "contentPlaceholder": "Paste a link or narrative…",
             "cancel": "Cancel",
@@ -527,7 +540,7 @@
             "noPracticesMatch": "No practices match",
             "folderLabel": "Folder",
             "folderFieldDescription": "Optional — group this upload with related evidence.",
-            "folderPlaceholder": "e.g. SOC2/2026",
+            "folderPlaceholder": "e.g. Contracts/2026",
             "stop": "Stop",
             "cancel": "Cancel",
             "uploading": "Uploading…",
@@ -1824,6 +1837,21 @@
         }
     },
     "ui": {
+        "freshness": {
+            "fresh": "Fresh",
+            "stale": "Stale",
+            "outdated": "Outdated",
+            "unknown": "No refresh recorded",
+            "today": "today",
+            "yesterday": "yesterday",
+            "daysAgo": "{count}d ago",
+            "monthsAgo": "{count}mo ago",
+            "yearsAgo": "{count}y ago",
+            "noTimestamp": "No refresh timestamp on this record.",
+            "explain": "Last refreshed {age}. Green under {warn} days, amber under {stale} days, then red.",
+            "aria": "Freshness: {label}",
+            "ariaWithAge": "Freshness: {label}, {age}"
+        },
         "combobox": {
             "searchPlaceholder": "Search…",
             "placeholder": "Select…",
@@ -4333,6 +4361,16 @@
         }
     },
     "exchange": {
+        "farms": {
+            "heading": "Farms",
+            "loading": "Searching for farms…",
+            "loadError": "The farms could not be loaded.",
+            "retry": "Try again",
+            "empty": "No farms found. A farm appears here once it publishes its page.",
+            "publishLink": "Your farm's public page",
+            "showAll": "Show all ({count})",
+            "partial": "There may be more farms. Narrow the search."
+        },
         "email": {
             "intro": "Another farm expressed interest in your {side} listing for {commodity}.",
             "messageLabel": "Message:",
@@ -4360,6 +4398,7 @@
             "newOffer": "Offer",
             "fabLabel": "New offer",
             "searchPlaceholder": "Search offers…",
+            "searchPlaceholderWithFarms": "Search offers and farms…",
             "couldntLoad": "Couldn't load offers",
             "loadingOffers": "Loading offers…",
             "offerCount": "{count, plural, one {# offer} other {# offers}}",
@@ -6047,9 +6086,33 @@
             "saving": "Saving…",
             "saveName": "Save name"
         },
+        "pushAlerts": {
+            "title": "Notifications in this browser",
+            "description": "Agrent tells you even when it is closed: when you get a direct message, a mention or a reply in a channel, a task, or an alert about the field. This switch is for this browser only.",
+            "onAll": "On for all your farms",
+            "onSome": "On, but not for: {farms}",
+            "addMissing": "Add the missing farms",
+            "blocked": "This browser blocks notifications from Agrent. Allow them for this site in the browser settings, then reload the page.",
+            "unsupported": "This browser cannot receive notifications. Update it or try another one.",
+            "installFirst": "On iPhone and iPad, notifications work only from the home screen. Open Agrent in Safari, tap the Share icon, then “Add to Home Screen”, and open Agrent from there."
+        },
+        "notificationPreferences": {
+            "title": "When to notify you",
+            "description": "Choose for each farm. It covers notifications in the browser and on the phone.",
+            "choiceFor": "When to notify you about {farm}",
+            "immediate": "Immediately",
+            "immediateHelp": "As soon as you get a task, an alert about the field, a direct message, a mention or a reply in a channel. We do not disturb you from 22:00 to 06:00. What came in overnight is gathered and arrives at 06:00: one notification for each farm, and one for messages and channels.",
+            "daily": "Once a day",
+            "dailyHelp": "No separate notifications. At 07:15 you get one with the mentions and replies in your channels. Tasks, alerts and direct messages are not in it, so look for them in Agrent.",
+            "off": "Off",
+            "offHelp": "No notifications at all. Everything still waits for you in Agrent.",
+            "severalFarms": "Direct messages and channels do not belong to one farm. The quietest choice you have made applies to them.",
+            "emails": "Emails do not depend on this choice, including those about tasks, deadlines and your account, and legal notices.",
+            "saveFailed": "Your choice was not saved. Please try again."
+        },
         "channelDigest": {
             "title": "Daily channel digest",
-            "description": "One message each morning at 07:15 with what happened in your channels. It does not replace the individual notifications — those carry on as before.",
+            "description": "One message each morning at 07:15 with what happened in your channels. It does not replace the individual notifications: your choice under “When to notify you” decides about those. If that is “Off” for any of your farms, the digest does not come. If none is, and any is “Once a day”, it comes even with this switch off.",
             "label": "Send a daily digest",
             "labelAria": "Send a daily digest of channel activity each morning at 07:15",
             "saveFailed": "That setting was not saved. Please try again."
@@ -6107,6 +6170,13 @@
                     "signInAgain": "Sign in again"
                 },
                 "deletion": {
+                    "unsent": {
+                        "waiting": "This device holds work of yours that has not been sent yet (changes and photos: {count}), and if you delete your account it will not be sent.",
+                        "waitingSomeStuck": "This device holds work of yours that has not been sent yet (changes and photos: {count}; cannot be sent right now: {stuck}), and if you delete your account it will not be sent.",
+                        "sync": "Sync first",
+                        "notAllSent": "Not everything was sent. You can try again or go on with the deletion.",
+                        "allSent": "Your work that was waiting on this device has been sent."
+                    },
                     "appleRemoval": "If you sign in with Apple, also remove Agrent from your Apple account: Settings → your name → Sign in with Apple → Agrent. Only you can do this.",
                     "exportFirst": "Before you go on, you can download a copy of your data.",
                     "exportFirstLink": "Download your data",
@@ -7239,6 +7309,10 @@
             "title": "New message",
             "body": "You have a new message about {commodity}."
         }
+    },
+    "evidenceExpiryTask": {
+        "title": "Renew an expiring document: {title}",
+        "description": "\"{title}\" reaches the end of its retention period on {date} (days left: {days}). Upload a new version or extend the date."
     },
     "notificationEmail": {
         "taskAssigned": {
@@ -8376,6 +8450,7 @@
         "FARM_BRAND_NOT_PUBLISHED": "Publish the farm profile first — a printed address that is not published leads nowhere.",
         "FARM_BRAND_CONSENT_VERSION_UNKNOWN": "That version of the consent text does not exist yet.",
         "FARM_BRAND_PHOTOS_UNAVAILABLE": "A public profile cannot show photographs yet.",
+        "FARM_BRAND_NO_ACTIVE_OWNER": "The farm needs an active owner before its page can be published. The owner’s account is suspended or being deleted.",
         "FARM_BRAND_REMOVED_BY_MODERATION": "This farm page was taken down by a moderator and cannot be published again until that decision is reversed.",
         "FARM_HANDLE_RESERVED": "That address is reserved and cannot be used. Choose another.",
         "FARM_HANDLE_TAKEN": "That address is already taken by another farm.",
@@ -8466,6 +8541,7 @@
         },
         "INVALID_LINK": "One of the linked records was not found.",
         "INVALID_LOCATION": "One of the selected locations was not found.",
+        "INVALID_NOTIFICATION_PREFERENCE": "Choose immediately, once a day, or off.",
         "INVALID_NEWS_PREFERENCES": "Those news preferences are not valid. Check the selected topics and sources.",
         "INVALID_PARCEL": "That parcel was not found.",
         "INVALID_PLANTING": "One of the selected plantings was not found.",

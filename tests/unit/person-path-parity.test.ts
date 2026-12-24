@@ -375,7 +375,7 @@ describe('§4 — the predicates have teeth at their boundaries', () => {
     });
 
     it('the bare prefix IS a person path', () => {
-        for (const p of ['/account', '/onboarding', '/api/me', '/api/social', '/api/account']) {
+        for (const p of ['/account', '/onboarding', '/api/me', '/api/social', '/social', '/api/account']) {
             expect(isPersonPath(p)).toBe(true);
         }
     });

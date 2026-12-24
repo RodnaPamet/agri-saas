@@ -77,6 +77,19 @@ import { publicProfileUrl } from '@/lib/public-profile/share-links';
 import { consentCoversLogo, consentVersionIsFromTheFuture, photosAvailable } from '@/lib/public-profile/consent';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 
+/**
+ * An owner who can still answer for the farm's page. A suspended or leaving
+ * owner cannot, and nor can an ERASED one: erasure keeps the User row
+ * (Art 17(3)(b)) and may leave its membership, so without `pseudonymisedAt` a
+ * farm whose other owner was erased last year would count as covered. Shared
+ * by the withdrawal and by the publish switch, so they cannot disagree.
+ */
+const ACCOUNTABLE_OWNER = {
+    role: 'OWNER',
+    status: 'ACTIVE',
+    user: { suspendedAt: null, deletionRequestedAt: null, pseudonymisedAt: null },
+} as const;
+
 export interface ProjectionResult {
     /** What the farm is published as, or null when it is not published. */
     readonly handle: string | null;
@@ -104,6 +117,10 @@ export async function setFarmBrandPublication(
     assertCanAdmin(ctx);
 
     await runInTenantContext(ctx, async (db) => {
+        // The row lock `withdrawFarmPublicationOnTx` takes, BEFORE the owner
+        // read below: an owner being suspended at this moment either finishes
+        // first and is seen, or finishes second and withdraws the page.
+        await db.$queryRaw`SELECT 1 FROM "FarmBrand" WHERE "tenantId" = ${ctx.tenantId} FOR UPDATE`;
         const brand = await db.farmBrand.findFirst({
             where: { tenantId: ctx.tenantId },
             select: { id: true, removedByModerationAt: true },
@@ -120,6 +137,21 @@ export async function setFarmBrandPublication(
                 'FARM_BRAND_REMOVED_BY_MODERATION',
                 'This farm page was taken down by a moderator and cannot be published again until that decision is reversed.',
             );
+        }
+        // Owner ruling 2026-12-24 (#3807): a page taken down because nobody was
+        // left to answer for it must not come back while that is still so, and
+        // an ADMIN could bring it back. Withdrawing is never refused.
+        if (published) {
+            const owner = await db.tenantMembership.findFirst({
+                where: { tenantId: ctx.tenantId, ...ACCOUNTABLE_OWNER },
+                select: { id: true },
+            });
+            if (!owner) {
+                throw codedConflict(
+                    'FARM_BRAND_NO_ACTIVE_OWNER',
+                    'The farm needs an active owner before its page can be published.',
+                );
+            }
         }
         await db.farmBrand.update({ where: { id: brand.id }, data: { published } });
     });
@@ -425,15 +457,8 @@ export async function farmsLeftWithoutAccountableOwnerOnTx(
     const others = await tx.tenantMembership.findMany({
         where: {
             tenantId: { in: [...ownedTenantIds] },
-            role: 'OWNER',
-            status: 'ACTIVE',
             userId: { not: userId },
-            // Accountable = can still answer for the page. A suspended or
-            // leaving owner cannot, and nor can an ERASED one: erasure keeps
-            // the User row (Art 17(3)(b)) and may leave its membership, so
-            // without `pseudonymisedAt` a farm whose other owner was erased
-            // last year would count as covered and keep its page up.
-            user: { suspendedAt: null, deletionRequestedAt: null, pseudonymisedAt: null },
+            ...ACCOUNTABLE_OWNER,
         },
         select: { tenantId: true },
         take: 1000,
@@ -681,7 +706,7 @@ export interface FarmSearchHit {
     readonly tagline: string | null;
     readonly oblast: string | null;
     readonly crops: readonly string[];
-    /** 0..1 trigram similarity. 0 when browsing with no query. */
+    /** 0..1, how well the best-matching words fit. 0 when browsing with no query. */
     readonly score: number;
 }
 
@@ -694,11 +719,22 @@ export const FARM_SEARCH_DEFAULT_LIMIT = 20;
  *
  * ## Why raw SQL
  *
- * `similarity()` and the `%` operator are pg_trgm's and Prisma's query builder
- * cannot express either. `%` specifically is what lets the GIN trigram index
- * serve the query — an `ILIKE '%…%'` would be a sequential scan that looks
- * identical from the outside, which is the shape the migration's own comment
- * warns about.
+ * `similarity()`, `word_similarity()` and their operators `%` and `<%` are
+ * pg_trgm's and Prisma's query builder cannot express them. The operators (not
+ * the functions) are what the GIN trigram indexes serve; the same
+ * `gin_trgm_ops` indexes serve `ILIKE '%…%'` for three letters or more. The
+ * `WHERE` names each column bare — a `COALESCE` around it would hide it from
+ * its index — and a NULL `displayNameLatin` simply does not match.
+ *
+ * ## Three ways to match, because names are long (#3861)
+ *
+ * `similarity` compares the query with the WHOLE name, so «Победа» against
+ * «Земеделска кооперация Победа» scored 0.24, under the 0.3 threshold, and a
+ * farm that published its registered name could not be found by the name
+ * everybody uses. `<%` compares it with the best-matching words instead, and
+ * the substring finds part of a word. `%` stays for a short name spelled
+ * differently. Ordered by the word score, then by the whole-name one, so
+ * «Победа» itself comes before the cooperative that contains it.
  *
  * Every value is parameterised through `Prisma.sql`. The filters are plain
  * equality and array containment, so there is no dynamic SQL and no place for
@@ -712,7 +748,7 @@ export const FARM_SEARCH_DEFAULT_LIMIT = 20;
  * injective (`a` ← а and ъ), so reversing would have more than one answer and
  * would miss farms silently.
  *
- * `GREATEST` of the two scores, so a hit is ranked by its best match rather
+ * `GREATEST` of the scores, so a hit is ranked by its best match rather
  * than by whichever column is checked first.
  *
  * ## An empty query is BROWSE, not "match everything badly"
@@ -736,6 +772,8 @@ export async function searchPublicFarms(opts: {
     const q = (opts.q ?? '').trim();
     const oblast = (opts.oblast ?? '').trim() || null;
     const crop = (opts.crop ?? '').trim() || null;
+    // `%`, `_` and a backslash in what somebody typed are characters, not wildcards.
+    const containing = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
     const limit = Math.min(
         Math.max(1, opts.limit ?? FARM_SEARCH_DEFAULT_LIMIT),
         FARM_SEARCH_MAX_LIMIT,
@@ -761,14 +799,20 @@ export async function searchPublicFarms(opts: {
                     "crops",
                     CASE WHEN ${q} = '' THEN 0::real ELSE GREATEST(
                         similarity("displayName", ${q}),
-                        similarity(COALESCE("displayNameLatin", ''), ${q})
+                        similarity("displayNameLatin", ${q}),
+                        word_similarity(${q}, "displayName"),
+                        word_similarity(${q}, "displayNameLatin")
                     ) END AS "score"
                 FROM "PublicFarmProfile"
                 WHERE
                     (
                         ${q} = ''
                         OR "displayName" % ${q}
-                        OR COALESCE("displayNameLatin", '') % ${q}
+                        OR "displayNameLatin" % ${q}
+                        OR ${q} <% "displayName"
+                        OR ${q} <% "displayNameLatin"
+                        OR "displayName" ILIKE ${containing}
+                        OR "displayNameLatin" ILIKE ${containing}
                     )
                     -- CASE-INSENSITIVE, both of them -- #1909.
                     --
@@ -805,7 +849,13 @@ export async function searchPublicFarms(opts: {
                              WHERE lower(c) = lower(${crop})
                         )
                     )
-                ORDER BY "score" DESC, "handle" ASC
+                ORDER BY
+                    "score" DESC,
+                    CASE WHEN ${q} = '' THEN 0::real ELSE GREATEST(
+                        similarity("displayName", ${q}),
+                        similarity("displayNameLatin", ${q})
+                    ) END DESC,
+                    "handle" ASC
                 LIMIT ${limit}
             `,
         );

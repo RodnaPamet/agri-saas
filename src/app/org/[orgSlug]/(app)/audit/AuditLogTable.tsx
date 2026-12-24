@@ -242,7 +242,7 @@ export function AuditLogTable({ orgSlug, initialRows, initialNextCursor }: Props
                 {error && (
                     <p
                         role="alert"
-                        className="mt-3 text-sm text-status-error"
+                        className="mt-3 text-sm text-content-error"
                         data-testid="org-audit-error"
                     >
                         {error}

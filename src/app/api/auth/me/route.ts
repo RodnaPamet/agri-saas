@@ -354,7 +354,8 @@ export const GET = withApiErrorHandling(async () => {
             // per-event pushes are suppressed. Batching instead is the
             // separate `UserNotificationPreference.delivery = DAILY_DIGEST`,
             // which is per (user, farm) where this is per user — so a client
-            // must not render the two as one switch.
+            // must not render the two as one switch. That one is
+            // `/api/account/notification-preferences`.
             //
             // Defaults to `false` on an absent row rather than `null`: the
             // column is NOT NULL with a `false` default, so there is no

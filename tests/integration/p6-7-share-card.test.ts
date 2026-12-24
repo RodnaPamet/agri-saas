@@ -38,6 +38,7 @@ import {
 } from '@/app-layer/usecases/public-farm-profile';
 import { generateFarmShareCardPdf } from '@/app-layer/reports/pdf/farm-share-card';
 import { qrMatrix } from '@/lib/qr/matrix';
+import { giveFarmAnOwner } from '../helpers/farm-owner';
 import { makeRequestContext } from '../helpers/make-context';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -74,6 +75,7 @@ describeIfDb('the A6 share card, through the product’s own operations', () => 
         await globalPrisma.tenant.create({
             data: { id: tenantId, name: 'Визитка', slug: tenantId },
         });
+        await giveFarmAnOwner(globalPrisma, tenantId);
         return makeRequestContext('ADMIN', { tenantId, userId: `u-${randomUUID()}` });
     }
 

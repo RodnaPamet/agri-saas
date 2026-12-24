@@ -1,0 +1,4821 @@
+{
+  "_README": [
+    "Everything the app can do, one entry per action. GENERATED: do not edit.",
+    "Source: src/lib/assistant/actions. Regenerate: npm run assistant-actions:generate.",
+    "What each field means: src/lib/assistant/actions/types.ts.",
+    "A key is permanent. It is never renamed and never used again for something else."
+  ],
+  "actions": [
+    {
+      "key": "account.accept-terms",
+      "title": "Приеми условията",
+      "words": [
+        "приеми условията",
+        "съгласен съм с условията"
+      ],
+      "way": "SCREEN",
+      "web": "/accept-terms",
+      "covers": [
+        "POST /api/auth/accept-terms"
+      ]
+    },
+    {
+      "key": "account.access-key",
+      "title": "Ключ за достъп",
+      "words": [
+        "имам ключ",
+        "въведи ключа за достъп"
+      ],
+      "way": "SCREEN",
+      "web": "/access-key",
+      "covers": [
+        "POST /api/auth/access-key"
+      ]
+    },
+    {
+      "key": "account.ai-consent",
+      "title": "Функции с изкуствен интелект",
+      "words": [
+        "пусни асистента",
+        "разреши изкуствен интелект",
+        "спри изкуствения интелект"
+      ],
+      "way": "SCREEN",
+      "web": "/account/profile",
+      "covers": [
+        "POST /api/account/ai-consent",
+        "POST /api/account/ai-consent/extra-data",
+        "DELETE /api/account/ai-consent",
+        "DELETE /api/account/ai-consent/extra-data"
+      ]
+    },
+    {
+      "key": "account.assistant-memory-clear",
+      "title": "Изтрий всичко, което Агрент помни",
+      "words": [
+        "забрави всичко",
+        "изтрий всичко запомнено"
+      ],
+      "way": "SCREEN",
+      "web": "/account/profile",
+      "covers": [
+        "DELETE /api/account/assistant-memory"
+      ]
+    },
+    {
+      "key": "account.assistant-memory-edit",
+      "title": "Поправи какво помни Агрент",
+      "words": [
+        "запомни го така",
+        "това не е вярно, поправи го"
+      ],
+      "way": "CARD",
+      "web": "/account/profile",
+      "covers": [
+        "PATCH /api/account/assistant-memory/[id]"
+      ],
+      "naturalKey": "sets one note to the text sent, so a second send changes nothing"
+    },
+    {
+      "key": "account.assistant-memory-forget",
+      "title": "Забрави едно нещо",
+      "words": [
+        "забрави това",
+        "не помни повече това"
+      ],
+      "way": "CARD",
+      "web": "/account/profile",
+      "covers": [
+        "DELETE /api/account/assistant-memory/[id]"
+      ],
+      "naturalKey": "forgets one named note, and it can only be gone once"
+    },
+    {
+      "key": "account.bottom-tabs",
+      "title": "Подреди долната лента",
+      "words": [
+        "сложи картата долу",
+        "смени бутоните долу"
+      ],
+      "way": "CARD",
+      "web": null,
+      "covers": [
+        "PUT /api/account/bottom-tabs"
+      ],
+      "naturalKey": "sets the whole order, so a second send changes nothing"
+    },
+    {
+      "key": "account.channel-digest",
+      "title": "Изпращай дневен обзор",
+      "words": [
+        "спри дневния обзор",
+        "пращай ми обзор на каналите"
+      ],
+      "way": "CARD",
+      "web": "/account/profile",
+      "covers": [
+        "PUT /api/account/channel-digest"
+      ],
+      "naturalKey": "a switch with two states, so a second send changes nothing"
+    },
+    {
+      "key": "account.confirm-age",
+      "title": "Потвърдете възрастта си",
+      "words": [
+        "на колко години съм",
+        "потвърди възрастта"
+      ],
+      "way": "SCREEN",
+      "web": "/confirm-age",
+      "covers": [
+        "POST /api/auth/confirm-age"
+      ]
+    },
+    {
+      "key": "account.contact",
+      "title": "Звено за контакт за органи и потребители",
+      "words": [
+        "как да се свържа с вас",
+        "искам да пиша на Агрент"
+      ],
+      "way": "COMMAND",
+      "web": "/dsa-contact",
+      "covers": []
+    },
+    {
+      "key": "account.conversations-delete",
+      "title": "Изтрий минали разговори",
+      "words": [
+        "изтрий разговора с асистента",
+        "изтрий всички разговори"
+      ],
+      "way": "SCREEN",
+      "web": "/account/profile",
+      "covers": [
+        "DELETE /api/account/assistant-conversations",
+        "DELETE /api/account/assistant-conversations/[id]"
+      ]
+    },
+    {
+      "key": "account.cookies",
+      "title": "Политика за бисквитките",
+      "words": [
+        "какви бисквитки ползвате",
+        "бисквитки"
+      ],
+      "way": "COMMAND",
+      "web": "/cookies",
+      "covers": []
+    },
+    {
+      "key": "account.delete",
+      "title": "Изтриване на профила",
+      "words": [
+        "изтрий профила ми",
+        "не искам повече Агрент"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "POST /api/account/deletion"
+      ]
+    },
+    {
+      "key": "account.delete-cancel",
+      "title": "Отмени изтриването на профила",
+      "words": [
+        "размислих, не го изтривай",
+        "върни ми профила"
+      ],
+      "way": "SCREEN",
+      "web": "/suspended",
+      "covers": [
+        "DELETE /api/account/deletion"
+      ]
+    },
+    {
+      "key": "account.devices",
+      "title": "Моите устройства",
+      "words": [
+        "изгубих си телефона",
+        "излез от другото устройство"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "DELETE /api/account/sessions"
+      ]
+    },
+    {
+      "key": "account.epord-reminder",
+      "title": "Напомняне за ЕПОРД",
+      "words": [
+        "напомняй ми за пчеларите",
+        "спри напомнянето за ЕПОРД"
+      ],
+      "way": "CARD",
+      "web": null,
+      "covers": [
+        "PUT /api/account/epord-reminder"
+      ],
+      "naturalKey": "a switch with two states, so a second send changes nothing"
+    },
+    {
+      "key": "account.export",
+      "title": "Изтеглете данните си",
+      "words": [
+        "свали ми данните",
+        "копие от всичко, което пазите за мен"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "GET /api/account/export"
+      ]
+    },
+    {
+      "key": "account.hand-over-farm",
+      "title": "Предай собствеността на стопанството",
+      "words": [
+        "направи друг човек собственик",
+        "прехвърли фермата"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "POST /api/account/deletion/handover"
+      ]
+    },
+    {
+      "key": "account.handwriting",
+      "title": "Ръкописен шрифт в дневника",
+      "words": [
+        "пусни ръкописа",
+        "дневникът да е с печатни букви"
+      ],
+      "way": "COMMAND",
+      "web": null,
+      "covers": []
+    },
+    {
+      "key": "account.language",
+      "title": "Смени езика",
+      "words": [
+        "пусни на английски",
+        "смени езика"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/dashboard",
+      "covers": [
+        "PUT /api/account/language"
+      ],
+      "naturalKey": "sets the one language of the person"
+    },
+    {
+      "key": "account.name",
+      "title": "Запазване на името",
+      "words": [
+        "смени името ми",
+        "сбъркано ми е името"
+      ],
+      "way": "FORM",
+      "web": "/account/profile",
+      "covers": [
+        "PATCH /api/account/profile"
+      ]
+    },
+    {
+      "key": "account.offline",
+      "title": "Офлайн диагностика",
+      "words": [
+        "защо не се записва без интернет",
+        "какво чака да се изпрати"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/diagnostics/offline",
+      "covers": []
+    },
+    {
+      "key": "account.open",
+      "title": "Вашият профил",
+      "words": [
+        "отвори профила ми",
+        "моите данни"
+      ],
+      "way": "COMMAND",
+      "web": "/account/profile",
+      "covers": []
+    },
+    {
+      "key": "account.passkey-add",
+      "title": "Добави passkey",
+      "words": [
+        "вход с лице",
+        "вход с пръстов отпечатък"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "POST /api/account/passkeys/options",
+        "POST /api/account/passkeys"
+      ]
+    },
+    {
+      "key": "account.passkey-remove",
+      "title": "Премахни passkey",
+      "words": [
+        "махни входа с лице",
+        "изтрий passkey"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "DELETE /api/account/passkeys/[passkeyId]"
+      ]
+    },
+    {
+      "key": "account.password",
+      "title": "Смяна на паролата",
+      "words": [
+        "смени паролата",
+        "нова парола"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "POST /api/auth/change-password"
+      ]
+    },
+    {
+      "key": "account.password-forgotten",
+      "title": "Възстановяване на паролата",
+      "words": [
+        "забравих си паролата",
+        "прати ми нова парола"
+      ],
+      "way": "SCREEN",
+      "web": "/forgot-password",
+      "covers": [
+        "POST /api/auth/forgot-password"
+      ]
+    },
+    {
+      "key": "account.password-reset",
+      "title": "Нова парола от писмото",
+      "words": [
+        "получих писмо за нова парола",
+        "сложи новата парола"
+      ],
+      "way": "SCREEN",
+      "web": "/reset-password",
+      "covers": [
+        "POST /api/auth/reset-password"
+      ]
+    },
+    {
+      "key": "account.picture",
+      "title": "Смени профилната си снимка",
+      "words": [
+        "качи моя снимка",
+        "нова снимка на профила"
+      ],
+      "way": "FILE",
+      "web": "/account/profile",
+      "covers": [
+        "POST /api/account/avatar"
+      ]
+    },
+    {
+      "key": "account.picture-remove",
+      "title": "Премахни профилната си снимка",
+      "words": [
+        "махни снимката ми",
+        "без снимка на профила"
+      ],
+      "way": "SCREEN",
+      "web": "/account/profile",
+      "covers": [
+        "DELETE /api/account/avatar"
+      ]
+    },
+    {
+      "key": "account.privacy",
+      "title": "Политика за поверителност",
+      "words": [
+        "какво правите с данните ми",
+        "поверителност"
+      ],
+      "way": "COMMAND",
+      "web": "/privacy",
+      "covers": []
+    },
+    {
+      "key": "account.public-name",
+      "title": "Как да Ви наричаме?",
+      "words": [
+        "смени името ми в каналите",
+        "как да ме виждат другите"
+      ],
+      "way": "FORM",
+      "web": "/account/profile",
+      "covers": [
+        "PUT /api/social/profile"
+      ]
+    },
+    {
+      "key": "account.push",
+      "title": "Активирай известия",
+      "words": [
+        "пусни известията на телефона",
+        "спри известията на това устройство"
+      ],
+      "way": "COMMAND",
+      "web": "/account/profile",
+      "covers": [
+        "PUT /api/account/push-device",
+        "DELETE /api/account/push-device",
+        "POST /api/t/[tenantSlug]/push-subscriptions",
+        "DELETE /api/t/[tenantSlug]/push-subscriptions"
+      ]
+    },
+    {
+      "key": "account.push-when",
+      "title": "Кога да Ви известяваме",
+      "words": [
+        "известявай ме веднъж дневно",
+        "не ме известявай за това стопанство"
+      ],
+      "way": "SCREEN",
+      "web": "/account/profile",
+      "covers": [
+        "PUT /api/account/notification-preferences"
+      ]
+    },
+    {
+      "key": "account.register",
+      "title": "Създаване на профил",
+      "words": [
+        "искам да се регистрирам",
+        "не ми дойде писмото за потвърждение"
+      ],
+      "way": "SCREEN",
+      "web": "/start",
+      "covers": [
+        "POST /api/auth/register/start",
+        "POST /api/auth/register/verify",
+        "POST /api/auth/verify-email",
+        "POST /api/auth/verify-email/resend"
+      ]
+    },
+    {
+      "key": "account.safety",
+      "title": "Сигнали и блокирани",
+      "words": [
+        "покажи моите сигнали",
+        "кого съм блокирал"
+      ],
+      "way": "COMMAND",
+      "web": "/account/safety",
+      "covers": []
+    },
+    {
+      "key": "account.security",
+      "title": "Сигурност на акаунта",
+      "words": [
+        "покажи сигурността",
+        "кой е влизал в профила ми"
+      ],
+      "way": "COMMAND",
+      "web": "/account/security",
+      "covers": []
+    },
+    {
+      "key": "account.sign-in",
+      "title": "Вход",
+      "words": [
+        "искам да вляза",
+        "не мога да вляза"
+      ],
+      "way": "SCREEN",
+      "web": "/login",
+      "covers": [
+        "POST /api/auth/[...nextauth]",
+        "POST /api/auth/native/apple",
+        "POST /api/auth/native/exchange",
+        "POST /api/auth/native/mfa",
+        "POST /api/auth/native/passkey",
+        "POST /api/auth/passkey/options"
+      ]
+    },
+    {
+      "key": "account.sign-in-methods",
+      "title": "Вход с Google и Apple",
+      "words": [
+        "свържи профила с Google",
+        "махни входа с Apple"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "POST /api/account/sign-in-methods/connect",
+        "POST /api/account/sign-in-methods/connect/apple",
+        "POST /api/account/sign-in-methods/connect/complete",
+        "DELETE /api/account/sign-in-methods/[provider]"
+      ]
+    },
+    {
+      "key": "account.sign-out",
+      "title": "Изход",
+      "words": [
+        "излез от профила",
+        "отпиши ме"
+      ],
+      "way": "SCREEN",
+      "web": "/account/profile",
+      "covers": [
+        "POST /api/auth/logout",
+        "POST /api/auth/native/revoke"
+      ]
+    },
+    {
+      "key": "account.sign-out-everywhere",
+      "title": "Излез от всички свои устройства",
+      "words": [
+        "излез навсякъде",
+        "отпиши ме от всички устройства"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "POST /api/t/[tenantSlug]/security/sessions/revoke-current"
+      ]
+    },
+    {
+      "key": "account.switch-farm",
+      "title": "Изберете работно пространство",
+      "words": [
+        "смени стопанството",
+        "отвори другата ферма"
+      ],
+      "way": "COMMAND",
+      "web": "/tenants",
+      "covers": []
+    },
+    {
+      "key": "account.terms",
+      "title": "Условия за ползване",
+      "words": [
+        "покажи условията",
+        "какво съм приел"
+      ],
+      "way": "COMMAND",
+      "web": "/terms",
+      "covers": []
+    },
+    {
+      "key": "account.theme",
+      "title": "Тема",
+      "words": [
+        "тъмен екран",
+        "светла тема"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/dashboard",
+      "covers": []
+    },
+    {
+      "key": "account.two-step",
+      "title": "Двуфакторно удостоверяване",
+      "words": [
+        "пусни код при вход",
+        "спри втората стъпка"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/security/mfa",
+      "covers": [
+        "POST /api/t/[tenantSlug]/security/mfa/enroll/start",
+        "POST /api/t/[tenantSlug]/security/mfa/enroll/verify",
+        "DELETE /api/t/[tenantSlug]/security/mfa/enroll"
+      ]
+    },
+    {
+      "key": "account.two-step-code",
+      "title": "Потвърдете самоличността си",
+      "words": [
+        "въведи кода",
+        "иска ми код за вход"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/auth/mfa",
+      "covers": [
+        "POST /api/t/[tenantSlug]/security/mfa/challenge/verify"
+      ]
+    },
+    {
+      "key": "diary.activity-add",
+      "title": "Нов запис за работа на полето",
+      "words": [
+        "сях пшеница",
+        "орах",
+        "прибрах реколтата",
+        "полях"
+      ],
+      "way": "FORM",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/journal/activities"
+      ]
+    },
+    {
+      "key": "diary.activity-correct",
+      "title": "Коригирай запис за работа на полето",
+      "words": [
+        "сбърках датата на сеитбата",
+        "поправи записа за оранта"
+      ],
+      "way": "FORM",
+      "web": null,
+      "covers": [
+        "PUT /api/t/[tenantSlug]/journal/activities/[treatmentGroupId]/definition"
+      ]
+    },
+    {
+      "key": "diary.entry-add",
+      "title": "Нов запис в дневника",
+      "words": [
+        "запиши в дневника",
+        "нов запис",
+        "добави запис"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/journal",
+      "covers": [
+        "POST /api/t/[tenantSlug]/journal"
+      ]
+    },
+    {
+      "key": "diary.entry-delete",
+      "title": "Изтриване на запис",
+      "words": [
+        "изтрий записа",
+        "махни записа от дневника"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/journal/[id]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/journal/[id]"
+      ]
+    },
+    {
+      "key": "diary.entry-edit",
+      "title": "Редактирай записа",
+      "words": [
+        "промени записа",
+        "поправи записа в дневника"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/journal/[id]",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/journal/[id]",
+        "PUT /api/t/[tenantSlug]/journal/[id]"
+      ]
+    },
+    {
+      "key": "diary.epord-add",
+      "title": "Ново уведомление до пчеларите",
+      "words": [
+        "уведоми пчеларите",
+        "ще пръскам, кажи на пчеларите",
+        "ново уведомление за ЕПОРД"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/journal/epord",
+      "covers": [
+        "POST /api/t/[tenantSlug]/agro/epord-notices",
+        "POST /api/t/[tenantSlug]/agro/epord-notices/preview"
+      ]
+    },
+    {
+      "key": "diary.epord-delete",
+      "title": "Изтрий уведомлението",
+      "words": [
+        "махни уведомлението",
+        "изтрий уведомлението до пчеларите"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/journal/epord",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/agro/epord-notices/[noticeId]"
+      ]
+    },
+    {
+      "key": "diary.epord-open",
+      "title": "Пчелари (ЕПОРД)",
+      "words": [
+        "покажи уведомленията",
+        "уведомления до пчеларите"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/journal/epord",
+      "covers": []
+    },
+    {
+      "key": "diary.epord-submitted",
+      "title": "Подадено в ЕПОРД",
+      "words": [
+        "подадох го в ЕПОРД",
+        "отбележи уведомлението като подадено"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/journal/epord",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/agro/epord-notices/[noticeId]/blocks/[blockId]"
+      ]
+    },
+    {
+      "key": "diary.open",
+      "title": "Земеделски дневник",
+      "words": [
+        "отвори дневника",
+        "какво съм правил",
+        "покажи записите"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/journal",
+      "covers": []
+    },
+    {
+      "key": "diary.open-one",
+      "title": "Отвори запис от дневника",
+      "words": [
+        "покажи записа",
+        "виж пръскането от вчера"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/journal/[id]",
+      "covers": []
+    },
+    {
+      "key": "diary.pdf-campaign",
+      "title": "Дневник на стопанството за кампания",
+      "words": [
+        "дневник за кампанията",
+        "дневник за цялата година"
+      ],
+      "way": "COMMAND",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/reports/campaign-diary"
+      ]
+    },
+    {
+      "key": "diary.pdf-one",
+      "title": "Изтегли записа като PDF",
+      "words": [
+        "свали записа",
+        "разпечатай пръскането"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/journal",
+      "covers": [
+        "GET /api/t/[tenantSlug]/journal/treatments/[treatmentGroupId]/farm-record",
+        "GET /api/t/[tenantSlug]/journal/activities/[treatmentGroupId]/campaign-diary"
+      ]
+    },
+    {
+      "key": "diary.pdf-period",
+      "title": "Дневник (PDF)",
+      "words": [
+        "изтегли дневника",
+        "дневник за проверка",
+        "дневник за периода"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/journal/[id]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/locations/[id]/farm-record"
+      ]
+    },
+    {
+      "key": "diary.pdf-to-drive",
+      "title": "Запази дневника в Google Drive",
+      "words": [
+        "прати дневника в Drive",
+        "качи дневника в Google"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/journal",
+      "covers": [
+        "POST /api/t/[tenantSlug]/locations/[id]/farm-record/drive",
+        "POST /api/t/[tenantSlug]/journal/treatments/[treatmentGroupId]/farm-record/drive"
+      ]
+    },
+    {
+      "key": "diary.photo-add",
+      "title": "Качване на снимка към запис",
+      "words": [
+        "добави снимка към записа",
+        "снимай нивата за дневника"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/journal/[id]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/journal/[id]/files"
+      ]
+    },
+    {
+      "key": "diary.photo-remove",
+      "title": "Премахни снимка от запис",
+      "words": [
+        "махни снимката от записа",
+        "изтрий снимката"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/journal/[id]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/journal/[id]/files"
+      ]
+    },
+    {
+      "key": "diary.treatment-add",
+      "title": "Нов запис — третиране",
+      "words": [
+        "пръсках нивата",
+        "торих с карбамид",
+        "запиши третиране"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/journal",
+      "covers": [
+        "POST /api/t/[tenantSlug]/journal/treatments"
+      ]
+    },
+    {
+      "key": "diary.treatment-correct",
+      "title": "Коригирай третиране",
+      "words": [
+        "сбърках дозата",
+        "смени препарата в записа",
+        "поправи пръскането"
+      ],
+      "way": "FORM",
+      "web": null,
+      "covers": [
+        "PUT /api/t/[tenantSlug]/journal/treatments/[treatmentGroupId]/definition"
+      ]
+    },
+    {
+      "key": "diary.treatment-delete",
+      "title": "Изтрий цялото третиране",
+      "words": [
+        "изтрий пръскането",
+        "махни третирането"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/journal",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/journal/treatments/[treatmentGroupId]"
+      ]
+    },
+    {
+      "key": "documents.delete",
+      "title": "Изтрий документ",
+      "words": [
+        "махни документа",
+        "изтрий файла"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/documents/[documentId]"
+      ]
+    },
+    {
+      "key": "documents.drive-retry",
+      "title": "Опитай пак копието в Google Drive",
+      "words": [
+        "документът не е в Drive",
+        "копирай документа отново"
+      ],
+      "way": "CARD",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/documents/[documentId]/drive-copy"
+      ],
+      "naturalKey": "refused while a copy is on its way or already made"
+    },
+    {
+      "key": "documents.evidence-add",
+      "title": "Добави доказателство",
+      "words": [
+        "добави линк като доказателство",
+        "запиши доказателство"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/evidence",
+      "covers": [
+        "POST /api/t/[tenantSlug]/evidence"
+      ]
+    },
+    {
+      "key": "documents.evidence-archive",
+      "title": "Архивирай доказателство",
+      "words": [
+        "прибери доказателството в архива",
+        "върни го от архива"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/evidence",
+      "covers": [
+        "POST /api/t/[tenantSlug]/evidence/[id]/archive",
+        "POST /api/t/[tenantSlug]/evidence/[id]/unarchive"
+      ],
+      "naturalKey": "sets one of two states, so a second send changes nothing"
+    },
+    {
+      "key": "documents.evidence-delete",
+      "title": "Изтриване на доказателства",
+      "words": [
+        "изтрий доказателството",
+        "махни го завинаги"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/evidence",
+      "covers": [
+        "POST /api/t/[tenantSlug]/evidence/bulk/delete",
+        "POST /api/t/[tenantSlug]/evidence/[id]/purge"
+      ]
+    },
+    {
+      "key": "documents.evidence-download",
+      "title": "Изтегли файл",
+      "words": [
+        "свали доказателството",
+        "изтегли прикачения файл"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/evidence",
+      "covers": [
+        "GET /api/t/[tenantSlug]/evidence/files/[fileId]/download"
+      ]
+    },
+    {
+      "key": "documents.evidence-edit",
+      "title": "Редактирай доказателство",
+      "words": [
+        "промени доказателството",
+        "докога се пази"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/evidence",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/evidence/[id]",
+        "POST /api/t/[tenantSlug]/evidence/[id]/retention"
+      ]
+    },
+    {
+      "key": "documents.evidence-open",
+      "title": "Доказателства",
+      "words": [
+        "покажи доказателствата",
+        "кои документи изтичат"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/evidence",
+      "covers": []
+    },
+    {
+      "key": "documents.evidence-restore",
+      "title": "Възстанови доказателство",
+      "words": [
+        "върни изтритото доказателство",
+        "възстанови файла"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/evidence",
+      "covers": [
+        "POST /api/t/[tenantSlug]/evidence/[id]/restore"
+      ]
+    },
+    {
+      "key": "documents.evidence-review",
+      "title": "Прегледай доказателство",
+      "words": [
+        "одобри доказателството",
+        "върни доказателството",
+        "изпрати доказателството за преглед"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/evidence",
+      "covers": [
+        "POST /api/t/[tenantSlug]/evidence/[id]/review"
+      ]
+    },
+    {
+      "key": "documents.evidence-upload",
+      "title": "Качи доказателство",
+      "words": [
+        "качи файл за проверката",
+        "качи много файлове наведнъж"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/evidence",
+      "covers": [
+        "POST /api/t/[tenantSlug]/evidence/uploads",
+        "POST /api/t/[tenantSlug]/evidence/imports"
+      ]
+    },
+    {
+      "key": "documents.open",
+      "title": "Документи",
+      "words": [
+        "отвори документ",
+        "намери фактурата",
+        "покажи файловете"
+      ],
+      "way": "COMMAND",
+      "web": null,
+      "covers": [
+        "GET /api/t/[tenantSlug]/documents/[documentId]/content"
+      ]
+    },
+    {
+      "key": "documents.settings",
+      "title": "Настройки на документите",
+      "words": [
+        "колко време се пазят документите",
+        "копирай документите в Drive"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "PUT /api/t/[tenantSlug]/documents/settings"
+      ]
+    },
+    {
+      "key": "documents.sharepoint-import",
+      "title": "Импортиране от SharePoint",
+      "words": [
+        "вземи файлове от SharePoint",
+        "обнови файловете от SharePoint"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/evidence",
+      "covers": [
+        "POST /api/t/[tenantSlug]/integrations/sharepoint/import",
+        "POST /api/t/[tenantSlug]/integrations/sharepoint/sync"
+      ]
+    },
+    {
+      "key": "documents.upload",
+      "title": "Качи документ",
+      "words": [
+        "сканирай документ",
+        "качи файл",
+        "запази договора"
+      ],
+      "way": "FILE",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/documents"
+      ]
+    },
+    {
+      "key": "farm.add",
+      "title": "Създаване на стопанство",
+      "words": [
+        "добави още една ферма",
+        "имам второ стопанство",
+        "провери ЕИК"
+      ],
+      "way": "FORM",
+      "web": "/start",
+      "covers": [
+        "POST /api/me/farms",
+        "POST /api/public/eik-check"
+      ]
+    },
+    {
+      "key": "farm.admin",
+      "title": "Администрация",
+      "words": [
+        "отвори настройките",
+        "админ"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/admin",
+      "covers": []
+    },
+    {
+      "key": "farm.api-keys",
+      "title": "API ключове",
+      "words": [
+        "ключ за друга програма",
+        "изтрий ключа"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/api-keys",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/api-keys",
+        "DELETE /api/t/[tenantSlug]/admin/api-keys/[keyId]",
+        "POST /api/t/[tenantSlug]/admin/api-keys/bulk/delete"
+      ]
+    },
+    {
+      "key": "farm.audit-log",
+      "title": "Одитен дневник",
+      "words": [
+        "кой е променил това",
+        "какво е правено във фермата"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/admin/audit-log",
+      "covers": []
+    },
+    {
+      "key": "farm.billing",
+      "title": "Плащания",
+      "words": [
+        "сметки и фактури от Агрент",
+        "смени плана",
+        "надграждане"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/billing",
+      "covers": [
+        "POST /api/t/[tenantSlug]/billing/checkout",
+        "POST /api/t/[tenantSlug]/billing/portal"
+      ]
+    },
+    {
+      "key": "farm.company-sign-in",
+      "title": "SSO и идентичност",
+      "words": [
+        "вход с фирмения профил",
+        "настрой SSO"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/sso",
+      "covers": [
+        "POST /api/sso",
+        "PATCH /api/sso",
+        "DELETE /api/sso",
+        "POST /api/t/[tenantSlug]/sso",
+        "PATCH /api/t/[tenantSlug]/sso",
+        "DELETE /api/t/[tenantSlug]/sso"
+      ]
+    },
+    {
+      "key": "farm.dashboard",
+      "title": "Табло",
+      "words": [
+        "начало",
+        "как върви стопанството",
+        "покажи таблото"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/dashboard",
+      "covers": []
+    },
+    {
+      "key": "farm.details",
+      "title": "Профил на стопанството",
+      "words": [
+        "смени адреса на фермата",
+        "попълни данните на стопанството"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/farm-profile",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/admin/farm-profile"
+      ]
+    },
+    {
+      "key": "farm.eik-check",
+      "title": "Изпрати ЕИК за проверка",
+      "words": [
+        "провери ми ЕИК",
+        "потвърди стопанството"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/farm-profile",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/farm-profile/eik"
+      ]
+    },
+    {
+      "key": "farm.email-notices",
+      "title": "Имейл известия",
+      "words": [
+        "спри имейлите на фермата",
+        "кой получава писма"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/notifications",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/notification-settings"
+      ]
+    },
+    {
+      "key": "farm.email-notices-run",
+      "title": "Изпрати напомнянията сега",
+      "words": [
+        "пусни напомнянията сега",
+        "провери кои документи изтичат"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/notifications",
+      "covers": [
+        "POST /api/t/[tenantSlug]/notification-settings/run-job"
+      ]
+    },
+    {
+      "key": "farm.entra",
+      "title": "Вход с Microsoft Entra ID",
+      "words": [
+        "вход с Microsoft",
+        "роли по групи от Microsoft"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/entra",
+      "covers": [
+        "POST /api/t/[tenantSlug]/sso/entra",
+        "POST /api/t/[tenantSlug]/sso/entra/group-mappings",
+        "PATCH /api/t/[tenantSlug]/sso/entra/group-mappings/[mappingId]",
+        "DELETE /api/t/[tenantSlug]/sso/entra/group-mappings/[mappingId]"
+      ]
+    },
+    {
+      "key": "farm.google-connect",
+      "title": "Свържете Google",
+      "words": [
+        "свържи Google Drive",
+        "пращай файловете в Drive"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/integrations",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/integrations/google/connect"
+      ]
+    },
+    {
+      "key": "farm.google-disconnect",
+      "title": "Прекъсни връзката с Google",
+      "words": [
+        "махни Google Drive",
+        "спри връзката с Google"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/integrations",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/admin/integrations/google"
+      ]
+    },
+    {
+      "key": "farm.integrations",
+      "title": "Интеграции",
+      "words": [
+        "свържи друга програма",
+        "какво е свързано с Агрент"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/integrations",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/integrations",
+        "PUT /api/t/[tenantSlug]/admin/integrations",
+        "DELETE /api/t/[tenantSlug]/admin/integrations"
+      ]
+    },
+    {
+      "key": "farm.invite-withdraw",
+      "title": "Отнеми покана",
+      "words": [
+        "махни поканата",
+        "сбъркан имейл в поканата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/members",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/admin/invites/[inviteId]",
+        "POST /api/t/[tenantSlug]/admin/invites/bulk/delete"
+      ]
+    },
+    {
+      "key": "farm.logo",
+      "title": "Качи лого",
+      "words": [
+        "сложи логото на фермата",
+        "смени логото"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/admin/farm-profile",
+      "covers": [
+        "POST /api/t/[tenantSlug]/farm-logo"
+      ]
+    },
+    {
+      "key": "farm.logo-remove",
+      "title": "Премахни логото",
+      "words": [
+        "махни логото",
+        "без лого"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/farm-profile",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/farm-logo"
+      ]
+    },
+    {
+      "key": "farm.member-certificates",
+      "title": "Запиши сертификатите на член",
+      "words": [
+        "запиши сертификата за пръскане",
+        "удостоверение за растителна защита"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/members",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/admin/members/[membershipId]/certificates"
+      ]
+    },
+    {
+      "key": "farm.member-invite",
+      "title": "Покани член",
+      "words": [
+        "покани тракториста",
+        "добави човек във фермата"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/members",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/members",
+        "POST /api/t/[tenantSlug]/admin/invites"
+      ]
+    },
+    {
+      "key": "farm.member-pause",
+      "title": "Спри или върни достъпа на член",
+      "words": [
+        "спри достъпа на работника",
+        "върни му достъпа"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/members",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/members/[membershipId]/deactivate",
+        "POST /api/t/[tenantSlug]/admin/members/[membershipId]/reactivate",
+        "POST /api/t/[tenantSlug]/admin/members/bulk/delete"
+      ]
+    },
+    {
+      "key": "farm.member-remove",
+      "title": "Премахни член",
+      "words": [
+        "махни човека от фермата",
+        "вече не работи тук"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/members",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/admin/members/[membershipId]",
+        "POST /api/t/[tenantSlug]/admin/members/bulk/remove"
+      ]
+    },
+    {
+      "key": "farm.member-role",
+      "title": "Смени ролята на член",
+      "words": [
+        "направи го администратор",
+        "смени правата му"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/members",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/admin/members/[membershipId]"
+      ]
+    },
+    {
+      "key": "farm.members",
+      "title": "Членове и роли",
+      "words": [
+        "кой има достъп до фермата",
+        "покажи хората"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/admin/members",
+      "covers": []
+    },
+    {
+      "key": "farm.modules",
+      "title": "Модули",
+      "words": [
+        "спри складовете",
+        "пусни планирането",
+        "кои части се виждат"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/modules",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/admin/modules"
+      ]
+    },
+    {
+      "key": "farm.public-page",
+      "title": "Публична страница на стопанството",
+      "words": [
+        "промени текста за фермата",
+        "какво виждат другите за нас"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/public-profile",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/farm-brand"
+      ]
+    },
+    {
+      "key": "farm.public-page-card",
+      "title": "Изтеглете визитка за печат (A6)",
+      "words": [
+        "визитка на фермата",
+        "картичка с QR код"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/admin/public-profile",
+      "covers": [
+        "GET /api/t/[tenantSlug]/farm-brand/share-card"
+      ]
+    },
+    {
+      "key": "farm.public-page-photos",
+      "title": "Добави снимки на публичната страница",
+      "words": [
+        "качи снимка на фермата",
+        "лого за страницата"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/admin/public-profile",
+      "covers": [
+        "POST /api/t/[tenantSlug]/farm-brand/media"
+      ]
+    },
+    {
+      "key": "farm.public-page-prompt",
+      "title": "Скрий поканата за публична страница",
+      "words": [
+        "не искам публична страница",
+        "махни картата от таблото"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/dashboard",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/farm-brand/prompt"
+      ]
+    },
+    {
+      "key": "farm.public-page-publish",
+      "title": "Публикувай страницата на стопанството",
+      "words": [
+        "пусни страницата на фермата",
+        "скрий страницата",
+        "смени адреса ѝ"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/public-profile",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/farm-brand/publication",
+        "PUT /api/t/[tenantSlug]/farm-brand/handle",
+        "PUT /api/t/[tenantSlug]/farm-brand/consent"
+      ]
+    },
+    {
+      "key": "farm.role-delete",
+      "title": "Изтрий ролята",
+      "words": [
+        "махни ролята",
+        "изтрий няколко роли"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/roles",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/admin/roles/[roleId]",
+        "POST /api/t/[tenantSlug]/admin/roles/bulk/delete"
+      ]
+    },
+    {
+      "key": "farm.role-edit",
+      "title": "Създай персонализирана роля",
+      "words": [
+        "направи роля за агронома",
+        "промени правата на ролята"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/roles",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/roles",
+        "PATCH /api/t/[tenantSlug]/admin/roles/[roleId]"
+      ]
+    },
+    {
+      "key": "farm.role-table",
+      "title": "Роли и достъп",
+      "words": [
+        "кой какво може",
+        "какво вижда механизаторът"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/admin/rbac",
+      "covers": []
+    },
+    {
+      "key": "farm.sample-add",
+      "title": "Зареди примерни данни",
+      "words": [
+        "искам да разгледам с примерни данни",
+        "покажи ми как изглежда"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/dashboard",
+      "covers": [
+        "POST /api/t/[tenantSlug]/sample-data"
+      ],
+      "naturalKey": "adds the sample once and does nothing while it is there"
+    },
+    {
+      "key": "farm.sample-clear",
+      "title": "Изчисти примерните данни",
+      "words": [
+        "махни примерните данни",
+        "искам само моите данни"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/dashboard",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/sample-data"
+      ]
+    },
+    {
+      "key": "farm.scim",
+      "title": "Хора от фирмения списък (SCIM)",
+      "words": [
+        "хората да идват от фирмения списък",
+        "SCIM токен"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/scim",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/scim",
+        "DELETE /api/t/[tenantSlug]/admin/scim"
+      ]
+    },
+    {
+      "key": "farm.setup",
+      "title": "Първоначална настройка на стопанството",
+      "words": [
+        "довърши настройката",
+        "започни настройката отначало"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/onboarding",
+      "covers": [
+        "POST /api/t/[tenantSlug]/onboarding/start",
+        "POST /api/t/[tenantSlug]/onboarding/step",
+        "POST /api/t/[tenantSlug]/onboarding/finish",
+        "POST /api/t/[tenantSlug]/onboarding/restart"
+      ]
+    },
+    {
+      "key": "farm.sharepoint-connect",
+      "title": "Свържи SharePoint",
+      "words": [
+        "вземай файлове от SharePoint",
+        "избери сайтове от SharePoint"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/integrations",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/integrations/sharepoint/connect",
+        "PATCH /api/t/[tenantSlug]/admin/integrations/sharepoint/sites",
+        "POST /api/t/[tenantSlug]/admin/integrations/sharepoint/test"
+      ]
+    },
+    {
+      "key": "farm.sharepoint-disconnect",
+      "title": "Прекъсни връзката със SharePoint",
+      "words": [
+        "махни SharePoint",
+        "спри SharePoint"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/integrations",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/admin/integrations/sharepoint"
+      ]
+    },
+    {
+      "key": "farm.sharepoint-health",
+      "title": "Състояние на SharePoint",
+      "words": [
+        "работи ли SharePoint",
+        "кога е обновен SharePoint"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/admin/integrations/sharepoint-health",
+      "covers": []
+    },
+    {
+      "key": "farm.sign-out-others",
+      "title": "Изкарай всички от системата",
+      "words": [
+        "изкарай всички от системата",
+        "изгубен телефон на работник"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/security",
+      "covers": [
+        "POST /api/t/[tenantSlug]/security/sessions/revoke-all",
+        "POST /api/t/[tenantSlug]/security/sessions/revoke-user",
+        "DELETE /api/t/[tenantSlug]/admin/sessions"
+      ]
+    },
+    {
+      "key": "farm.stock-ledger-check",
+      "title": "Провери склада за грешки",
+      "words": [
+        "провери склада за грешки",
+        "излизат ли сметките на склада"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/ledger-integrity",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/ledger-reconciliation"
+      ]
+    },
+    {
+      "key": "farm.two-step-rule",
+      "title": "Сигурност и MFA",
+      "words": [
+        "всички да влизат с код",
+        "задължителна втора стъпка"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/security",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/security/mfa/policy"
+      ]
+    },
+    {
+      "key": "farm.urn-check",
+      "title": "Изпрати УРН за проверка",
+      "words": [
+        "провери ми УРН",
+        "нямам ЕИК, потвърди стопанството"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/farm-profile",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/farm-profile/urn"
+      ]
+    },
+    {
+      "key": "farm.usage",
+      "title": "Използване",
+      "words": [
+        "кой колко ползва Агрент",
+        "използване"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/admin/usage",
+      "covers": []
+    },
+    {
+      "key": "grain.bin-add",
+      "title": "Нов силоз",
+      "words": [
+        "добави силоз",
+        "нов склад за зърно"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/grain/bins",
+      "covers": [
+        "POST /api/t/[tenantSlug]/grain/bins"
+      ]
+    },
+    {
+      "key": "grain.bin-delete",
+      "title": "Изтриване на силоз",
+      "words": [
+        "махни силоза",
+        "изтрий склада за зърно"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/grain/bins",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/grain/bins/[binId]"
+      ]
+    },
+    {
+      "key": "grain.bin-edit",
+      "title": "Редактиране на силоз",
+      "words": [
+        "промени силоза",
+        "смени вместимостта на силоза"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/grain/bins",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/grain/bins/[binId]"
+      ]
+    },
+    {
+      "key": "grain.bin-open",
+      "title": "Отвори силоз",
+      "words": [
+        "какво има в силоза",
+        "колко има в първия силоз"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/grain/bins/[binId]",
+      "covers": []
+    },
+    {
+      "key": "grain.bins",
+      "title": "Силози и складове",
+      "words": [
+        "покажи силозите",
+        "колко зърно имам",
+        "какво има в склада за зърно"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/grain/bins",
+      "covers": []
+    },
+    {
+      "key": "grain.blend",
+      "title": "Смесване на партиди",
+      "words": [
+        "смеси зърното",
+        "събери две партиди"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/grain/bins/[binId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/grain/blend"
+      ]
+    },
+    {
+      "key": "grain.calculator",
+      "title": "Калкулатор за зърно",
+      "words": [
+        "на печалба ли съм",
+        "колко ми излиза тонът",
+        "сметни ми пшеницата"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/grain/calculator",
+      "covers": []
+    },
+    {
+      "key": "grain.contract-add",
+      "title": "Нов договор за зърно",
+      "words": [
+        "продадох пшеница",
+        "запиши договор за продажба"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/grain/contracts",
+      "covers": [
+        "POST /api/t/[tenantSlug]/grain/contracts"
+      ]
+    },
+    {
+      "key": "grain.contract-delete",
+      "title": "Изтриване на договор",
+      "words": [
+        "махни договора за зърно",
+        "изтрий продажбата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/grain/contracts",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/grain/contracts/[contractId]"
+      ]
+    },
+    {
+      "key": "grain.contract-edit",
+      "title": "Редактиране на договор",
+      "words": [
+        "промени договора за зърно",
+        "смени цената в договора"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/grain/contracts",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/grain/contracts/[contractId]"
+      ]
+    },
+    {
+      "key": "grain.contracts",
+      "title": "Договори",
+      "words": [
+        "покажи договорите за зърно",
+        "на кого съм продал"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/grain/contracts",
+      "covers": []
+    },
+    {
+      "key": "grain.cost-add",
+      "title": "Нов разход",
+      "words": [
+        "купих нафта",
+        "запиши разход",
+        "платих за семена"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/grain/costs",
+      "covers": [
+        "POST /api/t/[tenantSlug]/grain/costs"
+      ]
+    },
+    {
+      "key": "grain.cost-add-many",
+      "title": "Запиши няколко разхода",
+      "words": [
+        "запиши всички редове от фактурата",
+        "няколко разхода наведнъж"
+      ],
+      "way": "FORM",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/grain/costs/batch"
+      ]
+    },
+    {
+      "key": "grain.cost-delete",
+      "title": "Изтриване на разхода",
+      "words": [
+        "махни разхода",
+        "изтрий разхода за нафта"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/grain/costs",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/grain/costs/[costEntryId]"
+      ]
+    },
+    {
+      "key": "grain.cost-edit",
+      "title": "Редактиране на разхода",
+      "words": [
+        "поправи разхода",
+        "сбърках сумата"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/grain/costs",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/grain/costs/[costEntryId]"
+      ]
+    },
+    {
+      "key": "grain.costs",
+      "title": "Разходи",
+      "words": [
+        "покажи разходите",
+        "колко съм похарчил",
+        "разходи за нафта"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/grain/costs",
+      "covers": []
+    },
+    {
+      "key": "grain.costs-clear",
+      "title": "Изтрий всички разходи",
+      "words": [
+        "нулирай разходите",
+        "изчисти целия списък с разходи"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/grain/costs"
+      ]
+    },
+    {
+      "key": "grain.delivery-add",
+      "title": "Запиши доставка",
+      "words": [
+        "закарах зърно по договора",
+        "предадох 20 тона"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/grain/contracts",
+      "covers": [
+        "POST /api/t/[tenantSlug]/grain/contracts/[contractId]/deliveries"
+      ]
+    },
+    {
+      "key": "grain.delivery-remove",
+      "title": "Премахни доставка",
+      "words": [
+        "махни доставката",
+        "изтрий предаденото зърно"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/grain/contracts",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/grain/deliveries/[deliveryId]"
+      ]
+    },
+    {
+      "key": "grain.invoice-attach",
+      "title": "Прикачи фактура към разход",
+      "words": [
+        "сложи фактурата към разхода",
+        "добави снимка на фактурата"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/grain/costs",
+      "covers": [
+        "POST /api/t/[tenantSlug]/grain/costs/[costEntryId]/invoice"
+      ]
+    },
+    {
+      "key": "grain.invoice-remove",
+      "title": "Премахни фактурата от разход",
+      "words": [
+        "махни фактурата",
+        "откачи фактурата от разхода"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/grain/costs",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/grain/costs/[costEntryId]/invoice"
+      ]
+    },
+    {
+      "key": "grain.invoice-scan",
+      "title": "Сканирай фактура",
+      "words": [
+        "снимай фактурата",
+        "прочети фактурата",
+        "въведи фактура от снимка"
+      ],
+      "way": "FILE",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/grain/costs/invoice-scan"
+      ]
+    },
+    {
+      "key": "grain.payroll",
+      "title": "Заплати",
+      "words": [
+        "колко давам за заплати",
+        "разходи за хора"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/grain/payroll",
+      "covers": []
+    },
+    {
+      "key": "grain.yield-add",
+      "title": "Нов запис за добив",
+      "words": [
+        "запиши добив",
+        "ожънахме 500 кила на декар"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/grain/yield",
+      "covers": [
+        "POST /api/t/[tenantSlug]/grain/yield-records"
+      ]
+    },
+    {
+      "key": "grain.yield-delete",
+      "title": "Изтриване на запис за добив",
+      "words": [
+        "махни добива",
+        "изтрий записа за добив"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/grain/yield",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/grain/yield-records/[yieldRecordId]"
+      ]
+    },
+    {
+      "key": "grain.yield-edit",
+      "title": "Редактиране на запис за добив",
+      "words": [
+        "поправи добива",
+        "сбърках тоновете"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/grain/yield",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/grain/yield-records/[yieldRecordId]"
+      ]
+    },
+    {
+      "key": "grain.yields",
+      "title": "Добив",
+      "words": [
+        "какъв добив имам",
+        "колко кила на декар",
+        "покажи добивите"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/grain/yield",
+      "covers": []
+    },
+    {
+      "key": "guests.call-request",
+      "title": "Поискай обаждане",
+      "words": [
+        "обадете ми се",
+        "искам да ми обясните Агрент"
+      ],
+      "way": "SCREEN",
+      "web": "/r/[code]",
+      "covers": [
+        "POST /api/public/referrals/lead"
+      ]
+    },
+    {
+      "key": "guests.farm-page",
+      "title": "Публична страница на ферма",
+      "words": [
+        "покажи страницата на фермата",
+        "коя е тази ферма"
+      ],
+      "way": "COMMAND",
+      "web": "/f/[handle]",
+      "covers": []
+    },
+    {
+      "key": "guests.farm-page-report",
+      "title": "Подай сигнал за публична страница",
+      "words": [
+        "тази страница е фалшива",
+        "докладвай фермата"
+      ],
+      "way": "FORM",
+      "web": "/f/[handle]",
+      "covers": [
+        "POST /api/public/notices"
+      ]
+    },
+    {
+      "key": "guests.invite-accept",
+      "title": "Приемане на поканата",
+      "words": [
+        "поканиха ме във ферма",
+        "приеми поканата"
+      ],
+      "way": "SCREEN",
+      "web": "/invite/[token]",
+      "covers": [
+        "POST /api/invites/[token]"
+      ]
+    },
+    {
+      "key": "knowledge.article-publish",
+      "title": "Публикувай статия",
+      "words": [
+        "публикувай статията",
+        "архивирай статията",
+        "върни статията"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/knowledge/[id]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/knowledge/[id]/publish",
+        "POST /api/t/[tenantSlug]/knowledge/[id]/archive",
+        "POST /api/t/[tenantSlug]/knowledge/[id]/unarchive"
+      ]
+    },
+    {
+      "key": "knowledge.article-read",
+      "title": "Потвърди, че статията е прочетена",
+      "words": [
+        "прочетох статията",
+        "запознат съм с правилото"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/knowledge/[id]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/knowledge/[id]/acknowledge"
+      ]
+    },
+    {
+      "key": "knowledge.article-write",
+      "title": "Нова статия",
+      "words": [
+        "напиши статия",
+        "нова версия на статията",
+        "редактирай статията"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/knowledge",
+      "covers": [
+        "POST /api/t/[tenantSlug]/knowledge",
+        "PATCH /api/t/[tenantSlug]/knowledge/[id]",
+        "POST /api/t/[tenantSlug]/knowledge/[id]/versions"
+      ]
+    },
+    {
+      "key": "knowledge.ask",
+      "title": "Попитайте базата знания",
+      "words": [
+        "питай базата знания",
+        "какво пише в статиите за това"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/knowledge",
+      "covers": [
+        "POST /api/t/[tenantSlug]/knowledge/ask"
+      ]
+    },
+    {
+      "key": "knowledge.library",
+      "title": "Вдъхновение",
+      "words": [
+        "пусни ми книга",
+        "нещо за четене",
+        "мисъл за деня"
+      ],
+      "way": "COMMAND",
+      "web": "/library",
+      "covers": []
+    },
+    {
+      "key": "knowledge.library-book",
+      "title": "Отвори книга от Вдъхновение",
+      "words": [
+        "отвори книгата",
+        "продължи да чета"
+      ],
+      "way": "COMMAND",
+      "web": "/library/[slug]",
+      "covers": []
+    },
+    {
+      "key": "knowledge.news",
+      "title": "Новини",
+      "words": [
+        "какво ново",
+        "новини за земеделието",
+        "последни новини"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/news",
+      "covers": []
+    },
+    {
+      "key": "knowledge.news-choices",
+      "title": "Избери теми и източници за новини",
+      "words": [
+        "покажи ми само новини за зърно",
+        "спри този източник"
+      ],
+      "way": "CARD",
+      "web": null,
+      "covers": [
+        "PUT /api/me/news-preferences"
+      ],
+      "naturalKey": "sets the whole choice, so a second send changes nothing"
+    },
+    {
+      "key": "knowledge.open",
+      "title": "База знания",
+      "words": [
+        "отвори статиите",
+        "намери статия",
+        "нашите правила"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/knowledge",
+      "covers": []
+    },
+    {
+      "key": "knowledge.open-one",
+      "title": "Отвори статия",
+      "words": [
+        "покажи статията",
+        "прочети правилото"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/knowledge/[id]",
+      "covers": []
+    },
+    {
+      "key": "knowledge.photo-hint",
+      "title": "Подсказка по снимка",
+      "words": [
+        "какъв е този плевел",
+        "какво му е на листото",
+        "познай по снимка"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/journal",
+      "covers": [
+        "POST /api/t/[tenantSlug]/photo-hint"
+      ]
+    },
+    {
+      "key": "knowledge.satellite",
+      "title": "Наръчник за сателитни изображения",
+      "words": [
+        "какво значи NDVI",
+        "как се чете сателитната снимка"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/knowledge/satellite",
+      "covers": []
+    },
+    {
+      "key": "knowledge.soil",
+      "title": "Почва",
+      "words": [
+        "каква ми е почвата",
+        "видове почви",
+        "книга за почвите"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/knowledge/soil",
+      "covers": []
+    },
+    {
+      "key": "knowledge.trends",
+      "title": "Тенденции",
+      "words": [
+        "каква е цената на пшеницата",
+        "как върви царевицата",
+        "цени на зърното"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/trends",
+      "covers": []
+    },
+    {
+      "key": "knowledge.trends-interests",
+      "title": "Моите интереси в Тенденции",
+      "words": [
+        "следи цената на рапицата",
+        "добави интерес"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/trends",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/me/interests"
+      ],
+      "naturalKey": "sets the whole choice, so a second send changes nothing"
+    },
+    {
+      "key": "machines.add",
+      "title": "Добави актив",
+      "words": [
+        "добави трактор",
+        "купих комбайн",
+        "нова машина"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/assets/new",
+      "covers": [
+        "POST /api/t/[tenantSlug]/assets"
+      ]
+    },
+    {
+      "key": "machines.delete",
+      "title": "Изтриване на актив",
+      "words": [
+        "изтрий трактора",
+        "махни машината",
+        "изтрий избраните машини"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/assets",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/assets/[id]",
+        "POST /api/t/[tenantSlug]/assets/bulk/delete"
+      ]
+    },
+    {
+      "key": "machines.edit",
+      "title": "Редактирай актив",
+      "words": [
+        "промени машината",
+        "смени номера на трактора"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/assets/[id]",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/assets/[id]",
+        "PUT /api/t/[tenantSlug]/assets/[id]"
+      ]
+    },
+    {
+      "key": "machines.open",
+      "title": "Активи на фермата",
+      "words": [
+        "покажи машините",
+        "какви трактори имам",
+        "списък на техниката"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/assets",
+      "covers": []
+    },
+    {
+      "key": "machines.open-one",
+      "title": "Отвори машина",
+      "words": [
+        "покажи трактора",
+        "кога е обслужвана машината"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/assets/[id]",
+      "covers": []
+    },
+    {
+      "key": "machines.purge",
+      "title": "Изтриване на актив завинаги",
+      "words": [
+        "изтрий машината окончателно",
+        "изчисти изтритите машини"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/assets",
+      "covers": [
+        "POST /api/t/[tenantSlug]/assets/[id]/purge"
+      ]
+    },
+    {
+      "key": "machines.record-link",
+      "title": "Прикачени записи",
+      "words": [
+        "прикачи документ към машината",
+        "гражданска отговорност на трактора"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/assets/[id]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/assets/[id]/evidence/attached"
+      ]
+    },
+    {
+      "key": "machines.record-unlink",
+      "title": "Премахни прикачен запис от машина",
+      "words": [
+        "махни документа от машината",
+        "откачи записа от трактора"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/assets/[id]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/assets/[id]/evidence/attached/[evidenceId]"
+      ]
+    },
+    {
+      "key": "machines.restore",
+      "title": "Възстановяване на актив",
+      "words": [
+        "върни изтритата машина",
+        "възстанови трактора"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/assets",
+      "covers": [
+        "POST /api/t/[tenantSlug]/assets/[id]/restore"
+      ]
+    },
+    {
+      "key": "machines.service-add",
+      "title": "Запиши поддръжка",
+      "words": [
+        "смених маслото",
+        "обслужих трактора",
+        "запиши повреда"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/assets/[id]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/assets/[id]/maintenance"
+      ]
+    },
+    {
+      "key": "machines.service-close",
+      "title": "Затвори записа за поддръжка",
+      "words": [
+        "ремонтът е готов",
+        "тракторът е поправен"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/assets/[id]",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/assets/[id]/maintenance/[maintenanceId]"
+      ],
+      "naturalKey": "closes one named record once; a second try is refused"
+    },
+    {
+      "key": "machines.service-delete",
+      "title": "Изтрий записа за поддръжка",
+      "words": [
+        "махни ремонта",
+        "изтрий обслужването"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/assets/[id]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/assets/[id]/maintenance/[maintenanceId]"
+      ]
+    },
+    {
+      "key": "map.block-add",
+      "title": "Нов блок",
+      "words": [
+        "добави блок",
+        "нова нива",
+        "направи блок"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/locations",
+      "covers": [
+        "POST /api/t/[tenantSlug]/locations"
+      ]
+    },
+    {
+      "key": "map.block-delete",
+      "title": "Изтрий блок",
+      "words": [
+        "махни блока",
+        "изтрий няколко блока"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/locations/[id]",
+        "POST /api/t/[tenantSlug]/locations/bulk/delete"
+      ]
+    },
+    {
+      "key": "map.block-edit",
+      "title": "Преименувай блок",
+      "words": [
+        "смени името на блока",
+        "промени блока"
+      ],
+      "way": "CARD",
+      "web": null,
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/locations/[id]",
+        "PUT /api/t/[tenantSlug]/locations/[id]"
+      ],
+      "naturalKey": "sets the name sent, so a second send changes nothing"
+    },
+    {
+      "key": "map.cadastre-nearby",
+      "title": "Намери имоти в кадастъра",
+      "words": [
+        "кои имоти са тук",
+        "имоти около мен",
+        "чий е този имот"
+      ],
+      "way": "COMMAND",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/cadastre/parcels/within"
+      ]
+    },
+    {
+      "key": "map.climate",
+      "title": "Климат",
+      "words": [
+        "какво време ще бъде",
+        "колко дъжд е паднал",
+        "ще вали ли"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/climate",
+      "covers": []
+    },
+    {
+      "key": "map.crop-season-add",
+      "title": "Добави култура в историята",
+      "words": [
+        "какво имаше миналата година",
+        "ланската култура беше слънчоглед"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/parcels/[parcelId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/agro/parcels/[parcelId]/crop-seasons"
+      ]
+    },
+    {
+      "key": "map.crop-season-delete",
+      "title": "Изтрий култура от историята",
+      "words": [
+        "махни културата от историята на нивата",
+        "изтрий културата за миналата година"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/parcels/[parcelId]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/agro/parcels/[parcelId]/crop-seasons/[seasonId]"
+      ]
+    },
+    {
+      "key": "map.crop-season-edit",
+      "title": "Поправи култура в историята",
+      "words": [
+        "сгрешил съм културата за миналата година",
+        "поправи историята на нивата"
+      ],
+      "way": "FORM",
+      "web": null,
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/agro/parcels/[parcelId]/crop-seasons/[seasonId]"
+      ]
+    },
+    {
+      "key": "map.export-block",
+      "title": "Файлове за СЕУ и GPS за един блок",
+      "words": [
+        "изтегли този блок за СЕУ",
+        "файл за навигацията само за този блок"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "GET /api/t/[tenantSlug]/agro/locations/[locationId]/exports/seu",
+        "GET /api/t/[tenantSlug]/agro/locations/[locationId]/exports/terminal"
+      ]
+    },
+    {
+      "key": "map.export-farm",
+      "title": "Файлове за СЕУ и GPS",
+      "words": [
+        "изтегли нивите за СЕУ",
+        "файл за навигацията",
+        "очертания за трактора"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/locations",
+      "covers": [
+        "GET /api/t/[tenantSlug]/agro/exports/seu",
+        "GET /api/t/[tenantSlug]/agro/exports/terminal"
+      ]
+    },
+    {
+      "key": "map.export-fb",
+      "title": "Изтегли за СЕУ",
+      "words": [
+        "избери физически блокове",
+        "изтегли избраните ФБ"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/agro/exports/seu/blocks",
+        "POST /api/t/[tenantSlug]/agro/exports/seu/blocks/preview"
+      ]
+    },
+    {
+      "key": "map.import-cadastre",
+      "title": "Импортирай парцели",
+      "words": [
+        "внеси парцел по номер",
+        "добави имот от кадастъра"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/locations/[id]/cadastre-import"
+      ]
+    },
+    {
+      "key": "map.import-file",
+      "title": "Импорт на граници",
+      "words": [
+        "качи граници от файл",
+        "внеси нивите от СЕУ",
+        "качи шейп файл"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/locations/[id]/spatial-import"
+      ]
+    },
+    {
+      "key": "map.landscape-decide",
+      "title": "Елементи на ландшафта (ДЗЕС 8)",
+      "words": [
+        "приеми предложения елемент",
+        "това не е слог",
+        "покажи елементите"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/agro/landscape-features/[featureId]"
+      ]
+    },
+    {
+      "key": "map.landscape-draw",
+      "title": "Добави елемент на ландшафта",
+      "words": [
+        "начертай слог",
+        "добави живи плетове",
+        "промени очертанието на елемента"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/agro/parcels/[parcelId]/landscape-features",
+        "PUT /api/t/[tenantSlug]/agro/landscape-features/[featureId]/geometry"
+      ]
+    },
+    {
+      "key": "map.marker-add",
+      "title": "Добави маркер",
+      "words": [
+        "сложи маркер на картата",
+        "отбележи място",
+        "тук има камък"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/map-markers"
+      ]
+    },
+    {
+      "key": "map.marker-delete",
+      "title": "Изтрий маркера",
+      "words": [
+        "махни маркера",
+        "изтрий мястото от картата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/map-markers/[markerId]"
+      ]
+    },
+    {
+      "key": "map.marker-edit",
+      "title": "Промени бележката на маркер",
+      "words": [
+        "смени текста на маркера",
+        "поправи бележката на картата"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/map-markers/[markerId]"
+      ],
+      "naturalKey": "sets the note to the text sent, so a second send changes nothing"
+    },
+    {
+      "key": "map.marker-photo",
+      "title": "Добави снимка към маркер",
+      "words": [
+        "снимай маркера",
+        "прикачи снимка към мястото"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/map-markers/[markerId]/photo"
+      ]
+    },
+    {
+      "key": "map.marker-photo-open",
+      "title": "Виж снимката на маркер",
+      "words": [
+        "покажи снимката от маркера",
+        "каква беше снимката на мястото"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "GET /api/t/[tenantSlug]/map-markers/[markerId]/photo"
+      ]
+    },
+    {
+      "key": "map.nitrate-zone",
+      "title": "Нитратно уязвима зона",
+      "words": [
+        "в нитратна зона ли съм",
+        "отговори за нитратната зона"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/parcels/[parcelId]",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/agro/parcels/[parcelId]/nitrate-zone"
+      ]
+    },
+    {
+      "key": "map.offline",
+      "title": "Свали офлайн карта",
+      "words": [
+        "карта без интернет",
+        "запази картата в телефона"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "GET /api/t/[tenantSlug]/locations/[id]/basemap/[z]/[x]/[y]"
+      ]
+    },
+    {
+      "key": "map.open",
+      "title": "Карта",
+      "words": [
+        "отвори картата",
+        "покажи нивите",
+        "къде са ми блоковете"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/locations",
+      "covers": []
+    },
+    {
+      "key": "map.open-block",
+      "title": "Отвори блок",
+      "words": [
+        "покажи блока",
+        "виж парцелите в блока",
+        "сателитна снимка на блока"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": []
+    },
+    {
+      "key": "map.open-parcel",
+      "title": "Отвори парцел",
+      "words": [
+        "покажи нивата",
+        "история на нивата",
+        "какво е сято тук"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/parcels/[parcelId]",
+      "covers": []
+    },
+    {
+      "key": "map.parcel-delete",
+      "title": "Изтрий парцел",
+      "words": [
+        "махни нивата",
+        "изтрий парцела"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/locations/[id]/parcels/[parcelId]"
+      ]
+    },
+    {
+      "key": "map.parcel-draw",
+      "title": "Очертай нов парцел",
+      "words": [
+        "начертай нива",
+        "очертай парцела на картата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/locations/[id]/parcels"
+      ]
+    },
+    {
+      "key": "map.parcel-edit",
+      "title": "Смени културата или името на парцел",
+      "words": [
+        "на тази нива има царевица",
+        "преименувай парцела",
+        "смени културата"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/locations/[id]/parcels/[parcelId]"
+      ],
+      "naturalKey": "sets the crop or the name sent, so a second send changes nothing"
+    },
+    {
+      "key": "map.parcel-merge",
+      "title": "Обедини парцели",
+      "words": [
+        "събери двете ниви в една",
+        "обедини нивите"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/locations/[id]/parcels/merge"
+      ]
+    },
+    {
+      "key": "map.parcel-note",
+      "title": "Нова бележка за парцел",
+      "words": [
+        "запиши бележка за нивата",
+        "добави коментар към парцела"
+      ],
+      "way": "CARD",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/agro/parcels/[parcelId]/comments"
+      ]
+    },
+    {
+      "key": "map.parcel-note-delete",
+      "title": "Изтрий бележка за парцел",
+      "words": [
+        "махни бележката за нивата",
+        "изтрий коментара за парцела"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/agro/parcels/[parcelId]/comments/[commentId]"
+      ]
+    },
+    {
+      "key": "map.parcel-split",
+      "title": "Раздели парцел",
+      "words": [
+        "раздели нивата на две",
+        "отдели част от нивата"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/locations/[id]/parcels/[parcelId]/split"
+      ]
+    },
+    {
+      "key": "map.risk",
+      "title": "Риск",
+      "words": [
+        "какъв е рискът за нивите",
+        "има ли опасност от болести",
+        "градушка"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/farm-risk",
+      "covers": []
+    },
+    {
+      "key": "map.sensor-add",
+      "title": "Добави датчик",
+      "words": [
+        "свържи сензор",
+        "нов датчик за влага"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/agro/data-streams"
+      ]
+    },
+    {
+      "key": "map.warning-explain",
+      "title": "Обясни предупреждението за блока",
+      "words": [
+        "защо има предупреждение",
+        "какво значи този риск"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/locations/[id]/warning-explanation"
+      ]
+    },
+    {
+      "key": "map.weather-station",
+      "title": "Метеобот станция",
+      "words": [
+        "свържи метеостанцията",
+        "настрой метеобот"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/climate",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/climate/meteobot"
+      ]
+    },
+    {
+      "key": "map.weeds-add",
+      "title": "Запиши плевели на парцел",
+      "words": [
+        "видях плевели на нивата",
+        "има паламида",
+        "добави плевели"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/parcels/[parcelId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/agro/parcels/[parcelId]/weed-observations"
+      ]
+    },
+    {
+      "key": "map.weeds-delete",
+      "title": "Изтрий запис за плевели",
+      "words": [
+        "махни плевелите от нивата",
+        "изтрий записа за плевели"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/parcels/[parcelId]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/agro/parcels/[parcelId]/weed-observations/[observationId]"
+      ]
+    },
+    {
+      "key": "map.weeds-edit",
+      "title": "Поправи запис за плевели",
+      "words": [
+        "сбърках плевела",
+        "поправи плевелите на нивата"
+      ],
+      "way": "FORM",
+      "web": null,
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/agro/parcels/[parcelId]/weed-observations/[observationId]"
+      ]
+    },
+    {
+      "key": "market.exchange",
+      "title": "Борса",
+      "words": [
+        "кой купува пшеница",
+        "обяви за царевица",
+        "покажи борсата",
+        "намери стопанство в Плевен"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/exchange",
+      "covers": []
+    },
+    {
+      "key": "market.inquiry-answer",
+      "title": "Приеми или откажи заявка",
+      "words": [
+        "приеми купувача",
+        "откажи запитването"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange/my-listings",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/exchange/inquiries/[inquiryId]"
+      ]
+    },
+    {
+      "key": "market.inquiry-send",
+      "title": "Заяви интерес",
+      "words": [
+        "искам да купя това",
+        "прати запитване за обявата"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/exchange",
+      "covers": [
+        "POST /api/t/[tenantSlug]/exchange/inquiries"
+      ]
+    },
+    {
+      "key": "market.insurance-ask",
+      "title": "Поискай застрахователна оферта",
+      "words": [
+        "застраховай реколтата",
+        "застраховка срещу градушка"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/farm-risk",
+      "covers": [
+        "POST /api/t/[tenantSlug]/insurance/leads"
+      ]
+    },
+    {
+      "key": "market.listing-add",
+      "title": "Нова оферта",
+      "words": [
+        "продавам пшеница",
+        "пусни обява",
+        "търся царевица"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/exchange",
+      "covers": [
+        "POST /api/t/[tenantSlug]/exchange/listings"
+      ]
+    },
+    {
+      "key": "market.listing-close",
+      "title": "Оттегли обява",
+      "words": [
+        "махни обявата",
+        "продадох го",
+        "отбележи обявата като изпълнена"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange/my-listings",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/exchange/listings/[listingId]"
+      ]
+    },
+    {
+      "key": "market.listing-edit",
+      "title": "Редактиране на обява",
+      "words": [
+        "промени обявата",
+        "смени цената в обявата"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/exchange/my-listings",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/exchange/listings/[listingId]"
+      ]
+    },
+    {
+      "key": "market.listing-share",
+      "title": "Сподели обявата",
+      "words": [
+        "изпрати обявата на познат",
+        "сподели във Viber"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange",
+      "covers": []
+    },
+    {
+      "key": "market.my-inquiries",
+      "title": "Моите заявки",
+      "words": [
+        "на какво съм проявил интерес",
+        "моите запитвания"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/exchange/my-interests",
+      "covers": []
+    },
+    {
+      "key": "market.my-listings",
+      "title": "Моите обяви",
+      "words": [
+        "покажи моите обяви",
+        "какво съм пуснал за продан"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/exchange/my-listings",
+      "covers": []
+    },
+    {
+      "key": "market.offer-ask",
+      "title": "Поискай оферта",
+      "words": [
+        "искам тази промоция",
+        "нека доставчикът ми се обади"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/offers",
+      "covers": [
+        "POST /api/t/[tenantSlug]/offers/leads"
+      ]
+    },
+    {
+      "key": "market.offers",
+      "title": "Промоции",
+      "words": [
+        "какви промоции има",
+        "оферти за торове",
+        "намаления за препарати"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/offers",
+      "covers": []
+    },
+    {
+      "key": "messages.block-person",
+      "title": "Блокирай потребителя",
+      "words": [
+        "блокирай човека",
+        "отблокирай човек"
+      ],
+      "way": "SCREEN",
+      "web": "/account/safety",
+      "covers": [
+        "POST /api/social/blocks",
+        "DELETE /api/social/blocks"
+      ]
+    },
+    {
+      "key": "messages.channel-file",
+      "title": "Изпрати снимка или файл в канал",
+      "words": [
+        "прати снимка в канала",
+        "гласово съобщение в канала"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/channels/[channelId]",
+      "covers": [
+        "POST /api/social/channels/[channelId]/media"
+      ]
+    },
+    {
+      "key": "messages.channel-file-open",
+      "title": "Отвори файл от публикация",
+      "words": [
+        "изтегли файла от канала",
+        "покажи снимката от публикацията"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/channels/[channelId]/posts/[postId]",
+      "covers": [
+        "GET /api/social/channel-posts/[postId]/attachment"
+      ]
+    },
+    {
+      "key": "messages.channel-join",
+      "title": "Присъедини се към канал",
+      "words": [
+        "влез в канала",
+        "искам да следя канала"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/channels",
+      "covers": [
+        "POST /api/social/channels/[channelId]/join"
+      ],
+      "naturalKey": "one membership per person and channel"
+    },
+    {
+      "key": "messages.channel-leave",
+      "title": "Напусни канала",
+      "words": [
+        "излез от канала",
+        "не искам повече този канал"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/channels/[channelId]",
+      "covers": [
+        "DELETE /api/social/channels/[channelId]/join"
+      ]
+    },
+    {
+      "key": "messages.channel-mute",
+      "title": "Без известия от канала",
+      "words": [
+        "заглуши канала",
+        "пусни пак известията от канала"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/channels/[channelId]",
+      "covers": [
+        "POST /api/social/channels/[channelId]/mute",
+        "DELETE /api/social/channels/[channelId]/mute"
+      ],
+      "naturalKey": "a switch with two states, so a second send changes nothing"
+    },
+    {
+      "key": "messages.channel-open",
+      "title": "Отвори канал",
+      "words": [
+        "покажи канала",
+        "какво пишат в канала"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/channels/[channelId]",
+      "covers": []
+    },
+    {
+      "key": "messages.channel-post",
+      "title": "Нова публикация в канал",
+      "words": [
+        "питай в канала",
+        "напиши в канала",
+        "отговори на въпроса"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/channels/[channelId]",
+      "covers": [
+        "POST /api/social/channels/[channelId]/posts",
+        "POST /api/social/channel-posts/[postId]/replies"
+      ]
+    },
+    {
+      "key": "messages.channel-post-remove",
+      "title": "Изтрий публикация",
+      "words": [
+        "махни публикацията ми",
+        "изтрий въпроса ми от канала"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/channels/[channelId]/posts/[postId]",
+      "covers": [
+        "DELETE /api/social/channel-posts/[postId]"
+      ]
+    },
+    {
+      "key": "messages.channel-solved",
+      "title": "Отбележи въпроса като решен",
+      "words": [
+        "въпросът ми е решен",
+        "отвори въпроса отново"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/channels/[channelId]",
+      "covers": [
+        "PUT /api/social/channel-posts/[postId]/resolved"
+      ]
+    },
+    {
+      "key": "messages.channels",
+      "title": "Канали",
+      "words": [
+        "отвори каналите",
+        "намери канал за зърно",
+        "къде се говори за пръскане"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/channels",
+      "covers": []
+    },
+    {
+      "key": "messages.dm-answer-request",
+      "title": "Приеми или откажи разговор",
+      "words": [
+        "приеми съобщението от непознат",
+        "откажи разговора"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange/threads/dm/[conversationId]",
+      "covers": [
+        "POST /api/social/conversations/[conversationId]/respond"
+      ]
+    },
+    {
+      "key": "messages.dm-change",
+      "title": "Редактирай или изтрий съобщение",
+      "words": [
+        "поправи съобщението",
+        "изтрий съобщението"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange/threads/dm/[conversationId]",
+      "covers": [
+        "PATCH /api/social/messages/[messageId]",
+        "DELETE /api/social/messages/[messageId]"
+      ]
+    },
+    {
+      "key": "messages.dm-open",
+      "title": "Отвори разговор с човек",
+      "words": [
+        "отвори чата с Иван",
+        "какво ми писа колегата"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/exchange/threads/dm/[conversationId]",
+      "covers": []
+    },
+    {
+      "key": "messages.dm-photo",
+      "title": "Изпрати снимка в съобщение",
+      "words": [
+        "прати снимка на Иван",
+        "изпрати снимка в чата"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/exchange/threads/dm/[conversationId]",
+      "covers": [
+        "POST /api/social/conversations/[conversationId]/photos"
+      ]
+    },
+    {
+      "key": "messages.dm-photo-open",
+      "title": "Виж снимка от съобщение",
+      "words": [
+        "отвори снимката от чата",
+        "покажи изпратената снимка"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/exchange/threads/dm/[conversationId]",
+      "covers": [
+        "GET /api/social/messages/[messageId]/photo"
+      ]
+    },
+    {
+      "key": "messages.dm-react",
+      "title": "Реагирай на съобщение",
+      "words": [
+        "сложи палец",
+        "реагирай на съобщението"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange/threads/dm/[conversationId]",
+      "covers": [
+        "POST /api/social/messages/[messageId]/reactions",
+        "DELETE /api/social/messages/[messageId]/reactions"
+      ]
+    },
+    {
+      "key": "messages.dm-write",
+      "title": "Пиши на земеделец",
+      "words": [
+        "прати съобщение на Иван",
+        "пиши на колега"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange/threads/dm/[conversationId]",
+      "covers": [
+        "POST /api/social/conversations",
+        "POST /api/social/conversations/[conversationId]/messages"
+      ]
+    },
+    {
+      "key": "messages.farm-write",
+      "title": "Пиши на стопанство",
+      "words": [
+        "пиши на стопанство Победа",
+        "свържи ме с това стопанство"
+      ],
+      "way": "SCREEN",
+      "web": "/social/message/[handle]",
+      "covers": []
+    },
+    {
+      "key": "messages.for-you",
+      "title": "За Вас",
+      "words": [
+        "какво ново в каналите",
+        "публикации за мен"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/channels/for-you",
+      "covers": []
+    },
+    {
+      "key": "messages.invite-farmer",
+      "title": "Покани земеделец",
+      "words": [
+        "покани приятел в Агрент",
+        "изпрати ми линка за покана"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/invite-farmer",
+      "covers": [
+        "POST /api/social/referrals"
+      ]
+    },
+    {
+      "key": "messages.notifications",
+      "title": "Известия",
+      "words": [
+        "какво ново има",
+        "покажи известията",
+        "отбележи като прочетено"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/notifications",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/notifications/[id]",
+        "PATCH /api/notifications/[id]"
+      ]
+    },
+    {
+      "key": "messages.open",
+      "title": "Съобщения",
+      "words": [
+        "покажи съобщенията",
+        "кой ми е писал",
+        "отвори чата"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/exchange/threads",
+      "covers": []
+    },
+    {
+      "key": "messages.report",
+      "title": "Подай сигнал",
+      "words": [
+        "докладвай публикацията",
+        "обидно съобщение",
+        "фалшива обява"
+      ],
+      "way": "SCREEN",
+      "web": "/account/safety",
+      "covers": [
+        "POST /api/social/reports"
+      ]
+    },
+    {
+      "key": "messages.thread-block",
+      "title": "Блокирай купувача",
+      "words": [
+        "блокирай тази ферма",
+        "отблокирай купувача"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange/threads/[threadId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/exchange/threads/[threadId]/block",
+        "DELETE /api/t/[tenantSlug]/exchange/threads/[threadId]/block"
+      ]
+    },
+    {
+      "key": "messages.thread-close",
+      "title": "Затвори разговора",
+      "words": [
+        "приключи разговора",
+        "край на разговора за обявата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange/threads/[threadId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/exchange/threads/[threadId]/close"
+      ]
+    },
+    {
+      "key": "messages.thread-message-remove",
+      "title": "Премахни мое съобщение за обява",
+      "words": [
+        "изтрий съобщението до купувача",
+        "сгрешено съобщение за обявата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange/threads/[threadId]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/exchange/messages/[messageId]"
+      ]
+    },
+    {
+      "key": "messages.thread-open",
+      "title": "Отвори разговор за обява",
+      "words": [
+        "покажи разговора за пшеницата",
+        "какво отговори купувачът"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/exchange/threads/[threadId]",
+      "covers": []
+    },
+    {
+      "key": "messages.thread-write",
+      "title": "Съобщение до продавача",
+      "words": [
+        "пиши на продавача",
+        "отговори на купувача"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/exchange/threads/[threadId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/exchange/listings/[listingId]/thread",
+        "POST /api/t/[tenantSlug]/exchange/threads/[threadId]/messages"
+      ]
+    },
+    {
+      "key": "organisation.audit",
+      "title": "Одитен дневник на групата",
+      "words": [
+        "кой какво е променил в групата",
+        "история на групата"
+      ],
+      "way": "COMMAND",
+      "web": "/org/[orgSlug]/audit",
+      "covers": []
+    },
+    {
+      "key": "organisation.create",
+      "title": "Създай група стопанства",
+      "words": [
+        "направи група от ферми",
+        "нова организация"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "POST /api/org"
+      ]
+    },
+    {
+      "key": "organisation.dashboard-arrange",
+      "title": "Подреди таблото на групата",
+      "words": [
+        "подреди таблото на групата",
+        "махни кутийка от таблото"
+      ],
+      "way": "SCREEN",
+      "web": "/org/[orgSlug]",
+      "covers": [
+        "POST /api/org/[orgSlug]/dashboard/widgets",
+        "PATCH /api/org/[orgSlug]/dashboard/widgets/[widgetId]",
+        "DELETE /api/org/[orgSlug]/dashboard/widgets/[widgetId]"
+      ]
+    },
+    {
+      "key": "organisation.evidence",
+      "title": "Просрочени доказателства",
+      "words": [
+        "кои документи в групата са изтекли",
+        "просрочени документи"
+      ],
+      "way": "COMMAND",
+      "web": "/org/[orgSlug]/evidence",
+      "covers": []
+    },
+    {
+      "key": "organisation.export",
+      "title": "Изтегли справка за групата",
+      "words": [
+        "изтегли справка за групата",
+        "справка за всички ферми"
+      ],
+      "way": "SCREEN",
+      "web": "/org/[orgSlug]",
+      "covers": [
+        "GET /api/org/[orgSlug]/portfolio/export"
+      ]
+    },
+    {
+      "key": "organisation.farm-add",
+      "title": "Добави стопанство в групата",
+      "words": [
+        "добави стопанство в групата",
+        "нова ферма в групата"
+      ],
+      "way": "SCREEN",
+      "web": "/org/[orgSlug]/tenants/new",
+      "covers": [
+        "POST /api/org/[orgSlug]/tenants"
+      ]
+    },
+    {
+      "key": "organisation.farm-remove",
+      "title": "Изтрий стопанство от групата",
+      "words": [
+        "изтрий ферма от групата",
+        "закрий стопанство в групата"
+      ],
+      "way": "SCREEN",
+      "web": "/org/[orgSlug]/tenants",
+      "covers": [
+        "DELETE /api/org/[orgSlug]/tenants/[tenantId]"
+      ]
+    },
+    {
+      "key": "organisation.farms",
+      "title": "Стопанствата в групата",
+      "words": [
+        "кои стопанства са в групата",
+        "коя ферма изостава"
+      ],
+      "way": "COMMAND",
+      "web": "/org/[orgSlug]/tenants",
+      "covers": []
+    },
+    {
+      "key": "organisation.grain",
+      "title": "Зърно в групата",
+      "words": [
+        "колко зърно има в групата",
+        "зърното по стопанства"
+      ],
+      "way": "COMMAND",
+      "web": "/org/[orgSlug]/grain",
+      "covers": []
+    },
+    {
+      "key": "organisation.invite-accept",
+      "title": "Приемане на поканата за организация",
+      "words": [
+        "поканиха ме в група",
+        "приеми поканата за групата"
+      ],
+      "way": "SCREEN",
+      "web": "/invite/org/[token]",
+      "covers": [
+        "POST /api/org/invite/[token]"
+      ]
+    },
+    {
+      "key": "organisation.members",
+      "title": "Членове на организацията",
+      "words": [
+        "покани човек в групата",
+        "смени роля в групата",
+        "махни човек от групата"
+      ],
+      "way": "SCREEN",
+      "web": "/org/[orgSlug]/members",
+      "covers": [
+        "POST /api/org/[orgSlug]/invites",
+        "DELETE /api/org/[orgSlug]/invites/[inviteId]",
+        "POST /api/org/[orgSlug]/members",
+        "PUT /api/org/[orgSlug]/members",
+        "DELETE /api/org/[orgSlug]/members"
+      ]
+    },
+    {
+      "key": "organisation.open",
+      "title": "Преглед на групата",
+      "words": [
+        "покажи групата стопанства",
+        "как са всички ферми"
+      ],
+      "way": "COMMAND",
+      "web": "/org/[orgSlug]",
+      "covers": []
+    },
+    {
+      "key": "planning.calendar",
+      "title": "Земеделски календар",
+      "words": [
+        "кога е подходящо за сеене",
+        "изложения и срокове",
+        "събития този месец"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/calendar",
+      "covers": []
+    },
+    {
+      "key": "planning.crop-add",
+      "title": "Добави сорт",
+      "words": [
+        "нов сорт пшеница",
+        "добави култура за плана"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/planning",
+      "covers": [
+        "POST /api/t/[tenantSlug]/planning/crop-types",
+        "POST /api/t/[tenantSlug]/planning/crop-varieties"
+      ]
+    },
+    {
+      "key": "planning.mzh-key-points",
+      "title": "Важното от документ на министерството",
+      "words": [
+        "какво ново от министерството",
+        "обобщи наредбата"
+      ],
+      "way": "COMMAND",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/mzh/documents/[id]/key-points"
+      ]
+    },
+    {
+      "key": "planning.open",
+      "title": "Планиране на култури",
+      "words": [
+        "покажи плановете",
+        "какво ще сея",
+        "план за сеитба"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/planning",
+      "covers": []
+    },
+    {
+      "key": "planning.open-one",
+      "title": "Отвори план за култура",
+      "words": [
+        "покажи плана за пшеницата",
+        "какво остава по плана"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/planning/[cropPlanId]",
+      "covers": []
+    },
+    {
+      "key": "planning.plan-add",
+      "title": "Нов план за култура",
+      "words": [
+        "направи план за царевица",
+        "планирай сеитбата"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/planning",
+      "covers": [
+        "POST /api/t/[tenantSlug]/planning/crop-plans"
+      ]
+    },
+    {
+      "key": "planning.plan-delete",
+      "title": "Изтрий плана",
+      "words": [
+        "махни плана за културата",
+        "изтрий плана за сеитба"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/planning/[cropPlanId]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/planning/crop-plans/[cropPlanId]"
+      ]
+    },
+    {
+      "key": "planning.plan-edit",
+      "title": "Редактиране на план за култура",
+      "words": [
+        "промени плана",
+        "смени датите в плана"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/planning/[cropPlanId]",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/planning/crop-plans/[cropPlanId]"
+      ]
+    },
+    {
+      "key": "planning.plan-generate",
+      "title": "Създай задачите по плана",
+      "words": [
+        "направи задачите по плана",
+        "изчисли сеитбите"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/planning/[cropPlanId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/planning/crop-plans/[cropPlanId]/generate"
+      ]
+    },
+    {
+      "key": "planning.planting-edit",
+      "title": "Промени очаквания добив",
+      "words": [
+        "очаквам 600 кила от декар",
+        "смени очаквания добив"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/planning/[cropPlanId]",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/planning/plantings/[plantingId]"
+      ],
+      "naturalKey": "sets the one expected yield, so a second send changes nothing"
+    },
+    {
+      "key": "planning.schemes",
+      "title": "Мерки за подпомагане",
+      "words": [
+        "за какви субсидии мога да кандидатствам",
+        "отворени приеми",
+        "мерки от ДФЗ"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/schemes",
+      "covers": []
+    },
+    {
+      "key": "planning.season-add",
+      "title": "Нов сезон",
+      "words": [
+        "добави сезон",
+        "нова кампания"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/planning/seasons",
+      "covers": [
+        "POST /api/t/[tenantSlug]/planning/seasons"
+      ]
+    },
+    {
+      "key": "planning.season-diary",
+      "title": "Изтегли дневника за сезона",
+      "words": [
+        "дневник за целия сезон",
+        "свали сезона като PDF"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/planning/seasons",
+      "covers": [
+        "POST /api/t/[tenantSlug]/reports/season-diary"
+      ]
+    },
+    {
+      "key": "planning.season-edit",
+      "title": "Редактиране на сезон",
+      "words": [
+        "промени сезона",
+        "смени датите на кампанията"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/planning/seasons",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/planning/seasons/[seasonId]"
+      ]
+    },
+    {
+      "key": "planning.seasons",
+      "title": "Сезони",
+      "words": [
+        "покажи сезоните",
+        "коя е сегашната кампания"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/planning/seasons",
+      "covers": []
+    },
+    {
+      "key": "planning.year-on-farm",
+      "title": "Годината в стопанството",
+      "words": [
+        "обобщи годината",
+        "какво направихме тази година"
+      ],
+      "way": "COMMAND",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/reports/year-on-farm"
+      ]
+    },
+    {
+      "key": "platform.access-keys",
+      "title": "Ключове за достъп",
+      "words": [
+        "нов ключ за достъп",
+        "отмени ключ"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/access-keys",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/access-keys",
+        "POST /api/t/[tenantSlug]/admin/access-keys/[id]/revoke"
+      ]
+    },
+    {
+      "key": "platform.agro-calendar",
+      "title": "Поправка в агрономическия календар",
+      "words": [
+        "поправи срока за сеитба",
+        "премести срока в календара"
+      ],
+      "way": "FORM",
+      "web": null,
+      "covers": [
+        "PUT /api/t/[tenantSlug]/admin/agro-calendar/overrides"
+      ]
+    },
+    {
+      "key": "platform.agro-calendar-remove",
+      "title": "Премахни поправка от агрономическия календар",
+      "words": [
+        "върни стария срок в календара",
+        "махни поправката"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/admin/agro-calendar/overrides/[windowId]"
+      ]
+    },
+    {
+      "key": "platform.call-requests",
+      "title": "Заявки за обаждане",
+      "words": [
+        "кой чака обаждане",
+        "обадих се",
+        "изтрий заявката"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/referral-leads",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/admin/referral-leads/[leadId]",
+        "DELETE /api/t/[tenantSlug]/admin/referral-leads/[leadId]"
+      ]
+    },
+    {
+      "key": "platform.company-edit",
+      "title": "Редактиране на доставчик",
+      "words": [
+        "смени данните на доставчика",
+        "доставчици"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/companies",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/admin/companies/[id]"
+      ]
+    },
+    {
+      "key": "platform.event-delete",
+      "title": "Изтриване на събитие",
+      "words": [
+        "махни събитието",
+        "изтрий изложението"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/agri-events",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/admin/agri-events/[eventId]"
+      ]
+    },
+    {
+      "key": "platform.event-write",
+      "title": "Каталог на събитията",
+      "words": [
+        "добави изложение",
+        "поправи датата на събитието"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/agri-events",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/agri-events",
+        "PATCH /api/t/[tenantSlug]/admin/agri-events/[eventId]"
+      ]
+    },
+    {
+      "key": "platform.farm-claims",
+      "title": "Потвърждаване на стопанства",
+      "words": [
+        "потвърди ЕИК на ферма",
+        "оспори стопанство"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/farm-claims",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/verify",
+        "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/dispute",
+        "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/reopen"
+      ]
+    },
+    {
+      "key": "platform.features",
+      "title": "Функции",
+      "words": [
+        "пусни функция за всички",
+        "спри функция"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/feature-flags",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/admin/feature-flags"
+      ]
+    },
+    {
+      "key": "platform.moderation",
+      "title": "Сигнали",
+      "words": [
+        "прегледай сигналите",
+        "скрий съдържание",
+        "спри достъпа на профил"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/moderation",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/moderation/notices",
+        "POST /api/t/[tenantSlug]/admin/moderation/restore",
+        "POST /api/t/[tenantSlug]/admin/moderation/statements",
+        "POST /api/t/[tenantSlug]/admin/moderation/suspensions",
+        "DELETE /api/t/[tenantSlug]/admin/moderation/suspensions"
+      ]
+    },
+    {
+      "key": "platform.ppp-register",
+      "title": "Качи регистъра на препаратите от БАБХ",
+      "words": [
+        "нов регистър на препаратите",
+        "обнови разрешените препарати"
+      ],
+      "way": "FILE",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/ppp-register"
+      ]
+    },
+    {
+      "key": "platform.price-clear",
+      "title": "Изчисти въведена цена",
+      "words": [
+        "махни въведената цена",
+        "върни цената от източника"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/market-prices",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/admin/market-prices/overrides/[commodity]"
+      ]
+    },
+    {
+      "key": "platform.price-series",
+      "title": "Зареди ценова серия",
+      "words": [
+        "зареди стари цени",
+        "качи серия с цени"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/market-prices"
+      ]
+    },
+    {
+      "key": "platform.prices",
+      "title": "Въведи цените за деня",
+      "words": [
+        "въведи цените за днес",
+        "цени на зърното за деня"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/market-prices",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/market-prices/overrides"
+      ]
+    },
+    {
+      "key": "platform.promotion-delete",
+      "title": "Изтриване на промоция",
+      "words": [
+        "махни промоцията",
+        "изтрий черновата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/promotions",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/admin/promotions/[id]"
+      ]
+    },
+    {
+      "key": "platform.promotion-picture",
+      "title": "Снимка на промоция",
+      "words": [
+        "качи снимка на промоцията",
+        "прочети брошурата"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/admin/promotions",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/promotions/[id]/image",
+        "POST /api/t/[tenantSlug]/admin/promotions/leaflet-scan"
+      ]
+    },
+    {
+      "key": "platform.promotion-picture-remove",
+      "title": "Премахни снимката на промоция",
+      "words": [
+        "махни снимката от промоцията",
+        "промоция без снимка"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/promotions",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/admin/promotions/[id]/image"
+      ]
+    },
+    {
+      "key": "platform.promotion-publish",
+      "title": "Публикувай промоция",
+      "words": [
+        "пусни промоцията",
+        "свали промоцията"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/admin/promotions",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/admin/promotions/[id]"
+      ]
+    },
+    {
+      "key": "platform.promotion-source",
+      "title": "Отвори брошурата на промоция",
+      "words": [
+        "покажи брошурата",
+        "от коя брошура е промоцията"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/admin/promotions",
+      "covers": [
+        "GET /api/t/[tenantSlug]/admin/promotions/[id]/source"
+      ]
+    },
+    {
+      "key": "platform.promotion-write",
+      "title": "Нова промоция",
+      "words": [
+        "добави промоция",
+        "поправи промоцията"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/promotions",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/promotions",
+        "PATCH /api/t/[tenantSlug]/admin/promotions/[id]"
+      ]
+    },
+    {
+      "key": "rent.lease-add",
+      "title": "Нов договор за аренда",
+      "words": [
+        "взех нива под аренда",
+        "запиши договор за рента"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/rent",
+      "covers": [
+        "POST /api/t/[tenantSlug]/leases",
+        "POST /api/t/[tenantSlug]/locations/[id]/parcels/[parcelId]/leases"
+      ]
+    },
+    {
+      "key": "rent.lease-delete",
+      "title": "Изтрий договор за аренда",
+      "words": [
+        "махни договора за рента",
+        "изтрий арендата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/rent",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/leases/[leaseId]",
+        "DELETE /api/t/[tenantSlug]/locations/[id]/parcels/[parcelId]/leases/[leaseId]"
+      ]
+    },
+    {
+      "key": "rent.lease-edit",
+      "title": "Редакция на договор",
+      "words": [
+        "промени договора за рента",
+        "смени срока на договора"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/rent",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/leases/[leaseId]",
+        "PATCH /api/t/[tenantSlug]/locations/[id]/parcels/[parcelId]/leases/[leaseId]"
+      ]
+    },
+    {
+      "key": "rent.lease-parcels",
+      "title": "Парцели по договора",
+      "words": [
+        "кои ниви са по този договор",
+        "добави парцел към договора"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/rent",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/arenda/leases/[leaseId]/properties"
+      ]
+    },
+    {
+      "key": "rent.open",
+      "title": "Ренти",
+      "words": [
+        "покажи договорите за аренда",
+        "на кого давам рента",
+        "изтичащи договори"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/rent",
+      "covers": []
+    },
+    {
+      "key": "rent.owner-add",
+      "title": "Нов човек",
+      "words": [
+        "добави собственик",
+        "нов арендодател",
+        "добави наследник"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/rent/owners",
+      "covers": [
+        "POST /api/t/[tenantSlug]/arenda/owners"
+      ]
+    },
+    {
+      "key": "rent.owner-delete",
+      "title": "Изтрий собственик",
+      "words": [
+        "махни собственика",
+        "изтрий арендодателя"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/rent/owners",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/arenda/owners/[ownerId]"
+      ]
+    },
+    {
+      "key": "rent.owner-edit",
+      "title": "Промяна на човек",
+      "words": [
+        "смени телефона на собственика",
+        "собственикът е починал"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/rent/owners",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/arenda/owners/[ownerId]"
+      ]
+    },
+    {
+      "key": "rent.owner-shares",
+      "title": "Дялове",
+      "words": [
+        "кой каква част има",
+        "раздели нивата между наследниците"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/rent/owners",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/arenda/owners/[ownerId]/shares",
+        "PUT /api/t/[tenantSlug]/arenda/owners/[ownerId]/heirs"
+      ]
+    },
+    {
+      "key": "rent.owners",
+      "title": "Собственици и наследници",
+      "words": [
+        "покажи собствениците",
+        "чия е нивата",
+        "наследници на нивата"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/rent/owners",
+      "covers": []
+    },
+    {
+      "key": "rent.papers",
+      "title": "Ведомост за наеми",
+      "words": [
+        "разписка за рентата",
+        "изтегли ведомостта",
+        "справка за рентите"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/rent/year",
+      "covers": [
+        "GET /api/t/[tenantSlug]/arenda/rent",
+        "GET /api/t/[tenantSlug]/arenda/rent/statement",
+        "GET /api/t/[tenantSlug]/arenda/rent/payouts/[payoutId]/receipt",
+        "GET /api/t/[tenantSlug]/reports/rent-roll"
+      ]
+    },
+    {
+      "key": "rent.parcel-add",
+      "title": "Нов парцел под аренда",
+      "words": [
+        "добави нает парцел",
+        "нова нива под аренда"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/rent/owners",
+      "covers": [
+        "POST /api/t/[tenantSlug]/arenda/properties",
+        "PATCH /api/t/[tenantSlug]/arenda/properties/[propertyId]"
+      ]
+    },
+    {
+      "key": "rent.parcel-delete",
+      "title": "Изтрий парцел под аренда",
+      "words": [
+        "махни наетия парцел",
+        "вече не държа тази нива под аренда"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/rent/owners",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/arenda/properties/[propertyId]"
+      ]
+    },
+    {
+      "key": "rent.payment-add",
+      "title": "Запиши плащане по договор",
+      "words": [
+        "платих рентата",
+        "запиши плащане за аренда"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/rent",
+      "covers": [
+        "POST /api/t/[tenantSlug]/leases/[leaseId]/payments"
+      ]
+    },
+    {
+      "key": "rent.payment-delete",
+      "title": "Изтрий плащане по договор",
+      "words": [
+        "махни плащането за аренда",
+        "сбъркано плащане на рента"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/rent",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/leases/[leaseId]/payments/[paymentId]"
+      ]
+    },
+    {
+      "key": "rent.payout-add",
+      "title": "Ново плащане на рента",
+      "words": [
+        "платих рента на собственик",
+        "дадох зърно за рента"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/rent/year",
+      "covers": [
+        "POST /api/t/[tenantSlug]/arenda/rent/payouts"
+      ]
+    },
+    {
+      "key": "rent.payout-delete",
+      "title": "Изтрий плащане на рента",
+      "words": [
+        "махни платената рента",
+        "сбъркано плащане на собственик"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/rent/year",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/arenda/rent/payouts/[payoutId]"
+      ]
+    },
+    {
+      "key": "rent.price",
+      "title": "Цена на рентата в натура",
+      "words": [
+        "колко струва тонът за рентата",
+        "цена на тон за рента в натура"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/rent/year",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/arenda/rent/price"
+      ],
+      "naturalKey": "one price per season, and the call sets it"
+    },
+    {
+      "key": "rent.year",
+      "title": "Рента за година",
+      "words": [
+        "колко рента дължа тази година",
+        "на кого не съм платил"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/rent/year",
+      "covers": []
+    },
+    {
+      "key": "stock.adjust",
+      "title": "Поправи наличността",
+      "words": [
+        "преброих склада",
+        "поправи количеството",
+        "има по-малко, отколкото пише"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": [
+        "POST /api/t/[tenantSlug]/inventory/lots/[lotId]/adjust"
+      ]
+    },
+    {
+      "key": "stock.lot-add",
+      "title": "Нова партида",
+      "words": [
+        "добави партида",
+        "дойде нова партида препарат"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": [
+        "POST /api/t/[tenantSlug]/inventory/lots"
+      ]
+    },
+    {
+      "key": "stock.move",
+      "title": "Премести партида",
+      "words": [
+        "премести партидата",
+        "сложи я в другия склад"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/inventory/lots/[lotId]"
+      ],
+      "naturalKey": "sets the one place of the lot, so a second send changes nothing"
+    },
+    {
+      "key": "stock.open",
+      "title": "Складова наличност",
+      "words": [
+        "какво има в склада",
+        "колко торове имам",
+        "свършва ли препаратът"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": []
+    },
+    {
+      "key": "stock.product-add",
+      "title": "Нов продукт",
+      "words": [
+        "добави препарат",
+        "нов тор в склада",
+        "добави семена"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": [
+        "POST /api/t/[tenantSlug]/items"
+      ]
+    },
+    {
+      "key": "stock.product-edit",
+      "title": "Редактиране на продукт",
+      "words": [
+        "промени продукта",
+        "смени мерната единица"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/items/[itemId]"
+      ]
+    },
+    {
+      "key": "stock.receive",
+      "title": "Запиши получена стока",
+      "words": [
+        "дойдоха 20 литра",
+        "добави към партидата",
+        "получих още тор"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": [
+        "POST /api/t/[tenantSlug]/inventory/lots/[lotId]/receive"
+      ]
+    },
+    {
+      "key": "stock.trace",
+      "title": "Отвори пълното проследяване",
+      "words": [
+        "откъде дойде партидата",
+        "къде е отишла партидата"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/inventory/lots/[lotId]/trace",
+      "covers": []
+    },
+    {
+      "key": "tasks.assign",
+      "title": "Възложи задача",
+      "words": [
+        "дай задачата на Иван",
+        "кой ще я свърши",
+        "махни изпълнителя"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/tasks/[taskId]/assign"
+      ],
+      "naturalKey": "sets the one assignee, so a second send changes nothing"
+    },
+    {
+      "key": "tasks.change-many",
+      "title": "Промени няколко задачи",
+      "words": [
+        "смени датата на всички задачи",
+        "възложи няколко задачи",
+        "затвори наведнъж"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/farm-tasks",
+      "covers": [
+        "POST /api/t/[tenantSlug]/tasks/bulk/assign",
+        "POST /api/t/[tenantSlug]/tasks/bulk/due",
+        "POST /api/t/[tenantSlug]/tasks/bulk/status"
+      ]
+    },
+    {
+      "key": "tasks.comment",
+      "title": "Коментирай",
+      "words": [
+        "напиши коментар",
+        "добави бележка към задачата"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/tasks/[taskId]/comments"
+      ]
+    },
+    {
+      "key": "tasks.create",
+      "title": "Нова задача",
+      "words": [
+        "направи задача",
+        "добави задача за утре",
+        "запиши да се оре"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/farm-tasks",
+      "covers": [
+        "POST /api/t/[tenantSlug]/farm-tasks"
+      ]
+    },
+    {
+      "key": "tasks.create-linked",
+      "title": "Нова задача към запис",
+      "words": [
+        "задача за този трактор",
+        "направи задача към машината"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/assets/[id]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/tasks"
+      ]
+    },
+    {
+      "key": "tasks.delete",
+      "title": "Изтриване на задача",
+      "words": [
+        "изтрий задачата",
+        "махни задачата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/tasks/[taskId]"
+      ]
+    },
+    {
+      "key": "tasks.delete-many",
+      "title": "Изтрий няколко задачи",
+      "words": [
+        "изтрий избраните задачи",
+        "махни старите задачи"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/farm-tasks",
+      "covers": [
+        "POST /api/t/[tenantSlug]/tasks/bulk/delete"
+      ]
+    },
+    {
+      "key": "tasks.edit",
+      "title": "Редактиране на задача",
+      "words": [
+        "смени датата на задачата",
+        "премести задачата за петък",
+        "промени описанието"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/tasks/[taskId]"
+      ],
+      "naturalKey": "sets the task to the values sent, so a second send changes nothing"
+    },
+    {
+      "key": "tasks.evidence-attach",
+      "title": "Прикачи доказателство към задача",
+      "words": [
+        "прикачи документ към задачата",
+        "сложи файл към задачата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/tasks/[taskId]/evidence"
+      ]
+    },
+    {
+      "key": "tasks.evidence-remove",
+      "title": "Премахни доказателство от задача",
+      "words": [
+        "махни файла от задачата",
+        "откачи документа от задачата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/tasks/[taskId]/evidence/[evidenceId]"
+      ]
+    },
+    {
+      "key": "tasks.finish",
+      "title": "Отбележи като готова",
+      "words": [
+        "завърших задачата",
+        "готова е"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/tasks/[taskId]/status"
+      ]
+    },
+    {
+      "key": "tasks.library",
+      "title": "Библиотека със задачи",
+      "words": [
+        "готови задачи",
+        "шаблони за задачи",
+        "избери готова задача"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/farm-tasks",
+      "covers": []
+    },
+    {
+      "key": "tasks.link",
+      "title": "Свържи задача със запис",
+      "words": [
+        "свържи задачата с блока",
+        "закачи задачата към машината"
+      ],
+      "way": "CARD",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/tasks/[taskId]/links"
+      ],
+      "naturalKey": "unique on task and linked record (TaskLink)"
+    },
+    {
+      "key": "tasks.machine-add",
+      "title": "Добави машина към задача",
+      "words": [
+        "сложи трактора към задачата",
+        "с коя машина ще се работи"
+      ],
+      "way": "CARD",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/farm-tasks/[taskId]/assets"
+      ],
+      "naturalKey": "unique on task and machine (TaskAsset)"
+    },
+    {
+      "key": "tasks.machine-remove",
+      "title": "Махни машина от задача",
+      "words": [
+        "махни трактора от задачата",
+        "без машина"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/farm-tasks/[taskId]/assets/[assetId]"
+      ]
+    },
+    {
+      "key": "tasks.my-work",
+      "title": "Моята работа",
+      "words": [
+        "какво имам да правя",
+        "моите задачи",
+        "какво ми е възложено"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/my-work",
+      "covers": []
+    },
+    {
+      "key": "tasks.open",
+      "title": "Задачи",
+      "words": [
+        "покажи задачите",
+        "какво има за вършене",
+        "списък със задачи"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/farm-tasks",
+      "covers": []
+    },
+    {
+      "key": "tasks.open-one",
+      "title": "Отвори задача",
+      "words": [
+        "покажи задачата",
+        "какво пише в задачата",
+        "виж задачата за торенето"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": []
+    },
+    {
+      "key": "tasks.operation-create",
+      "title": "Нова операция",
+      "words": [
+        "нова операция на блока",
+        "задача за пръскане",
+        "планирай торене на нивите"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/locations/[locationId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/locations/[id]/operations"
+      ]
+    },
+    {
+      "key": "tasks.operation-fields",
+      "title": "Отбележи нивите в операцията",
+      "words": [
+        "свърших тази нива",
+        "пропусни нивата",
+        "кои ниви са готови"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/field/[taskId]",
+      "covers": [
+        "PATCH /api/t/[tenantSlug]/field-operations/[taskId]/parcels/[lineId]"
+      ]
+    },
+    {
+      "key": "tasks.operation-review",
+      "title": "Одобри свършената операция",
+      "words": [
+        "прегледай операцията",
+        "одобри пръскането",
+        "чака преглед"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/field-operations/[taskId]/review"
+      ]
+    },
+    {
+      "key": "tasks.start",
+      "title": "Започни задача",
+      "words": [
+        "започвам задачата",
+        "тръгвам да я върша"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": []
+    },
+    {
+      "key": "tasks.template-delete",
+      "title": "Изтрий шаблона",
+      "words": [
+        "махни шаблона",
+        "изтрий готовата задача"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/farm-tasks",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/task-templates/[templateId]"
+      ]
+    },
+    {
+      "key": "tasks.template-save",
+      "title": "Запази като шаблон",
+      "words": [
+        "запази задачата за друг път",
+        "направи шаблон от задачата"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/task-templates"
+      ]
+    },
+    {
+      "key": "tasks.unlink",
+      "title": "Премахни връзка от задача",
+      "words": [
+        "махни връзката от задачата",
+        "откачи блока от задачата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
+      "covers": [
+        "DELETE /api/t/[tenantSlug]/tasks/[taskId]/links/[linkId]"
+      ]
+    },
+    {
+      "key": "tasks.weeds-seen",
+      "title": "Плевели при завършване",
+      "words": [
+        "какви плевели имаше",
+        "няма плевели",
+        "видях балур"
+      ],
+      "way": "FORM",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/tasks/[taskId]/weed-observations"
+      ]
+    }
+  ]
+}
