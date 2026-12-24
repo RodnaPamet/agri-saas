@@ -63,7 +63,11 @@ const REPO = process.cwd();
 const ATTRS = join(REPO, '.gitattributes');
 
 /** The committed derived artifacts, by the generator that owns each. */
-const GENERATED = ['src/generated/openapi.json', 'src/generated/route-inventory.json'];
+const GENERATED = [
+    'src/generated/openapi.json',
+    'src/generated/route-inventory.json',
+    'src/generated/assistant-actions.json',
+];
 
 describe('no merge driver regenerates a committed artifact (#1401)', () => {
     it('the artifacts this is about still exist — the denominator', () => {

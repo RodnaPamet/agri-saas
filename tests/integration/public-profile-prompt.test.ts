@@ -32,6 +32,7 @@ import {
     updateFarmBrand,
 } from '@/app-layer/usecases/public-farm-profile';
 import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
+import { giveFarmAnOwner } from '../helpers/farm-owner';
 import { makeRequestContext } from '../helpers/make-context';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -55,6 +56,7 @@ describeIfDb('the «publish your farm» prompt (#2782)', () => {
         const tenantId = `ppp-${randomUUID().slice(0, 8)}`;
         tenants.push(tenantId);
         await db.tenant.create({ data: { id: tenantId, name: 'Победа', slug: tenantId } });
+        await giveFarmAnOwner(db, tenantId);
         return makeRequestContext(role, { tenantId, userId: `u-${randomUUID()}` });
     }
 
