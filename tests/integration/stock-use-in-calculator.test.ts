@@ -22,6 +22,7 @@ import { appendStockTransaction } from '@/lib/inventory/stock-ledger';
 import { createFieldOperation, markOperationParcel } from '@/app-layer/usecases/field-operation';
 import { deleteLogEntry } from '@/app-layer/usecases/journal';
 import { getGrainNetWorth } from '@/app-layer/usecases/grain-net-worth';
+import { getStockUseCost } from '@/app-layer/usecases/stock-use-cost';
 import { currentHarvestYear } from '@/lib/grain/harvest-year';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -442,6 +443,54 @@ describeFn('stock used on a parcel is a cost of its crop', () => {
         expect(rowOf(result, 'barley')?.cashCostTotal).toBe(12);
         expect(rowOf(result, 'maize')?.cashCostTotal ?? 0).toBe(0);
         expect(result.stockUse.total).toBe(48);
+    });
+
+    it('plantings the record names share the use evenly, to the cent, whatever stands on the parcel', async () => {
+        const f = await farm();
+        const parcel = await f.parcel('Царевица');
+        const named = [
+            await f.planting(parcel, 'wheat', 3),
+            await f.planting(parcel, 'barley', 1),
+            await f.planting(parcel, 'oats', 7),
+        ];
+        await f.planting(parcel, 'maize', 5);
+        const p = await f.product(0.5);
+        const [logEntryId] = await f.task([parcel], p.itemId, 20); // 80 kg = 40.00, which three cannot share evenly
+        for (const plantingId of named) {
+            await prisma.logPlanting.create({ data: { tenantId: f.tenantId, logEntryId, plantingId, stage: 'SOW' } });
+        }
+
+        const { shares, capped } = await getStockUseCost(f.ctx);
+
+        expect(capped).toBe(false);
+        expect(shares.map((s) => s.plantingId).sort()).toEqual([...named].sort());
+        expect(shares.map((s) => s.amount).sort()).toEqual([13.33, 13.33, 13.34]);
+    });
+
+    it('one season holds the uses its plantings carry and those of its harvest year that none carries', async () => {
+        const f = await farm();
+        const planted = await f.parcel(null);
+        const bare = await f.parcel('Царевица');
+        const plantingId = await f.planting(planted, 'wheat', 4);
+        await f.planting(planted, 'barley', 4, YEAR - 1);
+        const p = await f.product(0.5);
+        await f.task([planted], p.itemId, 24, 'kg-per-ha', day(YEAR, 3));
+        await f.task([bare], p.itemId, 10, 'kg-per-ha', day(YEAR, 3));
+        await f.task([planted, bare], p.itemId, 50, 'kg-per-ha', day(YEAR - 1, 3));
+        const season = await prisma.season.findFirstOrThrow({ where: { tenantId: f.tenantId, year: YEAR } });
+
+        const { shares } = await getStockUseCost(f.ctx, { seasonId: season.id });
+
+        expect(shares.map((s) => [s.harvestYear, s.plantingId, s.amount]).sort((a, b) => Number(b[2]) - Number(a[2]))).toEqual([
+            [YEAR, plantingId, 48],
+            [YEAR, null, 20],
+        ]);
+    });
+
+    it('refuses somebody who may not read the farm', async () => {
+        const f = await farm();
+        const stranger = { ...f.ctx, permissions: { ...f.ctx.permissions, canRead: false } };
+        await expect(getStockUseCost(stranger)).rejects.toThrow(/permission/i);
     });
 
     it('bought for 80 and used for 48: the purchase is 80, the crop cost 48, and nothing is 128', async () => {
