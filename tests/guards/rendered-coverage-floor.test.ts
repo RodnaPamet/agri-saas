@@ -502,10 +502,12 @@ const ROOT = path.resolve(__dirname, '../..');
 // and Apple; `relay-account-notice` — who is told they may have an account.
 // 328 → 329 (#3741): `passkey-list-refusals` — what the passkey list says when
 // the server asks for a new sign-in, or keeps the last way in.
-// 329 → 330 (#3860): `notification-preferences-card` — a choice that was not
-// stored goes back, and quick changes are stored in order.
 // 329 → 330 (#3864): `for-you-dates-follow-the-language` — «За Вас» dates its
 // rows in the reader's language.
+// 330 → 332 (#3861): `exchange-farm-search` and `message-farm` — farms above the
+// offers, and «Пиши» opening a conversation only when pressed.
+// 332 → 333 (#3860): `notification-preferences-card` — a choice that was not
+// stored goes back, and quick changes are stored in order.
 const RENDERED_TEST_FLOOR = 333;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
