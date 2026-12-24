@@ -20,15 +20,16 @@
  * `markStored` call would leave this module an ungated upload writer. Keep
  * them together.
  *
- * ## The bytes are written before the scan finishes
+ * ## A stored file may be one the scanner could not check
  *
- * That is `ingestUploadedFile`'s design, and its soundness argument is that
- * every read goes through a route that asks `isDownloadAllowed` first. For
+ * An INFECTED upload is refused and never stored. One the scanner could not
+ * check is kept (`storeUnverified`), which is safe only because every read
+ * goes through a route that asks `isDownloadAllowed` first. For
  * this feature that route is `GET /documents/{id}/content`, served by
  * `downloadFarmDocument` below — which is why that function is registered in
  * `USECASE_SEAMS` in `download-route-gate-reachability`. A download path here
  * with no gate would not just leak one file; it would retroactively remove
- * the reason uploads may hit disk unscanned.
+ * the reason a file nobody vouched for may be stored.
  */
 import type { DocumentRetention } from '@prisma/client';
 import { recordingStoredObjects } from '@/lib/upload/storage-quota';
@@ -443,6 +444,8 @@ async function uploadFarmDocumentImpl(
         domain: 'documents',
         fallbackName: 'document',
         component: 'farm-documents',
+        // Kept and served through the download gate, never opened here.
+        storeUnverified: true,
     });
 
     return recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {
@@ -571,8 +574,8 @@ async function findByIdempotencyKey(
  *
  * THIS IS THE AV EGRESS GATE for the library, and it is registered in
  * `USECASE_SEAMS` in `download-route-gate-reachability` for that reason.
- * `ingestUploadedFile` writes bytes before the scan resolves; the argument
- * that makes that safe is this function asking `isDownloadAllowed` first.
+ * The library keeps a file the scanner could not check; the argument that
+ * makes that safe is this function asking `isDownloadAllowed` first.
  */
 export async function downloadFarmDocument(ctx: RequestContext, documentId: string) {
     assertCanRead(ctx);
