@@ -31,7 +31,9 @@ VM_ZONE="${VM_ZONE:-europe-west1-b}"
 REMOTE_DIR="${REMOTE_DIR:-/opt/agrent}"
 COMPOSE_BASENAME="${COMPOSE_BASENAME:-docker-compose.vm.yml}"
 # Public origin used for post-deploy health checks (no trailing slash).
-HEALTH_ORIGIN="${HEALTH_ORIGIN:-https://35-187-80-26.sslip.io}"
+# The sslip.io address serves only /api/readyz and redirects the rest, so the
+# manifest and service-worker probes below would fail there.
+HEALTH_ORIGIN="${HEALTH_ORIGIN:-https://app.agrent.bg}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL_COMPOSE="${SCRIPT_DIR}/${COMPOSE_BASENAME}"
