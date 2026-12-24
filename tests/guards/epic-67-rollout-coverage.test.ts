@@ -296,6 +296,13 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
                 'action row and its audit-chain entry commit together, and a window that ' +
                 'silently discarded a recorded decision is worse than none (#2735).',
         },
+        {
+            file: 'src/app/t/[tenantSlug]/(app)/channels/[channelId]/ChannelMuteSwitch.tsx',
+            reason:
+                'Its only DELETE is an UN-MUTE (#3857): it lets a channel\'s alerts ' +
+                'through again and removes nothing else. The same switch sets it back, so ' +
+                'an undo window would only delay the first alert.',
+        },
     ];
 
     const classified = (() => {

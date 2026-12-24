@@ -49,7 +49,6 @@
  * channel is SUGGESTED and joined by the person. This screen lists and the
  * person presses.
  */
-import { BellOff } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import * as React from 'react';
@@ -236,7 +235,7 @@ export function ChannelsDirectoryClient({ tenantSlug }: { tenantSlug: string }) 
                                                         </StatusBadge>
                                                     ) : null}
                                                     {c.muted ? (
-                                                        <StatusBadge variant="neutral" icon={BellOff}>
+                                                        <StatusBadge variant="neutral" icon={null}>
                                                             {t('mute.title')}
                                                         </StatusBadge>
                                                     ) : null}

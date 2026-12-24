@@ -25,6 +25,7 @@ jest.mock('@/components/ui/hooks', () => ({
 import { ChannelsDirectoryClient } from '@/app/t/[tenantSlug]/(app)/channels/ChannelsDirectoryClient';
 import { ChannelFeedClient } from '@/app/t/[tenantSlug]/(app)/channels/[channelId]/ChannelFeedClient';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { mobileOnly } from './viewport';
 
 const DIR = '/api/social/channels';
 const FEED = '/api/social/channels/c1';
@@ -53,6 +54,7 @@ function setHidden(next: boolean) {
 }
 
 beforeAll(() => {
+    mobileOnly('nothing here has a viewport branch, and a phone is where channels are read');
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
     Object.defineProperty(document, 'visibilityState', {
         configurable: true, get: () => (hidden ? 'hidden' : 'visible'),
