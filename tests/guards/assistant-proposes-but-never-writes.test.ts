@@ -124,7 +124,7 @@ function usecaseModule(rel: string, specifier: string): string | null {
 function usecasesReachedBy(rel: string, source: string): string[] {
     const file = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true);
     const found: string[] = [];
-    const add = (module: string, names: string[]) => found.push(...names.map((n) => `${module}#${n}`));
+    const add = (usecase: string, names: string[]) => found.push(...names.map((n) => `${usecase}#${n}`));
     /** The names taken off `await import(…)`, by destructuring or by `.name`. */
     const takenOff = (call: ts.CallExpression): string[] => {
         let node: ts.Node = call;
@@ -140,21 +140,21 @@ function usecasesReachedBy(rel: string, source: string): string[] {
     };
     const visit = (node: ts.Node): void => {
         if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-            const module = usecaseModule(rel, node.moduleSpecifier.text);
+            const usecase = usecaseModule(rel, node.moduleSpecifier.text);
             const clause = node.importClause;
-            if (module && !clause?.isTypeOnly) {
+            if (usecase && !clause?.isTypeOnly) {
                 const bindings = clause?.namedBindings;
-                if (!clause || clause.name || (bindings && ts.isNamespaceImport(bindings))) add(module, ['*']);
+                if (!clause || clause.name || (bindings && ts.isNamespaceImport(bindings))) add(usecase, ['*']);
                 if (bindings && ts.isNamedImports(bindings)) {
-                    add(module, bindings.elements.filter((e) => !e.isTypeOnly).map((e) => (e.propertyName ?? e.name).text));
+                    add(usecase, bindings.elements.filter((e) => !e.isTypeOnly).map((e) => (e.propertyName ?? e.name).text));
                 }
             }
         }
         if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-            const module = usecaseModule(rel, node.moduleSpecifier.text);
-            if (module && !node.isTypeOnly) {
+            const usecase = usecaseModule(rel, node.moduleSpecifier.text);
+            if (usecase && !node.isTypeOnly) {
                 add(
-                    module,
+                    usecase,
                     node.exportClause && ts.isNamedExports(node.exportClause)
                         ? node.exportClause.elements.filter((e) => !e.isTypeOnly).map((e) => (e.propertyName ?? e.name).text)
                         : ['*'],
@@ -164,8 +164,8 @@ function usecasesReachedBy(rel: string, source: string): string[] {
         if (ts.isCallExpression(node) && node.arguments.length > 0 && ts.isStringLiteralLike(node.arguments[0])) {
             const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
             const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
-            const module = isImport || isRequire ? usecaseModule(rel, node.arguments[0].text) : null;
-            if (module) add(module, takenOff(node));
+            const usecase = isImport || isRequire ? usecaseModule(rel, node.arguments[0].text) : null;
+            if (usecase) add(usecase, takenOff(node));
         }
         ts.forEachChild(node, visit);
     };
