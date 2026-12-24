@@ -4,7 +4,7 @@
 > (`src/app/t/[tenantSlug]/(app)/diagnostics/offline/page.tsx`, shipped in #760).
 > Not linked from navigation — reach it by URL.
 >
-> **Production:** `https://35-187-80-26.sslip.io/t/<tenantSlug>/diagnostics/offline`
+> **Production:** `https://app.agrent.bg/t/<tenantSlug>/diagnostics/offline`
 
 ---
 
