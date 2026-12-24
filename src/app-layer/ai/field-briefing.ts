@@ -26,6 +26,7 @@ import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { withLocaleInstruction } from './locale-instruction';
 import { findRussianLeakage } from './bulgarian-output';
+import { statesDose, withoutPrescriptions } from './safety/prescriptions';
 import { isPlatformAiSpendAllowed, recordPlatformAiUsage } from './platform-budget';
 
 /** Model for the briefing — the caller supplies a Haiku API key. */
@@ -239,8 +240,43 @@ const TOOL_INPUT_SCHEMA = {
 } as const;
 
 /**
- * Generate a field briefing from `input`, or `null` if AI isn't configured
- * or the call/validation fails. Never throws.
+ * The briefing with nothing in it that prescribes: an amount of a product, a
+ * waiting period, a product's name. The prompt forbids them and a farm's own
+ * spray article can put one in front of the model; this card carries no
+ * disclaimer and one briefing is shown to the whole farm for hours, so the rule
+ * is held in code, as it is for the photo hint and «Обясни».
+ *
+ * A prescribing action is dropped and the summary loses its prescribing
+ * sentences. `null` when the headline prescribes or no summary is left: a card
+ * with a hole in it says less than no card. The farm's yield may stay (it was
+ * sent to the model). The farmer's own block names are not judged: «Блок 12 Г»
+ * is a name, not twelve grams.
+ */
+function withoutDoses(briefing: FieldBriefing, ownNames: readonly string[]): FieldBriefing | null {
+    const names = ownNames
+        .filter((n) => n.trim().length > 1)
+        .sort((a, b) => b.length - a.length)
+        .map((n) => n.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    // Never inside a longer word, and never the start of a rate («12 Г/дка»).
+    const own = names.length > 0
+        ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.join('|')})(?![\\p{L}\\p{N}]|\\s*\\/)`, 'gu')
+        : null;
+    const refuses = (sentence: string) => statesDose(own ? sentence.replace(own, '·') : sentence);
+
+    if (refuses(briefing.headline)) return null;
+    const kept = withoutPrescriptions(briefing.summary, refuses);
+    if (kept.text === '') return null;
+    return {
+        ...briefing,
+        summary: kept.dropped > 0 ? kept.text : briefing.summary,
+        actions: briefing.actions.filter((a) => !refuses(a.action)),
+    };
+}
+
+/**
+ * Generate a field briefing from `input`, or `null` if AI isn't configured,
+ * the call/validation fails, or what came back states a dose where it cannot
+ * be cut out. Never throws.
  */
 export async function generateFieldBriefing(input: BriefingInput): Promise<FieldBriefing | null> {
     const apiKey = env.ANTHROPIC_API_KEY;
@@ -317,7 +353,21 @@ export async function generateFieldBriefing(input: BriefingInput): Promise<Field
                     // Validity and correctness are different questions, and
                     // only the first one was being asked.
                     const leaks = input.locale === 'bg' ? findRussianLeakage(parsed.data, '', ownNames) : [];
-                    if (leaks.length === 0) return parsed.data;
+                    if (leaks.length === 0) {
+                        const safe = withoutDoses(parsed.data, ownNames);
+                        const cut = !safe
+                            || safe.actions.length < parsed.data.actions.length
+                            || safe.summary !== parsed.data.summary;
+                        if (cut) {
+                            // Counts only: the text is the thing being withheld.
+                            logger.warn('field-briefing: a stated dose was withheld', {
+                                component: 'ai',
+                                shown: safe !== null,
+                                actionsDropped: parsed.data.actions.length - (safe?.actions.length ?? 0),
+                            });
+                        }
+                        return safe;
+                    }
                     logger.warn('field-briefing produced Russian orthography in Bulgarian output', {
                         component: 'ai',
                         attempt,

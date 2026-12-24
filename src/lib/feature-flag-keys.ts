@@ -93,23 +93,6 @@ export const REFERENCED_FLAG_KEYS = [
     // capability exists to report.
     'agro.orthophoto',
     /**
-     * «Съветник» — `POST /api/t/{tenantSlug}/knowledge/ask` through the
-     * safety advisor (#3505, owner decision 2026-12-13). OFF, the route calls
-     * `askKnowledgeBase` exactly as before; ON, it calls `askAdvisor`, which
-     * runs the same retrieval and answer and adds the question's intent, the
-     * safe fallback for a high-stakes question with no sources, and the
-     * disclaimer in the question's language.
-     *
-     * Dark by default, and the OWNER flips it after merge — no seed or
-     * migration inserts an enabled row. Until a row exists
-     * `feature-flags-capability` reports it in `missingRows`, the correct
-     * reading for the same reason as its neighbours.
-     *
-     * Turning it OFF is the rollback: the route returns to the knowledge
-     * base's answer within the flag cache's 30 seconds.
-     */
-    'ai.advisor-routing',
-    /**
      * The vector branch's runtime rollback (A5, owner decision 2026-12-22).
      * ON, `retrieve()` answers every question from the keyword branch alone,
      * as if no embedding backend were configured; OFF, or with no row, the

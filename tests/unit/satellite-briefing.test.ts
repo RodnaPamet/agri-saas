@@ -149,8 +149,15 @@ describe('getFieldBriefing', () => {
         // W1/#89 — retrieval is keyed off the field's own crop, bounded
         // to a small topK, and the result is both handed to the model AND
         // surfaced on the payload for the card's citation footer (W2/#90).
+        // Asked by every name the crop has, and ONLY for passages about it
+        // (`rag-crop-filter.test.ts` runs the filter on Postgres).
         expect(mocks.retrieve).toHaveBeenCalledTimes(1);
-        expect(mocks.retrieve.mock.calls[0][1]).toMatchObject({ query: 'wheat', topK: 3, includeGlobal: true });
+        expect(mocks.retrieve.mock.calls[0][1]).toEqual({
+            query: 'Wheat Пшеница',
+            cropNames: ['Wheat', 'Пшеница'],
+            topK: 3,
+            includeGlobal: true,
+        });
         expect(res.sources).toEqual([{ source: 'Agri-SaaS agronomy desk (original)', sourceType: 'EXTERNAL' }]);
 
         // The context handed to Haiku carries the field + signals.
@@ -164,6 +171,23 @@ describe('getFieldBriefing', () => {
         expect(arg.knowledgeContext).toEqual([
             { source: 'Agri-SaaS agronomy desk (original)', text: 'Wheat scouting notes.' },
         ]);
+    });
+
+    it.each([
+        ['Canola', ['Canola', 'Рапица']],
+        ['Grass', ['Grass', 'Тревна площ']],
+        // An imported parcel carries whatever the file held.
+        ['Пшеница', ['Пшеница', 'Wheat']],
+        ['Лавандула', ['Лавандула']],
+    ])('asks about %s by its names', async (cropType, names) => {
+        mocks.isFieldBriefingConfigured.mockReturnValue(true);
+        mocks.listLocations.mockResolvedValue([fieldLocation()]);
+        mocks.listLocationParcels.mockResolvedValue({
+            locationId: 'loc1', bounds: null, parcels: [{ cropType, areaHa: 10 }],
+        } as never);
+        const res = await getFieldBriefing(ctx);
+        expect(mocks.retrieve.mock.calls[0][1]).toMatchObject({ cropNames: names });
+        expect(res.sources).toEqual([]);
     });
 
     it('skips KB retrieval when no field carries a crop yet', async () => {

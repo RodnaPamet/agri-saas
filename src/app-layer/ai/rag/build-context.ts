@@ -16,6 +16,25 @@ import type { RetrievedChunk } from './retrieve';
 /** The exact refusal string the model is told to emit when unsupported. */
 export const NO_SOURCES_ANSWER = "I don't have that in my sources.";
 
+/** What a model wraps the refusal in: quotes, emphasis, a trailing citation. */
+const WRAPPING = /^[\s"'«»„“”‘’`*_]+|(?:\[\d+(?:\s*,\s*\d+)*\]|[\s"'«»„“”‘’`*_.!])+$/gu;
+
+function bareRefusal(text: string): string {
+    return text.replace(/’/g, "'").replace(WRAPPING, '').replace(/\s+/g, ' ').toLowerCase();
+}
+
+const BARE_NO_SOURCES = bareRefusal(NO_SOURCES_ANSWER);
+
+/**
+ * Whether the whole answer IS the fixed refusal: the model read its sources
+ * and found no answer in them. Tolerates what a model adds around a sentence
+ * it was told to repeat (quotes, a missing full stop, a trailing `[1]`).
+ * An answer that merely contains the phrase beside other text is not one.
+ */
+export function isNoSourcesAnswer(answer: string): boolean {
+    return bareRefusal(answer) === BARE_NO_SOURCES;
+}
+
 /**
  * Build the grounding system prompt from the retrieved chunks.
  *

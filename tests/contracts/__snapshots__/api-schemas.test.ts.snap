@@ -17935,14 +17935,14 @@ exports[`API contract — per-schema snapshots schema: KnowledgeAskResult 1`] = 
   "properties": {
     "answer": {
       "type": "string",
-      "description": "Grounded in \`sources\`. When \`sources\` is empty this is the fixed \\"not in my sources\\" answer rather than a model completion."
+      "description": "Grounded in \`sources\`. When \`sources\` is empty this is the fixed \\"not in my sources\\" answer, or the safe fallback (see \`intent\`)."
     },
     "sources": {
       "type": "array",
       "items": {
         "$ref": "#/components/schemas/KnowledgeAskSource"
       },
-      "description": "EMPTY means retrieval found nothing — which is a successful request with no grounded answer, not a failure."
+      "description": "EMPTY means no answer could be given from sources: nothing was found, what was found did not hold the answer, or the answer failed the safety check. A successful request, not a failure."
     },
     "intent": {
       "type": "string",
@@ -17952,11 +17952,11 @@ exports[`API contract — per-schema snapshots schema: KnowledgeAskResult 1`] = 
         "regulatory",
         "general"
       ],
-      "description": "Present only while the safety advisor is switched on for the caller (a runtime flag; absent otherwise). The question's advisory intent, read from English or Bulgarian. For \`dosage\`, \`chemical-mixing\` or \`regulatory\` with an EMPTY \`sources\`, \`answer\` is a safe fallback pointing to the product label, a licensed agronomist and the regulator rather than the \\"not in my sources\\" answer — render it, do not treat it as \\"nothing found\\"."
+      "description": "Always sent since 2026-12-24 (it followed a runtime flag before); still optional here, so a client written against the older contract keeps working. The question's advisory intent, read from English or Bulgarian; also \`dosage\` or \`regulatory\` when a general question's answer was replaced for stating an unsupported dose or waiting period. For \`dosage\`, \`chemical-mixing\` or \`regulatory\` with an EMPTY \`sources\`, \`answer\` is a safe fallback pointing to the product label, a licensed agronomist and the regulator rather than the \\"not in my sources\\" answer — render it, do not treat it as \\"nothing found\\"."
     },
     "disclaimer": {
       "type": "string",
-      "description": "Present whenever \`intent\` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic, English for one in Latin script). Show it with the answer."
+      "description": "Sent whenever \`intent\` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic or in Bulgarian typed with Latin letters, otherwise English). Show it with the answer."
     }
   },
   "required": [
