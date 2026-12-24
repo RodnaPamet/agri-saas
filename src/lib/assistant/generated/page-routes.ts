@@ -69,6 +69,7 @@ export const PAGE_ROUTE_TEMPLATES: readonly string[] = [
     "/r/[code]",
     "/reset-password",
     "/share",
+    "/social/message/[handle]",
     "/start",
     "/suspended",
     "/t/[tenantSlug]/admin",
