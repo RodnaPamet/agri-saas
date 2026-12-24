@@ -20,6 +20,7 @@ import { createLandProperty } from '@/app-layer/usecases/land-properties';
 import { createParcelLease } from '@/app-layer/usecases/parcel-lease';
 import { createParcelCropSeason } from '@/app-layer/usecases/parcel-history';
 import { createFarmMarker } from '@/app-layer/usecases/farm-markers';
+import { createLandscapeFeature } from '@/app-layer/usecases/landscape-features';
 import { saveTaskTemplate } from '@/app-layer/usecases/task-templates';
 import { createEpordNotice } from '@/app-layer/usecases/epord-notices';
 import { createLocation } from '@/app-layer/usecases/location';
@@ -115,6 +116,14 @@ const CASES: Case[] = [
         name: 'map marker',
         send: (key, text) => createFarmMarker(ctx(), { lat: 43.4, lon: 24.6, note: text }, key),
         count: () => prisma.farmMarker.count({ where }),
+    },
+    {
+        name: 'drawn landscape feature',
+        // Another kind is another request; the outline is the same one.
+        send: (key, text) => createLandscapeFeature(
+            ctx(), ids.parcel, text === 'Втори' ? 'HEDGEROW' : 'TREE_GROUP', square(24.6, 43.4), key,
+        ),
+        count: () => prisma.landscapeFeature.count({ where }),
     },
     {
         name: 'task template',
