@@ -97,6 +97,8 @@ const mockPrisma: any = {
     organization: { findUnique: jest.fn() },
     $transaction: jest.fn(async (cb: any) =>
         cb({
+            // `lockUserRowForWrite` (#3839).
+            $queryRaw: jest.fn(async () => [{ id: 'u-redeemer', pseudonymisedAt: null }]),
             orgMembership: { upsert: mockPrisma.orgMembership.upsert },
             organization: { findUnique: mockPrisma.organization.findUnique },
         }),
@@ -710,7 +712,7 @@ describe('redeemOrgInvite', () => {
 
         expect(result.role).toBe('ORG_ADMIN');
         expect(result.provision).toEqual({ created: 1, tenantIds: ['t-1'] });
-        // Provisioning ran AFTER membership commit + BEFORE audits.
+        // Provisioning ran BEFORE the audits.
         expect(provisionCalls).toEqual([{ orgId: 'org-1', userId: 'u-redeemer' }]);
         // 3 audits: REDEEMED + MEMBER_ADDED + PROVISIONED_TO_TENANTS.
         expect(auditCalls).toHaveLength(3);

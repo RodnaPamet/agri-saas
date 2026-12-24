@@ -34,6 +34,7 @@ import { invitedDomainOf } from '@/lib/invites/invited-domain';
 import { inviteDeliveryToken } from '@/lib/invites/delivery-token';
 import { inviteTokenKeys, mintInviteToken } from '@/lib/invites/invite-token';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
+import { lockUserRowForWrite, refuseErasedAccount } from '@/lib/db/user-row-lock';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
 import { emitOrgMembershipAudit } from './org-members';
 import { provisionOrgAdminToTenants, type ProvisionResult } from './org-provisioning';
@@ -399,15 +400,13 @@ export async function previewOrgInviteByToken(
  *     (email-mismatch). A leaked token cannot be recycled.
  *   - Step 3 enforces email-binding (case-insensitive). Mismatch →
  *     403 + token already burnt.
- *   - Step 4 upserts the OrgMembership inside a `$transaction` so
- *     that the membership creation + slug fetch are consistent.
- *   - Step 5 (post-commit) emits the ORG_INVITE_REDEEMED + (if
- *     ORG_ADMIN) ORG_MEMBER_ADDED + ORG_ADMIN_PROVISIONED_TO_TENANTS
- *     audit rows. `appendOrgAuditEntry` opens its own
- *     advisory-locked transaction and MUST run outside the parent.
- *   - Step 6 (post-commit) fires the provisioning fan-out for
- *     ORG_ADMIN. The membership is durable; provisioning is a
- *     downstream effect.
+ *   - Step 4 upserts the OrgMembership and, for ORG_ADMIN, provisions
+ *     the farm memberships in ONE `$transaction` that holds the
+ *     person's `User` row, so an account erasure sees both or neither.
+ *   - Steps 5 and 6 (post-commit) emit the audit rows: each farm's own,
+ *     then ORG_INVITE_REDEEMED + ORG_MEMBER_ADDED + (if ORG_ADMIN)
+ *     ORG_ADMIN_PROVISIONED_TO_TENANTS. `appendOrgAuditEntry` opens its
+ *     own advisory-locked transaction and MUST run outside the parent.
  *
  * @param input.token      Raw token from the URL.
  * @param input.userId     The signed-in user's ID.
@@ -551,8 +550,13 @@ export async function redeemOrgInvite(input: {
         );
     }
 
-    // Step 4 — membership upsert + slug fetch in one transaction.
+    // Step 4 — membership upsert, slug fetch and farm provisioning in one
+    // transaction.
     const txResult = await prisma.$transaction(async (tx) => {
+        // `User` before memberships, the erasure's order, and refused if an
+        // erasure is what we waited for (#3839) — the same two lines as the
+        // farm twin, `finalizeInviteRedemption`.
+        refuseErasedAccount(await lockUserRowForWrite(tx, input.userId), input.userId);
         const membership = await tx.orgMembership.upsert({
             where: {
                 organizationId_userId: {
@@ -578,6 +582,13 @@ export async function redeemOrgInvite(input: {
         });
         if (!org) throw internal('Invariant: organization disappeared mid-redemption');
 
+        // Under the same lock: provisioned after the commit, these would land
+        // behind an erasure that was waiting for it.
+        const provision =
+            invite.role === 'ORG_ADMIN'
+                ? await provisionOrgAdminToTenants(invite.organizationId, input.userId, tx)
+                : undefined;
+
         return {
             membershipId: membership.id,
             organizationId: invite.organizationId,
@@ -585,19 +596,14 @@ export async function redeemOrgInvite(input: {
             role: invite.role,
             slug: org.slug,
             inviteId: invite.id,
+            provision,
         };
     });
 
-    // Step 5 — provisioning fan-out for ORG_ADMIN. Post-commit:
-    // provision first, then audit.
-    let provision: ProvisionResult | undefined;
-    if (txResult.role === 'ORG_ADMIN') {
-        provision = await provisionOrgAdminToTenants(
-            txResult.organizationId,
-            txResult.userId,
-        );
-        // Each farm's own trail records who gained access to it — the
-        // organization's ledger below is not visible from inside a farm.
+    // Step 5 — each farm's own trail records who gained access to it: the
+    // organization's ledger below is not visible from inside a farm.
+    const { provision } = txResult;
+    if (provision) {
         await emitOrgMembershipAudit(
             {
                 organizationId: txResult.organizationId,
