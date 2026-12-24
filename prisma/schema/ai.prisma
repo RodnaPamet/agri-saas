@@ -101,6 +101,11 @@ model AiUsageEvent {
   cacheHit         Boolean  @default(false)
   /// sha256 of the normalised prompt — correlation key, NEVER the prompt.
   promptHash       String
+  /// Seconds of sound, for `task: 'voice-transcribe'` only (#3901); NULL on
+  /// every other row. Such a row has 0 tokens, so the token budgets above do not
+  /// see it. It is written BEFORE the call as a reservation and then set to what
+  /// was billed, or deleted when the call failed (`usecases/voice-allowance.ts`).
+  billedSeconds    Int?
   createdAt        DateTime @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -109,6 +114,8 @@ model AiUsageEvent {
   @@index([tenantId, createdAt])
   // The same sum over every farm (`ai/deployment-usage.ts`).
   @@index([createdAt])
+  // One person's day of dictation, over all their farms.
+  @@index([userId, createdAt])
 }
 
 // ─── Assistant memory (#2671) ──────────────────────────────────────────
