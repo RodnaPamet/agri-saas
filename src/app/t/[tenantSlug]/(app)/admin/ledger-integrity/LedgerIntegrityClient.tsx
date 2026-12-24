@@ -313,9 +313,13 @@ function BalanceBadge({ run }: { run: LedgerReconciliationRun }) {
     const t = useTranslations('admin.ledgerIntegrity');
     if (run.balanceHealthy === null) return <span className="text-content-subtle">—</span>;
     if (run.balanceHealthy) return <StatusBadge variant="success" size="sm">{t('balanceOk')}</StatusBadge>;
-    if (onlyBelowZero(run)) {
-        return <StatusBadge variant="info" size="sm">{t('balanceNegativeN', { count: run.negativeCount ?? 0 })}</StatusBadge>;
-    }
     // A drift is named even when lots are below zero too: it is the alarm.
-    return <StatusBadge variant="error" size="sm">{t('balanceDriftN', { count: run.driftCount ?? 0 })}</StatusBadge>;
+    const belowZero = onlyBelowZero(run);
+    return (
+        <StatusBadge variant={belowZero ? 'info' : 'error'} size="sm">
+            {belowZero
+                ? t('balanceNegativeN', { count: run.negativeCount ?? 0 })
+                : t('balanceDriftN', { count: run.driftCount ?? 0 })}
+        </StatusBadge>
+    );
 }
