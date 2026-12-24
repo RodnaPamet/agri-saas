@@ -1698,6 +1698,14 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
         expect(p.error.message).not.toBe(code);
     });
 
+    it('PRODUCT_UNIT_FIXED_BY_STOCK is replaced with Bulgarian, with what to do instead', async () => {
+        getRequestContext.mockReturnValue({ requestId: 'r1', startTime: 0, uiLanguage: 'bg' });
+        const p = payload('PRODUCT_UNIT_FIXED_BY_STOCK', 'This product already has lots in stock.');
+        await localizeErrorPayload(p);
+        expect(p.error.message).toMatch(/склад/);
+        expect(p.error.message).toMatch(/нов продукт/);
+    });
+
     it('ACCOUNT_ALREADY_ERASED no longer passes its own code as the message', () => {
         const src = readFileSync(`${REPO_ROOT}/src/app/api/account/deletion/route.ts`, 'utf8');
         // Both sites. A count, not a boolean: the first fix I wrote asserted

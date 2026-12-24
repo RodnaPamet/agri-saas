@@ -73488,7 +73488,7 @@
             }
           },
           "409": {
-            "description": "`ITEM_NAME_ALREADY_EXISTS` — the rename collides with another item, case-insensitively. Same index, same code and same remedy as create: a different name, not a re-read.",
+            "description": "`ITEM_NAME_ALREADY_EXISTS` — the rename collides with another item, case-insensitively. Same index, same code and same remedy as create: a different name, not a re-read. `PRODUCT_UNIT_FIXED_BY_STOCK` — `defaultUnitId` differs from the stored one and the product has a lot (an emptied or removed lot counts): the stock is kept in the old unit, so add a new product instead. Sending the SAME `defaultUnitId` is never refused.",
             "content": {
               "application/json": {
                 "schema": {
