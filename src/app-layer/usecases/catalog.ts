@@ -2,7 +2,7 @@ import { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { logEvent } from '../events/audit';
-import { badRequest, codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
+import { codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { cachedListRead } from '@/lib/cache/list-cache';
 import { Prisma, ItemCategory, QuantityMeasure } from '@prisma/client';
@@ -264,6 +264,10 @@ export interface UpdateItemInput {
  * but writes ONLY the provided fields — an undefined key is left
  * untouched, a null clears the column. Emits the `updated` variant of the
  * item lifecycle audit event.
+ *
+ * The unit is the one field that stops being editable: once the product has a
+ * lot, changing it would re-label that stock without converting it (100 litres
+ * in the store become 100 kilograms), so it is refused.
  */
 export async function updateItem(ctx: RequestContext, itemId: string, input: UpdateItemInput) {
     assertCanWrite(ctx);
@@ -279,6 +283,7 @@ export async function updateItem(ctx: RequestContext, itemId: string, input: Upd
                 category: true,
                 pppRegistrationNo: true,
                 quarantinePeriodDays: true,
+                defaultUnitId: true,
             },
         });
         if (!existing) throw codedNotFound('PRODUCT_NOT_FOUND', 'That product was not found.');
@@ -309,6 +314,23 @@ export async function updateItem(ctx: RequestContext, itemId: string, input: Upd
         if (input.defaultUnitId !== undefined) {
             const unit = await db.unit.findUnique({ where: { id: input.defaultUnitId }, select: { id: true } });
             if (!unit) throw codedBadRequest('PRODUCT_UNIT_NOT_FOUND', 'That unit was not found.');
+            // Compared with the stored value, not "was a unit sent": the web's
+            // product form sends every field on edit. And ANY lot counts, an
+            // emptied or a removed one too: its movements stay on the ledger
+            // in the old unit, which is append-only.
+            if (input.defaultUnitId !== existing.defaultUnitId) {
+                const lot = await db.inventoryLot.findFirst({
+                    where: { tenantId: ctx.tenantId, itemId: existing.id },
+                    select: { id: true },
+                });
+                if (lot) {
+                    throw codedConflict(
+                        'PRODUCT_UNIT_FIXED_BY_STOCK',
+                        'This product already has lots in stock, so its unit cannot be changed. ' +
+                            'Add a new product with the other unit.',
+                    );
+                }
+            }
             data.defaultUnit = { connect: { id: input.defaultUnitId } };
         }
         if (input.sku !== undefined) data.sku = input.sku ? sanitizePlainText(input.sku.trim()) : null;

@@ -25,6 +25,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
+import { catalogUnitId } from '../helpers/catalog-units';
 import { makeRequestContext } from '../helpers/make-context';
 import { markOperationParcel } from '@/app-layer/usecases/field-operation';
 import { runInTenantContext } from '@/lib/db-context';
@@ -41,6 +42,8 @@ const TREATMENT_DAY = new Date('2026-03-04T00:00:00.000Z');
 
 let userId = '';
 let unitId = '';
+let litreId = '';
+let litresPerHaId = '';
 let tenantId = '';
 let taskId = '';
 let operatorLine = '';   // marked done WITHOUT the option -> entry stays hidden
@@ -59,6 +62,8 @@ beforeAll(async () => {
     unitId = (await globalPrisma.unit.create({
         data: { key: `l-ha-${TAG}`, name: 'L/ha', symbol: 'L/ha', measure: 'RATE' },
     })).id;
+    litreId = await catalogUnitId(globalPrisma, 'l');
+    litresPerHaId = await catalogUnitId(globalPrisma, 'l-per-ha');
     const tenant = await globalPrisma.tenant.create({ data: { name: `T ${TAG}`, slug: `${TAG}-t` } });
     tenantId = tenant.id;
     await globalPrisma.tenantMembership.create({
@@ -81,8 +86,12 @@ beforeAll(async () => {
         data: { tenantId, locationId: location.id, name: `P3 ${TAG}`, cropType: 'Wheat', areaHa: 10 },
     });
     const item = await globalPrisma.item.create({
-        data: { tenantId, name: `Prod ${TAG}`, category: 'PESTICIDE', defaultUnitId: unitId },
+        data: { tenantId, name: `Prod ${TAG}`, category: 'PESTICIDE', defaultUnitId: litreId },
     });
+    // Kept in litres and dosed in litres per hectare, both catalogue units: a
+    // dose that cannot be expressed in the lot's unit moves no stock at all,
+    // and the operator control below would then fail for that reason.
+    //
     // A lot on the product, so `getFefoLot` finds one and a deduction is
     // POSSIBLE. Without it, "the diary did not deduct" would be
     // indistinguishable from "there was nothing to deduct from".
@@ -101,7 +110,7 @@ beforeAll(async () => {
     // than on a balance this fixture is not entitled to.
     await globalPrisma.inventoryLot.create({
         data: {
-            tenantId, itemId: item.id, quantityOnHand: 500, unitId,
+            tenantId, itemId: item.id, quantityOnHand: 500, unitId: litreId,
             lotCode: `LOT-${TAG}`, receivedAt: new Date('2026-01-01'),
         },
     });
@@ -116,7 +125,7 @@ beforeAll(async () => {
         (await globalPrisma.operationParcel.create({
             data: {
                 tenantId, taskId, parcelId, productItemId: item.id,
-                doseValue: 2, doseUnitId: unitId, status: 'PENDING',
+                doseValue: 2, doseUnitId: litresPerHaId, status: 'PENDING',
             },
         })).id;
     operatorLine = await mkLine(p1.id);

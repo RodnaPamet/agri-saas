@@ -536,6 +536,32 @@ describe('InventoryClient — product modal', () => {
         expect(mutateLots).toHaveBeenCalled();
     });
 
+    it('shows why the server refused an edit, and keeps the form open', async () => {
+        // Break: swallowing the refusal closes the modal on a unit that did not
+        // change. The unit of a product with lots is refused by the server, and
+        // its sentence is the only place the farmer is told why.
+        const u = user();
+        const reason = 'Този продукт вече има партиди в склада.';
+        apiPatch.mockRejectedValueOnce(new Error(reason));
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Edit product' }));
+        await waitFor(() =>
+            expect(screen.getByPlaceholderText('e.g. Roundup PowerMAX')).toHaveValue('Roundup'),
+        );
+        await u.click(screen.getByRole('button', { name: 'Save product' }));
+
+        // Inside the product dialog itself: the lot sheet behind it shares the
+        // page's error state and shows the sentence too.
+        await waitFor(() => {
+            const save = screen.getByRole('button', { name: 'Save product' });
+            const dialog = save.closest<HTMLElement>('[role="dialog"]');
+            expect(dialog).not.toBeNull();
+            expect(within(dialog as HTMLElement).getByRole('alert')).toHaveTextContent(reason);
+        });
+        expect(mutateItems).not.toHaveBeenCalled();
+    });
+
     it('surfaces a failed product load instead of opening a blank edit form', async () => {
         // Break: opening the modal regardless leaves the operator editing an
         // empty form that would overwrite the product with blanks.

@@ -19067,7 +19067,7 @@ exports[`API contract — per-schema snapshots schema: LedgerReconciliationRepor
     },
     "negativeCount": {
       "type": "integer",
-      "description": "Lots whose on-hand went negative — never legitimate."
+      "description": "Lots whose on-hand went negative: more was used than was received, usually a delivery that has not been entered. Reported, never paged."
     }
   },
   "required": [
@@ -23134,7 +23134,9 @@ exports[`API contract — per-schema snapshots schema: OperationParcelMarkResult
             "no_lot_available",
             "zero_quantity",
             "already_applied",
-            "over_consumption"
+            "over_consumption",
+            "diary_record_only",
+            "unit_mismatch"
           ]
         }
       },
@@ -23143,7 +23145,7 @@ exports[`API contract — per-schema snapshots schema: OperationParcelMarkResult
         "consumed",
         "deductedFromLotId"
       ],
-      "description": "The inventory + journal effect of COMPLETING a line — non-null only when this write moved the line into DONE from a non-DONE state. \`note\` says why no stock moved, or (\`over_consumption\`) that it moved and drove the lot negative. Un-completing does NOT reverse it; the ledger is append-only."
+      "description": "The inventory + journal effect of COMPLETING a line — non-null only when this write moved the line into DONE from a non-DONE state. \`note\` says why no stock moved, or (\`over_consumption\`) that it moved and drove the lot negative. \`unit_mismatch\`: the dose cannot be expressed in the unit the lot is kept in (litres used, kilograms in stock), so stock was left alone and the journal entry carries the amount in the unit of the dose. Un-completing does NOT reverse it; the ledger is append-only."
     },
     "version": {
       "type": "integer",

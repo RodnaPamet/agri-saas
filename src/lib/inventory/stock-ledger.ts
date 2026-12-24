@@ -397,13 +397,17 @@ export interface LotBalanceVerification {
     /** Lots whose cache disagrees with the ledger sum (empty when balanced). */
     drift: LotBalanceDrift[];
     /**
-     * Lots whose AUTHORITATIVE ledger sum is below zero — a conservation
-     * violation (more consumed than ever received). Distinct from `drift`:
-     * the cache can faithfully mirror a negative sum, so this is a SEPARATE
-     * anomaly the reconciliation must not silently pass.
+     * Lots whose AUTHORITATIVE ledger sum is below zero: more consumed than
+     * ever received, usually a delivery nobody entered yet. Distinct from
+     * `drift`: the cache can faithfully mirror a negative sum, so the
+     * reconciliation reports it apart — and pages nobody for it, because the
+     * ledger itself is right.
      */
     negative: LotNegativeBalance[];
-    /** The single "is the balance layer clean?" flag: balanced AND no negatives. */
+    /**
+     * Balanced AND no negatives: what an admin is shown. NOT what the drift
+     * alert keys on — that is `balanced` (with the chain).
+     */
     healthy: boolean;
 }
 
@@ -456,11 +460,10 @@ export async function verifyLotBalances(
         if (cached !== computed) {
             drift.push({ lotId: lot.id, lotCode: lot.lotCode, cached, computed });
         }
-        // Conservation: the AUTHORITATIVE ledger sum must never be
-        // negative. A negative sum means more was consumed than ever
-        // received (over-consumption / untracked stock) — flag it even
-        // when the cache faithfully mirrors it, so a "balanced" cache
-        // can't hide an impossible on-hand.
+        // Conservation: a negative AUTHORITATIVE sum means more was
+        // consumed than ever received (over-consumption / untracked stock).
+        // Report it even when the cache faithfully mirrors it, so a
+        // "balanced" cache can't hide an impossible on-hand.
         if (Number(rawSum) < 0) {
             negative.push({ lotId: lot.id, lotCode: lot.lotCode, onHand: computed });
         }

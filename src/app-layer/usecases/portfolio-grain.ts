@@ -39,9 +39,9 @@
  *   - Yield:     `aggregate` summing `grossTonnes`.
  *   - Cost:      `aggregate` summing `LogEntry.costAmount` +
  *                `aggregate` summing `StockTransaction.costAmount` over
- *                `COST_BEARING_MOVEMENTS`. A priced RECEIPT is goods, not
- *                cost: counting it too charged a bag when it was bought and
- *                again when it was used.
+ *                `COST_BEARING_MOVEMENTS` (cost-rollup.ts) only: a delivery
+ *                is working capital until the stock is used, so summing
+ *                every movement billed each purchase twice.
  *   - Bins:      `findMany` (BIN/STORAGE, bounded `take`) then ONE
  *                `inventoryLot.groupBy(['locationId','unitId'])` summing
  *                `quantityOnHand` for the HARVESTED_PRODUCE lots in
@@ -62,8 +62,8 @@
 
 import type { OrgContext } from '@/app-layer/types';
 import { forbidden } from '@/lib/errors/types';
-import { COST_BEARING_MOVEMENTS } from '@/app-layer/usecases/cost-rollup';
 import { getPortfolioData } from '@/app-layer/usecases/portfolio-data';
+import { COST_BEARING_MOVEMENTS } from '@/app-layer/usecases/cost-rollup';
 import { withTenantDb, type PrismaTx } from '@/lib/db-context';
 import {
     CONTRACTED_COMMITMENT_STATUSES,
@@ -331,7 +331,12 @@ async function computeTenantGrainRow(
     });
     const yieldAlsoInStoreTonnes = dec(yieldFromJournalAgg._sum.grossTonnes);
 
-    // ── Cost: LogEntry.costAmount + StockTransaction.costAmount of what was used ──
+    // ── Cost: LogEntry.costAmount + cost-bearing StockTransaction.costAmount ──
+    //
+    // The movement filter is cost-rollup's own list, shared by the sum and the
+    // currency read below: a RECEIPT is the purchase and a CONSUMPTION is its
+    // use, so adding both bills one sack twice — and a currency only the
+    // excluded rows carry would label a figure they are not in.
     // Tenant-level totals only (no per-planting join needed here).
     const logCostAgg = await db.logEntry.aggregate({
         where: { tenantId: tenant.id, deletedAt: null },

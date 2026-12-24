@@ -13,7 +13,9 @@
  *                      entries. Attributed to a crop.
  *   portfolio-grain.ts EVERY LogEntry and EVERY StockTransaction in the
  *                      tenant — including entries linked to no planting,
- *                      and receipts.
+ *                      and receipts. (The receipts were a double count of
+ *                      the use and are filtered out now; the unlinked
+ *                      entries are the metric's point and stay.)
  *   season-recap.ts    LogEntry only, scoped by an occurredAt window, with
  *                      no stock at all.
  *

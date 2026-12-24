@@ -289,6 +289,9 @@ export class InventoryRepository {
             select: {
                 id: true,
                 unitId: true,
+                // The key is what the draw-down is converted INTO: a lot keeps
+                // the unit it was opened in, which need not be the product's.
+                unit: { select: { key: true } },
                 lotCode: true,
                 quantityOnHand: true,
                 unitCostAmount: true,

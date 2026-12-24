@@ -1141,6 +1141,9 @@
             "balanceDriftSubtitle": "Hash chain is intact, but the lot on-hand cache is off: {drift} cache mismatch(es), {negative} negative on-hand. Last run {when}.",
             "intactBothSubtitle": "{count} entries checked; {lots} lot balances reconciled. Last run {when}.",
             "toastBalanceDrift": "Chain intact, but lot balances drifted — review the report below.",
+            "toastBelowZero": "The ledger is intact. {count, plural, one {# lot was} other {# lots were}} used beyond what was received. Enter the missing delivery.",
+            "belowZeroTitle": "Some lots are below zero",
+            "belowZeroSubtitle": "The ledger is intact. {count, plural, one {# lot was} other {# lots were}} used beyond what was received. Enter the missing delivery. Last run {when}.",
             "running": "Running…",
             "runReconciliation": "Run reconciliation",
             "history": "History",
@@ -2946,7 +2949,8 @@
                 "markFailed": "Could not save that mark — the parcel is unchanged. Try again.",
                 "markOffline": "No signal — this mark did not reach the server. Nothing was saved.",
                 "markTimeout": "The server did not answer. It is not certain the mark was saved — check the row before marking it again.",
-                "markForbidden": "You can only mark jobs assigned to you. Ask whoever this job belongs to."
+                "markForbidden": "You can only mark jobs assigned to you. Ask whoever this job belongs to.",
+                "stockUnitMismatch": "Marked done, but the stock was not reduced: the dose is in a different unit from the stock. Reduce the quantity by hand."
             },
             "canvas": {
                 "parcelMap": "Parcel map — {mode}",
@@ -8572,6 +8576,7 @@
         "PRODUCT_IS_SAMPLE_ARCHETYPE": "\"{product}\" is a sample product, not a registered one. The farm record requires a product’s trade name, so add your own product and select it before completing this operation.",
         "PRODUCT_NAME_REQUIRED": "A product name is required.",
         "PRODUCT_NOT_FOUND": "That product was not found.",
+        "PRODUCT_UNIT_FIXED_BY_STOCK": "This product already has lots in stock, so its unit cannot be changed. Add a new product with the other unit.",
         "PRODUCT_UNIT_NOT_FOUND": "That unit was not found.",
         "PROMOTION_LEAD_ALREADY_SENT": "You have already requested an offer for this promotion.",
         "PROMOTION_NOT_AVAILABLE": "That offer is not currently running. It may have ended, been withdrawn, or not started yet.",
