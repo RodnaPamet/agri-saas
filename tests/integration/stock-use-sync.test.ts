@@ -24,10 +24,11 @@ import { createFieldOperation, markOperationParcel } from '@/app-layer/usecases/
 import {
     correctDiaryTreatment,
     deleteDiaryTreatment,
+    getDiaryTreatment,
     recordDiaryTreatment,
     type CorrectDiaryTreatmentInput,
 } from '@/app-layer/usecases/diary-treatment';
-import { deleteLogEntry } from '@/app-layer/usecases/journal';
+import { deleteLogEntry, getLogEntry } from '@/app-layer/usecases/journal';
 import { bulkDeleteTask, deleteTask } from '@/app-layer/usecases/task';
 import { createLot, receiveStock } from '@/app-layer/usecases/inventory';
 import { receiveDelivery } from '@/app-layer/usecases/stock-receipt';
@@ -711,6 +712,57 @@ describeFn('at the same time (DB-backed)', () => {
         }
         await expectLedgerHealthy();
     }, 60_000);
+});
+
+describeFn('what the store did, read back (DB-backed)', () => {
+    const stockOf = async (handle: string) => (await getDiaryTreatment(ctx(), handle))!.stock;
+    const litres = expect.objectContaining({ key: 'l' });
+
+    it('a treatment says what it took and from where, its entry says its own share', async () => {
+        const itemId = await newProduct();
+        const first = await lotOf(itemId, { quantity: 30, expiresAt: '2027-01-01T00:00:00.000Z' });
+        const second = await lotOf(itemId, { price: null });
+        const handle = await treat(itemId, { parcels: [parcelA, parcelB] });
+
+        const stock = await stockOf(handle);
+        expect(stock).toMatchObject({ status: 'DEDUCTED', used: { quantity: 40, unit: litres }, shortBy: null });
+        const byLot = Object.fromEntries(stock!.lots.map((l) => [l.lotId, [l.quantity, l.priced]]));
+        expect(byLot).toEqual({ [first]: [30, true], [second]: [10, false] });
+
+        const entry = await prisma.logEntry.findFirstOrThrow({ where: { tenantId, operationParcel: { productItemId: itemId } } });
+        expect((await getLogEntry(ctx(), entry.id)).stock).toMatchObject({ used: { quantity: 20, unit: litres } });
+    });
+
+    it('says how much is missing, until a delivery covers it', async () => {
+        const itemId = await newProduct();
+        await lotOf(itemId, { quantity: 5 });
+        const handle = await treat(itemId);
+        expect(await stockOf(handle)).toMatchObject({ status: 'SHORT', used: { quantity: 20 }, shortBy: 15 });
+
+        await lotOf(itemId, { quantity: 50 });
+        expect(await stockOf(handle)).toMatchObject({ status: 'DEDUCTED', shortBy: null });
+    });
+
+    it('says why nothing was taken', async () => {
+        const nowhere = await newProduct();
+        expect(await stockOf(await treat(nowhere))).toEqual({ status: 'NO_STOCK', used: null, lots: [], shortBy: null });
+
+        const inKilograms = await newProduct('kg');
+        await lotOf(inKilograms);
+        expect(await stockOf(await treat(inKilograms))).toMatchObject({ status: 'UNIT_MISMATCH', used: null });
+        expect(await stockOf(await treat(inKilograms, { day: '2025-12-20' }))).toMatchObject({ status: 'BEFORE_START' });
+
+        await startDay(null);
+        expect(await stockOf(await treat(inKilograms))).toMatchObject({ status: 'DIARY_OFF' });
+    });
+
+    it('a use taken back by a correction is not counted', async () => {
+        const itemId = await newProduct();
+        const lotId = await lotOf(itemId);
+        const handle = await treat(itemId);
+        await correct(handle, { doseValue: 2 });
+        expect(await stockOf(handle)).toMatchObject({ status: 'DEDUCTED', used: { quantity: 8 }, lots: [{ lotId, quantity: 8 }] });
+    });
 });
 
 describeFn('any sequence of steps (DB-backed)', () => {

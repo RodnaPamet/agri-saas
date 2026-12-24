@@ -4139,6 +4139,16 @@
             "notes": "Notes",
             "created": "Created",
             "updated": "Updated",
+            "stock": "Warehouse",
+            "stockUsed": "{quantity, number} {unit} from lot {lot}",
+            "stockStatus": {
+                "FAILED": "The warehouse was not updated. Correct the record to try again.",
+                "UNIT_MISMATCH": "The unit does not match the one in the warehouse.",
+                "NO_STOCK": "This product is not in the warehouse.",
+                "NO_QUANTITY": "There is no dose or area, so the warehouse did not change.",
+                "SHORT": "The warehouse is short by {quantity, number} {unit}.",
+                "BEFORE_START": "The work is before the first day of the warehouse."
+            },
             "quantitiesHeading": "Quantities",
             "noQuantitiesTitle": "No quantities",
             "quantitiesEmptyDescription": "This entry records no measured amount (an input application or harvest would carry one).",

@@ -9,6 +9,7 @@
  * 409 is a conflict to resolve rather than a success (#921/#922).
  */
 import { z } from '@/lib/openapi/zod';
+import { RECORD_STOCK_STATUSES } from '@/lib/inventory/record-stock';
 import { TREATMENT_KINDS } from '@/lib/operations/treatment-kind';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import {
@@ -73,6 +74,42 @@ const logEntryShape = {
 
 const LogEntryLike = z.object(logEntryShape).passthrough().openapi('LogEntry');
 
+const StockUnit = z.object({ key: z.string(), symbol: z.string() });
+
+const recordStockShape = z
+    .object({
+        status: z.enum(RECORD_STOCK_STATUSES).openapi({
+            description:
+                'One word for the whole record; when its parcels differ, the one that needs attention first. '
+                + '`DEDUCTED`: taken off the store. `SHORT`: taken off, and the product is below zero now. '
+                + '`NO_STOCK`: the product was never delivered. `UNIT_MISMATCH`: the dose cannot be turned into the '
+                + 'unit of the store. `NO_QUANTITY`: no dose or no area. `FAILED`: the store refused; the next change '
+                + 'of the record repairs it. `BEFORE_START`: before the farm\u2019s first day of deducting. '
+                + '`DIARY_OFF`, `MODULE_OFF`: the farm does not deduct; say nothing.',
+        }),
+        used: z.object({ quantity: z.number(), unit: StockUnit }).nullable().openapi({
+            description: 'What is off the store for this record now. Null when nothing is.',
+        }),
+        lots: z.array(
+            z.object({
+                lotId: z.string(),
+                lotCode: z.string(),
+                quantity: z.number(),
+                unit: StockUnit,
+                priced: z.boolean().openapi({
+                    description: 'False while the delivery has no price, and so the use has no cost.',
+                }),
+            }),
+        ),
+        shortBy: z.number().nullable().openapi({
+            description:
+                'With `SHORT`: how far below zero the product is NOW, in the unit of `used`, whichever records caused '
+                + 'it. A delivery typed later clears it.',
+        }),
+    })
+    .nullable()
+    .openapi({ description: 'What the store did for this record. Null when it has no part in it.' });
+
 const LogEntryDetail = z
     .object({
         ...logEntryShape,
@@ -87,6 +124,7 @@ const LogEntryDetail = z
                 'The same question for removal, answered separately because the two rules may ' +
                 'diverge. The delete re-checks and answers 403 `TREATMENT_DELETE_NOT_PERMITTED`.',
         }),
+        stock: recordStockShape,
     })
     .passthrough()
     .openapi('LogEntryDetail');
@@ -581,6 +619,7 @@ const TreatmentSummary = z
             description:
                 'True only when `completedCount === parcelCount` and at least one line exists. False means partly recorded: retry on the SAME handle and the write finishes the rest.',
         }),
+        stock: recordStockShape,
     })
     .openapi('TreatmentSummary');
 

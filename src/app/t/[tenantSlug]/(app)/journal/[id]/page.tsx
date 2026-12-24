@@ -29,6 +29,7 @@ import { JournalEntryModal } from '../JournalEntryModal';
 import { JournalPhotosTab } from './JournalPhotosTab';
 import { LOG_ENTRY_TYPE_LABELS } from '../filter-defs';
 import { useTranslations } from 'next-intl';
+import type { RecordStock } from '@/lib/inventory/record-stock';
 
 const STATUS_BADGE: Record<string, StatusBadgeVariant> = {
     PLANNED: 'info',
@@ -92,6 +93,8 @@ interface LogEntryDetail {
     /** The server's own answer for this caller; absent on a cached older payload. */
     mayEdit?: boolean;
     mayDelete?: boolean;
+    /** Null when the store has no part in the record; absent on a cached older payload. */
+    stock?: RecordStock | null;
 }
 
 export default function JournalDetailPage() {
@@ -335,6 +338,8 @@ export default function JournalDetailPage() {
     // `!== false`, so a payload cached before the field existed keeps today's
     // rule instead of taking the control from its own author.
     const mayEdit = permissions.canWrite && entry.mayEdit !== false;
+    // A farm that does not deduct has nothing to read here.
+    const stock = entry.stock?.status === 'DIARY_OFF' || entry.stock?.status === 'MODULE_OFF' ? null : entry.stock;
     const mayDelete = permissions.canWrite && entry.mayDelete !== false;
 
     const tabs: ReadonlyArray<{ key: Tab; label: string; count?: number }> = [
@@ -527,6 +532,25 @@ export default function JournalDetailPage() {
                             </p>
                         </div>
                     </div>
+
+                    {stock && (
+                        <div data-testid="journal-stock">
+                            <Eyebrow>{t('stock')}</Eyebrow>
+                            {stock.lots.map((lot) => (
+                                <p key={lot.lotId} className="text-sm tabular-nums">
+                                    {t('stockUsed', { quantity: lot.quantity, unit: lot.unit.symbol, lot: lot.lotCode })}
+                                </p>
+                            ))}
+                            {stock.status !== 'DEDUCTED' && (
+                                <p className="text-sm text-content-muted">
+                                    {t(`stockStatus.${stock.status}`, {
+                                        quantity: stock.shortBy ?? 0,
+                                        unit: stock.used?.unit.symbol ?? '',
+                                    })}
+                                </p>
+                            )}
+                        </div>
+                    )}
 
                     <div>
                         <Eyebrow>{t('notes')}</Eyebrow>

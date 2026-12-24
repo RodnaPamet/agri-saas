@@ -46,7 +46,9 @@ import { createFieldOperation, markOperationParcel, resolveOperationType } from 
 import type { CreateFieldOperationInput } from './field-operation';
 import { lockTreatmentRows, STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
 import { syncInputConsumption } from './stock-use-sync';
+import { stockOfRecord } from './stock-use-read';
 import { lockStockLedger } from '@/lib/inventory/stock-ledger';
+import type { RecordStock } from '@/lib/inventory/record-stock';
 
 /**
  * Record a treatment a farmer already carried out, across parcels in any
@@ -227,6 +229,8 @@ export interface DiaryTreatmentSummary {
      * column existed.
      */
     phenophase: string | null;
+    /** What the store did for the whole treatment; null when it has no part in it. */
+    stock: RecordStock | null;
     /**
      * True only when EVERY line is DONE.
      *
@@ -360,6 +364,7 @@ export async function getDiaryTreatment(
     const taskIds = tasks.map((t) => t.id);
     const { parcelCount, completedCount, complete } = await summariseTreatmentLines(ctx, taskIds);
     const stamped = tasks.flatMap((t) => t.operationParcels)[0];
+    const stock = await runInTenantContext(ctx, (db) => stockOfRecord(db, ctx, { taskIds }));
 
     return {
         treatmentGroupId: handle,
@@ -374,6 +379,7 @@ export async function getDiaryTreatment(
         // would hand back the wrong day.
         occurredOn: stamped?.completedAt ? stamped.completedAt.toISOString().slice(0, 10) : null,
         phenophase: stamped?.phenophase ?? null,
+        stock,
         complete,
     };
 }
