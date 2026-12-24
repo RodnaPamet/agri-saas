@@ -211,6 +211,11 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     // global KEK (see `GLOBAL_KEK_MODELS`).
     ReferralLead: ['contactName', 'contactPhone', 'contactEmail'],
 
+    // The diary kept three years from an erased farm: a whole register, with
+    // the farm's ЕИК and people's certificate numbers. Global KEK, because the
+    // farm's own key no longer exists.
+    FarmDiaryArchive: ['farmName', 'pdfBase64'],
+
     // ─── Tenant security settings ──────────────────────
     //  Epic C.4 — audit-stream HMAC secret. URL stays plaintext so DBAs
     //  can audit which tenants are forwarding to which SIEM without

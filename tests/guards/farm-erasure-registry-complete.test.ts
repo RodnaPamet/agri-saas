@@ -122,6 +122,8 @@ describe('the 30 days are one number', () => {
         expect(m.privacy.keepDeletedFarm).toContain('{farmDays}');
         expect(m.privacy.keepDeletedFarm).toContain('{backupDays}');
         expect(m.org.tenants.removeBody).toContain('{days}');
+        // The one exception is told wherever the erasure is.
+        for (const text of [m.privacy.keepDeletedFarm, m.org.tenants.removeBody]) expect(text).toContain('{diaryYears}');
         for (const text of [m.privacy.keepDeletedFarm!, m.org.tenants.removeBody!]) expect(text).not.toMatch(/\d/);
     });
 });

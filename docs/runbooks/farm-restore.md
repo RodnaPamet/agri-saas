@@ -2,7 +2,9 @@
 
 A deleted farm is kept for **30 days** (`FARM_RETENTION_DAYS`) and is then
 erased for good by the daily job `farm-erasure-sweep` (04:50 UTC), once the
-flag `farms.erasure-sweep` is on. Until then nothing is erased, and the job
+flag `farms.erasure-sweep` is on. One thing outlives it: the plant-protection
+diary, kept as one encrypted document for **3 years** from the deletion
+(`FARM_DIARY_RETENTION_YEARS`). Until then nothing is erased, and the job
 only counts.
 
 ## Restore a farm deleted by mistake
@@ -79,6 +81,34 @@ At most five farms go per night. Each one leaves `farm-erasure-sweep.erased` in
 the worker log and a `FARM_ERASED` entry in the platform audit chain, with the
 id and counts.
 
+## Give an erased farm its diary
+
+The farmer may need the diary for an inspection after the farm is gone. Only an
+operator can take it out.
+
+**First be sure who is asking.** The people who belonged to the farm can no
+longer be looked up. Give it only to the person or company printed on its first
+page, after checking an identity document or the company registration, or to an
+authority that asks in writing. It names other people and their certificate
+numbers.
+
+```bash
+cd /opt/agrent
+sudo docker compose -f docker-compose.vm.yml exec -T app node dist/farm-diary.mjs
+sudo docker compose -f docker-compose.vm.yml exec -T app node dist/farm-diary.mjs --write <id> /tmp/diary.pdf
+sudo docker compose -f docker-compose.vm.yml cp app:/tmp/diary.pdf ./diary.pdf
+sudo docker compose -f docker-compose.vm.yml exec -T app rm /tmp/diary.pdf
+```
+
+The first command lists the saved diaries, and `--write` records
+`FARM_DIARY_OPENED` in the platform audit chain. Send the file over something
+private, then delete `./diary.pdf` from the server. Write down who asked and how
+you checked.
+
+The document covers the three years before the deletion. A farm that recorded
+nothing in them has none. The same daily job deletes each one when its three
+years are over, also while the erasure is switched off.
+
 ## A farm that is not erased
 
 The reason is on its row, and the job tries again the next night, after the
@@ -92,6 +122,7 @@ SELECT "id", "erasureAttempts", "erasureLastAttemptAt", "erasureBlockedReason"
 | reason | what to do |
 |---|---|
 | `ACTIVE_SUBSCRIPTION` | Cancel the subscription at Stripe. Its webhook updates the farm's billing row. Nothing has been erased yet |
+| `DIARY_NOT_SAVED` | The diary could not be printed or read back, so nothing was deleted. The error's kind is in the worker log. An encrypted value that no key opens is one cause |
 | `STORAGE_DELETE_FAILED` | A stored file could not be deleted. Its row is kept so that it is found again. Check the storage volume |
 | `ROWS_REMAIN` | Something was still writing for this farm. It usually passes by the next night |
 | `UNEXPECTED_ERROR` | See `farm-erasure-sweep.blocked` in the worker log for the error's kind and code |

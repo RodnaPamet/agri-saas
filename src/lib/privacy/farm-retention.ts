@@ -12,6 +12,12 @@
 export const FARM_RETENTION_DAYS = 30;
 
 /**
+ * How long the plant-protection diary outlives the farm, counted from the day
+ * it was deleted (owner decision 2026-12-24). The one kind of record kept.
+ */
+export const FARM_DIARY_RETENTION_YEARS = 3;
+
+/**
  * The longest a copy can survive in the backups after the erasure. The nightly
  * dump lives 30 days and is recoverable for 7 more (37); the WAL archive
  * reaches back at most 14 days and its bucket keeps deleted objects for 30
