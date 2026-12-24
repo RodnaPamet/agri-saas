@@ -69,7 +69,7 @@ const planting = (f: Field, crop: string, sowDate: string | null) => ({
 function farm(rows: {
     lines: ReturnType<typeof line>[]; fields: Field[]; plantings?: ReturnType<typeof planting>[];
     seasons?: { parcelId: string; year: number; cropType: string; sownAt?: Date; harvestedAt?: Date }[];
-    observations?: { on: string; title: string; blocks: string[] }[]; corrected?: string[];
+    observations?: { on: string; title: string; blocks: string[]; notes?: string }[]; corrected?: string[];
 }) {
     const inPeriod = (d: Date, w: { gte: Date; lte: Date }) => d >= w.gte && d <= w.lte;
     Object.assign(mockDb, {
@@ -85,7 +85,7 @@ function farm(rows: {
                 where.type !== 'OBSERVATION' ? [] : (rows.observations ?? [])
                     .filter((o) => inPeriod(day(o.on), where.occurredAt))
                     .map((o) => ({
-                        occurredAt: day(o.on), title: o.title, notes: null,
+                        id: `${o.title}-${o.on}`, occurredAt: day(o.on), title: o.title, notes: o.notes ?? null,
                         locations: o.blocks.map((name) => ({ location: { name } })),
                     })),
         },
@@ -161,6 +161,29 @@ describe('the crop each treatment stands under', () => {
         ]);
         farm({ lines: [autumn], fields: [f], seasons: [noted('Царевица'), noted('Рапица', 2027)] });
         expect(await sheets()).toMatchObject([{ crop: null }]);
+        // Nothing says whether this year's crop was still standing.
+        farm({ lines: [autumn], fields: [f], seasons: [noted('Пшеница')] });
+        expect(await sheets()).toMatchObject([{ crop: null }]);
+        // Sown in August, ahead of the season the calendar expects.
+        farm({
+            lines: [line(f, '2026-08-28', 'Бълхи')], fields: [f],
+            seasons: [noted('Пшеница'), noted('Рапица', 2027, { sownAt: day('2026-08-20') })],
+        });
+        expect(await sheets()).toMatchObject([{ crop: 'Рапица', sown: '2026-08-20' }]);
+    });
+
+    it('does not let an old planting outlive a newer note, or a note override the planting it matches', async () => {
+        const old = planting(f, 'Пшеница', '2023-10-01');
+        const rape = { parcelId: 'p1', year: 2026, cropType: 'Рапица', sownAt: day('2025-09-05') };
+        farm({ lines: [spring], fields: [f], plantings: [old], seasons: [rape] });
+        expect(await sheets()).toMatchObject([{ crop: 'Рапица', sown: '2025-09-05', before: 'Пшеница' }]);
+        farm({ lines: [spring], fields: [f], plantings: [old], seasons: [{ parcelId: 'p1', year: 2026, cropType: 'Рапица' }] });
+        expect(await sheets()).toMatchObject([{ crop: 'Рапица', sown: undefined, before: 'Пшеница' }]);
+        farm({
+            lines: [spring], fields: [f], plantings,
+            seasons: [{ parcelId: 'p1', year: 2026, cropType: 'Пшеница', sownAt: day('2025-10-03') }],
+        });
+        expect(await sheets()).toMatchObject([{ crop: 'Пшеница', sown: '2025-10-01', before: 'Слънчоглед' }]);
     });
 
     it('keeps one sheet for one crop, and loses no line', async () => {
@@ -237,7 +260,9 @@ describe('the printed copy', () => {
 
     it('refuses a value it cannot open, and prints nothing for an idle farm', async () => {
         farm({ ...base, fields: [{ ...a, name: `v2:${'A'.repeat(40)}` }, b] });
-        await expect(print()).rejects.toThrow('cannot decrypt');
+        await expect(print()).rejects.toThrow('cannot decrypt another field');
+        farm({ ...base, observations: [{ on: '2026-04-01', title: 'x', blocks: [], notes: `v2:${'A'.repeat(40)}` }] });
+        await expect(print()).rejects.toThrow('cannot decrypt LogEntry.notes: x-2026-04-01');
         farm({ lines: [], fields: [] });
         expect(await print()).toBeNull();
     });

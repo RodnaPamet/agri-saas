@@ -44,6 +44,7 @@ import { FARM_RETENTION_DAYS } from '@/lib/privacy/farm-retention';
 import { clearTenantDekCache, clearTenantPreviousDekCache } from '@/lib/security/tenant-key-manager';
 import { getProviderByName, getStorageProvider, type StorageProviderType } from '@/lib/storage';
 
+import { DiaryUnreadable } from '@/app-layer/reports/pdf/farm-record-diary';
 import { keepFarmDiary } from './farm-diary-archive';
 import { withdrawFarmPublicationOnTx } from './public-farm-profile';
 
@@ -370,7 +371,9 @@ export async function eraseFarm(tenantId: string, now: Date = new Date()): Promi
     try {
         diaryKept = await keepFarmDiary(tenantId, now);
     } catch (err) {
-        throw new FarmErasureBlocked('DIARY_NOT_SAVED', err instanceof Error ? err.name : 'unknown');
+        // A database error can quote a row, so only its kind is kept; ours names ids.
+        const detail = err instanceof DiaryUnreadable ? err.message : err instanceof Error ? err.name : 'unknown';
+        throw new FarmErasureBlocked('DIARY_NOT_SAVED', detail);
     }
 
     const order = await deletionOrder();

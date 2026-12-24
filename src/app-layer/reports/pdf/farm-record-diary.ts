@@ -1233,6 +1233,22 @@ export async function gatherFarmRecordData(
     return gatherFarmRecord(ctx, { kind: 'location', locationId, from, to });
 }
 
+/**
+ * A value that could not be decrypted reads back as its envelope. Anywhere in
+ * the text, not only at its start: «block / field» joins two.
+ */
+const holdsEnvelope = (text: string | null | undefined): boolean =>
+    text != null && /(?<![A-Za-z0-9])v[12]:[A-Za-z0-9+/=]{16,}/.test(text);
+
+/** Names the field and rows that no key opens. Ids only, so it can be logged. */
+export class DiaryUnreadable extends Error {
+    constructor(field: string, ids: readonly string[]) {
+        const some = ids.slice(0, 20).join(', ') + (ids.length > 20 ? ` and ${ids.length - 20} more` : '');
+        super(`cannot decrypt ${field}${ids.length > 0 ? `: ${some}` : ''}`);
+        this.name = 'DiaryUnreadable';
+    }
+}
+
 export async function gatherFarmRecord(
     ctx: RequestContext,
     scope: FarmRecordScope,
@@ -1605,6 +1621,7 @@ export async function gatherFarmRecord(
                 ],
             },
             select: {
+                id: true,
                 occurredAt: true,
                 title: true,
                 notes: true,
@@ -1613,6 +1630,8 @@ export async function gatherFarmRecord(
             orderBy: { occurredAt: 'asc' },
             take: wholeFarm ? undefined : MAX_OBSERVATION_ROWS,
         });
+        const unreadable = wholeFarm ? obs.filter((o) => holdsEnvelope(o.notes)).map((o) => o.id) : [];
+        if (unreadable.length > 0) throw new DiaryUnreadable('LogEntry.notes', unreadable);
         const recorded: ObservationData[] = obs.map((o) => ({
             occurredAt: o.occurredAt,
             // `title` is already plain text (sanitizePlainText at the journal
@@ -1742,40 +1761,61 @@ export async function gatherFarmRecord(
               })
             : [];
         /**
-         * The one crop noted for that time; blank when there are none or several.
-         * `year` is the HARVEST year, so from September a treatment may already
-         * be next year's crop.
+         * What the crop history says for that day; `null` when it says nothing,
+         * and a null `label` when it does not settle which crop it was.
+         *
+         * `year` is the HARVEST year. A crop with a sowing date is taken by it.
+         * Without one, this year's crop is certain until September; from then
+         * the field may be harvested, empty or already sown again.
          */
-        const cropNoted = (parcelId: string, by: Date): string | null => {
+        const cropNoted = (parcelId: string, by: Date) => {
             const year = by.getUTCFullYear();
-            const crops = new Set(
-                seasons
-                    .filter((x) => x.parcelId === parcelId && !(x.sownAt && x.sownAt > by))
-                    .filter((x) => x.year === year
-                        ? !(x.harvestedAt && x.harvestedAt < by)
-                        : x.year === year + 1 && by.getUTCMonth() >= 8)
-                    .map((x) => cropLabelForDocument(cropLabels, x.cropType)),
-            );
-            return crops.size === 1 ? [...crops][0]! : null;
+            const autumn = by.getUTCMonth() >= 8;
+            const notes = seasons.filter((x) =>
+                x.parcelId === parcelId && !(x.sownAt && x.sownAt > by)
+                && (x.year === year || (x.year === year + 1 && (x.sownAt || autumn))));
+            if (notes.length === 0) return null;
+            const label = (x: (typeof notes)[number]) => cropLabelForDocument(cropLabels, x.cropType);
+            const last = notes
+                .filter((x) => x.sownAt)
+                .sort((x, y) => y.sownAt!.getTime() - x.sownAt!.getTime())[0];
+            const could = last ? [last, ...notes.filter((x) => !x.sownAt && x.year >= last.year)] : notes;
+            const settled = new Set(could.map(label)).size === 1
+                && could.every((x) => !(x.harvestedAt && x.harvestedAt < by)
+                    && (!autumn || x.year > year || x.harvestedAt));
+            return {
+                year: could[0]!.year,
+                label: settled ? label(could[0]!) : null,
+                sownAt: settled ? last?.sownAt ?? null : null,
+            };
         };
         /** One field's strip, from its plantings (newest first) as of `by`. */
         const headerOf = (pc: ParcelRow, history: PlantingRow[], by: Date): FieldHeaderData => {
             // The crop this sheet is about: the most recent planting that had
             // gone in BY THE END of the reported period. A later one belongs
             // to the next season's register, not this one.
-            const current =
+            const planted =
                 history.find((h) => {
                     const d = sownOn(h);
                     return d !== null && d <= by;
                 }) ?? null;
+            // The whole-farm copy also asks the crop history, which wins over a
+            // planting of an earlier harvest or one sown before it.
+            const noted = wholeFarm ? cropNoted(pc.id, by) : null;
+            const plantedOn = planted ? sownOn(planted) : null;
+            const byNote = noted !== null && (
+                plantedOn === null
+                || plantedOn < new Date(Date.UTC(noted.year - 1, 7, 1))
+                || (noted.sownAt !== null && noted.sownAt > plantedOn
+                    && noted.label !== planted?.cropPlan?.cropType?.name)
+            );
+            const current = byNote ? null : planted;
             // The field's own label is its crop TODAY. The whole-farm copy
             // reaches years back and nobody can correct it, so there the crop
             // stays blank unless something recorded names it for that time.
             const cropName =
                 current?.cropPlan?.cropType?.name ??
-                (wholeFarm
-                    ? cropNoted(pc.id, by)
-                    : cropLabelForDocument(cropLabels, pc.cropType));
+                (wholeFarm ? noted?.label ?? null : cropLabelForDocument(cropLabels, pc.cropType));
             // Предшественик — the most recent DIFFERENT crop before it. With
             // nothing currently planted, the last crop grown IS the
             // predecessor, which is why the scan starts at 0 in that case.
@@ -1798,7 +1838,7 @@ export async function gatherFarmRecord(
                 variety: current?.variety?.name ?? current?.cropPlan?.variety?.name ?? null,
                 areaHa: pc.areaHa != null ? Number(pc.areaHa) : null,
                 predecessor,
-                sowDate: current ? sownOn(current) : null,
+                sowDate: current ? sownOn(current) : noted?.sownAt ?? null,
             };
         };
 
@@ -1822,8 +1862,9 @@ export async function gatherFarmRecord(
                     const d = sownOn(h);
                     return d !== null && d <= by;
                 });
-                const id = `${pc.id}|${history[0] ? all.indexOf(history[0]) : `noted-${cropNoted(pc.id, by)}`}`;
-                if (!sheets.has(id)) sheets.set(id, { ...headerOf(pc, history, by), parcelId: id });
+                const header = headerOf(pc, history, by);
+                const id = [pc.id, header.cropLabel, header.variety, header.sowDate?.getTime(), header.predecessor].join('|');
+                if (!sheets.has(id)) sheets.set(id, { ...header, parcelId: id });
                 line.parcelId = id;
             }
             return [...sheets.values()];
@@ -2127,12 +2168,11 @@ export async function generateWholeFarmDiaryPdf(
             kind: 'farm', from: start.toISOString(), to: end.toISOString(),
         });
         if (isRegisterEmpty(data)) continue;
-        // A value that could not be decrypted reads back as its envelope. Such a
-        // copy would look complete and say nothing, and the key goes next. Not
-        // only at the start of a value: «block / field» joins two.
-        if (/(?<![A-Za-z0-9])v[12]:[A-Za-z0-9+/=]{16,}/.test(JSON.stringify(data))) {
-            throw new Error('the diary holds a value this server cannot decrypt');
+        // Such a copy would look complete and say nothing, and the key goes next.
+        for (const [name, value] of Object.entries(data.profile)) {
+            if (holdsEnvelope(value)) throw new DiaryUnreadable(`FarmProfile.${name}`, []);
         }
+        if (holdsEnvelope(JSON.stringify(data))) throw new DiaryUnreadable('another field', []);
         if (sections > 0) doc.addPage({ size: 'A4', layout: 'portrait' });
         // The cover's period line names the farm: a producer's own details may
         // never have been filled in, and there is no block to name.
