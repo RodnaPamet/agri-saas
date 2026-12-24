@@ -376,7 +376,14 @@ describeFn('notification settings (#3860)', () => {
                 data: { channelId: channel, authorUserId: other, kind: 'POST', body: 'п', createdAt: NIGHT },
             });
             await prisma.channelPostMention.create({ data: { postId: post.id, userId: me } });
+            // A channel notice is not sent while channels are switched off.
+            await prisma.featureFlag.upsert({
+                where: { key: 'social.channels' },
+                create: { key: 'social.channels', enabled: true },
+                update: { enabled: true, cohorts: [] },
+            });
         });
+        afterAll(() => prisma.featureFlag.deleteMany({ where: { key: 'social.channels' } }));
         beforeEach(async () => {
             mine = browser();
             await on(mine);
