@@ -76,14 +76,14 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   season-bounded», and a line says a witness is one path, not the only one. On a phone the tables become cards
   that keep every one of those labels.
 - **A4 · retrieval, rewritten.** The first decision is TAKEN (owner, 2026-12-13, #3505): advice goes through the
-  safety advisor. `/knowledge/ask` calls `askAdvisor` while the runtime flag `ai.advisor-routing` is on, and
-  `askKnowledgeBase` while it is off. The owner turned it on for everyone on 2026-12-18 (no cohorts; the row reads
-  `enabled: true`). `askAdvisor` runs the knowledge
+  safety advisor. `/knowledge/ask` calls `askAdvisor` for every question. It was behind the runtime flag
+  `ai.advisor-routing`, on for everyone from 2026-12-18, until the owner made the safety layer permanent and the flag
+  was retired (2026-12-24, `docs/implementation-notes/2026-12-24-advice-safety.md`). `askAdvisor` runs the knowledge
   base's own retrieval and answer — it calls `askKnowledgeBase` — and adds the question's intent (the classifier reads
-  Bulgarian), the safe fallback for a high-stakes question with no sources, and the disclaimer in the question's
-  language. So once the flag is on, the retrieval an A4 evaluation measures IS the live retrieval, under either
-  setting. `askAgronomyAdvisor` (structured product data, premium tier) stays unrouted and is exercised only by the
-  eval runner. The MCQ and open eval suites no longer score the reference against itself: offline they report
+  Bulgarian), the safe fallback for a high-stakes question that is not safely grounded (no sources, the model found no
+  answer in them, no citation, or an amount or waiting period no cited passage holds), and the disclaimer in the
+  question's language. So the retrieval an A4 evaluation measures IS the live retrieval. `askAgronomyAdvisor`
+  (structured product data, premium tier) stays unrouted and is exercised only by the eval runner. The MCQ and open eval suites no longer score the reference against itself: offline they report
   "not assessed", and `baseline.json` records `null` for them. The retrieval-only recall@k is BUILT (2026-12-17):
   44 Bulgarian questions, two per topic, labelled with the 44 GLOBAL corpus passages that answer them (drafted by
   Claude, every one accepted as written by the owner on 2026-12-18, `reviewStatus: reviewed`), and a `retrieval-recall` suite that calls the real
@@ -200,7 +200,7 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   | Feature | Decision | Its switch |
   |---|---|---|
   | Trace (A1′ completeness, A2 witnesses, A3 evidence view) | Released | The INVENTORY module, or a revert. A cut is now logged (`lot trace cut`) and counted. |
-  | Advisor routing | Released | `ai.advisor-routing` |
+  | Advisor routing | Released, permanent since 2026-12-24 | None: the flag was retired (owner), because turning it off removed the disclaimer and the fallback rather than the answers. A revert. |
   | Vectors in retrieval | Released on recall, the original answer gate not met | `ai.keyword-only-retrieval` (new, within 30 s) |
 
   The vectors decision is the owner's: recall@1 on the holdout is 64 of 80 against 54 keyword-only, but answers do
@@ -216,7 +216,9 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   requests); TEI paused, each question keyword-only after about 3 s, 6 fallbacks; advisor routing on, every answer
   through the advisor with its disclaimer; routing off, every answer through the knowledge base; the answer model
   unreachable, an error for all 6, no answer. Cleanup left nothing; production TEI stayed healthy and readyz 200. The
-  high-stakes question found sources there, so the refusal path is shown by the integration test alone.
+  high-stakes question found sources there, so the refusal path was shown by the integration test alone. That was a
+  defect, not a property of the drill: with vectors on every question finds passages, so the fallback could not fire.
+  Fixed 2026-12-24 (`docs/implementation-notes/2026-12-24-advice-safety.md`).
 
   Two defects the recovery test found are fixed in #3825: every advisor refusal and escalation audit row was lost
   (the advisor hands `logEvent` the global client, and since #1223 the best-effort SAVEPOINT failed outside a

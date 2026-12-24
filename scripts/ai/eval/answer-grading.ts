@@ -33,7 +33,7 @@ import { z } from 'zod';
 import type { AiProvider } from '@/app-layer/ai/provider';
 import { askKnowledgeBase, type AskKnowledgeBaseResult } from '@/app-layer/usecases/rag';
 import type { RequestContext } from '@/app-layer/types';
-import { NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
+import { isNoSourcesAnswer } from '@/app-layer/ai/rag/build-context';
 import { GLOBAL_CORPUS } from '../../rag/corpus';
 import {
     loadRetrievalDataset,
@@ -85,11 +85,6 @@ export function citesLabelled(
         if (ref != null && relevant.includes(ref)) return true;
     }
     return false;
-}
-
-/** The model's fixed refusal, compared after trimming. */
-export function isNoSourcesAnswer(answer: string): boolean {
-    return answer.trim() === NO_SOURCES_ANSWER;
 }
 
 export const JudgeVerdictSchema = z.object({

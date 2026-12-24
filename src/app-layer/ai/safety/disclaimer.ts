@@ -23,7 +23,8 @@
  *
  * The QUESTION's, via `advisoryLocale`: a question written in Cyrillic is
  * answered in Bulgarian, one written in Latin script with no Cyrillic in
- * English. A question in neither script (digits, punctuation) gets Bulgarian —
+ * English, unless its words are Bulgarian typed in Latin letters («kakva e
+ * dozata»). A question in neither script (digits, punctuation) gets Bulgarian —
  * the asker is a signed-in user whose `uiLanguage` column defaults to `bg`,
  * which is the `RECIPIENT_FALLBACK_LOCALE` reasoning, not the anonymous-page
  * `DEFAULT_LOCALE`.
@@ -72,13 +73,18 @@ export const SAFE_FALLBACK_ANSWER_BG = SAFE_FALLBACKS.bg;
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 const LATIN = /\p{Script=Latin}/u;
 
+/** Bulgarian question words in Latin letters. None of them is an English word. */
+const LATIN_BULGARIAN =
+    /\b(?:kolko|kakva|kakav|kakyv|kakuv|kakvo|kakvi|koga|moga|moje|mozhe|dali|dozata|karantinen|zabranen|razreshen|trqbva|tryabva|sledva|protiv|sreshtu|sreshu)\b/i;
+
 /**
  * The language to answer a question's safety copy in. Cyrillic anywhere →
- * `bg`; Latin and no Cyrillic → `en`; neither → `RECIPIENT_FALLBACK_LOCALE`.
+ * `bg`; Latin and no Cyrillic → `en`, or `bg` when the words are Bulgarian;
+ * neither → `RECIPIENT_FALLBACK_LOCALE`.
  */
 export function advisoryLocale(query: string): Locale {
     if (CYRILLIC.test(query)) return 'bg';
-    if (LATIN.test(query)) return 'en';
+    if (LATIN.test(query)) return LATIN_BULGARIAN.test(query) ? 'bg' : 'en';
     return RECIPIENT_FALLBACK_LOCALE;
 }
 
