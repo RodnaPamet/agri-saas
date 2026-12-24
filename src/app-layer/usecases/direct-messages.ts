@@ -609,6 +609,20 @@ export async function resolveHandleRecipient(handle: string): Promise<string | n
 }
 
 /**
+ * The handles of the farms this person belongs to, so that no screen offers
+ * them «Пиши» to their own farm (#3861). In every role: a colleague is reached
+ * inside the farm, not through its public page.
+ */
+export async function ownFarmHandles(userId: string): Promise<string[]> {
+    const rows = await prisma.tenantMembership.findMany({
+        where: { userId, status: 'ACTIVE', tenant: { farmBrand: { handle: { not: null } } } },
+        select: { tenant: { select: { farmBrand: { select: { handle: true } } } } },
+        take: 100,
+    });
+    return rows.flatMap((r) => r.tenant.farmBrand?.handle ?? []);
+}
+
+/**
  * {@link resolveHandleRecipient}, also naming the FARM the handle belongs to —
  * which is the farm the recipient is reached AS, and so the one recorded on
  * their participant row when a conversation is opened (2026-12-22). The farm

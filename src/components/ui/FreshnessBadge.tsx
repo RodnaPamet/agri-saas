@@ -26,6 +26,7 @@
  */
 
 import { Activity } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 
 import {
     resolveFreshness,
@@ -33,7 +34,7 @@ import {
 } from './freshness';
 
 interface FreshnessBadgeProps {
-    /** Reference timestamp. ISO string OR Date. `null` / undefined → "No refresh recorded". */
+    /** Reference timestamp. ISO string OR Date. `null` / undefined → `unknown`. */
     lastRefreshedAt: string | Date | null | undefined;
     /**
      * Days threshold for the green→amber transition. Default 30.
@@ -61,50 +62,44 @@ interface FreshnessBadgeProps {
 // emerald/amber/rose scales so each theme's tokens.css governs the
 // contrast. Both themes have already had these tokens contrast-tuned
 // (GAP-CI-77) to clear WCAG AA 4.5:1 against the alpha-blended
-// `bg-{success,warning,error}` tints sitting over `bg-default`.
+// `bg-bg-{success,warning,error}` tints sitting over `bg-bg-default`.
 const LEVEL_STYLES: Record<
     FreshnessLevel,
-    { dot: string; text: string; bg: string; border: string; label: string }
+    { dot: string; text: string; bg: string; border: string }
 > = {
     fresh: {
         dot: 'bg-bg-success-emphasis',
         text: 'text-content-success',
-        bg: 'bg-success',
-        border: 'border-success',
-        label: 'Fresh',
+        bg: 'bg-bg-success',
+        border: 'border-border-success',
     },
     stale: {
         dot: 'bg-bg-warning-emphasis',
         text: 'text-content-warning',
-        bg: 'bg-warning',
-        border: 'border-warning',
-        label: 'Stale',
+        bg: 'bg-bg-warning',
+        border: 'border-border-warning',
     },
     outdated: {
         dot: 'bg-bg-error-emphasis',
         text: 'text-content-error',
-        bg: 'bg-error',
-        border: 'border-error',
-        label: 'Outdated',
+        bg: 'bg-bg-error',
+        border: 'border-border-error',
     },
     unknown: {
         dot: 'bg-content-subtle',
         text: 'text-content-muted',
         bg: 'bg-bg-muted',
         border: 'border-border-default',
-        label: 'No refresh recorded',
     },
 };
 
-/**
- * Pretty-print "n days/months ago" — short form that fits in a badge.
- */
-function ageLabel(days: number): string {
-    if (days < 1) return 'today';
-    if (days === 1) return 'yesterday';
-    if (days < 30) return `${days}d ago`;
-    if (days < 365) return `${Math.round(days / 30)}mo ago`;
-    return `${Math.round(days / 365)}y ago`;
+/** "n days/months ago" — a short form that fits in a badge, as a key and its number. */
+function ageMessage(days: number): ['today' | 'yesterday' | 'daysAgo' | 'monthsAgo' | 'yearsAgo', number] {
+    if (days < 1) return ['today', 0];
+    if (days === 1) return ['yesterday', 1];
+    if (days < 30) return ['daysAgo', days];
+    if (days < 365) return ['monthsAgo', Math.round(days / 30)];
+    return ['yearsAgo', Math.round(days / 365)];
 }
 
 export function FreshnessBadge({
@@ -123,20 +118,27 @@ export function FreshnessBadge({
     });
     const { level, ageDays } = result;
     const style = LEVEL_STYLES[level];
+    const t = useTranslations('ui.freshness');
+    const label = t(level);
+    let age: string | null = null;
+    if (ageDays !== null) {
+        const [key, count] = ageMessage(ageDays);
+        age = t(key, { count });
+    }
 
     // Native `title=` carries the threshold context to mouse / focus
     // users without forcing every consumer (or every test) to wire up
     // a Radix TooltipProvider just to render a single badge. The
     // aria-label gives screen readers the level + age first.
     const titleContent =
-        level === 'unknown'
-            ? 'No refresh timestamp on this evidence.'
-            : `Last refreshed ${ageLabel(ageDays!)}. Threshold: green <${warnAfterDays}d, amber <${staleAfterDays}d, red ${staleAfterDays}d+.`;
+        age === null
+            ? t('noTimestamp')
+            : t('explain', { age, warn: warnAfterDays, stale: staleAfterDays });
 
     return (
         <span
             role="status"
-            aria-label={`Freshness: ${style.label}${ageDays !== null ? `, ${ageLabel(ageDays)}` : ''}`}
+            aria-label={age === null ? t('aria', { label }) : t('ariaWithAge', { label, age })}
             title={titleContent}
             data-freshness={level}
             data-testid={dataTestId}
@@ -147,14 +149,14 @@ export function FreshnessBadge({
                 aria-hidden
             />
             {compact ? (
-                <span>{ageDays === null ? '—' : ageLabel(ageDays)}</span>
+                <span>{age ?? '—'}</span>
             ) : (
                 <>
                     <Activity size={12} aria-hidden />
-                    <span>{style.label}</span>
-                    {ageDays !== null && (
+                    <span>{label}</span>
+                    {age !== null && (
                         <span className="text-content-muted">
-                            · {ageLabel(ageDays)}
+                            · {age}
                         </span>
                     )}
                 </>

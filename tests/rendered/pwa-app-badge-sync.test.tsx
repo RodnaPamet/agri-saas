@@ -11,9 +11,11 @@ import { act, render } from '@testing-library/react';
 let pathname = '/t/acme/dashboard';
 jest.mock('next/navigation', () => ({ usePathname: () => pathname }));
 const realtimeListeners: Record<string, () => void> = {};
+const reopenListeners: Record<string, (() => void) | undefined> = {};
 jest.mock('@/lib/realtime/use-realtime', () => ({
-    useRealtime: (kind: string, fn: () => void) => {
+    useRealtime: (kind: string, fn: () => void, onReopen?: () => void) => {
         realtimeListeners[kind] = fn;
+        reopenListeners[kind] = onReopen;
         return 'open';
     },
 }));
@@ -70,6 +72,17 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         await act(async () => realtimeListeners.dm());
         await settle();
         expect(setAppBadge).toHaveBeenLastCalledWith(4);
+    });
+
+    it('reads the inbox again when the connection comes back', async () => {
+        // A `dm` frame is not replayed, so a message sent meanwhile has none.
+        const fetchMock = jest.fn().mockResolvedValueOnce(inbox(1, 0)).mockResolvedValueOnce(inbox(2, 0));
+        (global as { fetch?: unknown }).fetch = fetchMock;
+        render(<AppBadgeSync />);
+        await settle();
+        await act(async () => reopenListeners.dm?.());
+        await settle();
+        expect(setAppBadge).toHaveBeenLastCalledWith(2);
     });
 
     it('clears the badge when everything has been read', async () => {

@@ -34,6 +34,7 @@ import { invitedDomainOf } from '@/lib/invites/invited-domain';
 import { inviteDeliveryToken } from '@/lib/invites/delivery-token';
 import { inviteTokenKeys, mintInviteToken } from '@/lib/invites/invite-token';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
+import { lockUserRowForWrite, refuseErasedAccount } from '@/lib/db/user-row-lock';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
 import { emitOrgMembershipAudit } from './org-members';
 import { provisionOrgAdminToTenants, type ProvisionResult } from './org-provisioning';
@@ -400,14 +401,16 @@ export async function previewOrgInviteByToken(
  *   - Step 3 enforces email-binding (case-insensitive). Mismatch →
  *     403 + token already burnt.
  *   - Step 4 upserts the OrgMembership inside a `$transaction` so
- *     that the membership creation + slug fetch are consistent.
- *   - Step 5 (post-commit) emits the ORG_INVITE_REDEEMED + (if
- *     ORG_ADMIN) ORG_MEMBER_ADDED + ORG_ADMIN_PROVISIONED_TO_TENANTS
- *     audit rows. `appendOrgAuditEntry` opens its own
- *     advisory-locked transaction and MUST run outside the parent.
- *   - Step 6 (post-commit) fires the provisioning fan-out for
- *     ORG_ADMIN. The membership is durable; provisioning is a
- *     downstream effect.
+ *     that the membership creation + slug fetch are consistent. It
+ *     holds the person's `User` row and refuses an erased account.
+ *   - Step 5 (post-commit) fires the provisioning fan-out for
+ *     ORG_ADMIN in a second `$transaction` with the same lock and
+ *     check. The membership is durable; provisioning is a downstream
+ *     effect.
+ *   - Step 6 (post-commit) emits the ORG_INVITE_REDEEMED + ORG_MEMBER_ADDED
+ *     + (if ORG_ADMIN) ORG_ADMIN_PROVISIONED_TO_TENANTS audit rows.
+ *     `appendOrgAuditEntry` opens its own advisory-locked transaction
+ *     and MUST run outside the parent.
  *
  * @param input.token      Raw token from the URL.
  * @param input.userId     The signed-in user's ID.
@@ -553,6 +556,10 @@ export async function redeemOrgInvite(input: {
 
     // Step 4 — membership upsert + slug fetch in one transaction.
     const txResult = await prisma.$transaction(async (tx) => {
+        // `User` before memberships, the erasure's order, and refused if an
+        // erasure is what we waited for (#3839) — the same two lines as the
+        // farm twin, `finalizeInviteRedemption`.
+        refuseErasedAccount(await lockUserRowForWrite(tx, input.userId), input.userId);
         const membership = await tx.orgMembership.upsert({
             where: {
                 organizationId_userId: {
@@ -588,14 +595,17 @@ export async function redeemOrgInvite(input: {
         };
     });
 
-    // Step 5 — provisioning fan-out for ORG_ADMIN. Post-commit:
-    // provision first, then audit.
+    // Step 5 — provisioning fan-out for ORG_ADMIN. AFTER the commit above:
+    // `createTenantUnderOrg` commits its farm and then looks for admins, so
+    // reading the farms before this membership is visible could miss a farm
+    // that missed this admin. An erasure can come in between, so the person is
+    // locked and checked again.
     let provision: ProvisionResult | undefined;
     if (txResult.role === 'ORG_ADMIN') {
-        provision = await provisionOrgAdminToTenants(
-            txResult.organizationId,
-            txResult.userId,
-        );
+        provision = await prisma.$transaction(async (tx) => {
+            refuseErasedAccount(await lockUserRowForWrite(tx, input.userId), input.userId);
+            return provisionOrgAdminToTenants(txResult.organizationId, input.userId, tx);
+        });
         // Each farm's own trail records who gained access to it — the
         // organization's ledger below is not visible from inside a farm.
         await emitOrgMembershipAudit(

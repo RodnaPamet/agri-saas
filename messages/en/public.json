@@ -1,6 +1,7 @@
 {
     "publicFarm": {
         "aboutTitle": "About the farm",
+        "write": "Write",
         "cropsTitle": "Crops",
         "logoAlt": "{farm} logo",
         "morePhotos": "{n} more photographs",

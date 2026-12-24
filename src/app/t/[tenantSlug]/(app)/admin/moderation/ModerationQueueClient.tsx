@@ -58,7 +58,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup } from '@/components/ui/toggle-group';
 import { Heading } from '@/components/ui/typography';
 import { apiPost } from '@/lib/api-client';
-import { formatDate } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
@@ -106,6 +106,7 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
     // label, and the i18n guards cannot see that: parity compares the two
     // CATALOGUES to each other, so duplicated copy is perfectly balanced.
     const tReason = useTranslations('trustSafety.report.reason');
+    const { formatDate } = useDateFormat();
     const apiUrl = useTenantApiUrl();
 
     const [status, setStatus] = React.useState<Status>('RECEIVED');

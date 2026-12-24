@@ -68,8 +68,16 @@
  * encrypted at rest, but `ChannelPost.body` is plaintext (P9.1, so P9.7 can
  * search it), so nothing would have stopped a channel post's prose going
  * through Redis and APNs.
+ *
+ * ## Asked again at SEND time — #3793
+ *
+ * The payload says what was true when it was queued. Before sending,
+ * `recheckPushItems` asks whether the person may still be told: account, flag,
+ * mute, ban, block, and whether the post or message is still there. A push
+ * held for quiet hours is not asked here; the 06:00 summary asks for it.
  */
 import { resolvePersonDelivery } from '@/app-layer/notifications/person-delivery';
+import { recheckPushItems } from '@/app-layer/notifications/push-recheck';
 import { enqueue } from '@/app-layer/jobs/queue';
 import { jobIdFor } from '@/app-layer/jobs/job-id';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
@@ -231,11 +239,16 @@ async function resolveLink(
  * fifth summary, and it is a single `add` rather than a read-modify-write two
  * workers could interleave. The DELAY, not a cron: `quietWindowEnd` resolves
  * 06:00 in `Europe/Sofia`, so the boundary is DST-correct.
+ *
+ * `occurredAt` becomes the row's `createdAt` when the caller has it: the row
+ * stands for that event, and for a direct message it is what lets the summary
+ * see that the message was retracted overnight (#3793).
  */
 export async function holdPersonPushes(
     recipientUserId: string,
     subjects: ReadonlyArray<PersonPushSubject | undefined>,
     deferral: { at: Date; nightKey: string },
+    occurredAt?: Date | null,
 ): Promise<void> {
     const { at, nightKey } = deferral;
     // No rows to write still schedules the summary: a caller whose rows all
@@ -256,6 +269,7 @@ export async function holdPersonPushes(
                 conversationId: subject && 'conversationId' in subject
                     ? subject.conversationId
                     : null,
+                ...(occurredAt ? { createdAt: occurredAt } : {}),
             })),
         }),
     );
@@ -267,6 +281,28 @@ export async function holdPersonPushes(
             delay: Math.max(0, at.getTime() - Date.now()),
         },
     );
+}
+
+/** The payload's commit instant, or null when absent or unreadable. */
+function occurredAtOf(input: PersonPushSendInput): Date | null {
+    const at = input.occurredAt ? new Date(input.occurredAt) : null;
+    return at && !Number.isNaN(at.getTime()) ? at : null;
+}
+
+/** May the person still be told? See `push-recheck.ts` (#3793). */
+async function stillWanted(input: PersonPushSendInput): Promise<boolean> {
+    const { recipientUserId, subject, farmRelativePath, collapseKey } = input;
+    const { kept, dropped } = await recheckPushItems(recipientUserId, [
+        { ...(subject ?? { kind: null, path: farmRelativePath }), occurredAt: occurredAtOf(input) },
+    ]);
+    if (kept.length > 0) return true;
+
+    logger.info('person-push.dropped_at_send', {
+        component: 'person-push',
+        collapseKey,
+        reason: Object.keys(dropped)[0],
+    });
+    return false;
 }
 
 export async function runPersonPushSend(
@@ -293,7 +329,7 @@ export async function runPersonPushSend(
         // two kinds of message got different treatment for a reason neither
         // could see.
         const { nightKey } = decision.deferral;
-        await holdPersonPushes(recipientUserId, [input.subject], decision.deferral);
+        await holdPersonPushes(recipientUserId, [input.subject], decision.deferral, occurredAtOf(input));
 
         logger.info('person-push.deferred', {
             component: 'person-push',
@@ -325,7 +361,9 @@ export async function runPersonPushSend(
         return { attempted: 0, delivered: 0 };
     }
 
-    // AFTER the two gates: a suppressed push has no destination to resolve,
+    if (!(await stillWanted(input))) return { attempted: 0, delivered: 0 };
+
+    // AFTER the gates: a suppressed push has no destination to resolve,
     // and this is a query.
     const link = await resolveLink(recipientUserId, farmRelativePath, collapseKey);
 

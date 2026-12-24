@@ -14,7 +14,7 @@ import { getTranslations } from 'next-intl/server';
 
 import { auth } from '@/auth';
 import { previewInviteByToken } from '@/app-layer/usecases/tenant-invites';
-import { formatDateLong } from '@/lib/format-date';
+import { getDateFormat } from '@/lib/i18n/get-date-format';
 import { Heading } from '@/components/ui/typography';
 import { InlineNotice } from '@/components/ui/inline-notice';
 
@@ -52,6 +52,7 @@ export default async function InvitePage({ params, searchParams }: InvitePagePro
     const session = await auth();
     const sessionEmail = session?.user?.email ?? null;
     const t = await getTranslations('invite');
+    const { formatDateLong } = await getDateFormat();
 
     const preview = await previewInviteByToken(token, sessionEmail);
 

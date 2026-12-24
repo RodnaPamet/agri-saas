@@ -1,4 +1,17 @@
 {
+    "messageFarm": {
+        "write": "Write",
+        "writeTo": "Write to {farm}",
+        "writeToFarm": "Write to the farm",
+        "explain": "This opens a conversation with the farm's owner. They will see it once you send your first message.",
+        "fromFarm": "Which farm are you writing from?",
+        "ownFarm": "This is your own farm, so you cannot write to it.",
+        "backToFarm": "To the farm's page",
+        "failed": "The conversation could not be opened.",
+        "limit": "You started many conversations in a short time. Try again in {minutes} min.",
+        "limitNoTime": "You started many conversations in a short time. Try again later.",
+        "offline": "No internet connection. Try again once you have one."
+    },
     "launchRollbackAlert": {
         "rolled_back": {
             "subject": "Agrent — the launch went back to cohort ({mode})",
@@ -451,7 +464,7 @@
             "fieldPractice": "Practice (optional)",
             "practicePlaceholder": "Link a practice…",
             "fieldFolder": "Folder",
-            "folderPlaceholder": "e.g. SOC2/2026 — clear to unfile",
+            "folderPlaceholder": "e.g. Contracts/2026 — clear to unfile",
             "fieldRetention": "Retention date",
             "retentionFieldDescription": "When this evidence's retention period ends. Clear to remove the retention policy.",
             "retentionPlaceholder": "No retention date",
@@ -495,7 +508,7 @@
             "fieldCategory": "Category",
             "folderLabel": "Folder",
             "folderOptional": "(optional)",
-            "folderPlaceholder": "e.g. SOC2/2026 or Quarterly access reviews",
+            "folderPlaceholder": "e.g. Contracts/2026 or Soil samples",
             "fieldContent": "Content",
             "contentPlaceholder": "Paste a link or narrative…",
             "cancel": "Cancel",
@@ -527,7 +540,7 @@
             "noPracticesMatch": "No practices match",
             "folderLabel": "Folder",
             "folderFieldDescription": "Optional — group this upload with related evidence.",
-            "folderPlaceholder": "e.g. SOC2/2026",
+            "folderPlaceholder": "e.g. Contracts/2026",
             "stop": "Stop",
             "cancel": "Cancel",
             "uploading": "Uploading…",
@@ -1807,6 +1820,21 @@
         }
     },
     "ui": {
+        "freshness": {
+            "fresh": "Fresh",
+            "stale": "Stale",
+            "outdated": "Outdated",
+            "unknown": "No refresh recorded",
+            "today": "today",
+            "yesterday": "yesterday",
+            "daysAgo": "{count}d ago",
+            "monthsAgo": "{count}mo ago",
+            "yearsAgo": "{count}y ago",
+            "noTimestamp": "No refresh timestamp on this record.",
+            "explain": "Last refreshed {age}. Green under {warn} days, amber under {stale} days, then red.",
+            "aria": "Freshness: {label}",
+            "ariaWithAge": "Freshness: {label}, {age}"
+        },
         "combobox": {
             "searchPlaceholder": "Search…",
             "placeholder": "Select…",
@@ -4316,6 +4344,16 @@
         }
     },
     "exchange": {
+        "farms": {
+            "heading": "Farms",
+            "loading": "Searching for farms…",
+            "loadError": "The farms could not be loaded.",
+            "retry": "Try again",
+            "empty": "No farms found. A farm appears here once it publishes its page.",
+            "publishLink": "Your farm's public page",
+            "showAll": "Show all ({count})",
+            "partial": "There may be more farms. Narrow the search."
+        },
         "email": {
             "intro": "Another farm expressed interest in your {side} listing for {commodity}.",
             "messageLabel": "Message:",
@@ -4343,6 +4381,7 @@
             "newOffer": "Offer",
             "fabLabel": "New offer",
             "searchPlaceholder": "Search offers…",
+            "searchPlaceholderWithFarms": "Search offers and farms…",
             "couldntLoad": "Couldn't load offers",
             "loadingOffers": "Loading offers…",
             "offerCount": "{count, plural, one {# offer} other {# offers}}",
@@ -7252,6 +7291,10 @@
             "title": "New message",
             "body": "You have a new message about {commodity}."
         }
+    },
+    "evidenceExpiryTask": {
+        "title": "Renew an expiring document: {title}",
+        "description": "\"{title}\" reaches the end of its retention period on {date} (days left: {days}). Upload a new version or extend the date."
     },
     "notificationEmail": {
         "taskAssigned": {

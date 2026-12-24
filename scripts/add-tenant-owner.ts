@@ -56,7 +56,8 @@ async function main(): Promise<void> {
 
         const membership = await prisma.tenantMembership.upsert({
             where: { tenantId_userId: { tenantId: tenant.id, userId: user.id } },
-            update: { role: 'OWNER', status: 'ACTIVE' },
+            // A custom role would replace the owner's permissions (#3795).
+            update: { role: 'OWNER', customRoleId: null, status: 'ACTIVE' },
             create: {
                 tenantId: tenant.id,
                 userId: user.id,

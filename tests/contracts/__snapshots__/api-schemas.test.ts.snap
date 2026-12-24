@@ -29792,7 +29792,7 @@ exports[`API contract — per-schema snapshots schema: PublicFarmSearchHit 1`] =
     },
     "score": {
       "type": "number",
-      "description": "Trigram similarity, 0–1. **Zero when browsing** — a request with no \`q\` has no ranking signal, so every score is 0 rather than a meaningless small number. Do not render it as a relevance percentage; it is a sort key."
+      "description": "How well the best-matching words of the name fit the query, 0–1. **Zero when browsing** — a request with no \`q\` has no ranking signal, so every score is 0 rather than a meaningless small number. Do not render it as a relevance percentage; it is a sort key."
     }
   },
   "required": [

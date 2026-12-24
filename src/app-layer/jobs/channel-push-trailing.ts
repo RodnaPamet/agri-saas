@@ -13,13 +13,12 @@
  * Thirty seconds is long enough for every fact the producer checked to change,
  * so each one is asked again here:
  *
- *   - the person is still a member, and not muted or banned;
- *   - each held post is still visible (not retracted, removed or auto-hidden);
+ *   - everything `recheckPushItems` asks of any social push (#3793): the
+ *     account, the `social.channels` flag, membership, mute, ban, a block in
+ *     either direction, and whether each held post is still visible;
  *   - a top-level post has not already been READ (the membership's `lastReadAt`;
- *     replies are not in the feed, so the cursor says nothing about them);
- *   - its author is not in a block relationship with the person, in either
- *     direction — `blockedAmong`, the same bidirectional predicate the
- *     producer uses, because a push is CONTACT (#3065).
+ *     replies are not in the feed, so the cursor says nothing about them).
+ *     Asked only here: a push about ONE post is not re-asked on this ground.
  *
  * If nothing survives, nothing is sent.
  *
@@ -88,7 +87,7 @@
 import { holdPersonPushes, runPersonPushSend } from '@/app-layer/jobs/person-push-send';
 import type { PersonPushSubject } from '@/app-layer/jobs/types';
 import { resolvePersonDelivery } from '@/app-layer/notifications/person-delivery';
-import { blockedAmong } from '@/app-layer/usecases/person-blocks';
+import { recheckPushItems } from '@/app-layer/notifications/push-recheck';
 import { jobIdFor } from '@/app-layer/jobs/job-id';
 import { enqueue } from '@/app-layer/jobs/queue';
 import {
@@ -170,47 +169,44 @@ async function decide(
         return { delivered: 0, outcome: 'superseded' };
     }
 
+    const subjectOf = (h: { postId: string; reason: 'mention' | 'reply' }): PersonPushSubject & { postId: string } => ({
+        kind: h.reason === 'mention' ? 'CHANNEL_MENTION' : 'CHANNEL_REPLY',
+        channelId,
+        postId: h.postId,
+    });
+    const { kept, dropped } = await recheckPushItems(recipientUserId, held.map(subjectOf));
+    if (kept.length === 0) {
+        // Every held post is in one channel, so a reason about the PERSON
+        // drops them all; only these two are about the posts.
+        return {
+            delivered: 0,
+            outcome: dropped.gone || dropped.blocked ? 'nothing_left' : 'not_reachable',
+        };
+    }
+
     const [membership, posts] = await Promise.all([
         prisma.channelMembership.findFirst({
-            where: {
-                channelId,
-                userId: recipientUserId,
-                mutedAt: null,
-                bannedAt: null,
-            },
+            where: { channelId, userId: recipientUserId },
             select: {
                 lastReadAt: true,
                 channel: { select: { nameBg: true, nameEn: true } },
             },
         }),
         prisma.channelPost.findMany({
-            where: {
-                id: { in: held.map((h) => h.postId) },
-                channelId,
-                deletedAt: null,
-                removedByModerationAt: null,
-                autoHiddenAt: null,
-            },
-            select: { id: true, authorUserId: true, createdAt: true, parentPostId: true },
+            where: { id: { in: kept.map((k) => k.postId) } },
+            select: { id: true, createdAt: true, parentPostId: true },
             take: MAX_HELD_POSTS,
         }),
     ]);
+    // Left in the instant since the check above.
     if (!membership) return { delivered: 0, outcome: 'not_reachable' };
 
     // The read cursor covers TOP-LEVEL posts only: the feed never shows
     // replies, so opening the channel says nothing about a held reply.
     const lastReadAt = membership.lastReadAt;
-    const unread = posts.filter(
-        (p) => p.parentPostId !== null || !lastReadAt || p.createdAt > lastReadAt,
-    );
-    const blocked = await blockedAmong(
-        prisma,
-        recipientUserId,
-        [...new Set(unread.map((p) => p.authorUserId))],
-    );
     const surviving = new Set(
-        unread
-            .filter((p) => p.authorUserId !== recipientUserId && !blocked.has(p.authorUserId))
+        posts
+            .filter((p) => p.parentPostId !== null || !lastReadAt || p.createdAt > lastReadAt)
             .map((p) => p.id),
     );
     if (surviving.size === 0) return { delivered: 0, outcome: 'nothing_left' };
@@ -236,11 +232,7 @@ async function decide(
         // id dedupes it, and a retry after a failed enqueue needs it.
         const subjects: PersonPushSubject[] = held
             .filter((h) => surviving.has(h.postId) && !recorded.has(h.postId))
-            .map((h) => ({
-                kind: h.reason === 'mention' ? 'CHANNEL_MENTION' : 'CHANNEL_REPLY',
-                channelId,
-                postId: h.postId,
-            }));
+            .map(subjectOf);
         await holdPersonPushes(recipientUserId, subjects, decision.deferral);
         return { delivered: 0, outcome: 'held_for_quiet_hours' };
     }

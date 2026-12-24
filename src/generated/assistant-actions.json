@@ -2946,7 +2946,8 @@
       "words": [
         "кой купува пшеница",
         "обяви за царевица",
-        "покажи борсата"
+        "покажи борсата",
+        "намери стопанство в Плевен"
       ],
       "way": "COMMAND",
       "web": "/t/[tenantSlug]/exchange",
@@ -3327,6 +3328,17 @@
         "POST /api/social/conversations",
         "POST /api/social/conversations/[conversationId]/messages"
       ]
+    },
+    {
+      "key": "messages.farm-write",
+      "title": "Пиши на стопанство",
+      "words": [
+        "пиши на стопанство Победа",
+        "свържи ме с това стопанство"
+      ],
+      "way": "SCREEN",
+      "web": "/social/message/[handle]",
+      "covers": []
     },
     {
       "key": "messages.for-you",

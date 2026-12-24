@@ -97,6 +97,8 @@ const mockPrisma: any = {
     organization: { findUnique: jest.fn() },
     $transaction: jest.fn(async (cb: any) =>
         cb({
+            // `lockUserRowForWrite` (#3839).
+            $queryRaw: jest.fn(async () => [{ id: 'u-redeemer', pseudonymisedAt: null }]),
             orgMembership: { upsert: mockPrisma.orgMembership.upsert },
             organization: { findUnique: mockPrisma.organization.findUnique },
         }),
