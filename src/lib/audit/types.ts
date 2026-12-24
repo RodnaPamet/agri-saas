@@ -50,6 +50,7 @@ export interface StatusChangeDetails {
     fromStatus: string | null;
     toStatus: string;
     reason?: string;
+    clearedCustomRoleId?: string;
 }
 
 export interface RelationshipDetails {

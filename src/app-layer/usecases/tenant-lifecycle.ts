@@ -252,7 +252,7 @@ export async function transferTenantOwnership(
             userId: newOwnerUser.id,
             status: 'ACTIVE',
         },
-        select: { id: true, role: true },
+        select: { id: true, role: true, customRoleId: true },
     });
     if (!newMembership) {
         throw new ValidationError(
@@ -284,10 +284,12 @@ export async function transferTenantOwnership(
     }
 
     // 4. Promote new OWNER first (satisfies the trigger), then demote old.
+    // `customRoleId: null` — a custom role replaces the membership's
+    // permissions, so an OWNER holding one has none of an owner's rights.
     await (prisma as PrismaClient).$transaction(async (tx) => {
         await tx.tenantMembership.update({
             where: { id: newMembership.id },
-            data: { role: 'OWNER' },
+            data: { role: 'OWNER', customRoleId: null },
         });
         await tx.tenantMembership.update({
             where: { id: currentMembership.id },
@@ -308,6 +310,7 @@ export async function transferTenantOwnership(
             fromUserId: input.currentOwnerUserId,
             toUserId: newOwnerUser.id,
             newOwnerMembershipId: newMembership.id,
+            newOwnerClearedCustomRoleId: newMembership.customRoleId,
             previousOwnerMembershipId: currentMembership.id,
             previousOwnerNewRole: 'ADMIN',
         },

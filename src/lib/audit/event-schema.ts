@@ -117,6 +117,8 @@ export const StatusChangeSchema = z.object({
     removedHandle: z.string().optional(),
     // ── agro signals ──
     locationId: z.string().optional(),
+    // ── member role change: the custom role a promotion to OWNER removed ──
+    clearedCustomRoleId: z.string().optional(),
 }).strict();
 
 // ─── Relationship ───────────────────────────────────────────────────
