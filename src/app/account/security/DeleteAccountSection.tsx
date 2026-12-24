@@ -52,6 +52,7 @@ import {
     type FarmsState,
 } from '@/components/account/SoleOwnerFarms';
 import { SecondFactorOwedNotice, secondFactorOwedBy } from '@/components/account/SecondFactorOwed';
+import { UnsentWorkNotice } from '@/components/account/UnsentWorkNotice';
 import { signOutAndPurge } from '@/lib/auth/sign-out';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
@@ -357,6 +358,7 @@ export function DeleteAccountSection({
 
                     {stage !== 'idle' ? (
                         <div ref={reviewRef} tabIndex={-1} className="space-y-default outline-none">
+                            <UnsentWorkNotice disabled={busy} />
                             {farms.status === 'loading' ? (
                                 <p className="text-xs text-content-muted">{t('farms.loading')}</p>
                             ) : null}
