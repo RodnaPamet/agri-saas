@@ -2950,7 +2950,9 @@
                 "markOffline": "No signal — this mark did not reach the server. Nothing was saved.",
                 "markTimeout": "The server did not answer. It is not certain the mark was saved — check the row before marking it again.",
                 "markForbidden": "You can only mark jobs assigned to you. Ask whoever this job belongs to.",
-                "stockUnitMismatch": "Marked done, but the stock was not reduced: the dose is in a different unit from the stock. Reduce the quantity by hand."
+                "stockUnitMismatch": "Marked done, but the stock was not reduced: the dose is in a different unit from the stock. Reduce the quantity by hand.",
+                "stockBeforeStart": "Marked done. The stock was not reduced, because the day is before the stock start day.",
+                "stockFailed": "Marked done, but the stock was not reduced. Open the task and mark the parcel again."
             },
             "canvas": {
                 "parcelMap": "Parcel map — {mode}",
