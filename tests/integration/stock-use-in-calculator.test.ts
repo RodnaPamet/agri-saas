@@ -101,12 +101,13 @@ async function farm() {
                 data: { tenantId, name, category: opts.category ?? 'FERTILIZER', defaultUnitId: unitId },
             })
         ).id;
+        const lotCode = `L-${randomUUID().slice(0, 8)}`;
         const lotId = (
             await prisma.inventoryLot.create({
                 data: {
                     tenantId,
                     itemId,
-                    lotCode: `L-${randomUUID().slice(0, 8)}`,
+                    lotCode,
                     unitId,
                     unitCostAmount: price,
                     unitCostCurrency: price == null ? null : (opts.currency ?? 'EUR'),
@@ -116,7 +117,7 @@ async function farm() {
         await runInTenantContext(ctx, (db) =>
             appendStockTransaction(db, ctx, { lotId, type: 'RECEIPT', quantityDelta: 1000, unitId }),
         );
-        return { itemId, lotId, unitId, name, price, currency: opts.currency ?? 'EUR' };
+        return { itemId, lotId, lotCode, unitId, name, price, currency: opts.currency ?? 'EUR' };
     };
 
     /** The real path: a task on the parcels, every line completed. */

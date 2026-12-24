@@ -1602,7 +1602,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             name: 'grain_calculator',
             description:
                 "Калкулатор — the farm's grain position: what each commodity is worth against "
-                + 'what it cost. Takes no arguments. If `complete` is false, say so: figures were '
+                + 'what it cost. The cost includes inputs USED from the store; `list_cost_entries` '
+                + 'is what was PAID, so never add the two. Takes no arguments. If `complete` is false, say so: figures were '
                 + 'left out and the totals are partial.',
             parameters: { type: 'object', properties: {}, additionalProperties: false },
         },
