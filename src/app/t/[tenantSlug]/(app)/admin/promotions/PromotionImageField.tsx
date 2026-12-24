@@ -25,6 +25,7 @@ import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { useToastWithUndo } from '@/components/ui/hooks';
 
 /** Longest edge after downscale. A promotion card renders far smaller. */
@@ -92,7 +93,7 @@ export function PromotionImageField({
                 // The server's message is the useful one here — it distinguishes
                 // "too large" from "rejected by the malware scanner", and support
                 // needs to know which of those happened.
-                setError(detail?.error ?? t('imageUploadFailed'));
+                setError(refusalSentence(detail) ?? t('imageUploadFailed'));
                 return;
             }
             const data = (await res.json()) as { mediaUrl: string };

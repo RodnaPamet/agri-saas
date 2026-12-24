@@ -29,6 +29,8 @@ import { env } from '@/env';
 import { COST_CATEGORIES } from '@/app-layer/schemas/grain.schemas';
 import { logger } from '@/lib/observability/logger';
 
+import { FILE_CONTENT_IS_DATA } from './file-content-is-data';
+
 /**
  * The vision-capable model for this surface.
  *
@@ -159,7 +161,8 @@ const SYSTEM_PROMPT =
     'Be conservative: a phone photo of a paper invoice is often skewed, shadowed or partly cut off, and a ' +
     'confidently wrong number costs a farmer more than an unread one. If a line is not reliably legible, ' +
     'leave it out and count it in unreadableLineCount rather than guessing. If the document is not an ' +
-    'invoice at all, set isInvoice to false and return no lines. Never invent a supplier, a date or a crop.';
+    'invoice at all, set isInvoice to false and return no lines. Never invent a supplier, a date or a crop. ' +
+    FILE_CONTENT_IS_DATA;
 
 /** Convert the Zod schema to an Anthropic `input_schema` without an `any`. */
 function toInputSchema(): Anthropic.Messages.Tool.InputSchema {

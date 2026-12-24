@@ -28,6 +28,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { getStorageProvider, buildTenantObjectKey } from '@/lib/storage';
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
+import { assertMayOpen } from '@/lib/upload/scan-verdict';
 import { FileRepository } from '@/app-layer/repositories/FileRepository';
 import { runInTenantContext } from '@/lib/db/rls-middleware';
 import { assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
@@ -153,6 +154,9 @@ export const POST = withApiErrorHandling(
         // The bytes are already buffered (the size cap is enforced on them),
         // so this adds no I/O the request was not already doing.
         const scanStatus = await scanUploadedBuffer(buffer);
+        // The verdict used to be recorded and the import queued whatever it
+        // said. A refused archive is neither written nor queued.
+        assertMayOpen(scanStatus, { component: 'evidence-import-route', subjectId: ctx.tenantId });
 
         const writeResult = await storage.write(
             pathKey,

@@ -111,7 +111,9 @@ Domains: `evidence`, `reports`, `exports`, `temp`, `general`
 1. Direct: `scanBuffer()` via clamd TCP INSTREAM
 2. Webhook: POST `/api/storage/av-webhook` (HMAC-authenticated)
 
-**Lifecycle:** Upload → STORED (scanStatus: PENDING) → CLEAN/INFECTED
+**Lifecycle:** Upload → scanned in the request → INFECTED is refused with nothing
+stored, anything else is STORED with its verdict. The webhook can still mark a
+stored file INFECTED later, so every reader asks the row before opening it.
 
 ## 6. Local Dev vs Production
 
