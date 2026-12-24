@@ -508,7 +508,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // offers, and «Пиши» opening a conversation only when pressed.
 // 332 → 333 (#3860): `notification-preferences-card` — a choice that was not
 // stored goes back, and quick changes are stored in order.
-const RENDERED_TEST_FLOOR = 333;
+// 333 → 334 (#3857): `channels-unread-mute-search` — what is unread and muted,
+// when a channel is marked read, «Без известия», and the search.
+const RENDERED_TEST_FLOOR = 334;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

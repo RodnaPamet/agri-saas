@@ -79,7 +79,9 @@ import {
 } from '@/lib/channels/attachment-view';
 
 import { useChannelPostSafety } from '../channel-post-safety';
+import { ChannelMuteSwitch } from './ChannelMuteSwitch';
 import { DisplayNamePrompt } from './DisplayNamePrompt';
+import { useMarkChannelRead } from './use-mark-channel-read';
 
 interface PostWire {
     id: string;
@@ -126,6 +128,9 @@ interface ChannelWire {
     joined: boolean;
     banned: boolean;
     slowModeSeconds: number;
+    /** Null on a channel the caller has not joined. */
+    muted: boolean | null;
+    unreadCount: number | null;
 }
 
 export function ChannelFeedClient({
@@ -193,7 +198,7 @@ export function ChannelFeedClient({
 
     // LITERAL person-scoped paths — channel policies key on `app.user_id`.
     const feedPath = `/api/social/channels/${encodeURIComponent(channelId)}`;
-    const { data, error, isLoading, mutate } = useSWR<FeedWire>(
+    const { data, error, isLoading, isValidating, mutate } = useSWR<FeedWire>(
         feedPath,
         (url: string) => apiGet<FeedWire>(url),
         { refreshInterval: 30_000 },
@@ -203,11 +208,29 @@ export function ChannelFeedClient({
     // A second request rather than a field on the feed: `readChannelFeed`
     // returns posts, and widening it to carry membership would make every
     // poll re-read a row that changes when the person presses a button.
-    const { data: dir } = useSWR<{ channels: ChannelWire[] }>(
+    const { data: dir, mutate: mutateDir } = useSWR<{ channels: ChannelWire[] }>(
         '/api/social/channels',
         (url: string) => apiGet<{ channels: ChannelWire[] }>(url),
     );
     const channel = dir?.channels.find((c) => c.id === channelId);
+
+    // The directory shares this key, so what is written here is what it shows.
+    const patchChannel = React.useCallback(
+        (over: Partial<ChannelWire>, revalidate: boolean) => {
+            void mutateDir(
+                (cur) => cur && {
+                    channels: cur.channels.map((c) => (c.id === channelId ? { ...c, ...over } : c)),
+                },
+                { revalidate },
+            );
+        },
+        [mutateDir, channelId],
+    );
+    const onRead = React.useCallback(() => patchChannel({ unreadCount: 0 }, false), [patchChannel]);
+    const newestAt = channel?.joined && !channel.banned && !error
+        ? data?.posts[0]?.createdAt ?? null
+        : null;
+    useMarkChannelRead(channelId, newestAt, isValidating, onRead);
 
     const [older, setOlder] = React.useState<{
         for: string;
@@ -450,6 +473,14 @@ export function ChannelFeedClient({
                     ]}
                 />
                 <Heading level={1}>{name || t('title')}</Heading>
+                {channel?.joined && !channel.banned && typeof channel.muted === 'boolean' ? (
+                    <ChannelMuteSwitch
+                        channelId={channelId}
+                        muted={channel.muted}
+                        onChanged={(muted) => patchChannel({ muted }, true)}
+                        onFailed={() => void mutateDir()}
+                    />
+                ) : null}
             </div>
 
             {error ? (
