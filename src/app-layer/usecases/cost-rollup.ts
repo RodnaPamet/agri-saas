@@ -66,8 +66,12 @@ import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
  * The movement types that are crop COST. Deliberately a whitelist: a new
  * `StockTransactionType` must be argued into this list rather than silently
  * landing in every farmer's cost total the day it is added.
+ *
+ * Exported because every cost figure that sums movements must use THIS list:
+ * `portfolio-grain.ts` once summed all of them, so a group saw each delivery
+ * and its use added together.
  */
-const COST_BEARING_MOVEMENTS = ['CONSUMPTION'] as const;
+export const COST_BEARING_MOVEMENTS = ['CONSUMPTION'] as const;
 
 /**
  * Cap on the unvalued-consumption read. This query exists to produce a
