@@ -25,15 +25,6 @@ jest.mock('@/lib/mailer', () => ({
     ...jest.requireActual('@/lib/mailer'),
     sendEmail: jest.fn().mockResolvedValue(undefined),
 }));
-// Redemption's audit entry is written AFTER its transaction, on one of its own,
-// and has a different lock pair: the farm's audit-chain lock, then the actor's
-// row, against the erasure's row-then-chain. That is every audited write's
-// order, not this one's, so it is left out here. The erasure and the handover
-// import the writer directly and keep the real one.
-jest.mock('@/lib/audit', () => ({
-    ...jest.requireActual('@/lib/audit'),
-    appendAuditEntry: jest.fn().mockResolvedValue(undefined),
-}));
 
 import { eraseAccount } from '@/app-layer/usecases/account-erasure';
 import { handOverFarm } from '@/app-layer/usecases/sole-owner-handover';
@@ -162,6 +153,8 @@ describeFn('a person is locked before their memberships', () => {
         expect(await membership(f.tenantId, f.ownerId)).toMatchObject({ role: 'ADMIN', status: 'REMOVED' });
     });
 
+    // Its audit entry is written after the redemption commits, while the erasure
+    // runs: the person's row, then the farm's audit chain, in both (#3836).
     it('a returning machine operator accepting an invitation while being erased: both finish', async () => {
         const f = await farm();
         const back = await person(f.tenantId, 'DEACTIVATED');
