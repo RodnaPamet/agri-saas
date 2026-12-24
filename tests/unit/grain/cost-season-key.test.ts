@@ -115,6 +115,15 @@ describe('costSeasonKeys', () => {
         expect(costSeasonKeys(cost('2026-03-01T00:00:00Z'), [calendar])).toEqual([seasonKeyOf('c26'), yearKeyOf(2026)]);
     });
 
+    it('an autumn cost inside a calendar-year season covers the uses of the next harvest', () => {
+        // Fertiliser bought and spread in November: both sides say 2027, or it counts twice.
+        const calendar = season('c26', '2026-01-01T00:00:00Z', '2026-12-31T23:59:59Z');
+        const november = '2026-11-10T00:00:00Z';
+        const covered = costSeasonKeys(cost(november), [calendar]);
+        expect(covered).toEqual([seasonKeyOf('c26'), yearKeyOf(2027)]);
+        expect(covered).toContain(seasonKeyOfUse({ seasonId: null, harvestYear: 2027 }));
+    });
+
     it('a cost in no known season covers its own year, or the unknown season alone', () => {
         expect(costSeasonKeys(cost('2030-05-01T00:00:00Z'), SEASONS)).toEqual([yearKeyOf(2030)]);
         expect(costSeasonKeys(cost('2030-05-01T00:00:00Z', 'gone'), SEASONS)).toEqual([seasonKeyOf('gone')]);

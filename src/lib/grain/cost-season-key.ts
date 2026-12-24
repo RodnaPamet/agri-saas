@@ -114,8 +114,12 @@ export function costSeasonKey(
 }
 
 /**
- * Every key a typed cost answers for: its season, and that season's harvest
- * year for the uses no planting carries. A `seasonId` that is not in `seasons`
+ * Every key a typed cost answers for: its season, and a harvest year for the
+ * uses no planting carries. That is the linked season's when the farmer chose
+ * one, and the harvest year of its own date otherwise, because a use is filed
+ * by its own date too: where a Season is the calendar year, fertiliser bought
+ * and spread in November is for the next harvest on both sides, and the
+ * Season's year would count it twice. A linked season that is not in `seasons`
  * has no known year and answers for itself alone.
  */
 export function costSeasonKeys(
@@ -123,7 +127,8 @@ export function costSeasonKeys(
     seasons: readonly SeasonWindow[],
 ): CostSeasonKey[] {
     const key = costSeasonKey(cost, seasons);
-    const season = seasons.find((s) => seasonKeyOf(s.id) === key);
+    if (cost.seasonId == null) return [...new Set([key, yearKeyOf(currentHarvestYear(cost.incurredOn))])];
+    const season = seasons.find((s) => s.id === cost.seasonId);
     return season ? [key, yearKeyOf(seasonHarvestYear(season))] : [key];
 }
 
