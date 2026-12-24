@@ -514,47 +514,48 @@ export function CostEntryFormModal({
         setValue('description', fetched);
     }, [open, record?.id, detailQuery.data, getValues, setValue]);
 
-    // Changing the KIND clears the id: an id from the previous kind would
-    // be submitted against the new column and rejected as a foreign key
-    // from another table.
-    useEffect(() => {
-        if (!open) return;
-        if (linkKindOf(record) === watchedLinkKind) return;
+    // The three pickers below retire what no longer agrees with a new choice.
+    // They run in the picker's own handler and NOT in an effect on the watched
+    // value: an effect also runs on the open that loads an entry, still seeing
+    // the empty form, and cleared the planting, lease or crop just loaded. A
+    // farmer who opened a cost to fix its amount saved it without its link.
+
+    // An id from the previous kind would be submitted against the new column
+    // and rejected as a foreign key from another table.
+    const changeLinkKind = (kind: LinkKind) => {
+        if (kind === getValues('linkKind')) return;
+        setValue('linkKind', kind);
         setValue('linkId', '');
-    }, [watchedLinkKind, open, record, setValue]);
+    };
 
     // Leaving RENT with a lease link selected would submit a leaseId on a
     // non-RENT entry, which the usecase rejects. Drop back to none.
-    useEffect(() => {
-        if (!open) return;
-        if (watchedLinkKind === 'lease' && watchedCategory !== 'RENT') {
-            setValue('linkKind', 'none');
-            setValue('linkId', '');
-        }
-    }, [watchedCategory, watchedLinkKind, open, setValue]);
+    const changeCategory = (category: string) => {
+        setValue('category', category, { shouldValidate: true });
+        if (category !== 'RENT' && getValues('linkKind') === 'lease') changeLinkKind('none');
+    };
 
     // Choosing a basis retires whichever answer the two controls no longer
     // agree on. Left in place, a stale spatial link would be submitted
     // and refused, and a stale subset would sit invisible in the row —
     // ready to become the denominator again the moment someone switched
     // back to PARCEL_SUBSET.
-    useEffect(() => {
-        if (!open) return;
-        if (watchedBasis !== 'TARGET' && SPATIAL_LINK_KINDS.includes(watchedLinkKind)) {
-            setValue('linkKind', 'none');
-            setValue('linkId', '');
+    const changeBasis = (basis: AllocationBasis) => {
+        setValue('allocationBasis', basis);
+        if (basis !== 'TARGET' && SPATIAL_LINK_KINDS.includes(getValues('linkKind'))) {
+            changeLinkKind('none');
         }
-        if (watchedBasis !== 'PARCEL_SUBSET') {
+        if (basis !== 'PARCEL_SUBSET') {
             setValue('allocationParcelIds', []);
         }
         // Same stale-instruction hazard as the subset above: a crop left on a
         // row whose basis moved away from CROP is invisible on every screen
         // and load-bearing again the instant somebody switches back, at which
         // point a crop nobody chose starts carrying the cost.
-        if (watchedBasis !== 'CROP') {
+        if (basis !== 'CROP') {
             setValue('commodityCrop', '');
         }
-    }, [watchedBasis, watchedLinkKind, open, setValue]);
+    };
 
     const onSubmit = async (values: FormValues) => {
         try {
@@ -691,7 +692,7 @@ export function CostEntryFormModal({
                                         id="cost-category-input"
                                         options={categoryOptions}
                                         selected={categoryOptions.find((o) => o.value === field.value) ?? null}
-                                        setSelected={(o) => field.onChange(o?.value ?? '')}
+                                        setSelected={(o) => changeCategory(o?.value ?? '')}
                                         placeholder={t('categoryPlaceholder')}
                                     />
                                 )}
@@ -757,7 +758,7 @@ export function CostEntryFormModal({
                                             id="cost-link-kind-input"
                                             options={linkKindOptions}
                                             selected={linkKindOptions.find((o) => o.value === field.value) ?? null}
-                                            setSelected={(o) => field.onChange(o?.value ?? '')}
+                                            setSelected={(o) => changeLinkKind((o?.value ?? 'none') as LinkKind)}
                                         />
                                     )}
                                 />
@@ -806,7 +807,9 @@ export function CostEntryFormModal({
                                                     (o) => o.value === field.value,
                                                 ) ?? null
                                             }
-                                            setSelected={(o) => field.onChange(o?.value ?? 'TARGET')}
+                                            setSelected={(o) =>
+                                                changeBasis((o?.value ?? 'TARGET') as AllocationBasis)
+                                            }
                                         />
                                     )}
                                 />
