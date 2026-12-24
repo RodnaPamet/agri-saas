@@ -17131,6 +17131,159 @@ exports[`API contract — per-schema snapshots schema: InventoryPageInfo 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: InventoryStockCountResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "stockUseFrom": {
+      "type": "string"
+    },
+    "products": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "symbol"
+            ]
+          },
+          "onHandBefore": {
+            "type": "number"
+          },
+          "onHandAfter": {
+            "type": "number",
+            "description": "After the count AND the uses it settled."
+          }
+        },
+        "required": [
+          "itemId",
+          "name",
+          "unit",
+          "onHandBefore",
+          "onHandAfter"
+        ]
+      }
+    },
+    "settledUses": {
+      "type": "integer",
+      "description": "Uses from the first day on that were already recorded and came off the store now."
+    }
+  },
+  "required": [
+    "stockUseFrom",
+    "products",
+    "settledUses"
+  ],
+  "description": "What the count did to the stock."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: InventoryStockCountView 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "stockUseFrom": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The first day the diary deducts, \`YYYY-MM-DD\`. Null before the first count: nothing is deducted yet."
+    },
+    "days": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The days a count can start from, \`YYYY-MM-DD\`: today and tomorrow in Bulgaria, less any before the last count."
+    },
+    "usedToday": {
+      "type": "boolean",
+      "description": "Work with a product is already recorded for today, so what is on the shelf now is what is left after it: offer tomorrow."
+    },
+    "products": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "symbol"
+            ]
+          },
+          "onHand": {
+            "type": "number"
+          },
+          "hasLots": {
+            "type": "boolean",
+            "description": "False: the counted quantity makes the first lot, which can carry a price."
+          }
+        },
+        "required": [
+          "itemId",
+          "name",
+          "category",
+          "unit",
+          "onHand",
+          "hasLots"
+        ]
+      },
+      "description": "In stock or used lately. Any other product of the catalogue, except harvested produce, can be counted too."
+    }
+  },
+  "required": [
+    "stockUseFrom",
+    "days",
+    "usedToday",
+    "products"
+  ],
+  "description": "What there is to count, and from when it can count."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: InviteCreated 1`] = `
 "{
   "type": "object",

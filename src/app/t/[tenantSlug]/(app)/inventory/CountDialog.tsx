@@ -79,6 +79,8 @@ export function CountDialog({
 
     // Both as they were when the form opened: the list is read again while it is
     // open, and a field somebody typed in must not move or change its meaning.
+    // Tomorrow is always there and always last; today is missing once a count
+    // has started tomorrow.
     const [listed] = useState(count.products);
     const [days] = useState(count.days);
     const [from, setFrom] = useState(() => (count.usedToday ? count.days.at(-1) : count.days[0]) ?? '');
@@ -176,7 +178,7 @@ export function CountDialog({
                                 <p className="text-sm text-content-default">{from && formatDate(from)}</p>
                             )}
                             <p aria-live="polite" className="text-sm text-content-muted">
-                                {t(from === days.at(-1) && days.length > 1 ? 'countAfterWork' : 'countBeforeWork')}
+                                {t(from === days.at(-1) ? 'countAfterWork' : 'countBeforeWork')}
                             </p>
                         </div>
 
