@@ -31,7 +31,12 @@ import type { PrismaTx } from '@/lib/db-context';
 import type { RequestContext } from '../types';
 import { logEvent } from '../events/audit';
 import { InventoryRepository } from '../repositories/InventoryRepository';
-import { appendStockTransaction, lockStockLedger } from '@/lib/inventory/stock-ledger';
+import {
+    appendStockTransaction,
+    appendStockTransactions,
+    lockStockLedger,
+    type StockBatchInput,
+} from '@/lib/inventory/stock-ledger';
 
 /**
  * Why a movement was taken back. Stored on the ledger row as a CODE, never a
@@ -65,14 +70,9 @@ export interface StockReversalResult {
 /**
  * Limit for a transaction that may give back a whole treatment's stock.
  *
- * Every movement is its own append, 9 to 20 ms each (2026-12-24, local
- * Postgres): 300 took 3.2 s, 1,000 took 13 s, 3,000 took 59 s. The default of
- * 5 s ends near 450 parcels, and a treatment may hold 10,000. The append also
- * re-sums its lot each time, so the cost per movement grows with the lot's
- * history. This limit therefore reaches about 3,000 movements; past it the
- * delete fails cleanly, with nothing deleted. Going further needs a batched
- * append in the ledger, not a longer wait: the farm's other stock writes queue
- * behind this one.
+ * The ledger itself is quick: one batch, 2,500 rows in 0.7 s (2026-12-24, local
+ * Postgres). A treatment may hold 10,000 parcels though, and the default of 5 s
+ * also has to cover its lines, its entries and the wait for the ledger's lock.
  */
 export const STOCK_REVERSAL_TX = { timeout: 60_000 } as const;
 
@@ -190,8 +190,7 @@ function perLot(returned: Array<{ lotId: string; quantity: number }>): StockReve
  * quantity and the cost negated, on the same lot, unit, currency and instant.
  *
  * A movement with no recorded cost comes back with none — «без цена» is not 0.
- * One append per movement, each about six queries: the hash chain is a chain,
- * so they cannot be batched.
+ * One batched append, whatever the number of movements.
  */
 export async function reverseInputConsumption(
     db: PrismaTx,
@@ -199,25 +198,32 @@ export async function reverseInputConsumption(
     input: StockReversalInput,
 ): Promise<StockReversalResult> {
     const open = await openMovements(db, ctx, 'CONSUMPTION', CONSUMPTION_REVERSAL_PREFIX, input.logEntryIds);
-    const returned: Array<{ lotId: string; quantity: number }> = [];
-    for (const original of open) {
-        const quantity = -Number(original.quantityDelta);
-        const res = await appendStockTransaction(db, ctx, {
-            lotId: original.lotId,
-            type: 'CONSUMPTION',
-            quantityDelta: quantity,
-            unitId: original.unitId,
-            occurredAt: original.occurredAt,
-            logEntryId: original.logEntryId,
-            reason: input.reason,
-            costAmount: original.costAmount == null ? null : -Number(original.costAmount),
-            costCurrency: original.costCurrency,
-            idempotencyKey: `${CONSUMPTION_REVERSAL_PREFIX}${original.id}`,
-        });
-        // Deduplicated: a concurrent delete took it back first.
-        if (!res.deduplicated) returned.push({ lotId: original.lotId, quantity });
-    }
-    return perLot(returned);
+    const { rows } = await appendStockTransactions(db, ctx, open.map((o) => reversalOf(o, input.reason)));
+    // Deduplicated: a concurrent delete took it back first.
+    return perLot(
+        open
+            .filter((_, i) => !rows[i].deduplicated)
+            .map((o) => ({ lotId: o.lotId, quantity: -Number(o.quantityDelta) })),
+    );
+}
+
+/** The row that answers one consumption: everything the same, quantity and cost negated. */
+function reversalOf(
+    original: Awaited<ReturnType<typeof openMovements>>[number],
+    reason: StockReversalReason,
+): StockBatchInput {
+    return {
+        lotId: original.lotId,
+        type: 'CONSUMPTION',
+        quantityDelta: -Number(original.quantityDelta),
+        unitId: original.unitId,
+        occurredAt: original.occurredAt,
+        logEntryId: original.logEntryId,
+        reason,
+        costAmount: original.costAmount == null ? null : -Number(original.costAmount),
+        costCurrency: original.costCurrency,
+        idempotencyKey: `${CONSUMPTION_REVERSAL_PREFIX}${original.id}`,
+    };
 }
 
 /**
