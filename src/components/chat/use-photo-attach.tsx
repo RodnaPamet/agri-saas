@@ -18,19 +18,7 @@ import { IconAction } from '@/components/ui/icon-action';
 import { NucleoPhoto, Xmark } from '@/components/ui/icons/nucleo';
 import { DM_PHOTO_MAX_BYTES, DM_PHOTO_TYPES } from '@/lib/image/dm-photo-limits';
 import { downscalePhoto } from '@/lib/image/downscale-photo';
-
-/**
- * The file as a `data:` address. Not `URL.createObjectURL`: the app's content
- * security policy allows no `blob:` picture, so the preview would be broken.
- */
-function readAsDataUrl(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(file);
-    });
-}
+import { readAsDataUrl } from '@/lib/image/read-as-data-url';
 
 export function usePhotoAttach({
     sending,
