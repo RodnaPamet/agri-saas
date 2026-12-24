@@ -37,6 +37,7 @@ import { randomUUID } from 'crypto';
 
 import { listMyFarms } from '@/app-layer/usecases/my-farms';
 import { computePermissions } from '@/lib/tenant-context';
+import { getPermissionsForRole } from '@/lib/permissions';
 import { hashForLookup } from '@/lib/security/encryption';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -209,6 +210,34 @@ describeFn('listMyFarms — the farm switcher list', () => {
         for (const f of farms) {
             expect(f.permissions).toEqual(computePermissions(f.role));
         }
+    });
+
+    it('canExport follows a custom role\'s export switch, not the role', async () => {
+        const base = getPermissionsForRole('EDITOR');
+        const user = `u-farms-custom-${randomUUID()}`;
+        await makeUser(user);
+        for (const [i, reportsExport] of [true, false].entries()) {
+            const tenantId = `t-farms-custom-${i}-${randomUUID()}`;
+            await makeTenant(tenantId);
+            const custom = await verifier.tenantCustomRole.create({
+                data: {
+                    tenantId, name: `export-${reportsExport}`, baseRole: 'EDITOR',
+                    permissionsJson: { ...base, reports: { ...base.reports, export: reportsExport } },
+                },
+            });
+            await verifier.tenantMembership.create({
+                data: {
+                    tenantId, userId: user, role: 'EDITOR', status: 'ACTIVE',
+                    customRoleId: custom.id, createdAt: new Date(Date.UTC(2026, i, 1)),
+                },
+            });
+        }
+        const farms = await listMyFarms(user);
+        // The first is the control: same role, switch on.
+        expect(farms.map((f) => f.permissions)).toEqual([
+            { ...computePermissions('EDITOR'), canExport: true },
+            { ...computePermissions('EDITOR'), canExport: false },
+        ]);
     });
 
     it('a person with no farms gets an empty array, not an error', async () => {

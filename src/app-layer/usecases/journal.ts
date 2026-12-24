@@ -498,7 +498,11 @@ export async function updateLogEntry(
         if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
         await assertMayChangeTreatmentRow(db, ctx, existing.treatmentGroupId, assertCanEditTreatment);
 
-        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds, data.operationParcelId);
+        // The form sends back every machine the entry has, and one of them may
+        // have been deleted since. Only what is being added is checked.
+        const linked = new Set(existing.equipment?.map((e) => e.assetId));
+        const added = data.equipmentIds?.filter((assetId) => !linked.has(assetId));
+        await assertLinksValid(db, ctx, data.locationIds, added, data.operationParcelId);
 
         // ── Optimistic lock (#919) ──────────────────────────────────────
         // A compare-and-swap on `version`, as its OWN statement rather than a

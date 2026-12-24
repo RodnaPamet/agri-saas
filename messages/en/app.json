@@ -4429,8 +4429,8 @@
         "inquiry": {
             "title": "Express interest",
             "titleWithCommodity": "Express interest — {commodity}",
-            "description": "Send a message to this seller. It is emailed to their account owners and admins.",
-            "headerDescription": "Your message goes by email and in-app to this seller's account owners and administrators — up to 25 people. They choose whether to respond.",
+            "description": "Send a message to this seller. It arrives in the app for their account owners and admins, usually by email too.",
+            "headerDescription": "Your message goes in-app, usually by email too, to this seller's account owners and administrators — up to 25 people. They choose whether to respond.",
             "quantity": "Quantity of interest (t)",
             "quantityHint": "Optional.",
             "quantityPlaceholder": "e.g. 100",
@@ -6013,7 +6013,7 @@
             "resourceSingular": "tenant",
             "resourcePlural": "tenants",
             "removeModalTitle": "Remove tenant",
-            "removeBody": "This removes <b>{name}</b> from the organization. Its members lose access immediately and it disappears from the portfolio. Its data is kept for {days} days, and during that time our team can restore it on request. After that it is due to be erased for good.",
+            "removeBody": "This removes <b>{name}</b> from the organization. Its members lose access immediately and it disappears from the portfolio. Its data is kept for {days} days, and during that time our team can restore it on request. After that it is due to be erased for good, except for the entries in the plant-protection and fertilising diary from the last {diaryYears} years before the deletion. We keep those for {diaryYears} years from the day of the deletion.",
             "confirmLabel": "Type \"{slug}\" to confirm",
             "cancel": "Cancel",
             "deleteTenant": "Delete tenant",
@@ -6121,6 +6121,7 @@
                     "signInAgain": "Sign in again"
                 },
                 "deletion": {
+                    "appleRemoval": "If you sign in with Apple, also remove Agrent from your Apple account: Settings → your name → Sign in with Apple → Agrent. Only you can do this.",
                     "exportFirst": "Before you go on, you can download a copy of your data.",
                     "exportFirstLink": "Download your data",
                     "signInAgain": "Sign in again",
@@ -7210,7 +7211,7 @@
         "controllerContact": "Contact:",
         "keepTitle": "How long we keep it",
         "keepRequests": "An offer request is kept for {months} months from the day you send it, then marked for deletion and permanently removed {graceDays} days later. Account details are kept while your account exists. Farm records belong to the farm and stay with it, also after you leave it or delete your account.",
-        "keepDeletedFarm": "When a farm is deleted, nobody can open it any more and its public page is taken down at once. Its records and files are kept for {farmDays} days, so that a deletion made by mistake can be put right, and after that they are due to be erased for good. What stays then is what also belongs to others: the text of messages and enquiries already sent to another farm, no longer shown under this farm's name and contact details, and the reports we are required by law to keep. A copy can remain in our backups for up to {backupDays} days after the erasure.",
+        "keepDeletedFarm": "When a farm is deleted, nobody can open it any more and its public page is taken down at once. Its records and files are kept for {farmDays} days, so that a deletion made by mistake can be put right, and after that they are due to be erased for good. The exception is the entries in the plant-protection and fertilising diary from the last {diaryYears} years before the deletion: we keep them as one encrypted document for {diaryYears} years from the day the farm was deleted, so that you can show it at an inspection, and then we delete it. Besides it, what stays is what also belongs to others: the text of messages and enquiries already sent to another farm, no longer shown under this farm's name and contact details; posts in channels and direct conversations, now without the farm's name; and a listing that another farm has answered, without name, contact or description. The reports we are required by law to keep also stay. A copy can remain in our backups for up to {backupDays} days after the erasure.",
         "keepInsurance": "An insurance quote request is kept for {months} months from the day you send it, then permanently deleted.",
         "keepReferral": "A request to be called, left through a «Покани земеделец» invitation, is kept for {days} days from the day you send it, then permanently deleted.",
         "keepUsage": "Usage data is kept for {usageDays} days and then deleted.",

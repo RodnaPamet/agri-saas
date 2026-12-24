@@ -1,8 +1,10 @@
 /**
  * Apply today's audit redaction to rows written before it existed.
  *
- * New rows are redacted by both writers. Older ones can still hold the values,
- * and this module rewrites the three columns that may be rewritten:
+ * New rows are redacted by both writers, by FIELD NAME, so they can still quote
+ * an email address typed into a name or a title. Older ones can still hold
+ * protected values. This module cleans both. It rewrites the three columns that
+ * may be rewritten:
  * `details`, `diffJson` and `metadataJson`. None of them is an input of the
  * row's hash (`canonical-hash.ts`), so every chain verifies exactly as before.
  * `detailsJson` IS hashed and is never touched; `hashedRowsStillHolding` says
@@ -198,7 +200,8 @@ async function writeBatch(client: PrismaClient, rows: ReadonlyArray<{ id: string
  *
  * Resumable without a saved position: each batch commits alone, and a cleaned
  * row no longer matches, so a run that stopped half-way is simply run again.
- * Rows appended meanwhile were redacted by their writer.
+ * Rows appended meanwhile were redacted by their writer, by field name; one that
+ * quotes an email from a name or a title is cleaned by the next run.
  */
 export async function cleanStoredAuditValues(
     client: PrismaClient,

@@ -3,7 +3,9 @@
 ## Design
 
 Owner decision: a deleted farm's data is kept 30 days after `Tenant.deletedAt`,
-then erased for good. No kind of record was named as an exception.
+then erased for good. No kind of record was named as an exception; on 2026-12-24
+the owner named one, the plant-protection diary
+(`2026-12-24-farm-diary-archive.md`).
 
 `farm-erasure-sweep` runs daily. While `farms.erasure-sweep` is off (the
 default, no row) it logs how many farms are due and writes nothing. While on, it

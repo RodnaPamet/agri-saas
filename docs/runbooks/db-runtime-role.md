@@ -1,8 +1,9 @@
 # Runbook — a runtime database role that is not the superuser
 
-**Status: DESIGN, not applied and not rehearsed.** No compose, script or
-migration change exists for it yet. Rehearse the whole of §3 before scheduling
-§4, and do not combine it with another structural change.
+**Status: rehearsed on a disposable database on 2026-12-24, not applied.** §3
+records the result; its step 4 needs a production dump and is still open. No
+compose, script or migration change exists for it yet. Do not combine it with
+another structural change.
 
 ## 1. What is true today, and what this changes
 
@@ -40,6 +41,12 @@ WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND relrowsecurity
                   AND pg_get_expr(p.polqual, p.polrelid) LIKE '%role%app_user%');
 ```
 
+The query above asks whether a table has any such policy. The rehearsal also
+asked it per command (SELECT, INSERT, UPDATE, DELETE) and found no gap. One
+policy is RESTRICTIVE and so applies to every role:
+`exchange_thread_insert_names_self`. The application opens threads only inside
+a tenant transaction, which satisfies it.
+
 **What can still break**, because a superuser is never refused and this role is:
 disabling a trigger, `session_replication_role`, DDL or `TRUNCATE` outside a
 migration, server-wide statistics views, and a table created later by a role
@@ -66,7 +73,13 @@ is for.
      GRANT USAGE, SELECT ON SEQUENCES TO agrent_app;
    REVOKE ALL ON TABLE "_prisma_migrations" FROM agrent_app;
    GRANT SELECT ON TABLE "_prisma_migrations" TO agrent_app;
+   -- dem-tile-sync turns the GeoTIFF reader on for one transaction, and
+   -- PostGIS lets only a superuser change that setting. As a superuser.
+   GRANT SET ON PARAMETER postgis.gdal_enabled_drivers TO agrent_app;
    ```
+
+   The last line covers that one setting. `postgis.enable_outdb_rasters`, which
+   would let a raster point at a file or an address, stays superuser-only.
 
 2. **Run the integration suite with the application's client on `agrent_app`**
    and fixtures still on the owner. Assert first that `SELECT rolsuper FROM
@@ -78,7 +91,21 @@ is for.
    roles travel in the globals file, not in the dump.
 
 A failure in 2 or 3 is a finding about that call site. Fix it there; do not
-widen the role.
+widen the role. The setting above is the one exception, because the call site
+cannot do its work without it.
+
+### Result, 2026-12-24
+
+| Step | Result |
+|---|---|
+| Role check | `rolsuper` and `rolbypassrls` are false on the application's connection, a tenant transaction runs as `app_user`, and `CREATE TABLE` is refused |
+| 2. Database tests | 3,730 of 3,741 pass. The other 11, and the clean-up of four suites, are fixtures that use the application's client for owner work: `TRUNCATE`, `session_replication_role`, and an exchange thread inserted outside a tenant transaction |
+| 3. Worker | All 53 schedules fired once, beside a control run on the owner. One difference: `dem-tile-sync` failed until the setting above was granted, then loaded its tile |
+| 3. Browser tests | 223 of 226 pass and 2 are skipped. The one failure, a font width check, fails the same way on the owner in that environment. No permission or RLS error in either server log |
+| 4. Production dump | Not done. The query in §2 was run on production itself on 2026-12-24 and returned no rows |
+
+No test runs the loader of `dem-tile-sync`: the slope suite builds its own
+raster. Only firing the schedule could find this.
 
 ## 4. The change, once rehearsed
 
@@ -103,7 +130,8 @@ One pull request, holding:
   URL never names the owner.
 
 Order on the VM: create the role, back up `.env` and add the password, confirm
-the role can log in **through a scratch client on `db:5432`**, then
+the role can log in **through a scratch client on `db:5432`** and that
+`SET LOCAL postgis.gdal_enabled_drivers = 'GTiff'` is accepted there, then
 `deploy/apply.sh`. The image that unsets the variable must already be running.
 
 Verify: `/api/readyz` is ready; `session_user` from the app's own connection is

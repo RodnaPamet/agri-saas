@@ -141,6 +141,11 @@ describe('DeleteAccountSection', () => {
         expect(screen.getByText('privacy.deleteTitle')).toBeInTheDocument();
     });
 
+    it('tells everybody to remove the link at Apple too, before they start', () => {
+        renderIdle();
+        expect(screen.getByText(`${D}.appleRemoval`)).toBeInTheDocument();
+    });
+
     it('with no farms at risk, goes to a confirm that needs the typed word, then signs out to a notice with the date', async () => {
         const user = userEvent.setup();
         serve([]);
