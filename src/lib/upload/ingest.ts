@@ -15,7 +15,8 @@
  * existed near-verbatim in three usecases and in degraded form in two more:
  *
  *     declared-MIME allowlist  →  size check  →  object key  →  buffer
- *       →  byte sniff + re-check  →  storage write  →  AV scan
+ *       →  byte sniff + re-check  →  AV scan (+ refusal)  →  metadata strip
+ *       →  storage write
  *
  * Five copies means five places to forget a step, and two of them had:
  * the staged-import routes skipped the sniff and the scan entirely. This
@@ -30,11 +31,29 @@
  * are. A `.pdf` full of HTML fails the second check even though it passed
  * the first.
  *
- * The scan runs on the buffer AFTER the write, not before. Writing an
- * infected file and recording it as INFECTED is recoverable — the download
- * gate refuses it and an operator can purge the key. Scanning first and
- * writing second means a crash between the two produces a stored object
- * with no record at all, which nothing will ever look at again.
+ * The scan runs on the buffer BEFORE the write and before the metadata strip,
+ * because the strip decodes the caller's bytes. This paragraph used to say the
+ * opposite, and that storing an infected file with its verdict was fine since
+ * the download gate refuses it. A download is not the only way a file is
+ * opened: the invoice and leaflet readers send the bytes to a model straight
+ * after the ingest, and no gate stood there.
+ *
+ * ── The refusal is the default ───────────────────────────────────────
+ *
+ * An INFECTED file is refused for EVERY caller, with nothing written: no mode
+ * would ever serve it back, so there is nothing to keep it for.
+ *
+ * A file with no usable verdict (PENDING under `strict`: the scanner failed)
+ * is refused too, unless the caller says `storeUnverified`. That option is for
+ * a surface that only keeps the file and serves it through the download gate,
+ * and its result carries no `buffer`, so an unverified file cannot be handed
+ * to a parser or a model from here. The refusal used to be the option and
+ * silence the default, and the two callers that needed it were the two that
+ * had not asked. This way round a forgotten option refuses a file instead of
+ * opening one.
+ *
+ * SKIPPED (scanning is off, or no scanner is deployed) is accepted, as it is
+ * by the download gate. See `./scan-verdict` for the rule itself.
  *
  * ── The status is returned, never defaulted ──────────────────────────
  *
@@ -49,8 +68,8 @@
  * `ingestUploadedFile` above is the RECORD-BACKED shape: the bytes get a
  * `FileRecord`, the record carries a `scanStatus`, and every read of those
  * bytes goes through a download route that asks `isDownloadAllowed` first.
- * That is what makes "write, then scan, then record the verdict" safe —
- * the verdict is consulted on the way back out.
+ * That is what makes `storeUnverified` safe — the verdict is consulted on
+ * the way back out.
  *
  * That sentence is the soundness argument for this entire design, and it
  * was FALSE for four of the five byte-serving routes until the download
@@ -82,11 +101,7 @@ import { codedBadRequest } from '@/lib/errors/types';
 import { assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { logger } from '@/lib/observability';
 
-import {
-    isDownloadAllowed,
-    scanUploadedBuffer,
-    scanUploadedBufferDetailed,
-} from '@/lib/storage/av-scan';
+import { scanUploadedBuffer, scanUploadedBufferDetailed } from '@/lib/storage/av-scan';
 import { reconcileMimeType } from '@/lib/storage/mime-sniff';
 import { stripImageMetadata } from '@/lib/images/strip-metadata';
 import { stripPdfMetadata } from '@/lib/files/strip-pdf-metadata';
@@ -106,8 +121,10 @@ import {
 } from '@/lib/storage';
 import type { StorageDomain } from '@/lib/storage';
 
+import { assertMayOpen, assertNotInfected } from './scan-verdict';
+
 /** Everything the caller needs to mint its own `FileRecord`. */
-export interface IngestedUpload {
+export interface StoredUpload {
     /** Storage key the bytes were written to. */
     pathKey: string;
     /** The name to display. Never trusted as a path — the key is built. */
@@ -122,10 +139,14 @@ export interface IngestedUpload {
     domain: StorageDomain;
     /**
      * A TERMINAL scan outcome. Pass it to `FileRepository.markStored`; do
-     * not substitute a guess.
+     * not substitute a guess. Never INFECTED: that file was not stored.
      */
-    scanStatus: 'CLEAN' | 'INFECTED' | 'SKIPPED' | 'PENDING';
-    /** The buffered bytes, for a caller that needs to parse them (imports). */
+    scanStatus: 'CLEAN' | 'SKIPPED' | 'PENDING';
+}
+
+/** The same, for a file whose verdict allows it to be opened. */
+export interface IngestedUpload extends StoredUpload {
+    /** The buffered bytes, for a caller that parses them or sends them to a model. */
     buffer: Buffer;
 }
 
@@ -181,20 +202,29 @@ export interface IngestOptions {
      */
     refuseMultiPage?: boolean;
     /**
-     * Refuse, BEFORE anything is written, bytes the download gate would not
-     * serve — `UPLOAD_INFECTED`, or `UPLOAD_SCANNER_UNAVAILABLE` for a verdict
-     * `isDownloadAllowed` refuses (#3802). For a surface whose upload is only
-     * useful if it can be shown at once: without it the caller gets a 201 and
-     * then a broken image. A SKIPPED verdict — nothing scanned the bytes — is
-     * refused too (`UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE`), whatever the gate
-     * says: this is for bytes that become PUBLIC, and `scanOrRefuse` refuses
-     * the same verdict for an `exposure: 'public'` surface.
+     * For bytes that become PUBLIC: refuse a SKIPPED verdict as well — nothing
+     * scanned them (`UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE`, #3802). A private
+     * surface accepts SKIPPED, as the download gate does. `scanOrRefuse`
+     * applies the same rule to an `exposure: 'public'` surface.
      */
-    refuseUnservable?: boolean;
+    refuseUnscanned?: boolean;
 }
 
 /**
- * Validate, store and scan one uploaded file.
+ * Keep the file even when the scanner gave no usable verdict.
+ *
+ * Only for a surface that never opens the bytes itself and serves them through
+ * a route that asks `isDownloadAllowed`. The result has no `buffer`: the type
+ * says the file may not be parsed, and so does the value.
+ */
+export interface StoreUnverifiedOptions extends IngestOptions {
+    storeUnverified: true;
+    /** Public bytes are never kept unverified. */
+    refuseUnscanned?: false;
+}
+
+/**
+ * Validate, scan and store one uploaded file.
  *
  * Throws a CODED `badRequest` on any rejection — the caller never has to map
  * error shapes. Returns on success; the caller then writes its own rows.
@@ -202,8 +232,18 @@ export interface IngestOptions {
 export async function ingestUploadedFile(
     tenantId: string,
     file: File,
-    opts: IngestOptions,
-): Promise<IngestedUpload> {
+    opts: StoreUnverifiedOptions,
+): Promise<StoredUpload>;
+export async function ingestUploadedFile(
+    tenantId: string,
+    file: File,
+    opts: IngestOptions & { storeUnverified?: false },
+): Promise<IngestedUpload>;
+export async function ingestUploadedFile(
+    tenantId: string,
+    file: File,
+    opts: IngestOptions & { storeUnverified?: boolean },
+): Promise<StoredUpload & { buffer?: Buffer }> {
     const declaredMime = file.type || 'application/octet-stream';
     const originalName = file.name || opts.fallbackName;
 
@@ -297,38 +337,22 @@ export async function ingestUploadedFile(
     // rather than the write. Stripping EXIF means DECODING the caller's bytes
     // with libvips, and a decoder fed attacker-controlled input is the step
     // most worth having a scan in front of — `account/avatar.ts` records the
-    // same ordering for the same reason. The verdict returned to the caller is
-    // unchanged, so this reorders work without changing what anything decides.
+    // same ordering for the same reason. The refusals sit here too: ahead of
+    // that decode, and with nothing written yet to clean up.
     const scanStatus = await scanUploadedBuffer(buffer);
-    if (opts.refuseUnservable) {
-        if (scanStatus === 'INFECTED') {
-            logger.warn('upload refused: scanner reported an infection', {
-                component: opts.component,
-                verdict: scanStatus,
-            });
-            throw codedBadRequest('UPLOAD_INFECTED', 'This image was rejected by the malware scanner.');
-        }
-        if (scanStatus === 'SKIPPED') {
-            logger.warn('upload refused: unscanned bytes on a public surface', {
-                component: opts.component,
-                verdict: scanStatus,
-            });
-            throw codedBadRequest(
-                'UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE',
-                'This image cannot be published because the malware scanner is unavailable.',
-            );
-        }
-        if (!isDownloadAllowed(scanStatus)) {
-            logger.warn('upload refused: no servable scan verdict', {
-                component: opts.component,
-                verdict: scanStatus,
-            });
-            throw codedBadRequest(
-                'UPLOAD_SCANNER_UNAVAILABLE',
-                'The malware scanner is unavailable, so the image was not stored. Try again shortly.',
-            );
-        }
+    const verdictContext = { component: opts.component, subjectId: tenantId };
+    assertNotInfected(scanStatus, verdictContext);
+    if (opts.refuseUnscanned && scanStatus === 'SKIPPED') {
+        logger.warn('upload refused: unscanned bytes on a public surface', {
+            component: opts.component,
+            verdict: scanStatus,
+        });
+        throw codedBadRequest(
+            'UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE',
+            'This image cannot be published because the malware scanner is unavailable.',
+        );
     }
+    if (!opts.storeUnverified) assertMayOpen(scanStatus, verdictContext);
 
     // EXIF/GPS stripped before the bytes land anywhere — #1812.
     //
@@ -377,7 +401,7 @@ export async function ingestUploadedFile(
         bucket: env.S3_BUCKET || null,
         domain: opts.domain,
         scanStatus,
-        buffer,
+        ...(opts.storeUnverified ? {} : { buffer }),
     };
 }
 
@@ -396,29 +420,9 @@ export async function ingestUploadedFile(
  * the bytes are at that key nothing later in the request can stop them being
  * handed out.
  *
- * ── The policy is the download gate, not a second opinion ────────────
- *
- * Which verdicts are storable here is not a judgement call this module
- * gets to make separately. A record-backed file with verdict V is readable
- * exactly when `isDownloadAllowed(V)`; a record-less file is readable
- * unconditionally. So the honest translation is to run the SAME gate one
- * step earlier and refuse the write when it says no — which lands, for
- * free, on the distinction that matters:
- *
- *   CLEAN     → store. Scanned, nothing found.
- *   SKIPPED   → store. No scanner is deployed (`AV_SCAN_MODE=disabled`, or
- *               no `CLAMAV_HOST`), or one errored under a mode that asked
- *               to fail open. Identical to what every `FileRecord` path in
- *               this repo does today; refusing here would mean an operator
- *               who never deployed ClamAV cannot set a profile photo.
- *   PENDING   → refuse. Only reachable when a scanner IS configured, DID
- *               error, and the mode is `strict` — an operator who asked to
- *               fail closed, with a scanner that broke.
- *   INFECTED  → refuse, always.
- *
- * A second hand-written table of "which statuses are OK" is how the two
- * ideas drift apart; deriving from `isDownloadAllowed` means a future
- * change to the gate reaches this path too.
+ * Which verdicts are storable is not decided here: a record-less file is
+ * readable the moment it is written, so writing it IS opening it, and
+ * `assertMayOpen` answers with the download gate's own rule.
  */
 export async function scanOrRefuse(
     buffer: Buffer,
@@ -446,7 +450,7 @@ export async function scanOrRefuse(
          *
          * The one public upload surface — the farm logo (#3802) — is
          * record-backed, so it goes through `ingestUploadedFile` with
-         * `refuseUnservable`, which refuses SKIPPED for the same reason this
+         * `refuseUnscanned`, which refuses SKIPPED for the same reason this
          * branch does. Neither record-less caller is public, so this branch
          * still has no caller.
          */
@@ -456,36 +460,11 @@ export async function scanOrRefuse(
     const outcome = await scanUploadedBufferDetailed(buffer);
     const verdict = outcome.status;
 
-    // INFECTED is checked ahead of the gate deliberately. `isDownloadAllowed`
-    // short-circuits on `AV_SCAN_MODE=disabled` BEFORE reaching its own
-    // infected rule, and a scanner that positively identified malware must
-    // not have that finding discarded by a mode flag. (In practice a
-    // disabled mode never runs a scanner, so this is belt to the gate's
-    // braces — but the belt is one line.)
-    if (verdict === 'INFECTED') {
-        logger.warn('upload refused: scanner reported an infection', {
-            component: opts.component,
-            subjectId: opts.subjectId,
-            verdict,
-        });
-        throw codedBadRequest(
-            'UPLOAD_INFECTED',
-            'This image was rejected by the malware scanner.',
-        );
-    }
-
-    if (!isDownloadAllowed(verdict)) {
-        logger.warn('upload refused: no usable scan verdict', {
-            component: opts.component,
-            subjectId: opts.subjectId,
-            verdict,
-            reason: 'reason' in outcome ? outcome.reason : undefined,
-        });
-        throw codedBadRequest(
-            'UPLOAD_SCANNER_UNAVAILABLE',
-            'The malware scanner is unavailable, so the image was not stored. Try again shortly.',
-        );
-    }
+    assertMayOpen(verdict, {
+        component: opts.component,
+        subjectId: opts.subjectId,
+        reason: 'reason' in outcome ? outcome.reason : undefined,
+    });
 
     // Unscanned bytes do not go on a public surface. `isDownloadAllowed`
     // permits SKIPPED in every mode — correctly, for a private file behind a

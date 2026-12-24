@@ -1561,6 +1561,23 @@ on the `agrent` VM via `docker compose exec app node dist/seed.mjs
 <subcommand>`. **See the "Knowledge-base seeding (production)" section
 of `docs/deployment.md`** for the full operator runbook.
 
+**Every knowledge answer goes through the safety guard, and no flag turns it
+off** (owner decision 2026-12-24; `ai.advisor-routing` is retired, and a row
+left for it is read by nothing). `/knowledge/ask` calls `askAdvisor`, never
+`askKnowledgeBase` directly. The vector branch has no similarity floor, so
+"sources came back" never means "this was answered": the model's own refusal is
+returned with NO sources, a dose, mixing or regulatory answer must cite one, and
+any amount or waiting period an answer states must be in a passage it cites
+(`ai/safety/answer-support.ts`), or the farmer gets the safe fallback and an
+`AI_ADVISORY_REFUSED` row naming why. For the same reason a caller that wants
+passages ABOUT something says so in the query's `where` (`retrieve()`'s
+`cropNames`), never by trusting the top results. A new question pattern in
+`classify-intent.ts` adds a row to BOTH tables in its test: what must match and
+what must not. These patterns run synchronously in the web process on text a
+model wrote, so none may read one character two ways (a class that is both a
+separator and part of a word): one that did froze the process for forty seconds
+on forty colons. `answer-support.test.ts` times them; a new one joins it.
+
 ### Billing & entitlements (GAP-18)
 
 The codebase has two billing modes, decided by a single env var:
@@ -4861,8 +4878,8 @@ it.
 Five platform review paths record an attribution — `reviewedBy` — and that
 record is the evidence a human checked something before a farmer acted on it.
 A support-scheme review is the only path that makes an AI-extracted ДФЗ date
-visible to a tenant; a farm-claim verification decides whether a farm's ЕИК is
-confirmed. **Three of the five recorded a value the caller chose** until #3358.
+visible to a tenant; a farm-claim verification decides whether a farm's ЕИК or
+УРН is confirmed. **Three of the five recorded a value the caller chose** until #3358.
 
 | route | it used to come from |
 |---|---|
@@ -6004,9 +6021,23 @@ OFFERS it.
 **A claim is filed at TWO doors, and neither stores the number**: creating the
 farm, and `POST /admin/farm-profile/eik` for a farm that has none (#3844). Both
 refuse through `assertUsableEik` and answer `pending_review` whoever holds the
-number. The second takes ONE submission, under a per-farm lock; the profile's
-own save never carries `eik`, and `FarmProfile.eik` is still written only by
-staff verification.
+number. The second works under a per-farm lock and corrects a claim that is still
+PENDING, which is refused once staff have decided; the profile's own save never
+carries `eik`, and `FarmProfile.eik` is still written only by staff verification.
+
+**A claim is about an ЕИК or a УРН, and either verifies the farm (OD76,
+#3862).** `FarmIdentityClaim.kind` says which; the hash column keeps the name
+`eikHash` for both, with a `LookupKind` each, and the «one VERIFIED claim per
+number» index covers both. The УРН doors are farm creation and `POST
+/admin/farm-profile/urn`, where a PENDING number may be corrected. Every reader
+of «verified» goes by the claim's STATUS alone, so do not filter one by kind;
+text that names the number does need it (`eikVerification` /
+`urnVerification`). There is no register of УРН numbers: the farmer emails a
+document with the ЕГН covered, and only `documentSeen` (which KIND it was) is
+kept. An ЕГН typed as a УРН is refused by `assertNoEgnAsUrn` before anything is
+hashed, and one in a reviewer's reason by the review usecases. `FarmProfile.urn`
+stays a plain typed field until a claim is verified, so a filled `urn` proves
+nothing.
 
 **A PLATFORM-KEY ROUTE CANNOT BACK A PAGE, and the answer is a second door —
 never a key in the browser.** `route-permissions.ts` says it for the flag
@@ -6026,19 +6057,23 @@ first one accepts from the caller — #2735 is the general fix.
 
 **A write whose evidence is SUPPLIED cannot have a one-click control.**
 `verifyFarmClaim` takes "the ЕИК the reviewer found in the register. Never read
-from the row" — the claim stores a blind index, so the reviewer looks the farm
-up independently and types what they find. An «Одобри» button would let
-somebody promote a claim without doing the lookup, which is the single thing
-that input shape prevents. Before building a console for a usecase, read its
+from the row" (or the УРН they read on a document) — the claim stores a blind
+index, so the reviewer looks the farm up independently and types what they
+find. An «Одобри» button would let somebody promote a claim without doing the
+lookup, which is the single thing that input shape prevents. Before building a console for a usecase, read its
 INPUT: the shape says whether a one-click action is even coherent.
 
 **And the refusal path must be no harder than the approval path.**
-`disputeFarmClaim` deliberately takes no ЕИК for exactly that reason. A console
+`disputeFarmClaim` deliberately takes no number for exactly that reason. A console
 wiring only `verify` makes approving a field and a button while refusing needs a
 terminal, and that asymmetry nudges a reviewer toward approval. It still
 requires a REASON, because a reviewer's verdict and the automatic
 `DISPUTED_COLLISION` both leave `status = DISPUTED` and the row cannot
-otherwise say which happened.
+otherwise say which happened. DISPUTED is not the end: `reopenFarmClaim` puts
+the claim back to PENDING, with a reason too, at both doors. On a VERIFIED УРН the
+same act WITHDRAWS it and clears `FarmProfile.urn`; a VERIFIED ЕИК is not
+withdrawn there. Each decision and a withdrawal tell the farm's OWNERS
+(`farm-claim-notices.ts`); a reopen does not.
 
 **`FarmIdentityClaimStatus.REJECTED` is RESERVED and unimplemented** (#2974,
 owner ruling): nothing writes or reads it, `ClaimStatus` narrows to the three
@@ -6352,10 +6387,16 @@ mechanism.
   `@/lib/upload/ingest`, and which one you need is decided by whether the
   bytes get a `FileRecord`:
     - **Record-backed** (evidence, journal, invoices, importers) →
-      `ingestUploadedFile(tenantId, file, opts)`. Allowlist → write →
-      MIME-reconcile → scan, then the caller mints its `FileRecord` inside
+      `ingestUploadedFile(tenantId, file, opts)`. Allowlist → MIME-reconcile
+      → scan → write, then the caller mints its `FileRecord` inside
       the same transaction as the entity write and passes the returned
-      `scanStatus` to `FileRepository.markStored`. Writing before scanning is
+      `scanStatus` to `FileRepository.markStored`. INFECTED is refused for
+      every caller, and a file the scanner could not check under `strict` is
+      refused unless the caller passes `storeUnverified: true`, which returns
+      NO `buffer`: such a file is kept, never parsed or sent to a model
+      (`refused-upload-never-reaches-a-reader.test.ts`). A file stored earlier
+      goes through `assertStoredFileMayOpen` / `assertStagedFileMayOpen`
+      before anything opens it. Keeping an unchecked file is
       safe *here* because the download route asks `isDownloadAllowed` on the
       way back out — a claim that was false for four of five byte-serving
       routes until `tests/guards/download-route-gate-reachability.test.ts`

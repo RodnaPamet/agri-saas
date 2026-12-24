@@ -94,7 +94,7 @@ export function registerMapMarkerPaths(registry: OpenAPIRegistry): void {
         body: PhotoBody,
         bodyContentType: 'multipart/form-data',
         extraResponses: codedErrorResponses({
-            400: 'FILE_REQUIRED, FILE_TYPE_NOT_ALLOWED, FILE_TOO_LARGE.',
+            400: 'FILE_REQUIRED, FILE_TYPE_NOT_ALLOWED, FILE_TOO_LARGE, UPLOAD_INFECTED.',
             404: 'MARKER_NOT_FOUND.',
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,

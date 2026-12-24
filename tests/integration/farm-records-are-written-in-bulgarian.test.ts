@@ -143,7 +143,7 @@ describeFn('records written into a farm (integration)', () => {
         }));
         const texts = [...rows.locations, ...rows.parcels, ...rows.entries]
             .flatMap((r) => Object.values(r) as string[])
-            .map((s) => s.replace(/<[^>]+>/g, ''));
+            .map((s) => s.split(/<\/?p>/).join(''));
         expect(texts.length).toBeGreaterThanOrEqual(9);
         expect(texts.filter((s) => !CYRILLIC.test(s) || LATIN_WORD.test(s))).toEqual([]);
         // The stored crop is a catalogue key the screens translate.

@@ -34,6 +34,7 @@ import {
     FILE_MAX_SIZE_BYTES,
 } from '@/lib/storage';
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
+import { assertNotInfected } from '@/lib/upload/scan-verdict';
 import { env } from '@/env';
 import { traceAgUsecase, logger } from '@/lib/observability';
 import { trace } from '@opentelemetry/api';
@@ -689,6 +690,10 @@ export async function uploadLogEntryPhoto(
     // Ahead of the write since #1812, because the strip below decodes the
     // caller's bytes and that decode wants scanned input.
     const scanStatus = await scanUploadedBuffer(buffer);
+    // Refused here, with nothing decoded and nothing written: no mode would
+    // ever serve it back. A PENDING file is kept, and the download gate holds
+    // it — the split `ingestUploadedFile` calls `storeUnverified`.
+    assertNotInfected(scanStatus, { component: 'journal', subjectId: ctx.tenantId });
 
     // EXIF/GPS stripped before the bytes land — #1812. A journal attachment
     // is a photo taken at the operation it records, so its GPS tag is the

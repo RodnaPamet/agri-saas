@@ -13,7 +13,7 @@
  */
 import { completeWithRouting } from '@/app-layer/ai/routing';
 import { retrieve, type RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
-import { buildContext, NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
+import { buildContext, isNoSourcesAnswer, NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
 import { assertCanRead } from '../policies/common';
 import type { RequestContext } from '../types';
 
@@ -39,14 +39,29 @@ export interface AskKnowledgeBaseOptions {
 
 export interface AskKnowledgeBaseResult {
     answer: string;
-    /** The sources the answer was grounded in (empty when none retrieved). */
+    /**
+     * The sources the answer was grounded in. Empty when none were retrieved,
+     * AND when the model read what was retrieved and answered that it does not
+     * hold the answer: a passage that answered nothing is not a source.
+     */
     sources: RetrievedChunk[];
+    /**
+     * Set only in the second case above, so an audit can tell "nothing was
+     * found" from "what was found did not answer the question".
+     */
+    notInSources?: true;
 }
 
 /**
  * Ask the knowledge base a question and get a grounded, cited answer.
  * When retrieval finds nothing, returns the fixed "not in my sources"
  * answer WITHOUT calling the model (no point asking with no context).
+ *
+ * With vectors on, retrieval always finds SOMETHING: the nearest passages,
+ * however far. So the model's own refusal is the usual "not in my sources",
+ * and it is returned with NO sources, exactly like an empty retrieval.
+ * Returned beside the passages it had just rejected, it read as a cited answer
+ * and kept the safety guard's fallback from ever being reached.
  */
 export async function askKnowledgeBase(
     ctx: RequestContext,
@@ -98,6 +113,10 @@ export async function askKnowledgeBase(
             { role: 'user', content: query },
         ],
     });
+
+    if (isNoSourcesAnswer(completion.text)) {
+        return { answer: NO_SOURCES_ANSWER, sources: [], notInSources: true };
+    }
 
     return { answer: completion.text, sources };
 }

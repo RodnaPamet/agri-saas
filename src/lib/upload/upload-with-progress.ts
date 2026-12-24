@@ -20,6 +20,8 @@
  * audit-pack imports) can reuse it without depending on UI code.
  */
 
+import { refusalSentence } from '@/lib/errors/refusal-sentence';
+
 export interface UploadProgress {
     loaded: number;
     total: number;
@@ -34,13 +36,18 @@ export interface UploadWithProgressOptions {
     signal?: AbortSignal;
 }
 
+/**
+ * A refused upload. `message` is the server's own sentence when it sent one:
+ * the dropzone prints it beside the file and the forms print it above, so it
+ * has to be words a person can act on, not a status number.
+ */
 export class UploadHttpError extends Error {
     constructor(
         public readonly status: number,
         public readonly body: string,
         public readonly parsedBody: unknown,
     ) {
-        super(`upload failed with status ${status}`);
+        super(refusalSentence(parsedBody) ?? `upload failed with status ${status}`);
         this.name = 'UploadHttpError';
     }
 }

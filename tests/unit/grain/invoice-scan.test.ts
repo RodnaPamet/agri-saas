@@ -444,6 +444,7 @@ describe('the fileId path', () => {
         db.fileRecord.findFirst.mockResolvedValue({
             id: 'f-7',
             pathKey: 'invoices/y.pdf',
+            scanStatus: 'CLEAN',
             mimeType: 'application/pdf',
             storageProvider: 'local',
         });
@@ -476,6 +477,7 @@ describe('the documentId path — what «Към разходи» actually sends'
         db.fileRecord.findFirst.mockResolvedValue({
             id: 'fr-55',
             pathKey: 'cost-invoice/z.pdf',
+            scanStatus: 'CLEAN',
             mimeType: 'application/pdf',
             storageProvider: 'local',
         });

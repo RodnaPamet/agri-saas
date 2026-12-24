@@ -57,6 +57,7 @@ const Body = z.object({
 
 const STATUS_FOR: Record<string, number> = {
     DISPUTED: 200,
+    REASON_LOOKS_LIKE_EGN: 400,
     NOT_FOUND: 404,
     ALREADY_VERIFIED: 409,
 };

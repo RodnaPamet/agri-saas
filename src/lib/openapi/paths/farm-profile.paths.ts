@@ -34,7 +34,7 @@
  * rather than having it silently stripped — see the schema's own note.
  */
 import { z } from '@/lib/openapi/zod';
-import { SubmitFarmEikSchema, UpdateFarmProfileSchema } from '@/app-layer/schemas/farm-profile.schemas';
+import { SubmitFarmEikSchema, SubmitFarmUrnSchema, UpdateFarmProfileSchema } from '@/app-layer/schemas/farm-profile.schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { codedErrorResponses, op } from './helpers';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
@@ -119,6 +119,20 @@ const FarmProfileSchema = z
                     '**`DISPUTED` is not an accusation and must not be worded as one.** It arises from a mistyped digit as readily as from anything else, so render it neutrally and actionably — "does not match an existing record, contact the Agrent team" — never as a suggestion that the farmer misrepresented themselves.\n\n' +
                     'Precedence when a farm has several claims: VERIFIED, then PENDING, then DISPUTED. PENDING outranks DISPUTED deliberately — a farm whose first claim collided and who has since submitted another should see the one in flight, not the dead one.',
             }),
+        /** The same for the УРН claim, and the one flag for «проверено» (OD76). */
+        urnVerification: z.enum(['NONE', 'PENDING', 'VERIFIED', 'DISPUTED']).openapi({
+            description:
+                'The same four states for the farm’s УРН claim, made with `POST …/admin/farm-profile/urn`.\n\n' +
+                '- `NONE` — no claim. A `urn` shown beside it is only what the farm typed.\n' +
+                '- `PENDING` — submitted. A reviewer waits for a document that shows the number. The farm can still correct it by submitting again.\n' +
+                '- `VERIFIED` — `urn` is the number staff confirmed, and it can no longer be changed here.\n' +
+                '- `DISPUTED` — could not be confirmed. Word it neutrally, as for `eikVerification`.',
+        }),
+        farmVerified: z.boolean().openapi({
+            description:
+                'True when the ЕИК OR the УРН is `VERIFIED`. This is what «проверено стопанство» goes by. ' +
+                'Say which number was confirmed from the two fields above: `eikVerification` stays `NONE` for a farm verified only by its УРН.',
+        }),
     })
     .openapi('FarmProfile', {
         description:
@@ -236,6 +250,10 @@ export function registerFarmProfilePaths(registry: OpenAPIRegistry): void {
                     'DIFFERENT value and is refused: clearing a verified identity is the same ' +
                     'change in the other direction. The remedy for a stored ' +
                     'number is support, not another request; do not offer a retry.\n\n' +
+                    '`error.code` is `FARM_PROFILE_URN_NOT_EDITABLE` when `urnVerification` is ' +
+                    '`VERIFIED` and the body carries a DIFFERENT `urn`, `null` included. An ' +
+                    'identical value is accepted, as for `eik`. It is `URN_LOOKS_LIKE_EGN` when ' +
+                    'a new `urn` holds a personal identity number: nothing was stored, say so.\n\n' +
                     '`error.code` is `FARM_PROFILE_EGN_NOT_COLLECTED` when the body carries an ' +
                     '`egn` holding a VALUE. The product does not store a Bulgarian national ' +
                     'identity number: there is no such column and the response carries no such ' +
@@ -261,8 +279,8 @@ export function registerFarmProfilePaths(registry: OpenAPIRegistry): void {
         description:
             'Requires `admin.manage`. For a farm created without an ЕИК, or whose number could not be recorded at creation (`identityVerification: deferred`). Offer it when `GET …/admin/farm-profile` answers `eik: null` AND `eikVerification: NONE`.' +
             '\n\nThe number is NOT stored on the profile: it waits for a staff check, so after a 201 the profile still reads `eik: null` and `eikVerification` reads `PENDING`. Re-read the profile and say that it has been submitted, never that it was accepted.' +
-            '\n\nThe answer is the same whether or not another farm uses the number, exactly as at creation. It can be submitted once: after that the number is read-only, and a correction goes through support.' +
-            '\n\nNot idempotent. If the response was lost, a retry answers 409 `FARM_EIK_ALREADY_SUBMITTED`; re-read the profile, and treat `PENDING` as success.',
+            '\n\nThe answer is the same whether or not another farm uses the number, exactly as at creation. While the claim is `PENDING`, submitting another number corrects it. Once staff have decided, or a number is stored, it is read-only, and a correction goes through support.' +
+            '\n\nIf the response was lost, send it again: the same number twice is one claim and the same 201.',
         tags: ['Admin'],
         params: TenantParams,
         body: SubmitFarmEikSchema.openapi('SubmitFarmEikRequest', {
@@ -287,8 +305,47 @@ export function registerFarmProfilePaths(registry: OpenAPIRegistry): void {
                     '`error.code` is `EIK_LOOKS_LIKE_EGN` when a personal identity number was typed: say so, do not say "invalid". ' +
                     'It is `EIK_INVALID` when the checksum does not match. A missing or empty `eik` is the ordinary validation error.',
                 409:
-                    '`error.code` is `FARM_EIK_ALREADY_SUBMITTED`: this farm has a submitted or stored number, whatever its state. ' +
+                    '`error.code` is `FARM_EIK_ALREADY_SUBMITTED`: staff have already verified or disputed the farm’s ЕИК, or one is stored. ' +
                     'Re-read the profile and show `eikVerification`; do not offer a retry.',
+            }),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/admin/farm-profile/urn',
+        operationId: 'submitFarmUrn',
+        summary: 'Submit the farm’s УРН to be verified',
+        description:
+            'Requires `admin.manage`. For a farm that wants to be verified by its УРН: a farmer who is a natural person has no ЕИК. It does not depend on the ЕИК, whatever the state of that claim. Offer it when `urnVerification` is `NONE` or `PENDING`. A confirmed number can be taken back by staff: `urn` is then `null` and `urnVerification` reads `PENDING` again.' +
+            '\n\nThe person who submits receives an email asking for a document that shows the УРН and the name, with the ЕГН covered. Say so on the screen. There is no upload in the app.' +
+            '\n\nThe profile’s `urn` does not change until staff verify: re-read the profile and show `urnVerification`. Submitting again while it is `PENDING` replaces the number, so a wrong digit can be corrected; the same number again changes nothing and sends no second email.' +
+            '\n\nThe answer is the same whether or not another farm uses the number.' +
+            '\n\nFive submissions an hour per person, because each new number sends an email; past that it is a 429.',
+        tags: ['Admin'],
+        params: TenantParams,
+        body: SubmitFarmUrnSchema.openapi('SubmitFarmUrnRequest', {
+            description:
+                '`urn` is 4 to 20 digits, sent as a string; spaces are ignored. Send it in the body only, never in a URL: what a person types here may be their ЕГН.',
+        }),
+        success: {
+            status: 201,
+            description: 'Submitted. A person at Agrent will compare it with a document.',
+            schema: z
+                .object({
+                    identityVerification: z.literal('pending_review').openapi({ description: 'Always this.' }),
+                })
+                .openapi('SubmitFarmUrnResponse'),
+        },
+        extraResponses: {
+            ...codedErrorResponses({
+                400:
+                    'Nothing was stored.\n\n' +
+                    '`error.code` is `URN_LOOKS_LIKE_EGN` when a personal identity number was typed: say so, do not say "invalid". ' +
+                    'It is `URN_INVALID` when it is not a number of 4 to 20 digits. A missing or empty `urn` is the ordinary validation error.',
+                409:
+                    '`error.code` is `FARM_URN_ALREADY_SUBMITTED`: staff have already verified or disputed the farm’s УРН. ' +
+                    'Re-read the profile and show `urnVerification`; do not offer a retry.',
             }),
         },
     });

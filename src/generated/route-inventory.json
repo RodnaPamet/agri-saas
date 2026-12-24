@@ -211,6 +211,11 @@
       "documented": true
     },
     {
+      "path": "/api/admin/farm-claims/{claimId}/reopen",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/admin/farm-claims/{claimId}/verify",
       "status": "live",
       "documented": true
@@ -1048,6 +1053,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/admin/farm-claims/{claimId}/reopen",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/admin/farm-claims/{claimId}/verify",
       "status": "live",
       "documented": true
@@ -1059,6 +1069,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/admin/farm-profile/eik",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/farm-profile/urn",
       "status": "live",
       "documented": true
     },

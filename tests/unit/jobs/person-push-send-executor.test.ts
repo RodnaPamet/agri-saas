@@ -95,7 +95,7 @@ function at(when: Date): void {
 
 /** Every field the payload type declares, set — so nothing can go missing. */
 function fullPayload(occurredAt: Date): Required<PersonPushSendPayload> {
-    return { ...ordinaryPayload(occurredAt), throttled: true, trailing: true };
+    return { ...ordinaryPayload(occurredAt), isDigest: true, throttled: true, trailing: true };
 }
 
 /** An ordinary push: neither held by the 30 s throttle nor its trailing send. */
@@ -110,6 +110,7 @@ function ordinaryPayload(
         collapseKey: 'channel-ch-1-mention',
         subject: { kind: 'CHANNEL_MENTION', channelId: 'ch-1', postId: 'p-1' },
         occurredAt: occurredAt.toISOString(),
+        isDigest: false,
     };
 }
 
