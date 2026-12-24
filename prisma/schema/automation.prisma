@@ -537,6 +537,9 @@ model PersonPushDeferral {
   /// dropping would be the only loss of the interruption.
   settledAt DateTime?
 
+  /// When the EVENT happened, where the push carried its commit instant (row
+  /// creation otherwise). For a direct message it equals the message's own
+  /// `createdAt`, which is how the summary sees one retracted overnight.
   createdAt DateTime @default(now())
 
   /// The summary read: this person's undelivered rows, oldest first.
