@@ -12,6 +12,7 @@
 import { render, screen } from '@testing-library/react';
 import * as React from 'react';
 
+import bg from '../../messages/bg/app.json';
 import { FreshnessBadge } from '@/components/ui/FreshnessBadge';
 
 const NOW = new Date('2026-04-30T12:00:00Z');
@@ -109,5 +110,13 @@ describe('<FreshnessBadge>', () => {
         expect(screen.getByTestId('fb').getAttribute('data-freshness')).toBe(
             'stale',
         );
+    });
+
+    it('has Bulgarian words for every level and age (#3864)', () => {
+        const words = (bg as unknown as { ui: { freshness: Record<string, string> } }).ui.freshness;
+        for (const [key, value] of Object.entries(words)) {
+            expect(`${key}: ${value}`).toMatch(/: .*[а-я]/i);
+        }
+        expect(Object.keys(words)).toEqual(expect.arrayContaining(['fresh', 'stale', 'outdated', 'daysAgo', 'monthsAgo']));
     });
 });

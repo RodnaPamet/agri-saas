@@ -1807,6 +1807,21 @@
         }
     },
     "ui": {
+        "freshness": {
+            "fresh": "Fresh",
+            "stale": "Stale",
+            "outdated": "Outdated",
+            "unknown": "No refresh recorded",
+            "today": "today",
+            "yesterday": "yesterday",
+            "daysAgo": "{count}d ago",
+            "monthsAgo": "{count}mo ago",
+            "yearsAgo": "{count}y ago",
+            "noTimestamp": "No refresh timestamp on this record.",
+            "explain": "Last refreshed {age}. Green under {warn} days, amber under {stale} days, then red.",
+            "aria": "Freshness: {label}",
+            "ariaWithAge": "Freshness: {label}, {age}"
+        },
         "combobox": {
             "searchPlaceholder": "Search…",
             "placeholder": "Select…",

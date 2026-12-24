@@ -1807,6 +1807,21 @@
         }
     },
     "ui": {
+        "freshness": {
+            "fresh": "Актуален",
+            "stale": "За преглед",
+            "outdated": "Остарял",
+            "unknown": "Няма дата на обновяване",
+            "today": "днес",
+            "yesterday": "вчера",
+            "daysAgo": "преди {count} дни",
+            "monthsAgo": "преди {count} мес.",
+            "yearsAgo": "преди {count} г.",
+            "noTimestamp": "Този запис няма дата на обновяване.",
+            "explain": "Обновен {age}. Зелено до {warn} дни, жълто до {stale} дни, после червено.",
+            "aria": "Актуалност: {label}",
+            "ariaWithAge": "Актуалност: {label}, {age}"
+        },
         "combobox": {
             "searchPlaceholder": "Търсене…",
             "placeholder": "Изберете…",
