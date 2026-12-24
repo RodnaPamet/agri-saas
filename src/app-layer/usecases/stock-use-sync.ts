@@ -42,6 +42,7 @@
 import type { PrismaTx } from '@/lib/db-context';
 import type { RequestContext } from '../types';
 import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
+import { internal } from '@/lib/errors/types';
 import { chooseLots, type LotShare, type LotToUse } from '@/lib/inventory/choose-lots';
 import { appendStockTransactions, lockStockLedger, type StockBatchInput } from '@/lib/inventory/stock-ledger';
 import { resolveEnabledModules } from '@/lib/modules';
@@ -309,7 +310,7 @@ async function sync(
     ]);
     // A spent key would leave the use off the ledger and say nothing.
     if (appended.rows.slice(returned.length).some((row) => row.deduplicated)) {
-        throw new Error('A stock use was posted under a key that is already on the ledger.');
+        throw internal('A stock use was posted under a key that is already on the ledger.');
     }
     await writeNotes(db, ctx, lines, notes);
 
@@ -474,7 +475,7 @@ async function audit(
  * audit rows.
  */
 export async function lockUsesOfTasks(db: PrismaTx, ctx: RequestContext, taskIds: string[]): Promise<string[]> {
-    await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId: null });
+    await lockTreatmentRows(db, ctx, { taskIds });
     const lines = await db.operationParcel.findMany({
         where: { tenantId: ctx.tenantId, taskId: { in: taskIds }, status: 'DONE', productItemId: { not: null } },
         select: { id: true },

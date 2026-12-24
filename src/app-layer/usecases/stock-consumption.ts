@@ -110,7 +110,7 @@ const round = (n: number, scale: number) => Math.round(n * 10 ** scale) / 10 ** 
  * A line completed from Задачи gets a group id of its own, so the handle alone
  * misses its entry — the one kind that did move stock. The line alone misses an
  * entry whose line is already gone. A plain task belongs to no treatment and
- * passes null.
+ * passes none.
  *
  * The order (lines, tasks, entries, then the farm-wide locks) is the one on
  * `lockStockLedger`.
@@ -118,9 +118,9 @@ const round = (n: number, scale: number) => Math.round(n * 10 ** scale) / 10 ** 
 export async function lockTreatmentRows(
     db: PrismaTx,
     ctx: RequestContext,
-    treatment: { taskIds: string[]; treatmentGroupId: string | null },
+    treatment: { taskIds: string[]; treatmentGroupId?: string | null },
 ): Promise<Array<{ id: string; operationParcelId: string | null }>> {
-    const { taskIds, treatmentGroupId } = treatment;
+    const { taskIds, treatmentGroupId = null } = treatment;
     const lines = await db.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "OperationParcel"
          WHERE "tenantId" = ${ctx.tenantId} AND "taskId" = ANY(${taskIds}::text[])

@@ -52,7 +52,16 @@ jest.mock('@/lib/inventory/stock-ledger', () => ({
     appendStockTransaction: jest.fn(),
 }));
 
-jest.mock('@/app-layer/usecases/stock-use-sync', () => ({ syncInputConsumption: jest.fn() }));
+jest.mock('@/app-layer/usecases/stock-use-sync', () => ({
+    ...jest.requireActual('@/app-layer/usecases/stock-use-sync'),
+    syncInputConsumption: jest.fn(),
+    // No use is waiting for these deliveries.
+    settleWaitingUses: jest.fn(async () => ({
+        lines: new Map(),
+        used: { movements: 0, lots: [] },
+        returned: { movements: 0, lots: [] },
+    })),
+}));
 
 jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn() }));
 
@@ -114,7 +123,7 @@ describe('listLots', () => {
 
 describe('createLot', () => {
     it('validates item, creates the lot, posts an opening RECEIPT, audits', async () => {
-        (InventoryRepository.getItem as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Gly', defaultUnitId: 'u-l' });
+        (InventoryRepository.getItem as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Gly', defaultUnitId: 'u-l', defaultUnit: { key: 'l' } });
         (InventoryRepository.createLot as jest.Mock).mockResolvedValue({ id: 'lot-9', lotCode: 'BATCH-1', unitId: 'u-l' });
 
         const res = await createLot(editorCtx, { itemId: 'i1', lotCode: 'BATCH-1', initialQuantity: 10 });
