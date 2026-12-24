@@ -128,6 +128,8 @@ const OperationParcelMarkResult = z
                         'zero_quantity',
                         'already_applied',
                         'over_consumption',
+                        'diary_record_only',
+                        'unit_mismatch',
                     ])
                     .optional(),
             })
@@ -137,7 +139,10 @@ const OperationParcelMarkResult = z
                     'The inventory + journal effect of COMPLETING a line — non-null only when ' +
                     'this write moved the line into DONE from a non-DONE state. `note` says why ' +
                     'no stock moved, or (`over_consumption`) that it moved and drove the lot ' +
-                    'negative. Un-completing does NOT reverse it; the ledger is append-only.',
+                    'negative. `unit_mismatch`: the dose cannot be expressed in the unit the ' +
+                    'lot is kept in (litres used, kilograms in stock), so stock was left alone ' +
+                    'and the journal entry carries the amount in the unit of the dose. ' +
+                    'Un-completing does NOT reverse it; the ledger is append-only.',
             }),
         version: z.number().int().openapi({
             description:

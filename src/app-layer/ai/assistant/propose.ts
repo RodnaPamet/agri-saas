@@ -20,7 +20,8 @@
  *
  * So a proposal kind is a claim that a form will open filled, and it is only
  * true of a body some MOUNTED create form posts.
- * `tests/guards/proposal-kinds-have-a-form.test.ts` holds that.
+ * `tests/guards/assistant-proposes-but-never-writes.test.ts` holds that
+ * (its `KIND_ROUTE`).
  *
  * ## Why the draft canNOT be validated against the whole production schema
  *

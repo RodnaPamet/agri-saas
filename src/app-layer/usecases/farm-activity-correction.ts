@@ -65,6 +65,7 @@ import { assertCanEditTreatment } from '../policies/task.policies';
 import { logEvent } from '../events/audit';
 import { resolveHarvestTarget } from './farm-activity';
 import { createFieldOperation, markOperationParcel } from './field-operation';
+import { lockTreatmentRows, STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
 import { ACTIVITY_LABELS_BG } from '@/lib/operations/activity-labels';
 
 /** One recorded parcel line of an activity, for the prefill. */
@@ -633,6 +634,13 @@ export async function correctFarmActivity(
         // every `If-Match` another client was holding.
         if (changed.length === 0) return previous;
 
+        // BEFORE the first write, and for the whole activity: a parcel dropped
+        // while it is being marked must wait for that mark, and the lines and
+        // entries that stay are written after the farm-wide locks are taken.
+        const lockedEntries = setChange
+            ? await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId: handle })
+            : [];
+
         if (day) {
             // BOTH, and the register-versus-list split is why. The journal list
             // sorts and filters on `LogEntry.occurredAt`; the printed record
@@ -672,8 +680,17 @@ export async function correctFarmActivity(
                 // deleting the line would leave its entry live, listed and
                 // printed, with a null link and its `treatmentGroupId` intact.
                 // The treatment withdrawal documents the same trap.
+                const entryIds = lockedEntries
+                    .filter((e) => e.operationParcelId != null && ids.includes(e.operationParcelId))
+                    .map((e) => e.id);
+                // Whatever stock those entries moved goes back before they do.
+                await undoEntryEffects(db, ctx, {
+                    logEntryIds: entryIds,
+                    reason: 'DIARY_PARCEL_REMOVED',
+                    subject: { entityType: 'TreatmentGroup', entityId: handle },
+                });
                 await db.logEntry.deleteMany({
-                    where: { tenantId: ctx.tenantId, operationParcelId: { in: ids } },
+                    where: { tenantId: ctx.tenantId, id: { in: entryIds } },
                 });
                 // PHYSICAL: `OperationParcel` has no `deletedAt` column at all,
                 // so there is no soft-delete to prefer here.
@@ -910,5 +927,5 @@ export async function correctFarmActivity(
             ...(day ? { occurredOn: input.occurredOn ?? previous.occurredOn } : {}),
             harvestKg,
         };
-    });
+    }, STOCK_REVERSAL_TX);
 }

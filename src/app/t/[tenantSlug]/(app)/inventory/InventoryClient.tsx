@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { apiGet, apiPost, apiPatch } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
@@ -24,10 +25,15 @@ import { Plus } from '@/components/ui/icons/nucleo';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Combobox } from '@/components/ui/combobox';
 import { ToggleGroup } from '@/components/ui/toggle-group';
-import { DatePicker } from '@/components/ui/date-picker';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
+import { formatEuroPrice } from '@/lib/inventory/euro-price';
 import { QrCode } from '@/components/ui/qr-code';
 import { DomainCostEntriesPanel } from '@/components/agro/DomainCostEntriesPanel';
+import { DeliveryDialog, type DeliveryReceipt, type DeliveryRequest } from './DeliveryDialog';
+import { LotPriceBox } from './LotPriceBox';
+import { saveErrorText } from './save-error';
 
 interface Lot {
     id: string;
@@ -36,6 +42,8 @@ interface Lot {
     unit: { id: string; symbol: string };
     location: { id: string; name: string } | null;
     quantityOnHand: number;
+    /** Euro per unit of the lot. Null = nobody typed a price, which is not 0. */
+    unitCostAmount: number | null;
     expiresAt: string | null;
     lowStock: boolean;
 }
@@ -51,6 +59,7 @@ interface LedgerRow {
 }
 interface LotDetail extends Omit<Lot, 'item'> {
     item: { id: string; name: string; category: string };
+    supplier: string | null;
     ledger: LedgerRow[];
 }
 
@@ -58,10 +67,11 @@ interface ItemRow {
     id: string;
     name: string;
     category: string;
-    defaultUnit?: { symbol?: string };
+    defaultUnit: { id: string; key: string; symbol: string };
 }
 interface UnitRow {
     id: string;
+    key: string;
     name: string;
     symbol: string;
     measure: string;
@@ -132,7 +142,7 @@ const CATEGORIES = ['SEED', 'PESTICIDE', 'FERTILIZER', 'AMENDMENT', 'FUEL', 'HAR
 
 /**
  * Local cursor "load more" accumulator. `seed()` (re)sets page 1 — from an
- * SWR-owned first page (lot list, so create/movement `mutate()` reseeds it)
+ * SWR-owned first page (lot list, so delivery/movement `mutate()` reseeds it)
  * or a direct fetch (ledger). `loadMore()` fetches `buildPageUrl(cursor)`
  * and appends `items`, taking the next cursor + hasNextPage from `pageInfo`.
  * Mirrors `useCursorPagination`'s reseed/append contract for the `{ items,
@@ -169,6 +179,9 @@ function useInventoryCursor<T>(buildPageUrl: (cursor: string) => string) {
     return { rows, hasMore, loading, seed, loadMore };
 }
 
+/** One empty list, so the dialog's memos hold while the units load. */
+const NO_UNITS: UnitRow[] = [];
+
 interface StorageLocationRow {
     id: string;
     name: string;
@@ -177,9 +190,16 @@ interface StorageLocationRow {
 
 export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     const { formatDate } = useDateFormat();
+    const { formatDecimal } = useNumberFormat();
+    const locale = useAppLocale();
     const t = useTranslations('inventory');
     const buildUrl = useTenantApiUrl();
-    // FLAG 5 — lot list: first page via SWR (so create-lot / movement
+    const queryClient = useQueryClient();
+    // «Разходи» belongs to the GRAIN module. No list = an older provider, and
+    // the server decides either way.
+    const { availableModules } = useTenantContext();
+    const costsAvailable = availableModules?.includes('GRAIN') ?? true;
+    // FLAG 5 — lot list: first page via SWR (so delivery / movement
     // `mutate()` reseeds it), deeper pages via the local cursor accumulator.
     const { data: lotPage, mutate, isLoading } = useTenantSWR<CursorPage<Lot>>('/inventory/lots?limit=50');
     const buildLotPageUrl = useCallback(
@@ -215,6 +235,13 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const writeKey = useWriteKey();
+    // Its own, so a movement posted in between cannot take the key of a
+    // delivery that is still unanswered.
+    const deliveryKey = useWriteKey();
+    // This opening of the form has already sent something.
+    const deliverySent = useRef(false);
+    // …and was told that an earlier press is already recorded.
+    const deliveryRecorded = useRef(false);
 
     // Product modal — dual-mode (create when editItemId is null, edit otherwise).
     const [showProduct, setShowProduct] = useState(false);
@@ -247,13 +274,11 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     const pesticideFieldsMissing =
         pCategory === 'PESTICIDE' && (!pPppRegNo.trim() || !pQuarantineDays.trim());
 
-    // New lot modal
-    const [showLot, setShowLot] = useState(false);
-    const [lItemId, setLItemId] = useState<string>('');
-    const [lCode, setLCode] = useState('');
-    const [lQty, setLQty] = useState('');
-    const [lExpires, setLExpires] = useState<Date | null>(null);
-    const [lLocationId, setLLocationId] = useState<string>('');
+    // New delivery — its form lives in the dialog; the page keeps whether it is
+    // open and what the last one did to the stock.
+    const [showDelivery, setShowDelivery] = useState(false);
+    const [deliveryNo, setDeliveryNo] = useState(0);
+    const [delivered, setDelivered] = useState<DeliveryReceipt | null>(null);
     // Move practice on the lot detail. `null` means "not yet edited" so the
     // Combobox falls back to the lot's current location.
     const [moveLocationId, setMoveLocationId] = useState<string | null>(null);
@@ -372,6 +397,15 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         }),
         [t],
     );
+    // The reasons the app itself writes on a movement are codes
+    // (`StockReversalReason`). Anything else is what the farmer typed.
+    const stockReasonLabels = useMemo<Record<string, string>>(
+        () => ({
+            DIARY_RECORD_DELETED: t('stockReason.DIARY_RECORD_DELETED'),
+            DIARY_PARCEL_REMOVED: t('stockReason.DIARY_PARCEL_REMOVED'),
+        }),
+        [t],
+    );
     const categoryLabels = useMemo<Record<string, string>>(
         () => ({
             SEED: t('itemCategory.SEED'),
@@ -390,10 +424,6 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     const locationOptions = useMemo(
         () => (storageLocations ?? []).map((l) => ({ value: l.id, label: l.name })),
         [storageLocations],
-    );
-    const itemOptions = useMemo(
-        () => (items ?? []).map((i) => ({ label: `${i.name}`, value: i.id })),
-        [items],
     );
     const unitOptions = useMemo(
         () => (units ?? []).map((u) => ({ label: `${u.name} (${u.symbol})`, value: u.id })),
@@ -496,36 +526,78 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     };
 
     /** A stock write that a second press after a lost answer cannot repeat. */
-    const postOnce = async (url: string, body: unknown) => {
-        await apiPost(url, body, undefined, {
+    const postOnce = async <T,>(url: string, body: unknown): Promise<T> => {
+        const answer = await apiPost<T>(url, body, undefined, {
             headers: { 'Idempotency-Key': writeKey.keyFor(url, body) },
         });
         writeKey.done();
+        return answer;
     };
 
-    const createLot = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setBusy(true);
+    const openDelivery = () => {
+        setDelivered(null);
+        setDeliveryNo((n) => n + 1);
+        deliverySent.current = false;
+        if (deliveryRecorded.current) deliveryKey.done();
+        deliveryRecorded.current = false;
+        setShowDelivery(true);
+    };
+
+    /**
+     * Rejects when it was not saved; the dialog keeps the form and says why.
+     *
+     * One opening of the form is one delivery with one key, whatever is
+     * corrected between two presses. After a lost answer nobody can tell
+     * whether the first press was recorded, and a corrected body with a key of
+     * its own would be a second delivery.
+     */
+    const saveDelivery = async (body: DeliveryRequest) => {
+        const url = buildUrl('/inventory/receipts');
+        const key = deliveryKey.keyFor(url, body, deliverySent.current);
+        deliverySent.current = true;
+        let receipt: DeliveryReceipt;
+        try {
+            receipt = await apiPost<DeliveryReceipt>(url, body, undefined, { headers: { 'Idempotency-Key': key } });
+        } catch (err) {
+            // Told that it IS recorded, the person starts over on purpose. The
+            // form still open keeps the key.
+            if ((err as { code?: unknown } | null)?.code === 'IDEMPOTENCY_KEY_REUSED') deliveryRecorded.current = true;
+            // It may have been recorded after all, and the lists show it.
+            void Promise.allSettled([mutate(), mutateItems()]);
+            throw err;
+        }
+        deliveryKey.done();
+        setShowDelivery(false);
+        setDelivered(receipt);
+        // The purchase is a row of another page, whose list would otherwise
+        // read as fresh for half a minute.
+        if (receipt.costEntryId) {
+            void queryClient.invalidateQueries({ queryKey: ['grain-costs', tenantSlug] });
+        }
+        // Not awaited into the result: the delivery IS saved, and a failed
+        // re-read must not say otherwise.
+        void Promise.allSettled([mutate(), mutateItems()]);
+    };
+
+    /**
+     * Add, correct or take away what a lot cost. Like a move, it changes the
+     * lot and not the ledger: stock that already went out keeps its cost.
+     */
+    const priceLot = async (lotId: string, unitCostAmount: number | null): Promise<boolean> => {
         setError(null);
         try {
-            await postOnce(buildUrl('/inventory/lots'), {
-                itemId: lItemId,
-                lotCode: lCode,
-                initialQuantity: lQty ? Number(lQty) : null,
-                expiresAt: lExpires ? lExpires.toISOString() : null,
-                locationId: lLocationId || null,
-            });
-            setShowLot(false);
-            setLItemId('');
-            setLCode('');
-            setLQty('');
-            setLExpires(null);
-            setLLocationId('');
-            await mutate();
+            await apiPatch(buildUrl(`/inventory/lots/${lotId}`), { unitCostAmount });
+            await Promise.all([mutateLot(), mutate()]);
+            return true;
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to create lot');
-        } finally {
-            setBusy(false);
+            setError(
+                saveErrorText(err, {
+                    offline: t('priceOffline'),
+                    noAnswer: t('priceNoAnswer'),
+                    failed: t('priceFailed'),
+                }),
+            );
+            return false;
         }
     };
 
@@ -586,6 +658,20 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                     meta: { mobileCard: { slot: 'meta', label: t('colOnHand') } },
                 },
                 {
+                    id: 'price',
+                    header: t('colPrice'),
+                    cell: ({ row }) => {
+                        const { unitCostAmount, unit } = row.original;
+                        return unitCostAmount == null ? (
+                            <span className="text-content-subtle">{t('noPrice')}</span>
+                        ) : (
+                            <span className="tabular-nums">{`${formatEuroPrice(unitCostAmount, locale)}/${unit.symbol}`}</span>
+                        );
+                    },
+                    // Mobile card key/value row — what a unit of the lot cost.
+                    meta: { mobileCard: { slot: 'meta', label: t('colPrice') } },
+                },
+                {
                     id: 'expires',
                     header: t('colExpires'),
                     cell: ({ row }) => (row.original.expiresAt ? formatDate(row.original.expiresAt) : '—'),
@@ -600,7 +686,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                     meta: { mobileCard: { slot: 'meta', label: t('colLocation') } },
                 },
             ]),
-        [t, formatDate],
+        [t, formatDate, locale],
     );
 
     const rows = lotRows;
@@ -619,9 +705,29 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                     </div>
                     <div className="flex items-center gap-compact">
                         <Button variant="secondary" size="sm" onClick={openNewProduct}>{t('newProduct')}</Button>
-                        <Button variant="primary" size="sm" onClick={() => setShowLot(true)} disabled={!items?.length}>{t('newLot')}</Button>
+                        <Button variant="primary" size="sm" onClick={openDelivery}>{t('newDelivery')}</Button>
                     </div>
                 </div>
+                {/* In the header, not the body: the table measures the body to fit
+                    whole rows, and would lose the last one behind this. */}
+                {delivered && (
+                    <InlineNotice
+                        variant="success"
+                        className="mt-default"
+                        data-testid="delivery-saved"
+                        title={delivered.item.name}
+                        onDismiss={() => setDelivered(null)}
+                        dismissLabel={t('close')}
+                    >
+                        {t('deliverySaved', {
+                            before: formatDecimal(delivered.onHandBefore, 3),
+                            after: formatDecimal(delivered.onHandAfter, 3),
+                            unit: delivered.item.unit.symbol,
+                            code: delivered.lot.lotCode,
+                        })}
+                        {delivered.costEntryId ? ` ${t('purchaseRecorded')}` : ''}
+                    </InlineNotice>
+                )}
             </ListPageShell.Header>
             <ListPageShell.Body>
                 <DataTable
@@ -644,7 +750,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                             variant="no-records"
                             title={t('emptyTitle')}
                             description={t('emptyDescription')}
-                            primaryAction={{ label: t('newProduct'), onClick: openNewProduct }}
+                            primaryAction={{ label: t('newDelivery'), onClick: openDelivery }}
                         />
                     }
                 />
@@ -764,61 +870,18 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                 </Modal.Form>
             </Modal>
 
-            {/* New lot */}
-            <Modal
-                showModal={showLot}
-                setShowModal={setShowLot}
-                size="md"
-                title={t('lotModalTitle')}
-                description={t('lotModalDescription')}
-                isDirty={
-                    lItemId.length > 0 ||
-                    lCode.trim().length > 0 ||
-                    lQty.trim().length > 0 ||
-                    lExpires !== null ||
-                    lLocationId.length > 0
-                }
-            >
-                <Modal.Header title={t('lotModalTitle')} description={t('lotModalHeaderDescription')} />
-                <Modal.Form id="new-lot-form" onSubmit={createLot}>
-                    <Modal.Body>
-                        {error && showLot && (
-                            <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">{error}</div>
-                        )}
-                        <div className="space-y-default">
-                            <FormField label={t('product')} required>
-                                <Combobox
-                                    options={itemOptions}
-                                    selected={itemOptions.find((o) => o.value === lItemId) ?? null}
-                                    setSelected={(o) => setLItemId(o?.value ?? '')}
-                                    placeholder={t('productPlaceholder')}
-                                />
-                            </FormField>
-                            <FormField label={t('lotCode')} required>
-                                <Input value={lCode} onChange={(e) => setLCode(e.target.value)} placeholder={t('lotCodePlaceholder')} />
-                            </FormField>
-                            <FormField label={t('initialQuantity')} hint={t('initialQuantityHint')}>
-                                <Input inputMode="decimal" value={lQty} onChange={(e) => setLQty(e.target.value)} placeholder="0" />
-                            </FormField>
-                            <FormField label={t('expires')} hint={t('expiresHint')}>
-                                <DatePicker value={lExpires} onChange={setLExpires} clearable placeholder={t('datePlaceholder')} />
-                            </FormField>
-                            <FormField label={t('storageLocation')} hint={t('storageLocationHint')}>
-                                <Combobox
-                                    options={locationOptions}
-                                    selected={locationOptions.find((o) => o.value === lLocationId) ?? null}
-                                    setSelected={(o) => setLLocationId(o?.value ?? '')}
-                                    placeholder={t('storageLocationPlaceholder')}
-                                />
-                            </FormField>
-                        </div>
-                    </Modal.Body>
-                    <Modal.Actions>
-                        <Button variant="secondary" size="sm" type="button" onClick={() => setShowLot(false)}>{t('cancel')}</Button>
-                        <Button variant="primary" size="sm" type="submit" loading={busy} disabled={!lItemId || !lCode || busy}>{t('createLot')}</Button>
-                    </Modal.Actions>
-                </Modal.Form>
-            </Modal>
+            {/* The one way stock comes in. A new key per opening = a new form. */}
+            <DeliveryDialog
+                key={`delivery-${deliveryNo}`}
+                open={showDelivery}
+                setOpen={setShowDelivery}
+                products={items}
+                units={units ?? NO_UNITS}
+                categoryOptions={categoryOptions}
+                locationOptions={locationOptions}
+                costsAvailable={costsAvailable}
+                onSave={saveDelivery}
+            />
 
             {/* Lot detail + movement */}
             <Modal showModal={!!activeLotId} setShowModal={(v) => !v && setActiveLotId(null)} size="lg" title={t('lotTitle')} description={t('lotDescriptionTop')}>
@@ -879,6 +942,15 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                             </FormField>
                         </div>
                     )}
+                    {lotDetail && (
+                        <LotPriceBox
+                            key={lotDetail.id}
+                            unitSymbol={lotDetail.unit.symbol}
+                            price={lotDetail.unitCostAmount}
+                            supplier={lotDetail.supplier}
+                            onSave={(price) => priceLot(lotDetail.id, price)}
+                        />
+                    )}
                     {activeLotId && typeof window !== 'undefined' && (
                         <div className="mb-default flex items-center gap-default rounded-lg border border-border-subtle p-3">
                             <QrCode
@@ -926,7 +998,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                                         <span className="flex items-center gap-compact">
                                             <StatusBadge variant={entry.quantityDelta < 0 ? 'error' : 'success'}>{humanizeStockType(entry.type)}</StatusBadge>
                                             <span className="text-content-muted">{formatDate(entry.occurredAt)}</span>
-                                            {entry.reason && <span className="text-content-subtle">· {entry.reason}</span>}
+                                            {entry.reason && <span className="text-content-subtle">· {stockReasonLabels[entry.reason] ?? entry.reason}</span>}
                                         </span>
                                         <span className={entry.quantityDelta < 0 ? 'text-content-error' : 'text-content-success'}>
                                             {entry.quantityDelta > 0 ? '+' : ''}
@@ -1010,14 +1082,13 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
 
             {/* Mobile-only FAB — the primary create action in the thumb zone
                 (md:hidden; the header buttons are the desktop affordance).
-                Opens the New product flow: a product is the foundational
-                record (the empty state's primary action too — a lot can't
-                exist without one). */}
+                Opens «Нова доставка», like the header and the empty state: it
+                adds the product too when the farm does not have it yet. */}
             <PullToRefresh onRefresh={() => mutate()} />
             <ScrollToTop />
             <Fab
-                onClick={openNewProduct}
-                label={t('fabLabel')}
+                onClick={openDelivery}
+                label={t('newDelivery')}
                 icon={<Plus aria-hidden className="h-6 w-6" />}
             />
         </ListPageShell>
