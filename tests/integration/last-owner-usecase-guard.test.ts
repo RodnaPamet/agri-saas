@@ -10,12 +10,14 @@
  *   - Non-OWNER promoting to OWNER → friendly forbidden
  *   - Non-OWNER demoting an OWNER → friendly forbidden
  *   - Second OWNER present → demotion allowed (happy path)
+ *   - Promoting to OWNER clears a custom role; any other change keeps it
  */
 
 import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
 import { makeRequestContext } from '../helpers/make-context';
 import { getPermissionsForRole } from '@/lib/permissions';
+import { resolveTenantContext } from '@/lib/tenant-context';
 import type { PrismaClient } from '@prisma/client';
 
 import {
@@ -213,6 +215,39 @@ describeFn('usecase-layer last-OWNER guard', () => {
         });
 
         expect(updated.role).toBe('ADMIN');
+    });
+
+    // ── A custom role and OWNER do not go together (#3795) ─────────────
+
+    it('updateTenantMemberRole: promoting to OWNER clears a custom role, another role keeps it', async () => {
+        const { tenantId, slug, ownerCtx } = await setupTenantWithOwner('custom-role');
+        const member = await addMember(tenantId, slug, 'custom-role-member', 'EDITOR');
+        const role = await prisma.tenantCustomRole.create({
+            data: { tenantId, name: 'Агроном', baseRole: 'EDITOR', permissionsJson: {} },
+        });
+        await prisma.tenantMembership.update({
+            where: { id: member.membershipId }, data: { customRoleId: role.id },
+        });
+
+        // Not a promotion to OWNER: the farm's limit on this person stays.
+        const asAdmin = await updateTenantMemberRole(ownerCtx, { membershipId: member.membershipId, role: 'ADMIN' });
+        expect(asAdmin.customRoleId).toBe(role.id);
+
+        await updateTenantMemberRole(ownerCtx, { membershipId: member.membershipId, role: 'OWNER' });
+
+        // Through the resolver every request uses, not the column.
+        const resolved = await resolveTenantContext({ tenantSlug: slug }, member.userId);
+        expect(resolved.role).toBe('OWNER');
+        expect(resolved.appPermissions.admin.owner_management).toBe(true);
+
+        const entries = await prisma.auditLog.findMany({
+            where: { tenantId, action: 'MEMBER_ROLE_CHANGED' },
+            select: { detailsJson: true },
+        });
+        const cleared = entries
+            .map((e) => e.detailsJson as Record<string, unknown>)
+            .filter((d) => 'clearedCustomRoleId' in d);
+        expect(cleared).toEqual([expect.objectContaining({ toStatus: 'OWNER', clearedCustomRoleId: role.id })]);
     });
 
     // ── 6. An OWNER's row is an OWNER's to touch, by EVERY verb ────────
