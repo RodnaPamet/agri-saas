@@ -57,7 +57,7 @@ import {
     perLot,
     reversalOf,
     useKey,
-    useMovements,
+    movementsOfUse,
     type StockReversalReason,
     type StockReversalResult,
     type UseMovement,
@@ -214,7 +214,7 @@ async function sync(
     ]);
     const entryOf = new Map(entries.map((e) => [e.operationParcelId!, e]));
     const lineOfEntry = new Map(entries.map((e) => [e.id, e.operationParcelId!]));
-    const uses = await useMovements(db, ctx, { logEntryIds: entries.map((e) => e.id), lineIds });
+    const uses = await movementsOfUse(db, ctx, { logEntryIds: entries.map((e) => e.id), lineIds });
     const usesOf = new Map<string, UseMovement[]>();
     for (const use of uses) {
         const lineId = (use.logEntryId && lineOfEntry.get(use.logEntryId)) || use.lineId;

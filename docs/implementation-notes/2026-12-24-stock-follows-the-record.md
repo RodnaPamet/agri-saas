@@ -59,7 +59,7 @@ the line is noted `FAILED`, and the next change to it repairs the ledger.
 | `src/app-layer/usecases/stock-use-read.ts` | what a record took, for the record's own page |
 | `src/lib/inventory/choose-lots.ts` | which lots, pure |
 | `src/lib/inventory/stock-ledger.ts` | one append for many movements |
-| `src/app-layer/usecases/stock-consumption.ts` | `useMovements`: the uses of a set of lines, and which are taken back |
+| `src/app-layer/usecases/stock-consumption.ts` | `movementsOfUse`: the uses of a set of lines, and which are taken back |
 | `src/app-layer/usecases/{inventory,field-operation,diary-treatment,task,stock-receipt}.ts` | the callers |
 | `prisma/migrations/20261224130000_stock_use_from_and_line_note/` | the first day and the note |
 | `src/app/t/[tenantSlug]/(app)/journal/[id]/RecordStockLines.tsx` | «Склад» on the web |

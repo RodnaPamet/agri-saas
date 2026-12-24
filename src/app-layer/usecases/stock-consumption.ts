@@ -189,7 +189,7 @@ export const useKey = (lineId: string, earlier: number) =>
  * parcels was written, it compared every movement with every other one and took
  * 20 seconds.
  */
-export async function useMovements(
+export async function movementsOfUse(
     db: PrismaTx,
     ctx: RequestContext,
     of: { logEntryIds: string[]; lineIds: string[] },
@@ -266,7 +266,7 @@ export async function reverseInputConsumption(
     ctx: RequestContext,
     input: StockReversalInput,
 ): Promise<StockReversalResult> {
-    const uses = await useMovements(db, ctx, { logEntryIds: input.logEntryIds, lineIds: input.lineIds ?? [] });
+    const uses = await movementsOfUse(db, ctx, { logEntryIds: input.logEntryIds, lineIds: input.lineIds ?? [] });
     const open = uses.filter((u) => !u.reversed);
     const { rows } = await appendStockTransactions(db, ctx, open.map((o) => reversalOf(o, input.reason)));
     // Deduplicated: a concurrent delete took it back first.

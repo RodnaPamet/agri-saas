@@ -11,7 +11,7 @@ import { RECORD_STOCK_STATUSES, type RecordStock } from '@/lib/inventory/record-
 import { convert } from '@/lib/units/unit-conversion';
 import { InventoryRepository } from '../repositories/InventoryRepository';
 import type { RequestContext } from '../types';
-import { useMovements } from './stock-consumption';
+import { movementsOfUse } from './stock-consumption';
 
 const round = (n: number) => Math.round(n * 1e4) / 1e4;
 
@@ -34,7 +34,7 @@ export async function stockOfRecord(
     });
     if (lines.length === 0) return null;
 
-    const open = (await useMovements(db, ctx, { logEntryIds: [], lineIds: lines.map((l) => l.id) })).filter(
+    const open = (await movementsOfUse(db, ctx, { logEntryIds: [], lineIds: lines.map((l) => l.id) })).filter(
         (m) => !m.reversed,
     );
     const found = new Set<string>(lines.flatMap((l) => (l.stockNote ? [l.stockNote] : [])));
