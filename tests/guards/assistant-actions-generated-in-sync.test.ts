@@ -13,15 +13,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { ROOT } from '../../scripts/lib/page-routes';
+import COMMITTED from '../../src/generated/assistant-actions.json';
 import { ASSISTANT_ACTIONS } from '../../src/lib/assistant/actions';
 
 const GENERATOR = 'scripts/generate-assistant-actions.ts';
-const TARGET = 'src/generated/assistant-actions.json';
-
-const COMMITTED = JSON.parse(readFileSync(path.join(ROOT, TARGET), 'utf8')) as {
-    _README: string[];
-    actions: { key: string }[];
-};
 
 function run(args: string[], target?: string): { status: number; out: string } {
     try {
@@ -63,7 +58,7 @@ describe('the generated action list', () => {
             writeFileSync(target, '{}\n');
             expect(run(['--check'], target)).toMatchObject({ status: 1, out: expect.stringContaining('STALE') });
             expect(run([], target).status).toBe(0);
-            expect(readFileSync(target, 'utf8')).toBe(readFileSync(path.join(ROOT, TARGET), 'utf8'));
+            expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual(COMMITTED);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
