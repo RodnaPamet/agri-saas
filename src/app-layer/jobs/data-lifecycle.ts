@@ -91,6 +91,8 @@ export interface PurgeResult {
     model: string;
     scanned: number;
     purged: number;
+    /** Left in place because another record still points at them. */
+    stillReferenced?: number;
     dryRun: boolean;
 }
 
@@ -98,6 +100,12 @@ export interface RetentionSweepResult {
     model: string;
     scanned: number;
     expired: number;
+}
+
+/** The database refused a delete because another row points at this one. */
+function isStillReferenced(err: unknown): boolean {
+    const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
+    return code === 'P2003' || (code === 'P2010' && String(message).includes('23503'));
 }
 
 /**
@@ -177,6 +185,7 @@ export async function purgeSoftDeletedOlderThan(
 
             const scanned = candidates.length;
             let purged = 0;
+            let stillReferenced = 0;
 
             if (!dryRun) {
                 // Evidence carries BYTES — release the stored objects before
@@ -195,22 +204,29 @@ export async function purgeSoftDeletedOlderThan(
                 }
 
                 for (const record of candidates) {
-                    await purgeRow(db, model, record, {
-                        reason: 'soft_delete_grace_expired',
-                        graceDays,
-                        purgedAt: now.toISOString(),
-                    });
-
-                    purged++;
+                    try {
+                        await purgeRow(db, model, record, {
+                            reason: 'soft_delete_grace_expired',
+                            graceDays,
+                            purgedAt: now.toISOString(),
+                        });
+                        purged++;
+                    } catch (err) {
+                        // A machine a journal entry or a task names stays, still
+                        // deleted for everybody, for as long as that record does.
+                        // Thrown, it would stop the cleanup of every farm.
+                        if (!isStillReferenced(err)) throw err;
+                        stillReferenced++;
+                    }
                 }
             }
 
-            results.push({ model, scanned, purged, dryRun });
+            results.push({ model, scanned, purged, stillReferenced, dryRun });
 
             if (scanned > 0) {
                 logger.info('purge-soft-deleted', {
                     component: 'job',
-                    model, scanned, purged, dryRun, graceDays,
+                    model, scanned, purged, stillReferenced, dryRun, graceDays,
                 });
             }
         }

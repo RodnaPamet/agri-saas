@@ -8,6 +8,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { MembershipStatus, PrismaClient, Role } from '@prisma/client';
 import { randomUUID } from 'crypto';
 
+import { purgeSoftDeletedOlderThan } from '@/app-layer/jobs/data-lifecycle';
 import { createLogEntry, updateLogEntry } from '@/app-layer/usecases/journal';
 import { hashForLookup } from '@/lib/security/encryption';
 
@@ -60,5 +61,29 @@ describeFn('the blocks and machines of a journal entry', () => {
 
         await updateLogEntry(ctx, id, { locationIds: [], equipmentIds: [] });
         expect(await links(id)).toEqual({ blocks: [], machines: [] });
+    });
+
+    it('a deleted machine stays on its entry, which can still be edited, and never stops the cleanup', async () => {
+        const { tenantId } = ctx;
+        const old = (name: string) => prisma.asset.create({
+            data: { tenantId, name, type: 'TRACTOR' },
+        }).then((a) => a.id);
+        const [used, unused] = [await old('Стар'), await old('Неизползван')];
+        const { id } = await createLogEntry(ctx, { type: 'OBSERVATION', title: 'x', equipmentIds: [used] });
+        await prisma.$executeRaw`
+            UPDATE "Asset" SET "deletedAt" = ${new Date(Date.now() - 100 * 86_400_000)} WHERE "id" IN (${used}, ${unused})`;
+
+        await updateLogEntry(ctx, id, { title: 'y', equipmentIds: [used, machine] });
+        expect((await links(id)).machines.sort()).toEqual([used, machine].sort());
+        // It cannot be put on an entry that does not have it.
+        await expect(createLogEntry(ctx, { type: 'OBSERVATION', title: 'z', equipmentIds: [used] }))
+            .rejects.toMatchObject({ code: 'INVALID_EQUIPMENT' });
+
+        const results = await purgeSoftDeletedOlderThan({ tenantId });
+        expect(results.find((r) => r.model === 'Asset')).toMatchObject({ purged: 1, stillReferenced: 1 });
+        // The models after it were reached.
+        expect(results.at(-1)!.model).not.toBe('Asset');
+        const left = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Asset" WHERE "id" IN (${used}, ${unused})`;
+        expect(left).toEqual([{ id: used }]);
     });
 });
