@@ -10,8 +10,8 @@
  * the checks are in `src/app-layer/ai/assistant/open-screen.ts`.
  *
  * `tests/guards/assistant-screens-complete.test.ts` holds both directions:
- * every row names a real entry with a page, and every entry that opens a page
- * is either a row here or in `NOT_OPENED` with a reason.
+ * every row names a real entry with a page, and every page the action list
+ * knows is either opened by a row here or in `NOT_OPENED` with a reason.
  */
 import type { ModuleKey } from '@prisma/client';
 
@@ -56,14 +56,29 @@ export type ScreenFilter = (typeof SCREEN_FILTERS)[number];
  *   · `operator`   — Agrent's own farm only; the page does not exist elsewhere.
  *   · `evidence`   — a custom role can switch the evidence list off.
  *   · `tasks`      — the same for tasks.
- *   · `channels`, `library` — behind a feature flag, per person.
+ *   · `channels`, `library`, `referrals` — behind a feature flag, per person.
+ *   · `public_page` — an «Администрация» screen behind a flag of its own.
  *   · `promotions` — the row is in the menu only while something is published.
  */
-export type ScreenNeed = 'admin' | 'operator' | 'evidence' | 'tasks' | 'channels' | 'library' | 'promotions';
+export type ScreenNeed =
+    | 'admin'
+    | 'operator'
+    | 'evidence'
+    | 'tasks'
+    | 'channels'
+    | 'library'
+    | 'referrals'
+    | 'public_page'
+    | 'promotions';
 
 export interface AssistantScreen {
     /** A key of the action list. */
     readonly key: string;
+    /**
+     * The screen's own name, where the entry is named after what is DONE there
+     * («Изключи модул»). Absent: the entry's title already names a place.
+     */
+    readonly title?: string;
     readonly module?: ModuleKey;
     readonly need?: ScreenNeed;
     /**
@@ -131,6 +146,8 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     { key: 'messages.channels', need: 'channels' },
     { key: 'messages.channel-open', need: 'channels', record: { kind: 'channel', list: 'messages.channels' } },
     { key: 'messages.for-you', need: 'channels' },
+    { key: 'messages.invite-farmer', need: 'referrals' },
+    { key: 'messages.notifications' },
 
     // Machines, documents, reading
     { key: 'machines.open' },
@@ -151,7 +168,20 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     { key: 'farm.role-table', need: 'admin' },
     { key: 'farm.audit-log', need: 'admin' },
     { key: 'farm.sharepoint-health', need: 'admin' },
-    { key: 'farm.usage', need: 'operator' },
+    { key: 'farm.setup', title: 'Първоначална настройка' },
+    { key: 'farm.details', title: 'Данни за стопанството', need: 'admin' },
+    { key: 'farm.modules', title: 'Модули', need: 'admin' },
+    { key: 'farm.role-edit', title: 'Роли', need: 'admin' },
+    { key: 'farm.two-step-rule', title: 'Сигурност на стопанството', need: 'admin' },
+    { key: 'farm.email-notices', title: 'Известия по имейл', need: 'admin' },
+    { key: 'farm.billing', title: 'Абонамент', need: 'admin' },
+    { key: 'farm.stock-ledger-check', title: 'Цялост на складовия регистър', need: 'admin' },
+    { key: 'farm.public-page', title: 'Публична страница', need: 'public_page' },
+    { key: 'farm.integrations', title: 'Връзки с други системи', need: 'admin' },
+    { key: 'farm.api-keys', title: 'API ключове', need: 'admin' },
+    { key: 'farm.scim', title: 'Автоматично добавяне на хора (SCIM)', need: 'admin' },
+    { key: 'farm.company-sign-in', title: 'Вход с фирмен акаунт (SSO)', need: 'admin' },
+    { key: 'farm.entra', title: 'Microsoft Entra ID', need: 'admin' },
     { key: 'account.open' },
     { key: 'account.security' },
     { key: 'account.safety' },
@@ -161,21 +191,56 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     { key: 'account.privacy' },
     { key: 'account.terms' },
     { key: 'account.cookies' },
+    { key: 'account.two-step', title: 'Двустепенна проверка' },
+
+    // Agrent's own farm
+    { key: 'farm.usage', need: 'operator' },
+    { key: 'platform.access-keys', title: 'Ключове за достъп', need: 'operator' },
+    { key: 'platform.event-write', title: 'Събития в календара', need: 'operator' },
+    { key: 'platform.farm-claims', title: 'Заявки за стопанства', need: 'operator' },
+    { key: 'platform.features', title: 'Функции', need: 'operator' },
+    { key: 'platform.prices', title: 'Цени', need: 'operator' },
+    { key: 'platform.promotion-write', title: 'Управление на промоциите', need: 'operator' },
+    { key: 'platform.company-edit', title: 'Доставчици', need: 'operator' },
+    { key: 'platform.call-requests', title: 'Заявки за обаждане', need: 'operator' },
+    { key: 'platform.moderation', title: 'Модерация', need: 'operator' },
 ];
 
-/** Entries that open a page and are not offered, each with the reason. */
+/** The pages nobody is taken to, each with the reason. */
 export const NOT_OPENED: Readonly<Record<string, string>> = {
-    'account.theme': 'Changes how the app looks. A command of its own, not a page.',
-    'tasks.library': 'A picker inside «Задачи», with no address of its own.',
-    'stock.trace': 'A lot is named by its code, and there is no list to look one up in yet.',
-    'messages.thread-open': 'Conversations are named after other people; the assistant does not read them.',
-    'messages.dm-open': 'As the conversation about a listing.',
-    'guests.farm-page': 'Another farm. Reached from its listing.',
-    'organisation.open': 'The assistant answers inside one farm; the group is outside it.',
-    'organisation.farms': 'As the group overview.',
-    'organisation.grain': 'As the group overview.',
-    'organisation.evidence': 'As the group overview.',
-    'organisation.audit': 'As the group overview.',
+    // One record, and no way to say which one in words.
+    '/t/[tenantSlug]/inventory/lots/[lotId]/trace':
+        'A lot is named by its code, and there is no list to look one up in yet.',
+    '/t/[tenantSlug]/exchange/threads/[threadId]':
+        'Conversations are named after other people; the assistant does not read them. «Съобщения» opens.',
+    '/t/[tenantSlug]/exchange/threads/dm/[conversationId]': 'As the conversation about a listing.',
+    '/t/[tenantSlug]/channels/[channelId]/posts/[postId]': 'A post has no name. Its channel opens.',
+    '/t/[tenantSlug]/field/[taskId]': "The field worker's view of a task, reached from «Моята работа».",
+    '/t/[tenantSlug]/assets/new': 'Only redirects to the machine form in «Активи».',
+    '/f/[handle]': "Another farm's page. Reached from its listing.",
+
+    // Not reachable, or pointless, for somebody who is signed in to a farm.
+    '/t/[tenantSlug]/auth/mfa': 'A step of signing in.',
+    '/login': 'A step of signing in.',
+    '/start': 'Registration.',
+    '/forgot-password': 'A step of signing in.',
+    '/reset-password': 'Needs the link from the email.',
+    '/access-key': 'A step of registration.',
+    '/accept-terms': 'A step of signing in.',
+    '/confirm-age': 'A step of signing in.',
+    '/suspended': 'Shown only to an account that is being deleted.',
+    '/invite/[token]': 'Needs the link from the invitation.',
+    '/invite/org/[token]': 'Needs the link from the invitation.',
+    '/r/[code]': 'For somebody without an account.',
+
+    // The assistant answers inside ONE farm; a group is outside it.
+    '/org/[orgSlug]': 'Outside the farm.',
+    '/org/[orgSlug]/members': 'Outside the farm.',
+    '/org/[orgSlug]/tenants': 'Outside the farm.',
+    '/org/[orgSlug]/tenants/new': 'Outside the farm.',
+    '/org/[orgSlug]/evidence': 'Outside the farm.',
+    '/org/[orgSlug]/grain': 'Outside the farm.',
+    '/org/[orgSlug]/audit': 'Outside the farm.',
 };
 
 const ACTION_BY_KEY: ReadonlyMap<string, AssistantAction> = new Map(ASSISTANT_ACTIONS.map((a) => [a.key, a]));
@@ -185,7 +250,12 @@ export function screenByKey(key: string): AssistantScreen | undefined {
     return SCREEN_BY_KEY.get(key);
 }
 
-/** The action list's own entry for a screen: its title, its words, its page. */
+/** What the button says: the screen's own name, or its entry's title. */
+export function screenTitle(screen: AssistantScreen): string {
+    return screen.title ?? screenAction(screen.key).title;
+}
+
+/** The action list's own entry for a screen: its words and its page. */
 export function screenAction(key: string): AssistantAction {
     const action = ACTION_BY_KEY.get(key);
     // Unreachable while the guard holds; a wrong title would be worse.
