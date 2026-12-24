@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { env } from '@/env';
-import { BACKUP_COPY_MAX_DAYS, FARM_RETENTION_DAYS } from '@/lib/privacy/farm-retention';
+import { BACKUP_COPY_MAX_DAYS, FARM_DIARY_RETENTION_YEARS, FARM_RETENTION_DAYS } from '@/lib/privacy/farm-retention';
 import {
     PROMOTION_LEAD_RETENTION_DAYS,
     PROMOTION_LEAD_PURGE_GRACE_DAYS,
@@ -189,6 +189,7 @@ export default async function PrivacyPage() {
                 <p className="text-content-muted">
                     {t('keepDeletedFarm', {
                         farmDays: FARM_RETENTION_DAYS,
+                        diaryYears: FARM_DIARY_RETENTION_YEARS,
                         backupDays: BACKUP_COPY_MAX_DAYS,
                     })}
                 </p>
