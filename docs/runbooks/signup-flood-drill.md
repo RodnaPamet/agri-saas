@@ -26,18 +26,27 @@ hour and the first row shows it holding exactly. It is keyed on the address, so
 the second row is not a bug in it — it is the definition of it. An attacker
 holding a hundred addresses holds a hundred budgets.
 
+> **Production has Turnstile ON.** Measured 2026-12-23: `TURNSTILE_SECRET_KEY`
+> and `TURNSTILE_SITEKEY` are present in the running app container (names
+> only), and `/api/auth/ui-config` returns a sitekey. This section said the
+> control was dormant; that described the drill's environment, not
+> production. The rows below are what the control is FOR, and still hold
+> wherever the secret is unset — a local stack, a staging copy, or production
+> if the variables are ever lost (`docs/runbooks/launch.md` step 5 checks it).
+
 **While `TURNSTILE_SECRET_KEY` is unset, a rotating-address flood is not
 stopped.** Every one of those hundred attempts wrote a real unverified `User`
 row. Nothing else on the path refuses them: the disposable-domain list only
 catches listed domains, and a bot can send `acceptedTerms: true` as easily as a
 person can tick a box.
 
-**Turnstile is the control that closes it, and it is dormant.** It is wired in
+**Turnstile is the control that closes it, and it is dormant wherever the
+secret is unset.** It is wired in
 `POST /api/auth/register/start` (`verifyTurnstile`, after the terms and age
 checks and before the password is hashed or the address looked up), and it
 answers `skipped` — warning once per process — until `TURNSTILE_SECRET_KEY` is
-set. Setting it is on the owner's pre-launch hardening list (ADR 0002 OD49,
-2026-12-21). P3.5c shipped it deliberately dormant — the keys are the owner's to add, and no deploy is needed, just
+set. Setting it was on the owner's pre-launch hardening list (ADR 0002 OD49,
+2026-12-21), and in production it was already set (above). P3.5c shipped it deliberately dormant — the keys are the owner's to add, and no deploy is needed, just
 the environment variables. The third and fourth rows are what setting them buys.
 The fourth row matters on its own: once a secret is configured, a request with
 no token at all is refused rather than treated as a skip.
@@ -116,9 +125,14 @@ it to the first and a single legitimate signup should still succeed. **Run both.
 why the checked-in experiment has that positive control and why a manual drill
 needs it too.
 
-## The open item
+## Status in production
 
-Setting `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET_KEY` on the VM is the one
-action that turns the second row of that table into the third. It needs no
-deploy. Until then the measurement above stands as the honest description of
-what registration will accept.
+Done: `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET_KEY` are set in the running
+app container (measured 2026-12-23, names only), so production is in the
+third row of that table, not the second. `docs/runbooks/launch.md` step 5
+re-checks it before the launch.
+
+Since OD71 (#3874) new accounts are created with Google or Apple only, and
+those never pass `register/start`, so Turnstile now guards only the password
+registration path that is closed to new sign-ups. A flood through Google or
+Apple is bounded by those providers, not by this control.

@@ -2760,7 +2760,7 @@
             "properties": {
               "termsPending": {
                 "type": "boolean",
-                "description": "True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds."
+                "description": "True when this account has no acceptance of the CURRENT terms: none recorded, or one of a version no longer current (#3846). Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds."
               },
               "accessPending": {
                 "type": "boolean",
@@ -20561,7 +20561,7 @@
             "properties": {
               "termsPending": {
                 "type": "boolean",
-                "description": "True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds."
+                "description": "True when this account has no acceptance of the CURRENT terms: none recorded, or one of a version no longer current (#3846). Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds."
               },
               "accessPending": {
                 "type": "boolean",
@@ -58543,7 +58543,7 @@
       "post": {
         "operationId": "acceptTerms",
         "summary": "Record that the signed-in user accepts the current terms",
-        "description": "The way OUT of the consent gate (P3.1). A signed-in session whose `acceptedTermsAt` is null is held at `/accept-terms` by middleware, and every tenant- and person-scoped surface answers `403 Terms acceptance required` until this succeeds.\n\nIt exists because the two ways into the product do not agree: `POST /api/auth/register/start` captures acceptance inline, while a first-time Google sign-in creates its user row inside NextAuth and records nothing. Stamping consent on that callback would file an agreement nobody gave, so the product asks instead.\n\n`acceptedTerms` must be literally `true` — checked for identity, not truthiness, so a client that renders no consent control cannot satisfy it with any non-empty value. `termsVersion` must equal the version the server is serving; a mismatch is `400 terms_version_stale` carrying `currentVersion`, which exists so a client can say \"reload and read the new terms\" rather than showing a generic failure. Render `/terms` to read the current version.\n\nIDEMPOTENT, and it does not re-stamp: a replay by a user who already accepted returns 200 and leaves the stored timestamp alone. That timestamp is the artifact the column exists for, so moving it on every replay would destroy the only thing it is good for.\n\nThe 18+ declaration (OD33) rides along: `ageConfirmed` must be literally `true`, or the call is `400 age_not_confirmed` and NOTHING is recorded. This is where an account made by a provider sign-in (Google, Apple, Entra) declares, so it is required whatever the `auth.age-confirmation` flag says. Recorded as `User.ageConfirmedAt`, on its own no-re-stamp predicate.\n\nThe session must be refreshed before navigating: `termsPending` is a JWT claim, so a client that writes and redirects without re-minting bounces straight back to the gate.",
+        "description": "The way OUT of the consent gate (P3.1). A signed-in session that has not accepted the CURRENT terms (none recorded, or since #3846 a version no longer current) is held at `/accept-terms` by middleware, and every tenant- and person-scoped surface answers `403 Terms acceptance required` until this succeeds.\n\nIt exists because the two ways into the product do not agree: `POST /api/auth/register/start` captures acceptance inline, while a first-time Google sign-in creates its user row inside NextAuth and records nothing. Stamping consent on that callback would file an agreement nobody gave, so the product asks instead.\n\n`acceptedTerms` must be literally `true` — checked for identity, not truthiness, so a client that renders no consent control cannot satisfy it with any non-empty value. `termsVersion` must equal the version the server is serving; a mismatch is `400 terms_version_stale` carrying `currentVersion`, which exists so a client can say \"reload and read the new terms\" rather than showing a generic failure. Render `/terms` to read the current version.\n\nIDEMPOTENT, and it does not re-stamp: a replay by a user who already accepted returns 200 and leaves the stored timestamp alone. That timestamp is the artifact the column exists for, so moving it on every replay would destroy the only thing it is good for.\n\nThe 18+ declaration (OD33) rides along: `ageConfirmed` must be literally `true`, or the call is `400 age_not_confirmed` and NOTHING is recorded. This is where an account made by a provider sign-in (Google, Apple, Entra) declares, so it is required whatever the `auth.age-confirmation` flag says. Recorded as `User.ageConfirmedAt`, on its own no-re-stamp predicate.\n\nThe session must be refreshed before navigating: `termsPending` is a JWT claim, so a client that writes and redirects without re-minting bounces straight back to the gate.",
         "tags": [
           "Account"
         ],

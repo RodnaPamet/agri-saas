@@ -901,7 +901,8 @@ export function isMfaAllowedPath(pathname: string): boolean {
 /**
  * Paths an UNCONSENTED session may still reach (P3.1).
  *
- * The consent gate holds a signed-in user whose `acceptedTermsAt` is null.
+ * The consent gate holds a signed-in user who has not accepted the CURRENT
+ * terms: `acceptedTermsAt` null, or (#3846) a version no longer current.
  * Three classes have to stay open or the hold becomes a trap:
  *
  *   1. the consent page and the route that records the acceptance — the way

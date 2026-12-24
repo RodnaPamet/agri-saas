@@ -35,6 +35,7 @@ import { POST as challenge } from '@/app/api/t/[tenantSlug]/security/mfa/challen
 import { env } from '@/env';
 import { prisma } from '@/lib/prisma';
 import { encryptTotpSecret, generateTotpSecret } from '@/lib/security/totp-crypto';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 const TAG = `sfps-${randomUUID().slice(0, 8)}`;
@@ -82,7 +83,7 @@ describeFn('a second factor belongs to the session that presented it', () => {
     beforeAll(async () => {
         process.env.RATE_LIMIT_MODE = 'memory';
         userId = (await prisma.user.create({
-            data: { email, emailVerified: new Date(), acceptedTermsAt: new Date(), accessGrantedAt: new Date(), ageConfirmedAt: new Date() },
+            data: { email, emailVerified: new Date(), acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION, accessGrantedAt: new Date(), ageConfirmedAt: new Date() },
             select: { id: true },
         })).id;
         for (const [id, createdAt] of [[OPEN, '2026-01-01'], [STRICT, '2026-02-01']] as const) {

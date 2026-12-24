@@ -31,6 +31,7 @@ import { createOrgInviteToken } from '@/app-layer/usecases/org-invites';
 import type { OrgContext } from '@/app-layer/types';
 import { invalidateFlagCache } from '@/lib/feature-flags';
 import { prisma } from '@/lib/prisma';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 const TAG = `bse-${randomUUID().slice(0, 8)}`;
@@ -39,7 +40,7 @@ const SECRET = process.env.AUTH_SECRET!;
 async function onThePhone() {
     const email = `${TAG}-${randomUUID().slice(0, 6)}@example.test`;
     const user = await prisma.user.create({
-        data: { email, acceptedTermsAt: new Date(), accessGrantedAt: new Date(), ageConfirmedAt: new Date() },
+        data: { email, acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION, accessGrantedAt: new Date(), ageConfirmedAt: new Date() },
         select: { id: true },
     });
     const { sessionId } = await prisma.userSession.create({

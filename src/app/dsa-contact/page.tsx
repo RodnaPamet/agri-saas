@@ -24,11 +24,16 @@ import { Heading } from '@/components/ui/typography';
  *     decision based on monthly active recipients, and this deployment has
  *     tens of users; the claim is that we are not designated, which is a fact
  *     about a published list.
- *   - no automated content-decision system — there is no code path in this
- *     repo that hides, removes or restricts content without a person. The
- *     automated checks that exist (malware scanning on upload, identifier
- *     validation at entry) refuse an ACTION rather than judge content, which
- *     the terms says in those words.
+ *   - ONE automated content decision, named — `channel-auto-hide` (P9.3d)
+ *     hides a channel post reported by `AUTO_HIDE_THRESHOLD` verified farms
+ *     until a person reviews it. This line said "no automated
+ *     content-decision system" until #3845, which was false from the day the
+ *     job was scheduled: being dormant while too few farms are verified does
+ *     not make it absent. Every other automated check (malware scanning on
+ *     upload, identifier validation at entry) refuses an ACTION rather than
+ *     judging content, and nobody reviews it; the terms (`moderationTools`)
+ *     say that it refuses. They said the checks "only flag things for
+ *     review" until #3878, which was not what either check does.
  *   - no recommender system — nothing ranks what a user sees. Lists are sorted
  *     by the column the user chose.
  *   - no advertising — there is no ad surface in the product.

@@ -60,6 +60,16 @@
  * decides, so the notices remain in the queue — moving them to ACTIONED would
  * take a decision nobody made and remove them from the one view that shows
  * work outstanding.
+ *
+ * ## The hide ends when a person decides (#3878)
+ *
+ * A moderator's decision on a notice about the post that does not remove it
+ * (`actOnNotice`), or a restore after a removal (`restoreRemovedContent`),
+ * clears `autoHiddenAt` in the decision's transaction. The notices filed
+ * before that decision were what the person reviewed, so the candidate query
+ * counts only notices filed AFTER the newest human decision on the post —
+ * otherwise the next run would hide it again on the same evidence, and a
+ * reviewed post would hold a batch slot on every run.
  */
 import { randomUUID } from 'crypto';
 
@@ -133,6 +143,17 @@ export async function runChannelAutoHide(
            AND p."autoHiddenAt" IS NULL
            AND p."removedByModerationAt" IS NULL
            AND p."deletedAt" IS NULL
+           -- A notice a person has already reviewed does not count again
+           -- (#3878): a moderator's decision on the post ends its automatic
+           -- hide, and the notices filed BEFORE that decision were part of
+           -- what they looked at. Only notices filed after the newest human
+           -- decision (any action but this job's own) can hide it again.
+           AND NOT EXISTS (
+                SELECT 1 FROM "ModerationAction" a
+                 WHERE a."subjectKind" = 'CHANNEL_POST'
+                   AND a."subjectId" = cr."subjectId"
+                   AND a."actionKind" <> 'CONTENT_AUTO_HIDDEN'
+                   AND a."createdAt" >= cr."createdAt")
          GROUP BY cr."subjectId"
         HAVING LEAST(COUNT(DISTINCT m."tenantId"), COUNT(DISTINCT cr."reporterUserId")) >= ${AUTO_HIDE_THRESHOLD}
          ORDER BY MIN(cr."createdAt") ASC
@@ -149,15 +170,37 @@ export async function runChannelAutoHide(
             reporterUserId: { not: null },
             subjectId: { in: candidateIds },
         },
-        select: { id: true, subjectId: true, reporterUserId: true },
+        select: { id: true, subjectId: true, reporterUserId: true, createdAt: true },
         take: take * 200,
         orderBy: { createdAt: 'asc' },
     });
 
+    // The same "reviewed already" rule as the candidate query, for the
+    // in-memory recount below: ONE read of the human decisions on these posts,
+    // and a notice filed at or before the newest one is dropped.
+    const decisions = candidateIds.length === 0 ? [] : await prisma.moderationAction.findMany({
+        where: {
+            subjectKind: 'CHANNEL_POST',
+            subjectId: { in: candidateIds },
+            actionKind: { not: 'CONTENT_AUTO_HIDDEN' },
+        },
+        select: { subjectId: true, createdAt: true },
+        // guardrail-allow: unbounded — at most one row per human decision on
+        // `take` posts, which is a handful.
+    });
+    const reviewedAt = new Map<string, number>();
+    for (const d of decisions) {
+        const t = d.createdAt.getTime();
+        if ((reviewedAt.get(d.subjectId) ?? -Infinity) < t) reviewedAt.set(d.subjectId, t);
+    }
+    const unreviewed = open.filter(
+        (r) => r.createdAt.getTime() > (reviewedAt.get(r.subjectId) ?? -Infinity),
+    );
+
     // Group in memory. ONE query above and one membership resolution below,
     // rather than a lookup per post — the N+1 the D1 guardrail refuses.
     const byPost = new Map<string, { reportIds: string[]; reporters: Set<string> }>();
-    for (const r of open) {
+    for (const r of unreviewed) {
         const entry = byPost.get(r.subjectId) ?? { reportIds: [], reporters: new Set() };
         entry.reportIds.push(r.id);
         // An ANONYMOUS notice (Art 16 needs no account) has no reporter, so it
@@ -168,7 +211,7 @@ export async function runChannelAutoHide(
         byPost.set(r.subjectId, entry);
     }
 
-    const allReporters = [...new Set(open.flatMap((r) => (r.reporterUserId ? [r.reporterUserId] : [])))];
+    const allReporters = [...new Set(unreviewed.flatMap((r) => (r.reporterUserId ? [r.reporterUserId] : [])))];
     const farmsByMember = await verifiedFarmsByMember(allReporters);
     // The dormancy reading is about ALL open channel notices, not only the
     // qualifying posts above: `dormant` says no verified reporter has filed

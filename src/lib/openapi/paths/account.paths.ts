@@ -1190,8 +1190,9 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         operationId: 'acceptTerms',
         summary: 'Record that the signed-in user accepts the current terms',
         description:
-            'The way OUT of the consent gate (P3.1). A signed-in session whose ' +
-            '`acceptedTermsAt` is null is held at `/accept-terms` by middleware, and every ' +
+            'The way OUT of the consent gate (P3.1). A signed-in session that has not ' +
+            'accepted the CURRENT terms (none recorded, or since #3846 a version no longer ' +
+            'current) is held at `/accept-terms` by middleware, and every ' +
             'tenant- and person-scoped surface answers `403 Terms acceptance required` until ' +
             'this succeeds.\n\n' +
             'It exists because the two ways into the product do not agree: ' +

@@ -277,7 +277,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             schema: NativeTokenPair.extend({
                 termsPending: z.boolean().openapi({
                     description:
-                        'True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds.',
+                        'True when this account has no acceptance of the CURRENT terms: none recorded, or one of a version no longer current (#3846). Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds.',
                 }),
                 accessPending: z.boolean().openapi({
                     description:
@@ -359,7 +359,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             schema: NativeTokenPair.extend({
                 termsPending: z.boolean().openapi({
                     description:
-                        'True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds.',
+                        'True when this account has no acceptance of the CURRENT terms: none recorded, or one of a version no longer current (#3846). Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds.',
                 }),
                 accessPending: z.boolean().openapi({
                     description:

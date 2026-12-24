@@ -1,9 +1,10 @@
 /**
  * POST /api/auth/accept-terms — record that this user accepted the terms.
  *
- * The way OUT of the consent gate (P3.1 / #1376). A signed-in session whose
- * `acceptedTermsAt` is null is held at `/accept-terms` by the Edge; this is
- * what clears it.
+ * The way OUT of the consent gate (P3.1 / #1376). A signed-in session that has
+ * not accepted the CURRENT terms (`isTermsPending`: never accepted, or since
+ * #3846 accepted a version no longer current) is held at `/accept-terms` by
+ * the Edge; this is what clears it.
  *
  * ── it exists because one signup path records consent and the other does not ──
  *
@@ -28,8 +29,11 @@
  *
  * ── it is idempotent, and does NOT re-stamp ──
  *
- * A second POST from a user who already accepted returns 200 and leaves the
- * stored timestamp alone. Re-stamping would move the record of WHEN they
+ * A second POST from a user who already accepted the current version returns
+ * 200 and leaves the stored timestamp alone. Accepting a CHANGED version
+ * (#3846) does move it, with the version: the row says which text was
+ * accepted when, and the earlier acceptance is in the `accept-terms.recorded`
+ * log line of its day. Re-stamping would move the record of WHEN they
  * agreed every time a tab was replayed, and that timestamp is the artifact —
  * the whole point of the column is to be able to say when.
  */
@@ -39,7 +43,7 @@ import { authRefusingSuspended } from '@/lib/auth/session-gate';
 import prisma from '@/lib/prisma';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import { TERMS_VERSION } from '@/lib/legal/terms';
+import { TERMS_VERSION, termsPendingWhere } from '@/lib/legal/terms';
 import { API_MUTATION_LIMIT } from '@/lib/security/rate-limit';
 import { logger } from '@/lib/observability/logger';
 
@@ -77,12 +81,18 @@ export const POST = withApiErrorHandling(
             return jsonResponse({ error: 'age_not_confirmed' }, { status: 400 });
         }
 
-        // Conditional on the column still being null, so a replay cannot move
-        // the recorded timestamp. `updateMany` rather than `update` because the
-        // predicate is the point: zero rows affected means "already accepted",
-        // which is a success, not a conflict.
+        // Conditional on there being nothing current to keep, so a replay
+        // cannot move the recorded timestamp. `updateMany` rather than
+        // `update` because the predicate is the point: zero rows affected means
+        // "already accepted", which is a success, not a conflict.
+        //
+        // "Nothing current" is the rule `isTermsPending` applies (#3846),
+        // spelled as a `where` beside it (`termsPendingWhere`). Keyed on
+        // `acceptedTermsAt: null` alone, a person held for a CHANGED version
+        // would match zero rows, keep the old version, and be held again at
+        // the next refresh, for ever.
         const claimed = await prisma.user.updateMany({
-            where: { id: session.user.id, acceptedTermsAt: null },
+            where: { id: session.user.id, ...termsPendingWhere() },
             data: {
                 acceptedTermsAt: new Date(),
                 acceptedTermsVersion: TERMS_VERSION,

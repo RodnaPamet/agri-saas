@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
 import { auth } from '@/auth';
-import { TERMS_VERSION } from '@/lib/legal/terms';
+import { isTermsChange, TERMS_VERSION } from '@/lib/legal/terms';
+import prisma from '@/lib/prisma';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 import { sanitizeRedirectPath } from '@/lib/auth/guard';
 import { RelayAccountNotice } from '@/components/auth/RelayAccountNotice';
@@ -72,12 +73,28 @@ export default async function AcceptTermsPage({ searchParams }: PageProps) {
     const t = await getTranslations('acceptTerms');
     const held = session.user.termsPending === true;
 
+    // A person who accepted a RETIRED version is told the terms CHANGED
+    // (#3846), rather than asked as if for the first time. Read only while
+    // held; a failed read asks the plain way, since the acceptance recorded
+    // is the same either way.
+    const stored = held
+        ? await prisma.user
+            .findUnique({
+                where: { id: session.user.id },
+                select: { acceptedTermsAt: true, acceptedTermsVersion: true },
+            })
+            .catch(() => null)
+        : null;
+    const changed = isTermsChange(stored);
+
     return (
         <main className="mx-auto w-full max-w-xl px-4 py-12 space-y-default">
-            <Heading level={1}>{held ? t('title') : t('openTitle')}</Heading>
+            <Heading level={1}>
+                {!held ? t('openTitle') : changed ? t('changedTitle') : t('title')}
+            </Heading>
             {held ? (
                 <>
-                    <p className="text-content-muted">{t('why')}</p>
+                    <p className="text-content-muted">{changed ? t('changedWhy') : t('why')}</p>
                     <RelayAccountNotice userId={session.user.id} />
                     <Card className="p-6 space-y-default">
                         <AcceptTermsForm termsVersion={TERMS_VERSION} next={destination} />

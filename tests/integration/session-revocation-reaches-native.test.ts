@@ -33,6 +33,7 @@ import { resolveBearerSession } from '@/lib/auth/native/bearer-principal';
 import { issueRefreshToken } from '@/lib/auth/native/refresh-tokens';
 import { prisma } from '@/lib/prisma';
 import { makeRequestContext } from '../helpers/make-context';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 const TENANT = `srn-${randomUUID().slice(0, 8)}`;
@@ -40,7 +41,7 @@ const userIds: string[] = [];
 
 async function memberWithPhone(inTenant = true) {
     const email = `srn-${randomUUID()}@example.test`;
-    const user = await prisma.user.create({ data: { email, acceptedTermsAt: new Date() }, select: { id: true } });
+    const user = await prisma.user.create({ data: { email, acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION }, select: { id: true } });
     userIds.push(user.id);
     if (inTenant) {
         await prisma.tenantMembership.create({

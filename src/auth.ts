@@ -61,6 +61,7 @@ import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 import { NO_FACTORS } from '@/lib/auth/mfa-requirement';
 import { isAccessPending } from '@/lib/auth/access-pending';
 import { isAgeConfirmationPending } from '@/lib/legal/age';
+import { isTermsPending } from '@/lib/legal/terms';
 import { verifyPasskeySignIn } from '@/app-layer/usecases/passkeys';
 
 /**
@@ -978,9 +979,16 @@ export const authOptions: NextAuthOptions = {
                 try {
                     const consent = await prisma.user.findUnique({
                         where: { id: token.userId! },
-                        select: { acceptedTermsAt: true, accessGrantedAt: true, ageConfirmedAt: true },
+                        select: {
+                            acceptedTermsAt: true,
+                            acceptedTermsVersion: true,
+                            accessGrantedAt: true,
+                            ageConfirmedAt: true,
+                        },
                     });
-                    token.termsPending = consent?.acceptedTermsAt == null;
+                    // Never accepted, OR accepted a version no longer current
+                    // (#3846): `isTermsPending` is the one spelling.
+                    token.termsPending = isTermsPending(consent);
                     token.accessPending = await isAccessPending(prisma, token.userId!, consent?.accessGrantedAt);
                     token.agePending = await isAgeConfirmationPending(token.userId!, consent?.ageConfirmedAt);
                 } catch (err) {
@@ -1207,9 +1215,9 @@ export const authOptions: NextAuthOptions = {
                 try {
                     const consent = await prisma.user.findUnique({
                         where: { id: token.userId },
-                        select: { acceptedTermsAt: true },
+                        select: { acceptedTermsAt: true, acceptedTermsVersion: true },
                     });
-                    if (consent?.acceptedTermsAt != null) {
+                    if (!isTermsPending(consent)) {
                         token.termsPending = false;
                     }
                 } catch {
@@ -1513,7 +1521,13 @@ export async function buildSessionClaims(input: {
 }): Promise<JWT | null> {
     const dbUser = await prisma.user.findUnique({
         where: { id: input.userId },
-        select: { email: true, acceptedTermsAt: true, accessGrantedAt: true, ageConfirmedAt: true },
+        select: {
+            email: true,
+            acceptedTermsAt: true,
+            acceptedTermsVersion: true,
+            accessGrantedAt: true,
+            ageConfirmedAt: true,
+        },
     });
     if (!dbUser?.email) return null;
 
@@ -1540,7 +1554,7 @@ export async function buildSessionClaims(input: {
         // and the caller refuses to mint. That is stricter than holding at the
         // consent page, and strictness is affordable on a path with no session
         // yet — there is nobody to lock out of their own account.
-        termsPending: dbUser.acceptedTermsAt == null,
+        termsPending: isTermsPending(dbUser),
         // #3463, the same argument: present on every hand-minted token (the
         // phone's exchange, Apple, refresh), a pure function of the row.
         accessPending: await isAccessPending(prisma, input.userId, dbUser.accessGrantedAt),
