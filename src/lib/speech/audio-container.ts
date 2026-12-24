@@ -96,7 +96,7 @@ function flac(buf: Buffer): SoundInfo | null {
 function ogg(buf: Buffer): SoundInfo | null {
     const head = buf.subarray(0, 128).indexOf('OpusHead', 0, 'latin1');
     if (head < 0 || head + 12 > buf.length) return null;
-    const last = buf.lastIndexOf('OggS', undefined, 'latin1');
+    const last = buf.lastIndexOf('OggS', buf.length, 'latin1');
     // Opus in OGG always counts at 48 kHz, plus a lead-in that is not played.
     const units = last + 14 <= buf.length ? Number(buf.readBigInt64LE(last + 6)) - buf.readUInt16LE(head + 10) : 0;
     return { container: 'ogg', mimeType: 'audio/ogg', seconds: length(units, 48_000) };
