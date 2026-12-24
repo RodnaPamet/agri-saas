@@ -12,6 +12,7 @@ import { isStoredAsEuro } from '@/lib/grain/currencies';
 import { CostEntryRepository, type CostEntryFilters } from '../repositories/CostEntryRepository';
 import { FileRepository } from '../repositories/FileRepository';
 import { ingestUploadedFile } from '@/lib/upload/ingest';
+import { assertStoredFileMayOpen } from '@/lib/upload/scan-verdict';
 import { COST_DOMAIN_LINKS, COST_SPATIAL_LINKS } from '../schemas/grain.schemas';
 import type {
     CreateCostEntryBatchInput,
@@ -366,10 +367,16 @@ export async function assertUsableInvoice(
     // making the `file.deletedAt != null` branch below unreachable.
     const file = await db.fileRecord.findFirst(withDeleted({
         where: { id: invoiceFileId, tenantId: ctx.tenantId },
-        select: { id: true, status: true, deletedAt: true },
+        select: { id: true, status: true, deletedAt: true, scanStatus: true },
     }));
     if (!file) throw codedBadRequest('COST_ENTRY_INVOICE_FILE_NOT_FOUND', 'Invoice file not found or belongs to a different tenant');
     if (file.status !== 'STORED') {
+        // The scan webhook moves an infected file to FAILED, so FAILED is not
+        // always an upload that stopped. Saying it was would send the farmer to
+        // upload the same file again.
+        if (file.scanStatus === 'INFECTED') {
+            assertStoredFileMayOpen(file.scanStatus, { component: 'cost-entry-invoice', subjectId: file.id });
+        }
         throw codedBadRequest('COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE', 'Invoice file upload has not completed');
     }
     if (file.deletedAt != null) throw codedBadRequest('COST_ENTRY_INVOICE_FILE_DELETED', 'Invoice file has been deleted');

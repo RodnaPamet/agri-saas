@@ -64,14 +64,21 @@ const READS = new RegExp(`\\b(?:${[...MODEL_READERS, ...PARSERS].join('|').repla
 const QUEUES = /\benqueue\s*\([^;]*?\bstagingPathKey\b/;
 const opens = (code: string) => READS.test(code) || QUEUES.test(code);
 
-const SCANS = /\bconst\s+(\w+)\s*=\s*await\s+(?:scanUploadedBuffer|scanUploadedBufferDetailed|scanBuffer)\s*\(/g;
+const SCAN_CALLS = /\b(?:scanUploadedBuffer|scanUploadedBufferDetailed|scanBuffer)\s*\(/g;
+/** The one spelling whose verdict can be followed to its refusal. */
+const SCANS = new RegExp(`\\bconst\\s+(\\w+)\\s*=\\s*await\\s+${SCAN_CALLS.source}`, 'g');
 /** The modules that ARE the scan and the shared pipelines. */
 const PIPELINE = new Set(['src/lib/storage/av-scan.ts', 'src/lib/upload/ingest.ts']);
 
 /** Why this module's use of a scan verdict is wrong, or null. */
 function scanFault(code: string): string | null {
     const verdicts = [...code.matchAll(SCANS)].map((m) => m[1]);
-    if (verdicts.length === 0) return null;
+    // Counted, so a scan written any other way fails here instead of reading as
+    // a module that does not scan.
+    const calls = (code.match(SCAN_CALLS) ?? []).length;
+    if (calls > verdicts.length) {
+        return 'scans without `const verdict = await scan…(…)`, so its verdict cannot be followed';
+    }
     const asserted = (fn: string, v: string) => new RegExp(`\\b${fn}\\s*\\(\\s*${v}\\b`).test(code);
     for (const v of verdicts) {
         // The promotion image has its own table, stricter for a public surface.
@@ -163,6 +170,21 @@ describe('a refused upload never reaches a reader', () => {
         expect(scanFault(weaker)).toMatch(/must go through assertMayOpen/);
         expect(scanFault(without('src/app-layer/usecases/journal.ts', /assertNotInfected\(scanStatus[^;]*;/)))
             .toMatch(/nothing refuses/);
+
+        // A verdict this file cannot follow to its refusal is a fault, however
+        // the module spells it. Each of these used to read as "does not scan".
+        for (const [spelling, to] of [
+            ['let', 'let scanStatus = await scanUploadedBuffer('],
+            ['a typed const', 'const scanStatus: ScanStatus = await scanUploadedBuffer('],
+            ['destructured', 'const { status: scanStatus } = await scanUploadedBufferDetailed('],
+            ['inline', 'markStored(db, ctx, id, await scanUploadedBuffer('],
+            ['not awaited here', 'const scanning = scanUploadedBuffer('],
+        ]) {
+            const from = /const scanStatus = await scanUploadedBuffer\(/;
+            const respelled = without(stage, /assertMayOpen\(scanStatus[^;]*;/).replace(from, to);
+            expect({ spelling, moved: respelled.includes(to) }).toEqual({ spelling, moved: true });
+            expect({ spelling, fault: scanFault(respelled) }).toEqual({ spelling, fault: expect.any(String) });
+        }
 
         const invoice = 'src/app-layer/usecases/invoice-scan.ts';
         expect(storedFault(without(invoice, /assertStoredFileMayOpen\(file[^;]*;/))).not.toBeNull();

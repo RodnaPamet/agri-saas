@@ -251,6 +251,23 @@ describeFn('a file the scanner refused is never opened', () => {
                 expect(mockReadInvoice).not.toHaveBeenCalled();
             },
         );
+        // What the scan webhook leaves behind: it moves an infected row to
+        // FAILED as well. "The upload has not completed" would send the farmer
+        // to upload the same infected file again.
+        it('one the webhook quarantined says it was refused, not that it is incomplete', async () => {
+            const file = await storedFile('INFECTED', minimalPdf(), 'application/pdf', 'invoice.pdf');
+            await db.fileRecord.update({ where: { id: file.id }, data: { status: 'FAILED' } });
+            const code = 'FILE_SCAN_REJECTED';
+            await expect(scanInvoice(ctx, { fileId: file.id })).rejects.toMatchObject({ code });
+            await expect(scanInvoice(ctx, { documentId: await document(file.id) })).rejects.toMatchObject({ code });
+            expect(read).not.toHaveBeenCalled();
+        });
+        it('control: one whose upload really did not finish still says that', async () => {
+            const file = await storedFile('PENDING', minimalPdf(), 'application/pdf', 'invoice.pdf');
+            await db.fileRecord.update({ where: { id: file.id }, data: { status: 'PENDING' } });
+            await expect(scanInvoice(ctx, { fileId: file.id }))
+                .rejects.toMatchObject({ code: 'COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE' });
+        });
         it('control: a servable one is read, by file and by document', async () => {
             const file = await storedFile('SKIPPED', minimalPdf(), 'application/pdf', 'invoice.pdf');
             await scanInvoice(ctx, { fileId: file.id });

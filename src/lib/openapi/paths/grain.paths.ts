@@ -291,7 +291,7 @@ const CostDefaults = z
  * per line and `writeCostEntryOn` per row.
  */
 const COST_WRITE_REFUSALS =
-    '\n\nEleven more refusals carry codes, and all of them are 400s.' +
+    '\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).' +
     '\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); ' +
     '`COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); ' +
     '`COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).' +
@@ -300,7 +300,7 @@ const COST_WRITE_REFUSALS =
     '\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. ' +
     'It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. ' +
     'It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.' +
-    '\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`.' +
+    '\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.' +
     '\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.' +
     '\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `\u20ac`, `E`), and anything else is refused. ' +
     'Lev is refused like any other non-euro code. It used to be the non-obvious case \u2014 the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here \u2014 and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (\u201ccan this be totalled in euro\u201d and \u201cmay this be stored\u201d) finally have the same answer.';
@@ -1040,7 +1040,8 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             '`UPLOAD_INFECTED` (400), and one it could not check on a deployment that fails closed is ' +
             '`UPLOAD_SCANNER_UNAVAILABLE` (400); neither is stored. For `fileId` and `documentId` the stored ' +
             'verdict is asked instead, with the codes the download routes use: `FILE_SCAN_REJECTED` and ' +
-            '`FILE_SCAN_PENDING` (403).',
+            '`FILE_SCAN_PENDING` (403). A pending verdict may never arrive for a file scanned only at upload, so ' +
+            'offer uploading it again beside trying later.',
         tags: ['Grain'],
         params: TenantParams,
         bodyContentType: 'multipart/form-data',

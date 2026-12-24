@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { textLinkVariants } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { apiPost, isOfflineError } from '@/lib/api-client';
+import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { useTenantApiUrl, useTenantHref, useTenantContext } from '@/lib/tenant-context-provider';
 import { Button } from '@/components/ui/button';
 import { DataTable, createColumns } from '@/components/ui/table';
@@ -397,8 +398,8 @@ export function FarmTaskDetailClient({
                 formData.append('taskId', taskId);
                 const res = await fetch(apiUrl('/evidence/uploads'), { method: 'POST', body: formData });
                 if (!res.ok) {
-                    const err = await res.json().catch(() => ({ error: 'Upload failed' }));
-                    throw new Error(err.error || err.message || 'Upload failed');
+                    const err = await res.json().catch(() => null);
+                    throw new Error(refusalSentence(err) ?? 'Upload failed');
                 }
                 resetEvidenceForm();
                 await Promise.all([evidenceQuery.mutate(), taskQuery.mutate()]);
@@ -421,7 +422,7 @@ export function FarmTaskDetailClient({
             });
             if (!res.ok) {
                 const err = await res.json().catch(() => ({}));
-                throw new Error(err.error || err.message || 'Failed to link evidence');
+                throw new Error(refusalSentence(err) ?? 'Failed to link evidence');
             }
             resetEvidenceForm();
             await Promise.all([evidenceQuery.mutate(), taskQuery.mutate()]);

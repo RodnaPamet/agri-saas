@@ -90,5 +90,11 @@ export function assertStoredFileMayOpen(status: string | null, ctx: ScanVerdictC
     }
     if (isDownloadAllowed(status)) return;
     logger.warn('stored file refused: no usable scan verdict', { ...ctx, verdict: status });
-    throw codedForbidden('FILE_SCAN_PENDING', 'That file is still being scanned. Please try again shortly.');
+    // Both remedies, because either may be the one that works: a deployment with
+    // the scan webhook gets its verdict by waiting, and one that scans only at
+    // the upload never rescans a stored file, so there a fresh upload is it.
+    throw codedForbidden(
+        'FILE_SCAN_PENDING',
+        'That file has not been scanned for viruses yet. Try again shortly, or upload it again.',
+    );
 }

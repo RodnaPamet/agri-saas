@@ -17,6 +17,7 @@ import { useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiPost, apiPatch, apiDelete } from '@/lib/api-client';
+import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -249,10 +250,8 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
                 body,
             });
             if (!res.ok) {
-                const detail = (await res.json().catch(() => null)) as
-                    | { error?: string }
-                    | null;
-                setScanError(detail?.error ?? t('leafletReadFailed'));
+                const detail = await res.json().catch(() => null);
+                setScanError(refusalSentence(detail) ?? t('leafletReadFailed'));
                 return;
             }
             setScan((await res.json()) as LeafletScan);
@@ -346,7 +345,7 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
             });
             if (!res.ok) {
                 const detail = await res.json().catch(() => null);
-                throw new Error(detail?.error ?? t('publishFailed'));
+                throw new Error(refusalSentence(detail) ?? t('publishFailed'));
             }
             await promos.mutate();
             toast.success(published ? t('publishedToast') : t('unpublishedToast'));

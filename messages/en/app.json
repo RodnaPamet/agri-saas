@@ -8311,7 +8311,7 @@
         "FILE_NOT_DOWNLOADABLE": "That file is not available for download.",
         "FILE_NOT_FOUND": "That file was not found.",
         "FILE_REQUIRED": "No file was included in the form data.",
-        "FILE_SCAN_PENDING": "That file is still being scanned. Please try again shortly.",
+        "FILE_SCAN_PENDING": "That file has not been scanned for viruses yet. Try again shortly, or upload it again.",
         "FILE_SCAN_REJECTED": "That file was flagged by antivirus scanning and cannot be opened.",
         "FILE_TOO_LARGE": "File exceeds the maximum size of {maxBytes} bytes",
         "FILE_TYPE_NOT_ALLOWED": {
