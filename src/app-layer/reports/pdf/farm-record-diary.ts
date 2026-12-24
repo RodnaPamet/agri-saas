@@ -1784,11 +1784,23 @@ export async function gatherFarmRecord(
                 && could.every((x) => !(x.harvestedAt && x.harvestedAt < by)
                     && (!autumn || x.year > year || x.harvestedAt));
             return {
-                year: could[0]!.year,
                 label: settled ? label(could[0]!) : null,
                 sownAt: settled ? last?.sownAt ?? null : null,
             };
         };
+        /** The harvest a crop sown on that day is for. */
+        const harvestYear = (sown: Date) => sown.getUTCFullYear() + (sown.getUTCMonth() >= 7 ? 1 : 0);
+        /**
+         * Whether the crop history shows, by that day, that a planting is over:
+         * harvested, followed by a later harvest year, or sown over. Three weeks
+         * apart is one sowing entered in two places.
+         */
+        const plantingIsOver = (parcelId: string, sown: Date, by: Date) => seasons.some((x) =>
+            x.parcelId === parcelId && !(x.sownAt && x.sownAt > by) && (
+                (x.harvestedAt !== null && x.harvestedAt > sown && x.harvestedAt < by)
+                || (x.year > harvestYear(sown) && x.year <= by.getUTCFullYear())
+                || (x.sownAt !== null && x.sownAt.getTime() > sown.getTime() + 21 * DAY_MS)
+            ));
         /** One field's strip, from its plantings (newest first) as of `by`. */
         const headerOf = (pc: ParcelRow, history: PlantingRow[], by: Date): FieldHeaderData => {
             // The crop this sheet is about: the most recent planting that had
@@ -1799,17 +1811,12 @@ export async function gatherFarmRecord(
                     const d = sownOn(h);
                     return d !== null && d <= by;
                 }) ?? null;
-            // The whole-farm copy also asks the crop history, which wins over a
-            // planting of an earlier harvest or one sown before it.
-            const noted = wholeFarm ? cropNoted(pc.id, by) : null;
-            const plantedOn = planted ? sownOn(planted) : null;
-            const byNote = noted !== null && (
-                plantedOn === null
-                || plantedOn < new Date(Date.UTC(noted.year - 1, 7, 1))
-                || (noted.sownAt !== null && noted.sownAt > plantedOn
-                    && noted.label !== planted?.cropPlan?.cropType?.name)
-            );
-            const current = byNote ? null : planted;
+            // The whole-farm copy also asks the crop history, which knows of
+            // crops that were never planned.
+            const current = wholeFarm && planted && plantingIsOver(pc.id, sownOn(planted)!, by)
+                ? null
+                : planted;
+            const noted = wholeFarm && !current ? cropNoted(pc.id, by) : null;
             // The field's own label is its crop TODAY. The whole-farm copy
             // reaches years back and nobody can correct it, so there the crop
             // stays blank unless something recorded names it for that time.
@@ -1825,6 +1832,16 @@ export async function gatherFarmRecord(
                 if (name && name !== cropName) {
                     predecessor = name;
                     break;
+                }
+            }
+            // Which crop came before is known only between two plantings with
+            // nothing else noted in between.
+            if (wholeFarm && predecessor !== null) {
+                const before = history.find((h) => h.cropPlan?.cropType?.name === predecessor);
+                const from = before ? harvestYear(sownOn(before)!) : 0;
+                if (!current || seasons.some((x) =>
+                    x.parcelId === pc.id && x.year > from && x.year < harvestYear(sownOn(current)!))) {
+                    predecessor = null;
                 }
             }
             return {

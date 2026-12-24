@@ -92,7 +92,9 @@ function farm(rows: {
         treatmentCorrection: { findMany: async () => (rows.corrected ?? []).map((groupId) => ({ groupId })) },
         parcel: { findMany: async () => rows.fields },
         planting: { findMany: async () => rows.plantings ?? [] },
-        parcelCropSeason: { findMany: async () => rows.seasons ?? [] },
+        parcelCropSeason: {
+            findMany: async () => (rows.seasons ?? []).map((x) => ({ sownAt: null, harvestedAt: null, ...x })),
+        },
     });
 }
 
@@ -176,14 +178,38 @@ describe('the crop each treatment stands under', () => {
         const old = planting(f, 'Пшеница', '2023-10-01');
         const rape = { parcelId: 'p1', year: 2026, cropType: 'Рапица', sownAt: day('2025-09-05') };
         farm({ lines: [spring], fields: [f], plantings: [old], seasons: [rape] });
-        expect(await sheets()).toMatchObject([{ crop: 'Рапица', sown: '2025-09-05', before: 'Пшеница' }]);
+        expect(await sheets()).toMatchObject([{ crop: 'Рапица', sown: '2025-09-05', before: null }]);
         farm({ lines: [spring], fields: [f], plantings: [old], seasons: [{ parcelId: 'p1', year: 2026, cropType: 'Рапица' }] });
-        expect(await sheets()).toMatchObject([{ crop: 'Рапица', sown: undefined, before: 'Пшеница' }]);
+        expect(await sheets()).toMatchObject([{ crop: 'Рапица', sown: undefined, before: null }]);
         farm({
             lines: [spring], fields: [f], plantings,
             seasons: [{ parcelId: 'p1', year: 2026, cropType: 'Пшеница', sownAt: day('2025-10-03') }],
         });
         expect(await sheets()).toMatchObject([{ crop: 'Пшеница', sown: '2025-10-01', before: 'Слънчоглед' }]);
+    });
+
+    it.each([
+        // planting, history, treated, what may be printed
+        ['harvested before', '2025-10-01', { year: 2026, harvestedAt: day('2026-07-10') }, '2026-07-25', null],
+        ['harvested years ago', '2023-10-01', { year: 2024, harvestedAt: day('2024-07-10') }, '2026-05-10', null],
+        ['another crop since', '2023-10-01', { year: 2025, sownAt: day('2025-04-01'), harvestedAt: day('2025-09-10') }, '2026-03-20', null],
+        ['only a plan for next year', '2026-04-15', { year: 2027 }, '2026-09-05', 'Царевица'],
+        ['one sowing entered twice', '2025-10-01', { year: 2026, sownAt: day('2025-10-03') }, '2026-05-10', 'Царевица'],
+        ['not harvested yet', '2025-10-01', { year: 2026, harvestedAt: day('2026-07-10') }, '2026-07-01', 'Царевица'],
+    ])('a planting counts until the crop history ends it: %s', async (_case, sown, note, on, crop) => {
+        farm({
+            lines: [line(f, on, 'x')], fields: [f], plantings: [planting(f, 'Царевица', sown)],
+            seasons: [{ parcelId: 'p1', cropType: 'Друга култура', ...note }],
+        });
+        expect(await sheets()).toMatchObject([{ crop, before: null }]);
+    });
+
+    it('names the crop before only when nothing was noted in between', async () => {
+        const two = [planting(f, 'Пшеница', '2025-10-01'), planting(f, 'Слънчоглед', '2022-04-01')];
+        farm({ lines: [spring], fields: [f], plantings: two });
+        expect(await sheets()).toMatchObject([{ crop: 'Пшеница', before: 'Слънчоглед' }]);
+        farm({ lines: [spring], fields: [f], plantings: two, seasons: [{ parcelId: 'p1', year: 2024, cropType: 'Рапица' }] });
+        expect(await sheets()).toMatchObject([{ crop: 'Пшеница', before: null }]);
     });
 
     it('keeps one sheet for one crop, and loses no line', async () => {
