@@ -1707,6 +1707,7 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
         ['DELIVERY_UNIT_NOT_CONVERTIBLE', 'That unit cannot be converted to the unit the product is kept in.'],
         ['DELIVERY_QUANTITY_OUT_OF_RANGE', 'That quantity is too small or too large for the unit the product is kept in.'],
         ['DELIVERY_COST_OUT_OF_RANGE', 'That price is too small or too large for the unit the product is kept in.'],
+        ['STOCK_COUNT_DAY_NOT_ALLOWED', 'A count starts today or tomorrow, and not before the last count.'],
         ['PURCHASE_NEEDS_PRICE', 'A purchase needs a price above zero.'],
         ['PRODUCT_UNIT_NOT_FOUND', 'That unit was not found.'],
         ['IDEMPOTENCY_KEY_REUSED', 'That key was already used for a different request.'],
