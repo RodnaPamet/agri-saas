@@ -177,4 +177,16 @@ describe('«Прочети брошура» in the promotions console (#2664)', 
             await screen.findByText(/The file is stored, but only a PDF or a photo/),
         ).toBeInTheDocument();
     });
+
+    it('shows a CODED refusal the same way, where the sentence is inside an object', async () => {
+        // What every coded refusal looks like on the wire, the scanner's
+        // included. The object itself went into JSX, which throws.
+        stubFetch({
+            ok: false,
+            body: { error: { code: 'UPLOAD_INFECTED', message: 'This file was rejected.', requestId: 'r-1' } },
+        });
+        renderConsole();
+        pickLeaflet();
+        expect(await screen.findByText('This file was rejected.')).toBeInTheDocument();
+    });
 });

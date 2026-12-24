@@ -78,6 +78,7 @@ import {
 } from '@/lib/spatial/limits';
 import { CodedFailureError } from '@/lib/errors/coded-failure';
 import { discardUnusedSpatialFile } from '@/lib/upload/discard-spatial-file';
+import { assertStagedFileMayOpen } from '@/app-layer/jobs/staged-file-gate';
 import { ParcelRepository } from '@/app-layer/repositories/ParcelRepository';
 import { logEvent } from '@/app-layer/events/audit';
 import { computePermissions } from '@/lib/tenant-context';
@@ -236,7 +237,9 @@ export async function runLocationSpatialImport(
             throw internalImportFailure();
         }
 
-        // 1 — stream the staged bytes back from storage.
+        // 1 — ask the row's scan verdict again, then stream the staged bytes
+        //     back from storage. Refused with a code the poll carries.
+        await assertStagedFileMayOpen(payload, { component: 'spatial-import', missing: internalImportFailure });
         const storage = getStorageProvider();
         const buffer = await streamToBuffer(storage.readStream(payload.stagingPathKey));
 
