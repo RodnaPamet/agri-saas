@@ -73,13 +73,13 @@ beforeAll(async () => {
     await prisma.tenantMembership.create({
         data: { tenantId, userId, role: Role.OWNER, status: MembershipStatus.ACTIVE },
     });
-    unitLId = (await prisma.unit.create({ data: { key: `${TAG}-l`, name: 'Litre', symbol: 'L', measure: 'VOLUME' } })).id;
-    unitRateId = (await prisma.unit.create({ data: { key: `${TAG}-lha`, name: 'L/ha', symbol: 'L/ha', measure: 'RATE' } })).id;
-    // `recordYieldFromHarvest` converts by unit KEY, so the harvest needs the
-    // real `kg` and not a tagged copy of it.
-    unitKgId =
-        (await prisma.unit.findFirst({ where: { key: 'kg' }, select: { id: true } }))?.id
-        ?? (await prisma.unit.create({ data: { key: 'kg', name: 'Kilogram', symbol: 'kg', measure: 'WEIGHT' } })).id;
+    // The real units and not tagged copies: stock is only deducted when the dose
+    // unit is known to convert to the lot's, and yields convert by key too.
+    const unit = async (key: string, name: string, measure: 'VOLUME' | 'WEIGHT' | 'RATE') =>
+        (await prisma.unit.upsert({ where: { key }, update: {}, create: { key, name, symbol: key, measure } })).id;
+    unitLId = await unit('l', 'Litre', 'VOLUME');
+    unitRateId = await unit('l-per-ha', 'L/ha', 'RATE');
+    unitKgId = await unit('kg', 'Kilogram', 'WEIGHT');
     locationId = (await prisma.location.create({ data: { tenantId, name: `Block ${TAG}` } })).id;
     const mkParcel = async (name: string) =>
         (await prisma.parcel.create({ data: { tenantId, locationId, name: `${name} ${TAG}`, areaHa: 4 } })).id;
