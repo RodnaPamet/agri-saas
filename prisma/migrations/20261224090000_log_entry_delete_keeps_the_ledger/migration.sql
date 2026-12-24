@@ -18,8 +18,17 @@
 -- stock itself is returned by appended rows, in
 -- src/app-layer/usecases/stock-consumption.ts, before the entry goes.
 --
--- The immutability triggers are untouched. Nothing here writes a row, and the
--- previous image keeps working: it only reads the column.
+-- The immutability triggers are untouched, and nothing here writes a row.
+--
+-- ## The previous image is NOT safe on this schema
+--
+-- It never returned the stock: the keys refused the delete for it. With them
+-- gone its delete succeeds and the stock stays deducted, with no error. That is
+-- so for the seconds between this migration and the new image taking over, and
+-- for as long as an image-only rollback lasts. Roll back the image together
+-- with
+--   deploy/rollback/20261224090000_log_entry_delete_keeps_the_ledger.down.sql
+-- which puts both keys back.
 ALTER TABLE "StockTransaction" DROP CONSTRAINT "StockTransaction_logEntryId_tenantId_fkey";
 ALTER TABLE "LotLink" DROP CONSTRAINT "LotLink_logEntryId_tenantId_fkey";
 

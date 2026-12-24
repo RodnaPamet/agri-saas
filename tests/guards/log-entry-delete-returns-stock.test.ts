@@ -74,3 +74,35 @@ describe('deleting a LogEntry returns its stock', () => {
         expect(uncoveredDeletes(commented)).toHaveLength(1);
     });
 });
+
+/**
+ * The image before 2026-12-24 returns nothing: it relied on the keys to refuse
+ * the delete. So rolling the image back needs them back too, and the script
+ * that does it is as much part of this rule as the call above.
+ */
+describe('rolling back past the migration refuses the delete again', () => {
+    const NAME = '20261224090000_log_entry_delete_keeps_the_ledger';
+    const down = fs.readFileSync(path.join(REPO_ROOT, 'deploy/rollback', `${NAME}.down.sql`), 'utf8');
+    const statements = down
+        .split('\n')
+        .filter((l) => !l.startsWith('--'))
+        .join(' ')
+        .split(';')
+        .map((s) => s.replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+
+    it.each(['StockTransaction', 'LotLink'])('puts the key of %s back without checking the rows already there', (table) => {
+        const add = statements.filter((s) => s.startsWith(`ALTER TABLE "${table}" ADD CONSTRAINT`));
+        expect(add).toHaveLength(1);
+        expect(add[0]).toContain('REFERENCES "LogEntry"("id", "tenantId")');
+        // Movements of an entry deleted since the migration name a row that is
+        // gone, and can never be corrected: a validating key could not be added.
+        expect(add[0]).toMatch(/NOT VALID$/);
+    });
+
+    it('is one transaction, and forgets its own migration so it can be applied again', () => {
+        expect(statements[0]).toBe('BEGIN');
+        expect(statements.at(-1)).toBe('COMMIT');
+        expect(statements).toContain(`DELETE FROM "_prisma_migrations" WHERE "migration_name" = '${NAME}'`);
+    });
+});

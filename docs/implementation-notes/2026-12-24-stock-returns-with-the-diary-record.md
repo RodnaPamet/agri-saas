@@ -29,6 +29,22 @@ YieldRecord minted by it  →  soft-deleted
 
 and writes one `STOCK_RETURNED` audit row, if anything moved.
 
+### What is locked, in this order
+
+```
+operation lines → their tasks → journal entries → stock lock → audit lock
+```
+
+The last two are farm-wide and held to the end of the transaction. Rows first,
+because a line being marked at this moment must finish before its entry is
+looked for. Stock before audit, because a mark used to take them the other way
+round and then a delete and a mark on two unrelated tasks waited for each other
+until both failed.
+
+An entry is found by its line OR by the treatment's handle. A line completed in
+Задачи has a group id of its own, so the handle alone missed the one kind of
+entry that had moved stock.
+
 ## Files
 
 | File | Role |
@@ -38,8 +54,10 @@ and writes one `STOCK_RETURNED` audit row, if anything moved.
 | `src/app-layer/usecases/stock-consumption.ts` | the reversal, and the only way to delete an entry safely |
 | `src/app-layer/usecases/{journal,diary-treatment,farm-activity-correction}.ts` | the four delete paths that call it |
 | `src/app-layer/usecases/inventory.ts` | a line marked again after its entry was deleted deducts again |
-| `src/app-layer/repositories/InventoryRepository.ts` | traceability nets a movement with its reversal |
-| `src/lib/inventory/stock-ledger.ts` | `lockStockLedger`, for a quantity that depends on a balance |
+| `src/app-layer/repositories/InventoryRepository.ts` | traceability nets a movement with its reversal, and leaves archived lots out |
+| `src/lib/inventory/stock-ledger.ts` | `lockStockLedger`, and the lock order |
+| `src/app-layer/usecases/field-operation.ts` | a mark takes the stock lock before its audit row |
+| `deploy/rollback/20261224090000_log_entry_delete_keeps_the_ledger.down.sql` | puts both keys back, for an image rollback |
 | `tests/guards/log-entry-delete-returns-stock.test.ts` | a new delete path must call it |
 
 ## Decisions
@@ -52,8 +70,12 @@ and writes one `STOCK_RETURNED` audit row, if anything moved.
   only. An ADJUSTMENT would return the litres and leave the cost on the crop.
 - **A movement with no price comes back with no price**, not with 0.
 - **A harvest is taken back only as far as it is still on hand.** What was sold
-  left the farm. A lot that nothing else ever moved is archived and its code
-  freed, so the harvest can be typed again under the same code.
+  left the farm. A lot that nothing else ever moved, and no other lot was
+  derived from, is archived and its code freed, so the harvest can be typed
+  again under the same code. A trace leaves it out; its genealogy rows stay.
+- **An image rollback needs the rollback script.** The previous image does not
+  return stock. It relied on the keys to refuse the delete, and on the new
+  schema that delete succeeds and loses the stock without an error.
 - **The yield goes with the entry.** This reverses a decision of 2026-07-26,
   which kept the tonnage as an unlinked record.
 - **A reason on the ledger is a code**, because the row can never be edited and
