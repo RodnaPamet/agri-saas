@@ -124,6 +124,9 @@ export interface TimelineMessage {
      * rendered test asserts rather than assumes.
      */
     action?: { label: string; href: string } | null;
+    /** See `MessageBubbleProps.badge` and `.thread` — a channel question and its answers. */
+    badge?: MessageBubbleProps['badge'];
+    thread?: MessageBubbleProps['thread'];
     /** See `MessageBubbleProps.attachment`. */
     attachment?: MessageBubbleProps['attachment'];
     /**
@@ -455,6 +458,8 @@ export const MessageTimeline = React.forwardRef<
                               ?? senderLabel?.(row.message.senderUserId)
                     }
                     action={row.message.action}
+                    badge={row.message.badge}
+                    thread={row.message.thread}
                     attachment={row.message.attachment}
                     reactions={row.message.reactions}
                     onRequestReactions={

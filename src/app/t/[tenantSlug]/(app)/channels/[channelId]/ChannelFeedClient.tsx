@@ -38,7 +38,7 @@
  * `channel_post_insert`'s WITH CHECK enforces author-is-caller, membership
  * exists, and not banned — in the DATABASE. A non-member who posts gets a
  * refusal, so offering a composer that cannot succeed is worse than offering
- * none: the directory's Join button is the way in, and this screen names it.
+ * none: `PostingNotice` says why and carries the Join button.
  *
  * ## A hidden post is a ROW, not an absence
  *
@@ -49,7 +49,6 @@
  * collapsed into one boolean precisely so a reader cannot tell a moderator's
  * act from the author's.
  */
-import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import * as React from 'react';
 import useSWR from 'swr';
@@ -67,7 +66,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Heading } from '@/components/ui/typography';
-import { apiGet, apiPost } from '@/lib/api-client';
+import { apiGet } from '@/lib/api-client';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
 import { commodityLabel } from '@/lib/market/commodity-label';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
@@ -79,6 +78,7 @@ import {
 } from '@/lib/channels/attachment-view';
 
 import { useChannelPostSafety } from '../channel-post-safety';
+import { ComposerOption, PostingNotice, postingState, questionBadge, useChannelSend } from '../channel-posting';
 import { DisplayNamePrompt } from './DisplayNamePrompt';
 
 interface PostWire {
@@ -203,11 +203,11 @@ export function ChannelFeedClient({
     // A second request rather than a field on the feed: `readChannelFeed`
     // returns posts, and widening it to carry membership would make every
     // poll re-read a row that changes when the person presses a button.
-    const { data: dir } = useSWR<{ channels: ChannelWire[] }>(
+    const directory = useSWR<{ channels: ChannelWire[] }>(
         '/api/social/channels',
         (url: string) => apiGet<{ channels: ChannelWire[] }>(url),
     );
-    const channel = dir?.channels.find((c) => c.id === channelId);
+    const channel = directory.data?.channels.find((c) => c.id === channelId);
 
     const [older, setOlder] = React.useState<{
         for: string;
@@ -216,7 +216,7 @@ export function ChannelFeedClient({
         hasMore: boolean;
     } | null>(null);
     const [loadingOlder, setLoadingOlder] = React.useState(false);
-    const [posting, setPosting] = React.useState(false);
+    const [asQuestion, setAsQuestion] = React.useState(false);
 
     // State adjusted during render, not a ref: `react-hooks/refs` refuses a
     // ref written during render, because a discarded-and-replayed render would
@@ -374,6 +374,8 @@ export function ChannelFeedClient({
         () => (channelKnown ? { joined, banned } : undefined),
         [channelKnown, joined, banned],
     );
+    const posting = postingState(directory, channelId);
+    const canPost = posting === 'open';
 
     const messages: TimelineMessage[] = React.useMemo(() => {
         const newestFirst = allPosts;
@@ -402,38 +404,31 @@ export function ChannelFeedClient({
                 ...cardOrAuthor(p),
                 attachment: channelAttachmentView(p, membership, attachmentLabels),
                 blockable: isBlockable(p),
+                badge: questionBadge(p, t),
+                // Answers live on the post's own page (#3857). With none yet
+                // the same link is the way to give the first one.
+                thread:
+                    p.replyCount > 0 || (canPost && !p.deleted && !isDeletedHere(p.id))
+                        ? {
+                            label: p.replyCount > 0 ? t('replyCount', { count: p.replyCount }) : t('reply'),
+                            href: `/t/${tenantSlug}/channels/${channelId}/posts/${p.id}`,
+                        }
+                        : null,
             }));
-    }, [allPosts, cardOrAuthor, membership, attachmentLabels, isBlockable, isDeletedHere]);
+    }, [
+        allPosts, cardOrAuthor, membership, attachmentLabels, isBlockable, isDeletedHere,
+        canPost, t, tenantSlug, channelId,
+    ]);
 
-
-    const canPost = channel?.joined === true && channel?.banned !== true;
-
-    const send = React.useCallback(
-        async (body: string) => {
-            setPosting(true);
-            try {
-                // The farm this is posted AS. The API is person-scoped and
-                // carries no slug of its own, so the page's slug is what says
-                // which farm the author line should name; the server refuses
-                // it unless the caller is an ACTIVE member.
-                await apiPost(`${feedPath}/posts`, { body, tenantSlug });
-                await mutate();
-                return true;
-            } catch {
-                // RETURN FALSE TO KEEP THE TEXT. The composer clears on
-                // anything that is not `false`, and its own docblock records
-                // what that cost: the text used to be cleared unconditionally
-                // and synchronously, so a failed send lost the operator's
-                // words. A channel post can fail for reasons the operator can
-                // act on — slow mode, a ban, a refused mention — so losing it
-                // here would be worse than on a DM.
-                return false;
-            } finally {
-                setPosting(false);
-            }
-        },
-        [feedPath, mutate, tenantSlug],
-    );
+    const sending = useChannelSend(`${feedPath}/posts`, () => {
+        setAsQuestion(false);
+        return mutate();
+    });
+    // The farm this is posted AS. The API is person-scoped and carries no slug
+    // of its own, so the page's slug is what says which farm the author line
+    // should name; the server refuses it unless the caller is an ACTIVE member.
+    const send = (body: string) =>
+        sending.send({ body, tenantSlug, ...(asQuestion ? { kind: 'QUESTION' } : {}) });
 
     const name = channel
         ? (locale === 'bg' ? channel.nameBg : channel.nameEn)
@@ -452,7 +447,8 @@ export function ChannelFeedClient({
                 <Heading level={1}>{name || t('title')}</Heading>
             </div>
 
-            {error ? (
+            {/* A failed poll keeps the posts, and the words being typed. */}
+            {error && !data ? (
                 <ErrorState description={t('loadError')} onRetry={() => void mutate()} />
             ) : isLoading && messages.length === 0 ? (
                 <div className="space-y-default" aria-busy="true">
@@ -497,29 +493,23 @@ export function ChannelFeedClient({
                                 userId={myUserId}
                                 onSaved={() => void mutate()}
                             />
+                            <ComposerOption
+                                label={t('asQuestion')}
+                                hint={t('asQuestionHint')}
+                                checked={asQuestion}
+                                onChange={setAsQuestion}
+                                disabled={sending.pending}
+                                error={sending.error}
+                            />
                             <MessageComposer
                                 onSend={send}
-                                pending={posting}
+                                pending={sending.pending}
                                 placeholder={t('composerPlaceholder')}
                                 sendLabel={t('send')}
                             />
                         </div>
                     ) : (
-                        /*
-                         * NAMED, not a disabled composer. The database refuses
-                         * a non-member's post, so a composer here could only
-                         * fail — and the way in is the directory's Join
-                         * button, which this says out loud.
-                         */
-                        <div className="shrink-0 pt-default text-xs text-content-muted">
-                            {channel?.banned ? t('bannedHere') : t('joinToPost')}{' '}
-                            <Link
-                                href={`/t/${tenantSlug}/channels`}
-                                className="underline"
-                            >
-                                {t('title')}
-                            </Link>
-                        </div>
+                        <PostingNotice state={posting} channelId={channelId} directory={directory} />
                     )}
                 </>
             )}

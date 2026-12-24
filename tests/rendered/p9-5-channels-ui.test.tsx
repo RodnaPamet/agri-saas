@@ -61,6 +61,7 @@ jest.mock('@/lib/api-client', () => ({
     apiPut: (...a: unknown[]) => apiPut(...a),
     apiDelete: (...a: unknown[]) => apiDelete(...a),
     apiPatch: jest.fn(),
+    isOfflineError: () => false,
 }));
 
 const plainSwr = jest.fn();
@@ -485,11 +486,8 @@ describe('the feed', () => {
         // The database refuses their post, so a composer could only fail.
         expect(screen.queryByPlaceholderText('composerPlaceholder')).not.toBeInTheDocument();
         expect(screen.getByText('joinToPost')).toBeInTheDocument();
-        // A LINK to the directory, which is where Join lives — naming the way
-        // in rather than describing it.
-        expect(screen.getByRole('link', { name: 'title' })).toHaveAttribute(
-            'href', '/t/acme/channels',
-        );
+        // Join itself, here (#3857) — it was a link to the directory before.
+        expect(screen.getByRole('button', { name: 'join' })).toBeEnabled();
     });
 
     it('a BANNED member is told, not shown a composer', () => {

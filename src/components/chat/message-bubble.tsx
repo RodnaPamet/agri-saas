@@ -85,12 +85,14 @@ import * as React from 'react';
 
 import { composeHandlers, useLongPress, useSwipeAction } from '@/components/ui/hooks';
 import Image from 'next/image';
+import Link from 'next/link';
 
 import { IconAction } from '@/components/ui/icon-action';
 // nucleo, not the legacy icon package — see the note in
 // `message-composer.tsx`. `MessageSmile` rather than `FaceSmile`: the
 // control reacts to THIS message.
 import { ArrowTurnLeft, Flag, MessageSmile, Trash, UserXmark } from '@/components/ui/icons/nucleo';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
@@ -107,6 +109,14 @@ export interface MessageBubbleProps {
      * would still be reachable.
      */
     readonly action?: { label: string; href: string } | null;
+    /** «Въпрос» / «Решено» on a channel question (#3857). Not on a deleted one. */
+    readonly badge?: { label: string; variant: 'info' | 'success' } | null;
+    /**
+     * The way to this message's answers (#3857). Apart from `action` because
+     * it stays in the app, and because it is KEPT on a deleted message: the
+     * answers are other people's words and are still there to read.
+     */
+    readonly thread?: { label: string; href: string } | null;
     /**
      * A photograph or a voice note carried by this message (channel posts,
      * P9.6; pre-launch ruling 2026-12-21).
@@ -225,6 +235,8 @@ export interface MessageBubbleProps {
 export function MessageBubble({
     body,
     action,
+    badge,
+    thread,
     attachment,
     createdAt,
     editedAt,
@@ -378,6 +390,16 @@ export function MessageBubble({
                         (pressing || armed) && 'border-border-emphasis',
                     )}
                 >
+                    {!isDeleted && badge ? (
+                        <StatusBadge
+                            variant={badge.variant}
+                            // The tick is for «Решено» alone; an open question has no answer yet.
+                            icon={badge.variant === 'success' ? undefined : null}
+                            className="mb-tight flex"
+                        >
+                            {badge.label}
+                        </StatusBadge>
+                    ) : null}
                     {!isDeleted && attachment ? (
                         <BubbleAttachment attachment={attachment} hasBody={Boolean(body)} />
                     ) : null}
@@ -436,6 +458,14 @@ export function MessageBubble({
                       */}
                     <time dateTime={createdAt.toISOString()}>{formatDateTime(createdAt)}</time>
                     {editedAt && !isDeleted ? <span>{t('edited')}</span> : null}
+                    {thread ? (
+                        <Link
+                            href={thread.href}
+                            className="inline-flex items-center whitespace-nowrap font-[560] text-content-link underline pointer-coarse:min-h-11 pointer-coarse:px-tight"
+                        >
+                            {thread.label}
+                        </Link>
+                    ) : null}
                     {canReact ? (
                         // `IconAction`, not a hand-rolled icon button: it sets
                         // the `aria-label` from the same string the tooltip
