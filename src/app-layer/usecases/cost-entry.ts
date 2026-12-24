@@ -677,9 +677,9 @@ async function createCostEntryImpl(
  * is refused before a single row is written, so the batch cannot half-commit
  * and then discover line 7 is invalid.
  *
- * Pure: no I/O, so both callers can run it over every line up front.
+ * Pure: no I/O, so a caller can run it over every line up front.
  */
-function prepareCostEntry(input: CreateCostEntryInput) {
+export function prepareCostEntry(input: CreateCostEntryInput) {
     assertSingleDomainLink(input);
     assertAllocationBasis(input);
     // Both create paths come through here, so the euro-only rule is enforced
@@ -707,9 +707,10 @@ type PreparedCostEntry = ReturnType<typeof prepareCostEntry>;
  *
  * Takes `db` rather than opening its own context, which is what lets a batch
  * put every line in ONE transaction. `createCostEntryImpl` used to open the
- * context here, so a batch could not have nested it.
+ * context here, so a batch could not have nested it. `receiveDelivery` is the
+ * third caller: the purchase commits with the stock it paid for.
  */
-async function writeCostEntryOn(
+export async function writeCostEntryOn(
     db: PrismaTx,
     ctx: RequestContext,
     input: CreateCostEntryInput,

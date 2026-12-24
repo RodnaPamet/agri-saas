@@ -32,6 +32,8 @@
  */
 const mockDb: any = {
     $executeRaw: jest.fn(async () => 1),
+    // The stock lock, taken before the audit row of a line with a product.
+    $executeRawUnsafe: jest.fn(async () => 1),
     task: { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     operationParcel: { findFirst: jest.fn(), updateMany: jest.fn(), count: jest.fn(async () => 1) },
     logEntry: { update: jest.fn() },

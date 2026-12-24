@@ -97,6 +97,15 @@ const RATE_UNITS: Readonly<Record<string, RateUnitDef>> = {
     'g-per-dca': { numerator: 'g', denominator: 'dca' },
 };
 
+/**
+ * Every unit a rate dose can resolve to (`l`, `ml`, `kg`, `g`). For a caller
+ * that has to load the `Unit` row an applied amount is IN before it knows which
+ * rate was used.
+ */
+export const RATE_NUMERATOR_KEYS: readonly string[] = [
+    ...new Set(Object.values(RATE_UNITS).map((r) => r.numerator)),
+];
+
 /** The dimension of a scalar unit, or `'RATE'` for a rate unit, or null if unknown. */
 export function dimensionOf(unitKey: string): Dimension | 'RATE' | null {
     if (unitKey in SIMPLE_UNITS) return SIMPLE_UNITS[unitKey].dimension;

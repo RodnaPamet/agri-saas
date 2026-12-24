@@ -13,7 +13,10 @@
  * handle) so the append is atomic with whatever drove it — a lot
  * receipt, an adjustment, or the spray-completion CONSUMPTION. The
  * StockTransaction table is append-only (DB trigger blocks UPDATE/DELETE);
- * corrections are posted as ADJUSTMENT entries, never edits.
+ * nothing is ever edited. A count correction is an ADJUSTMENT; the movement
+ * of a diary record that was deleted is taken back by a row of the SAME type
+ * with the opposite sign (`usecases/stock-consumption.ts`), because the cost
+ * rollups sum by type and must net to zero.
  *
  * Direct `db.stockTransaction.create/update/delete` from usecases is
  * banned by `tests/guardrails/no-direct-stock-writes.test.ts`.
@@ -86,6 +89,38 @@ export interface StockAppendResult {
 }
 
 /**
+ * Serialise this transaction against every other writer of the farm's ledger,
+ * until it commits. A distinct lock namespace from the audit chain's
+ * `hashtext(tenantId)`.
+ *
+ * `appendStockTransaction` takes it itself; taking it twice in one transaction
+ * is free. A caller takes it early in two cases: the QUANTITY it is about to
+ * append depends on a balance it reads first, or it writes an audit row before
+ * the movement.
+ *
+ * ## The lock order
+ *
+ *     operation lines → their tasks → journal entries → STOCK → AUDIT
+ *
+ * The audit chain has a farm-wide lock of its own, held to the end of the
+ * transaction as this one is. Taken in both orders, a delete and a mark on two
+ * unrelated tasks wait for each other until both fail (2026-12-24: 5 rounds of
+ * 12). Stock comes first because every inventory write already ends with its
+ * audit row, and because a large delete would otherwise hold up every audited
+ * write of the farm, not only the stock ones.
+ *
+ * Rows come before both: a line, a task or an entry is updated and then
+ * audited everywhere else. `lockTreatmentRows` (usecases/stock-consumption.ts)
+ * takes them for a delete.
+ */
+export async function lockStockLedger(db: PrismaTx, ctx: RequestContext): Promise<void> {
+    await db.$executeRawUnsafe(
+        'SELECT pg_advisory_xact_lock(hashtext($1))',
+        `stock:${ctx.tenantId}`,
+    );
+}
+
+/**
  * Append one row to the tenant's stock ledger and refresh the lot cache.
  * MUST be called inside a `runInTenantContext` transaction.
  */
@@ -94,12 +129,8 @@ export async function appendStockTransaction(
     ctx: RequestContext,
     input: StockAppendInput,
 ): Promise<StockAppendResult> {
-    // 1 — serialise appends for this tenant's chain (distinct lock
-    //     namespace from the audit chain's `hashtext(tenantId)`).
-    await db.$executeRawUnsafe(
-        'SELECT pg_advisory_xact_lock(hashtext($1))',
-        `stock:${ctx.tenantId}`,
-    );
+    // 1 — serialise appends for this tenant's chain.
+    await lockStockLedger(db, ctx);
 
     // 1b — idempotency: a retried emit carrying the same dedup key is a
     //      no-op. The check-then-insert is race-free because we already
@@ -388,13 +419,17 @@ export interface LotBalanceVerification {
     /** Lots whose cache disagrees with the ledger sum (empty when balanced). */
     drift: LotBalanceDrift[];
     /**
-     * Lots whose AUTHORITATIVE ledger sum is below zero — a conservation
-     * violation (more consumed than ever received). Distinct from `drift`:
-     * the cache can faithfully mirror a negative sum, so this is a SEPARATE
-     * anomaly the reconciliation must not silently pass.
+     * Lots whose AUTHORITATIVE ledger sum is below zero: more consumed than
+     * ever received, usually a delivery nobody entered yet. Distinct from
+     * `drift`: the cache can faithfully mirror a negative sum, so the
+     * reconciliation reports it apart — and pages nobody for it, because the
+     * ledger itself is right.
      */
     negative: LotNegativeBalance[];
-    /** The single "is the balance layer clean?" flag: balanced AND no negatives. */
+    /**
+     * Balanced AND no negatives: what an admin is shown. NOT what the drift
+     * alert keys on — that is `balanced` (with the chain).
+     */
     healthy: boolean;
 }
 
@@ -447,11 +482,10 @@ export async function verifyLotBalances(
         if (cached !== computed) {
             drift.push({ lotId: lot.id, lotCode: lot.lotCode, cached, computed });
         }
-        // Conservation: the AUTHORITATIVE ledger sum must never be
-        // negative. A negative sum means more was consumed than ever
-        // received (over-consumption / untracked stock) — flag it even
-        // when the cache faithfully mirrors it, so a "balanced" cache
-        // can't hide an impossible on-hand.
+        // Conservation: a negative AUTHORITATIVE sum means more was
+        // consumed than ever received (over-consumption / untracked stock).
+        // Report it even when the cache faithfully mirrors it, so a
+        // "balanced" cache can't hide an impossible on-hand.
         if (Number(rawSum) < 0) {
             negative.push({ lotId: lot.id, lotCode: lot.lotCode, onHand: computed });
         }
