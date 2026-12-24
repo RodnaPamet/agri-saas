@@ -6090,6 +6090,13 @@
                     "signInAgain": "Sign in again"
                 },
                 "deletion": {
+                    "unsent": {
+                        "waiting": "This device holds work of yours that has not been sent yet (changes and photos: {count}), and if you delete your account it will not be sent.",
+                        "waitingSomeStuck": "This device holds work of yours that has not been sent yet (changes and photos: {count}; cannot be sent right now: {stuck}), and if you delete your account it will not be sent.",
+                        "sync": "Sync first",
+                        "notAllSent": "Not everything was sent. You can try again or go on with the deletion.",
+                        "allSent": "Your work that was waiting on this device has been sent."
+                    },
                     "appleRemoval": "If you sign in with Apple, also remove Agrent from your Apple account: Settings → your name → Sign in with Apple → Agrent. Only you can do this.",
                     "exportFirst": "Before you go on, you can download a copy of your data.",
                     "exportFirstLink": "Download your data",
