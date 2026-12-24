@@ -20,6 +20,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
+import { catalogUnitId } from '../helpers/catalog-units';
 import { makeRequestContext } from '../helpers/make-context';
 import { runInTenantContext } from '@/lib/db-context';
 import { appendStockTransaction, appendLotLink } from '@/lib/inventory/stock-ledger';
@@ -58,12 +59,12 @@ beforeAll(async () => {
         data: { tenantId: TENANT_ID, userId: ownerId, role: Role.OWNER, status: MembershipStatus.ACTIVE },
     });
 
-    const unitL = await prisma.unit.create({ data: { key: `${TAG}-l`, name: 'Litre', symbol: 'L', measure: 'VOLUME' } });
-    const unitRate = await prisma.unit.create({ data: { key: `${TAG}-l-ha`, name: 'L/ha', symbol: 'L/ha', measure: 'RATE' } });
-    const unitKg = await prisma.unit.create({ data: { key: `${TAG}-kg`, name: 'Kilogram', symbol: 'kg', measure: 'WEIGHT' } });
-    unitLId = unitL.id;
-    unitRateId = unitRate.id;
-    unitKgId = unitKg.id;
+    const unitL = await catalogUnitId(prisma, 'l');
+    const unitRate = await catalogUnitId(prisma, 'l-per-ha');
+    const unitKg = await catalogUnitId(prisma, 'kg');
+    unitLId = unitL;
+    unitRateId = unitRate;
+    unitKgId = unitKg;
 
     const inputItem = await prisma.item.create({
         data: { tenantId: TENANT_ID, name: 'Trace Fertiliser', category: 'FERTILIZER', defaultUnitId: unitLId },

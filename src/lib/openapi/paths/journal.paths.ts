@@ -1322,7 +1322,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + '`treatedAreaHa` inside `parcels`.\n\n'
             + 'The last five and the treated area all feed the quantity each journal entry '
             + 'records, so a correction **recomputes that entry** through '
-            + '`computeAppliedQuantity` \u2014 the same function `recordInputApplication` used to '
+            + '`recordedAppliedQuantity` \u2014 the same function `recordInputApplication` used to '
             + 'write it (#2289). Without that, the \u0414\u043d\u0435\u0432\u043d\u0438\u043a would print the quantity of the dose '
             + 'that was replaced, beside the corrected dose, in the same record. A corrected '
             + 'PRODUCT also recomposes the entry\u2019s title \u2014 but only where the title is still '

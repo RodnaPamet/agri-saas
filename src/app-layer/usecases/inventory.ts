@@ -13,7 +13,12 @@ import { createLogEntryWithAudit } from './journal-write';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { AuditLogRepository } from '../repositories/AuditLogRepository';
 import { resolveEnabledModules } from '@/lib/modules';
-import { computeAppliedQuantity } from '@/lib/units/applied-quantity';
+import {
+    appliedQuantityInUnit,
+    computeAppliedQuantity,
+    recordedAppliedQuantity,
+} from '@/lib/units/applied-quantity';
+import { RATE_NUMERATOR_KEYS } from '@/lib/units/unit-conversion';
 import { walkBounded, type TraceDirectionCompleteness } from '@/lib/inventory/trace-walk';
 import {
     appendStockTransaction,
@@ -488,6 +493,10 @@ export interface InputApplicationLine {
 
 export interface InputApplicationResult {
     journalEntryId: string | null;
+    /**
+     * How much was USED, whether or not stock moved: in the product's unit, or
+     * (`unit_mismatch`) in the unit of the dose, which the product's cannot hold.
+     */
     consumed: number;
     deductedFromLotId: string | null;
     /**
@@ -507,7 +516,12 @@ export interface InputApplicationResult {
         // Distinct from `inventory_disabled`, which says the MODULE is off —
         // a caller that conflated them could not tell a farm with no stock
         // tracking from a farm whose diary does not touch it.
-        | 'diary_record_only';
+        | 'diary_record_only'
+        // The dose cannot be expressed in the unit the lot is kept in (litres
+        // used, kilograms in the store), so stock was left ALONE: there is no
+        // honest number to take off. The journal entry was still written, in
+        // the unit the farmer used.
+        | 'unit_mismatch';
 }
 
 /**
@@ -516,7 +530,8 @@ export interface InputApplicationResult {
  * non-throwing read of TenantModuleSettings on the same handle (so no
  * nested transaction): JOURNAL drives the LogEntry, INVENTORY drives the
  * CONSUMPTION. Lot selection is FEFO; if the product has no lot with
- * stock the consumption is skipped (the journal record still stands).
+ * stock, or the dose cannot be expressed in the lot's unit, the
+ * consumption is skipped (the journal record still stands).
  */
 export async function recordInputApplication(
     db: PrismaTx,
@@ -587,7 +602,14 @@ async function recordInputApplicationImpl(
     }
 
     const units = await db.unit.findMany({
-        where: { id: { in: [line.doseUnitId, product.defaultUnitId] } },
+        where: {
+            OR: [
+                { id: { in: [line.doseUnitId, product.defaultUnitId] } },
+                // The unit a rate dose is IN once an area is applied to it, for
+                // the record of a dose the product's own unit cannot hold.
+                { key: { in: [...RATE_NUMERATOR_KEYS] } },
+            ],
+        },
         select: { id: true, measure: true, symbol: true, key: true },
     });
     const doseUnit = units.find((u) => u.id === line.doseUnitId);
@@ -598,13 +620,12 @@ async function recordInputApplicationImpl(
     // same way instead of carrying a second copy of the arithmetic. The unit
     // branches, the legacy fallback and the `treatedAreaHa ?? areaHa` coalesce
     // that #2284 was about are all documented on that module.
-    const consumed = computeAppliedQuantity({
+    const doseOverArea = {
         doseValue: toNum(line.doseValue),
-        doseUnit,
-        productUnit,
         treatedAreaHa: lineRow?.treatedAreaHa == null ? null : toNum(lineRow.treatedAreaHa),
         parcelAreaHa: parcel.areaHa === null ? null : toNum(parcel.areaHa),
-    });
+    };
+    const consumed = computeAppliedQuantity({ ...doseOverArea, doseUnit, productUnit });
 
     // 1 — journal record (the compliant spray record).
     let journalEntryId: string | null = null;
@@ -622,6 +643,12 @@ async function recordInputApplicationImpl(
             product: product.name,
             parcel: parcel.name,
         });
+        const applied = recordedAppliedQuantity({
+            ...doseOverArea,
+            doseUnitId: line.doseUnitId,
+            productUnitId: product.defaultUnitId,
+            units,
+        });
         const entry = await createLogEntryWithAudit(db, ctx, {
             type: 'INPUT_APPLICATION',
             recordedInDiary: line.recordedInDiary ?? false,
@@ -634,23 +661,12 @@ async function recordInputApplicationImpl(
             titleKey: composed.titleKey,
             titleParams: composed.titleParams,
             operationParcelId: line.id,
-            quantities:
-                consumed > 0 && productUnit
-                    ? [
-                          {
-                              measure: productUnit.measure,
-                              value: consumed,
-                              unitId: product.defaultUnitId,
-                              // Same class as the title above: server-authored
-                              // English on a row a Bulgarian operator reads.
-                              // It is a QUANTITY label, so the honest fix is
-                              // to omit it — the measure and unit already say
-                              // what the number is, and the entry type says
-                              // what happened to it.
-                              label: undefined,
-                          },
-                      ]
-                    : [],
+            // No `label`. Same class as the title above: it would be
+            // server-authored English on a row a Bulgarian operator reads. It
+            // is a QUANTITY label, so the honest fix is to omit it — the
+            // measure and unit already say what the number is, and the entry
+            // type says what happened to it.
+            quantities: applied ? [{ ...applied, label: undefined }] : [],
         }, 'field_operation');
         journalEntryId = entry.id;
     }
@@ -676,7 +692,29 @@ async function recordInputApplicationImpl(
     if (recordOnly) note = 'diary_record_only';
     if (inventoryOn && consumed > 0 && !recordOnly) {
         const lot = await InventoryRepository.getFefoLot(db, ctx, product.id);
-        if (lot) {
+        // In the unit the LOT is kept in, straight from the dose, or `null`.
+        // `consumed` is in the PRODUCT's unit, and posting it under the lot's
+        // unit id took 20 kilograms off the store for 20 litres used.
+        const drawn = lot
+            ? appliedQuantityInUnit({ ...doseOverArea, doseUnit }, lot.unit.key)
+            : null;
+        if (!lot) {
+            note = 'no_lot_available';
+        } else if (drawn === null) {
+            note = 'unit_mismatch';
+            logger.warn('spray dose cannot be expressed in the lot unit — stock left alone', {
+                component: 'usecase',
+                operation: 'inventory.recordInputApplication',
+                tenantId: ctx.tenantId,
+                lotId: lot.id,
+                operationParcelId: line.id,
+                doseUnitId: line.doseUnitId,
+                lotUnitId: lot.unitId,
+            });
+        } else if (drawn <= 0) {
+            // A few grams against a lot kept in tonnes round to nothing.
+            note = 'zero_quantity';
+        } else {
             // ── Value the draw-down ────────────────────────────────────
             //
             // `unitCostAmount` is the lot's per-unit acquisition cost. It
@@ -685,36 +723,21 @@ async function recordInputApplicationImpl(
             // cost — the dominant variable cost on a real farm — reported
             // as exactly zero everywhere it was summed.
             //
-            // Dimensional care: `consumed` was converted into the PRODUCT's
-            // default unit above, while the price is per unit of the LOT
-            // (units are fixed at lot creation and mixed-unit lots are
-            // forbidden). Those normally coincide, but when they do not the
-            // multiplication would be nonsense — so cost is posted only
-            // when the two units agree, and skipped with a warning
-            // otherwise. A missing cost is recoverable; a wrong one is a
-            // number somebody budgets against.
-            const lotUnitMatchesProduct = lot.unitId === product.defaultUnitId;
+            // Dimensional care: the price is per unit of the LOT, and `drawn`
+            // is in the lot's unit, so the product of the two is money. (It
+            // used to multiply the product-unit quantity, and had to leave the
+            // draw-down unvalued whenever the two units differed.)
             const unitCost = lot.unitCostAmount == null ? null : Number(lot.unitCostAmount);
             const consumptionCost =
-                unitCost != null && lotUnitMatchesProduct
+                unitCost != null
                     ? // StockTransaction.costAmount is Decimal(14,2).
-                      Math.round(consumed * unitCost * 100) / 100
+                      Math.round(drawn * unitCost * 100) / 100
                     : null;
-            if (unitCost != null && !lotUnitMatchesProduct) {
-                logger.warn('lot unit differs from product unit — consumption left unvalued', {
-                    component: 'usecase',
-                    operation: 'inventory.recordInputApplication',
-                    tenantId: ctx.tenantId,
-                    lotId: lot.id,
-                    lotUnitId: lot.unitId,
-                    productUnitId: product.defaultUnitId,
-                });
-            }
 
             const res = await appendStockTransaction(db, ctx, {
                 lotId: lot.id,
                 type: 'CONSUMPTION',
-                quantityDelta: -consumed,
+                quantityDelta: -drawn,
                 unitId: lot.unitId,
                 logEntryId: journalEntryId,
                 actorUserId: ctx.userId ?? null,
@@ -741,12 +764,10 @@ async function recordInputApplicationImpl(
                     tenantId: ctx.tenantId,
                     lotId: lot.id,
                     operationParcelId: line.id,
-                    consumed,
+                    drawn,
                     onHand: res.quantityOnHand,
                 });
             }
-        } else {
-            note = 'no_lot_available';
         }
     } else if (consumed <= 0) {
         note = 'zero_quantity';
