@@ -448,11 +448,13 @@ export function DmConversationClient({
     // The photo route takes no quoted message, so a photo and an answer replace
     // each other rather than the quote being dropped without a word.
     const photo = usePhotoAttach({ sending, onChosen: () => setReplyToId(null) });
+    const clearPhoto = photo.clear;
 
     /** Send the photograph, with the words as its caption. */
     const sendPhoto = async (file: File, caption: string) => {
         setSending(true);
         setSendError(null);
+        photo.fail(null);
         try {
             const form = new FormData();
             form.set('photo', file);
@@ -463,18 +465,18 @@ export function DmConversationClient({
                 // A coded refusal arrives in the reader's language. The rate
                 // limit and a server fault do not, so those are worded here.
                 const { message } = await parseApiError(res);
-                setSendError(
+                photo.fail(
                     res.status === 429
                         ? t('photoTooMany')
                         : (res.status < 500 && message) || t('sendFailed'),
                 );
                 return false;
             }
-            photo.clear();
+            clearPhoto();
             await mutate();
             return true;
         } catch {
-            setSendError(t('sendFailed'));
+            photo.fail(t('sendFailed'));
             return false;
         } finally {
             setSending(false);
@@ -509,6 +511,8 @@ export function DmConversationClient({
                 // with it, or a retry sends the same words with their context
                 // silently dropped.
                 setReplyToId(null);
+                // A file refused earlier is settled: the person wrote instead.
+                clearPhoto();
                 await mutate();
                 return true;
             } catch {
@@ -540,7 +544,7 @@ export function DmConversationClient({
                 setSending(false);
             }
         },
-        [path, mutate, replyingTo, tenantSlug, t],
+        [path, mutate, replyingTo, tenantSlug, t, clearPhoto],
     );
 
     const respond = React.useCallback(
@@ -549,9 +553,9 @@ export function DmConversationClient({
             try {
                 await apiPost(`${path}/respond`, { decision });
                 if (decision === 'DECLINE') {
-                    // A declined conversation answers not-found on every
-                    // content path, so staying here would show the reader a
-                    // screen the server has stopped serving.
+                    // Nothing more can be written here, so back to the list.
+                    // The person who declined can still open the address and
+                    // read it; see `DECLINED` in the header.
                     router.push(tenantHref('/exchange/threads'));
                     return;
                 }
@@ -669,7 +673,7 @@ export function DmConversationClient({
                     declined
                         ? undefined
                         : (id) => {
-                            photo.clear();
+                            clearPhoto();
                             setReplyToId(id);
                         }
                 }

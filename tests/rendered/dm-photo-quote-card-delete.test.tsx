@@ -61,6 +61,7 @@ jest.mock('swr', () => ({ __esModule: true, default: (...a: unknown[]) => plainS
 import { DmConversationClient } from '@/app/t/[tenantSlug]/(app)/exchange/threads/dm/[conversationId]/DmConversationClient';
 import { DM_PHOTO_MAX_BYTES } from '@/lib/image/dm-photo-limits';
 import { ApiClientError } from '@/lib/api-client';
+import { buildCspHeader } from '@/lib/security/csp';
 
 const chat = bg.chat as Record<string, string>;
 const ME = 'user-me';
@@ -117,9 +118,12 @@ describe('a photo', () => {
         const img = within(row('m1')).getByRole('img', { name: 'Снимка' });
         expect(img).toHaveAttribute('src', '/api/social/messages/m1/photo');
         // The box is there before the bytes, so nothing moves when they land.
-        for (const cls of ['aspect-[4/3]', 'w-80', 'object-contain']) {
+        // As tall as a portrait photo was before the box was fixed: a 4:3 box
+        // shows a photographed document at half the size.
+        for (const cls of ['h-80', 'w-80', 'object-contain']) {
             expect(img).toHaveClass(cls);
         }
+        expect(img.className).not.toMatch(/h-auto|aspect-/);
     });
 
     it('that cannot be loaded says so instead of leaving a broken picture', () => {
@@ -286,16 +290,14 @@ describe('sending a photo', () => {
     const realFetch = global.fetch;
     const jpeg = (size = 10) => new File([new Uint8Array(size)], 'niva.jpg', { type: 'image/jpeg' });
     const pick = async (file: File) => {
-        await act(async () => {
-            fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
-        });
+        fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+        // The button comes back once the file has been read, or refused.
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Добави снимка' })).toBeEnabled());
     };
 
     beforeEach(() => {
         global.fetch = fetchMock as unknown as typeof fetch;
         fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
-        URL.createObjectURL = jest.fn(() => 'blob:preview');
-        URL.revokeObjectURL = jest.fn();
     });
     afterEach(() => { global.fetch = realFetch; });
 
@@ -303,7 +305,10 @@ describe('sending a photo', () => {
         const { mutate } = mount([message()]);
         expect(screen.getByRole('button', { name: 'Добави снимка' })).toBeInTheDocument();
         await pick(jpeg());
-        expect(screen.getByRole('img', { name: 'Снимка' })).toHaveAttribute('src', 'blob:preview');
+        const src = screen.getByRole('img', { name: 'Снимка' }).getAttribute('src')!;
+        // The app's own policy must let the browser show it: `blob:` is refused.
+        const allowed = /img-src ([^;]+)/.exec(buildCspHeader('n'))![1].split(' ');
+        expect(allowed).toContain(new URL(src).protocol);
 
         fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ето я' } });
         fireEvent.click(screen.getByRole('button', { name: chat.send }));
@@ -350,6 +355,37 @@ describe('sending a photo', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('Снимката е твърде голяма. Изберете снимка до 4 MB.');
         expect(screen.queryByRole('img')).toBeNull();
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('that cannot be read says so', async () => {
+        const read = jest.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
+            this.dispatchEvent(new ProgressEvent('error'));
+        });
+        mount([message()]);
+        await pick(jpeg());
+        read.mockRestore();
+        expect(screen.getByRole('alert')).toHaveTextContent(chat.photoLoadFailed);
+        expect(screen.queryByRole('img')).toBeNull();
+    });
+
+    it('that was refused is no longer spoken of once a text message is sent', async () => {
+        mount([message()]);
+        await pick(new File(['x'], 'a.heic', { type: 'image/heic' }));
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'без снимка' } });
+        fireEvent.click(screen.getByRole('button', { name: chat.send }));
+        await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('takes the server\'s refusal with it when it is removed', async () => {
+        fetchMock.mockResolvedValue({ ok: false, status: 429, json: async () => ({}) });
+        mount([message()]);
+        await pick(jpeg());
+        fireEvent.click(screen.getByRole('button', { name: chat.send }));
+        expect(await screen.findByText(chat.photoTooMany)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Махни снимката' }));
+        expect(screen.queryByText(chat.photoTooMany)).toBeNull();
     });
 
     it('that the server refuses keeps the photo and the words, and gives the reason', async () => {

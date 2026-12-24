@@ -564,7 +564,8 @@ export function MessageBubble({
  * fetch and cache it server-side — `unoptimized` makes the browser request the
  * route itself, with the reader's own session. The box is one fixed size,
  * whatever the photograph's shape: the API sends no dimensions, and a box that
- * grew as each photo landed would move the conversation under the reader.
+ * grew as each photo landed would move the conversation under the reader. It
+ * is square so that an upright photograph, a phone's usual one, stays readable.
  *
  * `preload="none"` on the recording: a busy channel would otherwise download
  * every voice note on paint, on rural LTE, for recordings nobody pressed.
@@ -609,12 +610,12 @@ function BubbleAttachment({
             src={attachment.src}
             alt={attachment.label}
             width={320}
-            height={240}
+            height={320}
             unoptimized
             // `Capture`: given a plain `onError`, next/image sets the `src` a
             // second time, which can ask an uncached route for the photo twice.
             onErrorCapture={() => setFailed(true)}
-            className={cn('block aspect-[4/3] h-auto w-80 max-w-full rounded-md object-contain', spacing)}
+            className={cn('block h-80 w-80 max-w-full rounded-md object-contain', spacing)}
         />
     );
 }

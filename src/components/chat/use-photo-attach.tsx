@@ -2,8 +2,9 @@
 
 /**
  * One photograph chosen for a message, before it is sent (#3857): the button,
- * the preview with its remove control, and what is wrong with a file that
- * cannot go. The sending itself is the caller's.
+ * the preview with its remove control, and what is wrong with it. The sending
+ * itself is the caller's, who reports a refused photo with `fail`: that text
+ * lives here so that it goes when the photo it is about goes.
  *
  * The photo is shrunk HERE, when it is chosen, by the helper the journal
  * already uses, and only then measured: a farmer's 8 MB camera photo is an
@@ -17,6 +18,19 @@ import { IconAction } from '@/components/ui/icon-action';
 import { NucleoPhoto, Xmark } from '@/components/ui/icons/nucleo';
 import { DM_PHOTO_MAX_BYTES, DM_PHOTO_TYPES } from '@/lib/image/dm-photo-limits';
 import { downscalePhoto } from '@/lib/image/downscale-photo';
+
+/**
+ * The file as a `data:` address. Not `URL.createObjectURL`: the app's content
+ * security policy allows no `blob:` picture, so the preview would be broken.
+ */
+function readAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+    });
+}
 
 export function usePhotoAttach({
     sending,
@@ -32,10 +46,6 @@ export function usePhotoAttach({
     const [photo, setPhoto] = React.useState<{ file: File; url: string } | null>(null);
     const [problem, setProblem] = React.useState<string | null>(null);
     const [preparing, setPreparing] = React.useState(false);
-
-    // The preview holds the whole file in memory until it is let go.
-    const url = photo?.url;
-    React.useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
 
     const clear = React.useCallback(() => {
         setPhoto(null);
@@ -53,14 +63,19 @@ export function usePhotoAttach({
             return;
         }
         setPreparing(true);
-        const file = await downscalePhoto(picked);
-        setPreparing(false);
-        if (file.size > DM_PHOTO_MAX_BYTES) {
-            setProblem(t('photoTooLarge', { mb: DM_PHOTO_MAX_BYTES / (1024 * 1024) }));
-            return;
+        try {
+            const file = await downscalePhoto(picked);
+            if (file.size > DM_PHOTO_MAX_BYTES) {
+                setProblem(t('photoTooLarge', { mb: DM_PHOTO_MAX_BYTES / (1024 * 1024) }));
+                return;
+            }
+            setPhoto({ file, url: await readAsDataUrl(file) });
+            onChosen?.();
+        } catch {
+            setProblem(t('photoLoadFailed'));
+        } finally {
+            setPreparing(false);
         }
-        setPhoto({ file, url: URL.createObjectURL(file) });
-        onChosen?.();
     };
 
     const button = (
@@ -84,9 +99,10 @@ export function usePhotoAttach({
         </>
     );
 
-    const preview = problem ? (
+    const refusal = problem ? (
         <p role="alert" className="text-sm text-content-error">{problem}</p>
-    ) : photo ? (
+    ) : null;
+    const chosen = photo ? (
         <div className="flex items-center gap-tight">
             <Image
                 src={photo.url}
@@ -109,5 +125,13 @@ export function usePhotoAttach({
         </div>
     ) : null;
 
-    return { file: photo?.file ?? null, preparing, clear, button, preview };
+    return {
+        file: photo?.file ?? null,
+        preparing,
+        clear,
+        /** Say why the photo was not sent, or null before trying again. */
+        fail: setProblem,
+        button,
+        preview: <>{refusal}{chosen}</>,
+    };
 }
