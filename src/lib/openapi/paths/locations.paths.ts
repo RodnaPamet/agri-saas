@@ -56,6 +56,7 @@ import {
     UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
     op,
+    EXPORT_SWITCH_NOTE,
 } from './helpers';
 import { RawErrorResponseSchema } from '@/lib/dto/common';
 import { EXPLANATION_CONFIDENCE } from '@/app-layer/ai/warning-explainer';
@@ -1380,7 +1381,7 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'attachment`. `save: true` → `application/json` `{ fileRecordId, fileName }`, with ' +
             'the PDF filed in the register instead. Negotiate on what you SENT; an `Accept` ' +
             'header has no effect.\n\n' +
-            'Generating is open to anybody who can read the farm; `save: true` writes to the ' +
+            'Generating asks for no write access; `save: true` writes to the ' +
             'register, so it needs write access (403 for a READER or AUDITOR). Runs on the ' +
             'Node runtime with a 60s budget.\n\n' +
             '**A block with nothing recorded in the period gets NO document** (#2183, owner ' +
@@ -1393,7 +1394,8 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'Within a document that DOES have content, a data section with no rows is left ' +
             'out entirely. The sampling and ОДБХ inspector sheets are NOT data sections — ' +
             'they are ruled forms that arrive blank for completion by hand — so they are ' +
-            'always present.',
+            'always present.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Farm records'],
         params: LocationParams,
         body: FarmRecordGenerateSchema,
@@ -1434,7 +1436,8 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'app created, so a farmer deleting or binning it is invisible until the next export. ' +
             'Both are ordinary states and a new folder is made; `folderCreated` says so.\n\n' +
             'Behind the `integrations.google` flag and the `JOURNAL` module. Node runtime, 60s ' +
-            'budget.',
+            'budget.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Farm records', 'Integrations'],
         params: LocationParams,
         body: FarmRecordDriveExportSchema,

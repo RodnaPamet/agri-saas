@@ -28,7 +28,6 @@ interface SsoProvider {
     type: 'SAML' | 'OIDC';
     name: string;
     isEnabled: boolean;
-    isEnforced: boolean;
     emailDomains: string[];
     verifiedDomains: string[];
     pendingDomains: { domain: string; host: string; value: string }[];
@@ -46,9 +45,6 @@ function ProviderStatusBadge({ existingProvider }: { existingProvider: SsoProvid
     const t = useTranslations('admin.sso');
     if (!existingProvider) {
         return <StatusBadge variant="neutral">{t('notConfigured')}</StatusBadge>;
-    }
-    if (existingProvider.isEnforced) {
-        return <StatusBadge variant="warning">{t('enforced')}</StatusBadge>;
     }
     if (existingProvider.isEnabled) {
         return <StatusBadge variant="info">{t('enabled')}</StatusBadge>;
@@ -73,7 +69,6 @@ export default function SsoAdminPage() {
     const [formName, setFormName] = useState('');
     const [formEmailDomains, setFormEmailDomains] = useState('');
     const [formEnabled, setFormEnabled] = useState(false);
-    const [formEnforced, setFormEnforced] = useState(false);
     const [showSecret, setShowSecret] = useState(false);
 
     // OIDC fields
@@ -114,7 +109,6 @@ export default function SsoAdminPage() {
             setFormName(existingProvider.name);
             setFormEmailDomains(existingProvider.emailDomains.join(', '));
             setFormEnabled(existingProvider.isEnabled);
-            setFormEnforced(existingProvider.isEnforced);
             const config = existingProvider.configJson;
             if (existingProvider.type === 'OIDC') {
                 setOidcIssuer((config.issuer as string) || '');
@@ -139,7 +133,6 @@ export default function SsoAdminPage() {
         setFormName('');
         setFormEmailDomains('');
         setFormEnabled(false);
-        setFormEnforced(false);
         setOidcIssuer('');
         setOidcClientId('');
         setOidcClientSecret('');
@@ -185,7 +178,6 @@ export default function SsoAdminPage() {
                     name: formName || t('providerNameDefault', { tab }),
                     type: tab,
                     isEnabled: formEnabled,
-                    isEnforced: formEnforced,
                     emailDomains,
                     config,
                 }),
@@ -537,29 +529,7 @@ export default function SsoAdminPage() {
                         />
                         <span className="text-sm text-content-emphasis">{t('enableSso')}</span>
                     </label>
-                    <label className="flex items-center gap-tight cursor-pointer">
-                        <input
-                            type="checkbox"
-                            checked={formEnforced}
-                            onChange={(e) => setFormEnforced(e.target.checked)}
-                            className="accent-amber-500"
-                            id="sso-enforced"
-                        />
-                        <span className="text-sm text-content-emphasis">{t('enforceSso')}</span>
-                        <span className="text-xs text-content-subtle">{t('disablesLocalLogin')}</span>
-                        <InfoTooltip
-                            aria-label={t('enforceAbout')}
-                            iconClassName="h-3.5 w-3.5"
-                            content={t('enforceTooltip')}
-                        />
-                    </label>
                 </div>
-
-                {formEnforced && (
-                    <InlineNotice variant="warning" className="mt-3">
-                        {t('enforcedNotice')}
-                    </InlineNotice>
-                )}
 
                 {/* Actions */}
                 <div className="flex items-center gap-tight mt-6">
@@ -608,7 +578,6 @@ export default function SsoAdminPage() {
                     <li>{t('howItWorks1')}</li>
                     <li>{t('howItWorks2')}</li>
                     <li>{t('howItWorks3')}</li>
-                    <li>{t('howItWorks4')}</li>
                 </ul>
             </div>
             <ConfirmDialog

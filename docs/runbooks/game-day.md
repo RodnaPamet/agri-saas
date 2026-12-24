@@ -101,6 +101,7 @@ scheduled work this exercise would collide with or misread:
 | ~01:15 | `agrent-db-backup.timer` — nightly `pg_dump` |
 | 02:45 | `agrent-pgbackrest-backup.timer` — base backup |
 | 04:15 | `account-erasure-sweep` |
+| 04:50 | `farm-erasure-sweep` |
 | 05:15–06:15 (winter) | the channel digest window (07:15–08:15 Sofia) |
 
 **The launch must be CLOSED** for the whole session (`api GET /api/admin/launch`

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { env } from '@/env';
+import { BACKUP_COPY_MAX_DAYS, FARM_RETENTION_DAYS } from '@/lib/privacy/farm-retention';
 import {
     PROMOTION_LEAD_RETENTION_DAYS,
     PROMOTION_LEAD_PURGE_GRACE_DAYS,
@@ -180,6 +181,15 @@ export default async function PrivacyPage() {
                     {t('keepRequests', {
                         months: retentionMonths,
                         graceDays: PROMOTION_LEAD_PURGE_GRACE_DAYS,
+                    })}
+                </p>
+                {/* Owner, 2026-12-23: a deleted farm. "Due to be erased", not
+                    "erased", because the sweep is a dry run until its flag is
+                    on; the numbers are the constants it reads. */}
+                <p className="text-content-muted">
+                    {t('keepDeletedFarm', {
+                        farmDays: FARM_RETENTION_DAYS,
+                        backupDays: BACKUP_COPY_MAX_DAYS,
                     })}
                 </p>
                 {/* Owner, 2026-11-20: insurance quote requests keep the same

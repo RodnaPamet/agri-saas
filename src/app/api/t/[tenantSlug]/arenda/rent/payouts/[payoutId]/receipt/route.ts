@@ -1,9 +1,11 @@
 /**
  * GET …/arenda/rent/payouts/{payoutId}/receipt — «Разписка» for one payout, a
- * PDF to print and sign. Needs PDF_EXPORTS, as every PDF route does.
+ * PDF to print and sign. Needs `reports.export` and PDF_EXPORTS, as every PDF
+ * route does.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
+import { assertCanExport } from '@/app-layer/policies/common';
 import { getRentPayer, getRentPayoutReceipt } from '@/app-layer/usecases/rent-payouts';
 import { generateRentReceiptPdf } from '@/app-layer/reports/pdf/rent-receipt';
 import { collectPdfBuffer } from '@/app-layer/reports/pdf/collect-buffer';
@@ -21,6 +23,7 @@ type Ctx = { params: Promise<{ tenantSlug: string; payoutId: string }> };
 export const GET = withApiErrorHandling(async (req: NextRequest, { params: paramsPromise }: Ctx) => {
     const params = await paramsPromise;
     const ctx = await getTenantCtx(params, req);
+    assertCanExport(ctx);
     await requireFeature(ctx.tenantId, FEATURES.PDF_EXPORTS);
     const [{ payout, ownerName }, payer] = await Promise.all([
         getRentPayoutReceipt(ctx, params.payoutId),

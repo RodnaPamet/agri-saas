@@ -147,6 +147,10 @@ enum PlatformAuditAction {
   SIGN_IN_METHOD_CONNECTED
   SIGN_IN_METHOD_MOVED
   SIGN_IN_METHOD_DISCONNECTED
+  // A deleted farm was erased for good, in the `farm-erasure` scope. The farm's
+  // own trail goes with it, so this entry is the only record that it happened:
+  // the farm's id and row counts, never a name.
+  FARM_ERASED
 }
 
 model PlatformAuditLog {

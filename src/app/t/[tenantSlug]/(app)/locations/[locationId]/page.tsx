@@ -29,7 +29,7 @@ import type { ParcelOverview } from '@/app-layer/usecases/parcel-overview';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { DatePicker, type DateValue } from '@/components/ui/date-picker';
 import { toYMD } from '@/components/ui/date-picker/date-utils';
-import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { apiPost, apiPatch, apiDelete, ApiClientError, apiPut } from '@/lib/api-client';
 import { Popover } from '@/components/ui/popover';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -269,6 +269,7 @@ function LocationDetailBody() {
     const [showImport, setShowImport] = useState(false);
     // «Файл за СЕУ» (#3540): the upload pack, with what would be refused first.
     const [showSeuExport, setShowSeuExport] = useState(false);
+    const canExport = usePermissions().reports.export;
     const tSeu = useTranslations('ag.seuExport');
     const [manageOpen, setManageOpen] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
@@ -399,11 +400,12 @@ function LocationDetailBody() {
     const orthoAvailable = Boolean(orthoQ.data?.year);
     const tFb = useTranslations('ag.fbSelect');
     const startFb = useCallback((block: FbBlock) => {
+        if (!canExport) return;
         setFbSelection((prev) => {
             const list = prev ?? [];
             return list.some((b) => b.id === block.id) || list.length >= FB_SELECTION_MAX ? list : [...list, block];
         });
-    }, []);
+    }, [canExport]);
     const toggleFb = useCallback((block: FbBlock) => {
         setFbSelection((prev) => {
             const list = prev ?? [];
@@ -782,9 +784,11 @@ function LocationDetailBody() {
                                 <Popover.Item onClick={() => { setManageOpen(false); setShowImport(true); }}>
                                     {t('importParcels')}
                                 </Popover.Item>
-                                <Popover.Item onClick={() => { setManageOpen(false); setShowSeuExport(true); }}>
-                                    {tSeu('menuItem')}
-                                </Popover.Item>
+                                {canExport ? (
+                                    <Popover.Item onClick={() => { setManageOpen(false); setShowSeuExport(true); }}>
+                                        {tSeu('menuItem')}
+                                    </Popover.Item>
+                                ) : null}
                                 <Popover.Item destructive onClick={() => { setManageOpen(false); setShowDelete(true); }}>
                                     {t('deleteParcels')}
                                 </Popover.Item>
@@ -1281,9 +1285,12 @@ function LocationDetailBody() {
                                     <p className="text-xs text-content-subtle">{tFb('orthoFooter', { date: orthoQ.data.flightDate })}</p>
                                 )}
                                 {fbSelection === null ? (
-                                    <Button variant="secondary" size="sm" onClick={() => setFbSelection([])} id="fb-select-start">
-                                        {tFb('start')}
-                                    </Button>
+                                    // Choosing ФБ exists only to build a СЕУ pack.
+                                    canExport ? (
+                                        <Button variant="secondary" size="sm" onClick={() => setFbSelection([])} id="fb-select-start">
+                                            {tFb('start')}
+                                        </Button>
+                                    ) : null
                                 ) : (
                                     <FbSelectPanel
                                         selection={fbSelection}

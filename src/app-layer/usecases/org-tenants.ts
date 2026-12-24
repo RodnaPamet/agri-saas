@@ -245,9 +245,9 @@ export async function createTenantUnderOrg(
  * Sets `Tenant.deletedAt`, which the tenant resolver (getTenantContext →
  * 404), the portfolio + org tenant listings, the tenant picker, and the
  * JWT membership claims all filter on — so the tenant becomes
- * inaccessible immediately, everywhere, while its data is retained for
- * compliance and a possible restore. A hard purge (wiping the tenant's
- * rows) is a separate, deliberate operation and is NOT done here.
+ * inaccessible immediately, everywhere, while its data is retained for a
+ * possible restore (docs/runbooks/farm-restore.md). Nothing is erased here:
+ * `farm-erasure-sweep` does that `FARM_RETENTION_DAYS` later.
  *
  * Org-scoped: only a tenant that belongs to THIS org (and isn't already
  * removed) can be deleted — a foreign / unknown id is a `notFound`, so

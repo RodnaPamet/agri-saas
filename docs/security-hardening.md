@@ -45,38 +45,13 @@ All responses have production-grade security headers via `src/lib/security/heade
 issues it (the NextAuth adapter included), because nothing reads them. Google
 and SharePoint integrations use their own consent and their own encrypted store.
 
-Rows written before this still hold tokens until they are nulled (an operator
-step, below). For those, the middleware still decrypts on read and key rotation
-still re-encrypts.
-
-```sql
-UPDATE "Account"
-SET "access_token" = NULL, "refresh_token" = NULL, "id_token" = NULL,
-    "accessTokenEncrypted" = NULL, "refreshTokenEncrypted" = NULL;
-```
-
-### Backfill Migration
-```bash
-# 1. Audit (dry-run, no writes)
-npx tsx scripts/backfill-token-encryption.ts
-
-# 2. Encrypt existing rows
-npx tsx scripts/backfill-token-encryption.ts --execute
-
-# 3. Verify (rerun dry-run, should show 0 remaining)
-npx tsx scripts/backfill-token-encryption.ts
-
-# 4. Remove plaintext (after confidence period)
-npx tsx scripts/backfill-token-encryption.ts --execute --null-plaintext
-```
-
-**Safety**: per-row roundtrip verification, per-row error isolation, idempotent reruns.
-
-### Deprecation Path
-After the backfill completes and plaintext columns are nulled:
-1. Remove plaintext `access_token` / `refresh_token` from `PII_FIELD_MAP` mapping
-2. Drop plaintext columns in a future migration
-3. Remove fallback read path in PII middleware
+Rows written before that were cleared by migration
+`20261223090000_clear_account_provider_tokens`, which runs on deploy. The five
+columns stay because NextAuth's adapter names them; they are always NULL. The
+middleware's read path and the key-rotation sweep still list the two encrypted
+columns, so a row copied back from an old backup by hand is still readable and
+rotatable until its next write clears it. A full restore from before the
+migration applies it again on the next start.
 
 ---
 
@@ -197,4 +172,3 @@ These exceptions are **never present in production**.
 | `src/lib/security/admin-session-guard.ts` | Admin Sec-Fetch-Site CSRF protection |
 | `src/auth.ts` | JWT callback with fail-closed MFA |
 | `src/middleware.ts` | Centralized middleware (headers, CORS, CSP, admin guard) |
-| `scripts/backfill-token-encryption.ts` | Token encryption backfill script |

@@ -8,6 +8,8 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 
 import { prisma } from '@/lib/prisma';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
@@ -82,5 +84,27 @@ describeFn('Account rows hold no provider token', () => {
             where: { providerAccountId: { in: data.map((d) => d.providerAccountId) } }, select: columns,
         });
         expect(rows).toEqual([EMPTY, EMPTY]);
+    });
+
+    it('the migration clears older rows, keeps the link, and finds nothing the second time', async () => {
+        const sql = readFileSync(join(
+            __dirname, '../../prisma/migrations/20261223090000_clear_account_provider_tokens/migration.sql',
+        ), 'utf8');
+        // One row per column, each holding ONLY that column: a WHERE that
+        // forgot one would leave exactly that row behind.
+        const data = Object.keys(EMPTY).map((column) => ({
+            ...account(), access_token: null, refresh_token: null, id_token: null, [column]: 'old-value',
+        }));
+        await bare.account.createMany({ data });
+        const read = () => bare.account.findMany({
+            where: { providerAccountId: { in: data.map((d) => d.providerAccountId) } },
+            select: { ...columns, provider: true, scope: true },
+        });
+        // Control: the rows really held something.
+        expect((await read()).filter((r) => Object.keys(EMPTY).some((c) => r[c as keyof typeof r]))).toHaveLength(5);
+
+        expect(await bare.$executeRawUnsafe(sql)).toBeGreaterThanOrEqual(5);
+        expect(await read()).toEqual(data.map(() => ({ ...EMPTY, provider: 'google', scope: 'openid email' })));
+        expect(await bare.$executeRawUnsafe(sql)).toBe(0);
     });
 });

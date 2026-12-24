@@ -3,14 +3,15 @@
  *
  * The tenant rent roll & obligations (roadmap 3/3). Default → JSON; `?format=csv`
  * → a UTF-8 (BOM'd) CSV of rent-by-lessor; `?format=pdf` → the Cyrillic PDF.
- * Read-only, authorised via `assertCanRead` inside `getRentRoll` (reports are not
+ * Read-only; the two files also need `reports.export` (`assertCanExport`).
+ * Authorised via `assertCanRead` inside `getRentRoll` (reports are not
  * a `requirePermission` route root).
  *
  * Never cached, in any format: the names and ЕИК are third parties'.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
-import { assertNotWithheld } from '@/app-layer/policies/common';
+import { assertCanExport } from '@/app-layer/policies/common';
 import { getRentRoll } from '@/app-layer/usecases/rent-roll';
 import { generateRentRollPdf } from '@/app-layer/reports/pdf/rent-roll';
 import { REPORT_DAYS } from '@/lib/agro/lease-expiry';
@@ -52,6 +53,9 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
     const format = url.searchParams.get('format');
     const locationId = url.searchParams.get('locationId') ?? undefined;
 
+    // A file is an export; the JSON is the screen's own figures.
+    if (format === 'pdf' || format === 'csv') assertCanExport(ctx);
+
     if (format === 'pdf') {
         // Plan check: PDF exports require PDF_EXPORTS (TRIAL+), matching every
         // other PDF route. A client-side gate alone would be cosmetic.
@@ -70,7 +74,6 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
     const data = await getRentRoll(ctx, { expiringWithinDays: REPORT_DAYS, locationId });
 
     if (format === 'csv') {
-        assertNotWithheld(ctx, 'reports.export');
         // One row per (lessor × unit) — the unit column is now truthful for the
         // row's own figures, and paid/outstanding settle the same unit.
         const rows = [

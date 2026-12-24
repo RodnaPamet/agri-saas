@@ -2,7 +2,7 @@ import { RequestContext } from '../types';
 import { assertTenantStorageRoom, recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { EvidenceRepository, EvidenceListFilters } from '../repositories/EvidenceRepository';
-import { assertCanRead, assertCanWrite, assertCanAdmin, assertNotWithheld } from '../policies/common';
+import { assertCanRead, assertCanWrite, assertCanAdmin, assertCanExport, assertNotWithheld } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { validateFile, uploadFile } from '@/lib/storage';
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
@@ -934,6 +934,11 @@ export async function downloadEvidenceFile(ctx: RequestContext, fileId: string) 
 
         // Tenant isolation guard
         assertTenantKey(fileRecord.pathKey, ctx.tenantId);
+
+        // A saved ДНЕВНИК (`saveFarmRecordDiary`) is a generated export, not a
+        // file somebody uploaded, so downloading it later needs what
+        // generating it needed.
+        if (fileRecord.domain === 'reports') assertCanExport(ctx);
 
         // This route takes any FileRecord id, and the documents library has a
         // permission of its own that a custom role can switch off. Without it

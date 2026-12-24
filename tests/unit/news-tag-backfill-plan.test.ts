@@ -4,7 +4,7 @@
  * `scripts/backfill-news-tags.ts` is a shell: read, print, write. Every
  * decision is in `planNewsTagBackfill`, so this is where the script is
  * actually verified — the same split
- * `tests/unit/backfill-token-encryption.test.ts` uses.
+ * `tests/unit/encrypt-existing-data.test.ts` uses.
  *
  * Two of these cases exist because the obvious implementation gets them
  * wrong, and both failures are silent:

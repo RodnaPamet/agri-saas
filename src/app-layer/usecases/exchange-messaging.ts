@@ -28,6 +28,7 @@ import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { runInTenantContext, withTenantDb, type PrismaTx } from '@/lib/db-context';
 import { afterCommit } from '@/lib/db/after-commit';
+import { takeExchangeEmail } from '@/app-layer/notifications/exchange-email-limit';
 import { enqueueEmail } from '../notifications/enqueue';
 import { encodeCursor, decodeCursor, keysetBefore } from '@/lib/exchange/cursor';
 import { isUniqueViolation } from '@/lib/errors/prisma';
@@ -738,6 +739,9 @@ export async function getExchangeThread(
 }
 
 
+/** Rolls back one queued email; never leaves `notifyOtherParty`. */
+class SenderEmailLimitReached extends Error {}
+
 /**
  * Tell the other side something was said.
  *
@@ -775,6 +779,7 @@ export async function getExchangeThread(
  */
 async function notifyOtherParty(
     senderTenantId: string,
+    senderUserId: string,
     thread: {
         id: string;
         inquirerTenantId: string;
@@ -942,8 +947,8 @@ async function notifyOtherParty(
         // thread is the deduplication working as designed.
         for (const { toEmail, locale, slug } of emails) {
             try {
-                await withTenantDb(recipientTenantId, async (db) =>
-                    enqueueEmail(db, {
+                await withTenantDb(recipientTenantId, async (db) => {
+                    const queued = await enqueueEmail(db, {
                         tenantId: recipientTenantId,
                         type: 'EXCHANGE_MESSAGE',
                         toEmail,
@@ -960,9 +965,18 @@ async function notifyOtherParty(
                             tenantSlug: slug,
                             threadId: thread.id,
                         },
-                    }),
-                );
+                    });
+                    // Counted only once a row exists: a duplicate of today's
+                    // email, or a farm that switched email off, sends nothing
+                    // and must cost the sender nothing. Over the limit, the
+                    // throw takes the row back with this transaction.
+                    if (queued && !(await takeExchangeEmail(senderUserId))) {
+                        throw new SenderEmailLimitReached();
+                    }
+                });
             } catch (err) {
+                // The bell is durable; only this email is left out.
+                if (err instanceof SenderEmailLimitReached) continue;
                 // One address failing must not cost the others theirs.
                 logger.warn('exchange.message_email_failed', {
                     component: 'exchange-messaging',
@@ -1224,7 +1238,7 @@ async function sendExchangeMessageImpl(
         // stays correct if a future caller wraps `sendExchangeMessage` in a
         // transaction of its own. Recipients and content are untouched.
         afterCommit('exchange.notify_other_party', () =>
-            notifyOtherParty(ctx.tenantId, thread),
+            notifyOtherParty(ctx.tenantId, ctx.userId, thread),
         );
         // `replayed` is explicit rather than inferable. A replay that looks
         // identical to a create is a shape a client cannot branch on, and the

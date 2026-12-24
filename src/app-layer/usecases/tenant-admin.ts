@@ -754,7 +754,6 @@ export async function getTenantAdminSettings(ctx: RequestContext) {
                         name: true,
                         type: true,
                         isEnabled: true,
-                        isEnforced: true,
                     },
                 }),
                 db.tenantSecuritySettings.findUnique({
@@ -780,7 +779,8 @@ export async function getTenantAdminSettings(ctx: RequestContext) {
                 total: Object.values(statusCounts).reduce((a, b) => a + b, 0),
             },
             pendingInvites,
-            identityProviders,
+            // `isEnforced` is deprecated and always false; see `SsoProviderView`.
+            identityProviders: identityProviders.map((p) => ({ ...p, isEnforced: false })),
             security: securitySettings ?? { mfaPolicy: 'DISABLED', sessionMaxAgeMinutes: null },
         };
     });

@@ -48,8 +48,8 @@ describe('СЕУ export — execution status', () => {
 });
 
 describeFn('СЕУ export — real PostGIS', () => {
-    const A = makeRequestContext('READER', { tenantId: TENANT_A });
-    const B = makeRequestContext('READER', { tenantId: TENANT_B });
+    const A = makeRequestContext('AUDITOR', { tenantId: TENANT_A });
+    const B = makeRequestContext('AUDITOR', { tenantId: TENANT_B });
     let locationId = '';
 
     async function parcel(name: string, wkt: string, opts: { cadastralId?: string; multi?: boolean } = {}) {

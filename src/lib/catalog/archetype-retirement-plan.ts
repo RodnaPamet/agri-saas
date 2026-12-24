@@ -4,7 +4,7 @@
  * `scripts/retire-sample-products.ts` is a thin shell around this: read rows,
  * call `planArchetypeRetirement`, print it, and — only with `--apply` — write
  * the soft deletes it names. Every decision that can be wrong lives here, the
- * same split `tests/unit/backfill-token-encryption.test.ts` uses.
+ * same split `tests/unit/encrypt-existing-data.test.ts` uses.
  *
  * ## Why soft-delete is the whole mechanism
  *

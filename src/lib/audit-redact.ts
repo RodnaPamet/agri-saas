@@ -125,7 +125,7 @@ const BLOB_PATTERNS = [
 /** Maximum string length before treating as a blob */
 const BLOB_SIZE_THRESHOLD = 2048;
 
-const REDACTED = '[REDACTED]';
+export const REDACTED = '[REDACTED]';
 
 // ─── Fields the database stores encrypted ───
 //
@@ -224,6 +224,23 @@ export function redactProtectedValues<T>(model: string, value: T): T {
     const fields = protectedFieldsOf(model);
     if (fields.size === 0) return value;
     return walkProtected(fields, value) as T;
+}
+
+/**
+ * The same rule for a diff that is ALREADY stored (`{ changedFields, after }`).
+ *
+ * New diffs pass `redactSensitiveFields`, which switches to
+ * `ANY_PROTECTED_FIELD` below the top level. That function also summarises
+ * arrays and long strings, so running it a second time would lose data; this
+ * applies its two field sets and nothing else.
+ */
+export function redactStoredDiff<T>(model: string, diff: T): T {
+    const own = redactProtectedValues(model, diff);
+    if (!isPlainObject(own) || !isPlainObject(own.after)) return own;
+    const after = Object.fromEntries(
+        Object.entries(own.after).map(([key, item]) => [key, walkProtected(ANY_PROTECTED_FIELD, item)]),
+    );
+    return { ...own, after } as T;
 }
 
 function walkProtected(fields: ReadonlySet<string>, value: unknown): unknown {

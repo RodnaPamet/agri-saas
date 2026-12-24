@@ -54,11 +54,12 @@ import { REPO_ROOT } from '../helpers/collect-files';
 
 const require_ = createRequire(path.join(REPO_ROOT, 'package.json'));
 
-/** The three bundles `build:worker` produces, built the same way it does. */
+/** Bundles `build:worker` produces, built the same way it does. */
 const ENTRIES = [
     'scripts/worker.ts',
     'scripts/scheduler.ts',
     'scripts/worker-healthcheck.ts',
+    'scripts/redact-audit-log.ts',
 ];
 
 interface Emitted {

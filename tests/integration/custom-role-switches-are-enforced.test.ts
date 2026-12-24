@@ -1,8 +1,7 @@
 /**
  * Every switch on the custom-role screen for evidence, tasks and reports is
- * enforced by the operation it names — and the six built-in roles keep exactly
- * what they had, which is asserted as a literal table rather than derived from
- * the code under test.
+ * enforced by the operation it names. What each built-in role may do is asserted
+ * as a literal table rather than derived from the code under test.
  */
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient, Role } from '@prisma/client';
@@ -86,12 +85,16 @@ describeFn('custom-role switches (integration)', () => {
         expect(Object.keys(OPS).sort()).toEqual(keys.filter((k) => k !== 'evidence.download').sort());
     });
 
-    const READS = ['evidence.view', 'tasks.view', 'reports.view', 'reports.export'];
+    const READS = ['evidence.view', 'tasks.view', 'reports.view'];
+    // The one switch a built-in role is refused by itself (`assertCanExport`).
+    const MAY_NOT_EXPORT: Role[] = ['READER', 'MECHANISATOR'];
     const WRITERS: Role[] = ['OWNER', 'ADMIN', 'EDITOR'];
     it.each(ALL_ROLES.flatMap((r) => Object.keys(OPS).map((k) => [r, k] as const)))(
-        'built-in %s and %s: unchanged',
+        'built-in %s and %s',
         async (role, key) => {
-            const expected = READS.includes(key) || WRITERS.includes(role) ? 'ok' : 'role';
+            const expected = key === 'reports.export'
+                ? MAY_NOT_EXPORT.includes(role) ? 'withheld' : 'ok'
+                : READS.includes(key) || WRITERS.includes(role) ? 'ok' : 'role';
             expect(await outcome(OPS[key](ctx(role)))).toBe(expected);
         },
     );

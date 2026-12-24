@@ -1228,6 +1228,14 @@ executorRegistry.register('account-erasure-sweep', async (payload) => {
     return result;
 });
 
+// ── farm-erasure-sweep ───────────────────────────────────────────────
+
+executorRegistry.register('farm-erasure-sweep', async (payload) => {
+    const { runFarmErasureSweep } = await import('./farm-erasure-sweep');
+    const { result } = await runFarmErasureSweep({ limit: payload.limit });
+    return result;
+});
+
 // ── dsa-record-retention ─────────────────────────────────────────────
 
 executorRegistry.register('dsa-record-retention', async (payload) => {

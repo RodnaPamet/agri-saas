@@ -257,6 +257,9 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // tenant they ever dealt with. A tenantId would be contradictory, not
         // merely unused — the sweep's whole job is to span them.
         'account-erasure-sweep',
+        // farm-erasure-sweep picks the farms itself, by age of deletion. A
+        // tenantId in the payload would be a way to ask for ONE farm's erasure.
+        'farm-erasure-sweep',
         // notice-triage-alert (P5.8) mails the PLATFORM contact point. A notice
         // belongs to no farm, and the recipient is a role mailbox rather than
         // a tenant's compliance address.
@@ -492,6 +495,8 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // Person-scoped: an account belongs to a person, who may hold several
         // farms or none. See 'account-erasure-sweep' above.
         'AccountErasureSweepPayload',
+        // Chooses the farms itself. See 'farm-erasure-sweep' above.
+        'FarmErasureSweepPayload',
         // Platform-scoped: the alert is about tenantless notices and goes to a
         // role mailbox. See 'notice-triage-alert' above.
         'NoticeTriageAlertPayload',

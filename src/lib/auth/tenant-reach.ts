@@ -54,10 +54,8 @@ export async function reachesBeyondTenant(userId: string, tenantId: string): Pro
  * ## The cost, stated
  *
  * A person who belongs to this farm AND another (a consultant, an agronomist)
- * can no longer use this farm's SSO; they sign in with their own method. Under
- * `isEnforced`, once anything applies it, such a person would need the
- * break-glass route or must leave one farm. That was preferred
- * to scoping the minted session to one tenant, because a scoped session still
+ * can no longer use this farm's SSO; they sign in with their own method. That
+ * was preferred to scoping the minted session to one tenant, because a scoped session still
  * hands the IdP's owner the person's PERSON-level data — direct messages, the
  * account export, account deletion — which no tenant's IdP has any claim to.
  */

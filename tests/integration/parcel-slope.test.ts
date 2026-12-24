@@ -44,8 +44,8 @@ describe('parcel slope — execution status', () => {
 });
 
 describeFn('parcel slope — real PostGIS raster', () => {
-    const READER_A = makeRequestContext('READER', { tenantId: TENANT_A });
-    const READER_B = makeRequestContext('READER', { tenantId: TENANT_B });
+    const AUDITOR_A = makeRequestContext('AUDITOR', { tenantId: TENANT_A });
+    const AUDITOR_B = makeRequestContext('AUDITOR', { tenantId: TENANT_B });
     const ids: Record<string, string> = {};
 
     async function parcel(locationId: string, key: string, wkt: string | null) {
@@ -102,7 +102,7 @@ describeFn('parcel slope — real PostGIS raster', () => {
     });
 
     it('a 20% hillside measures ~11.3°, over 10% and within 6–12°', async () => {
-        const s = await getParcelSlope(READER_A, ids.hill!);
+        const s = await getParcelSlope(AUDITOR_A, ids.hill!);
         expect(s.status).toBe('measured');
         expect(s.medianDeg!).toBeGreaterThan(10.5);
         expect(s.medianDeg!).toBeLessThan(12);
@@ -117,13 +117,13 @@ describeFn('parcel slope — real PostGIS raster', () => {
     });
 
     it('the label point is inside the outline — even an L-shaped one', async () => {
-        const s = await getParcelSlope(READER_A, ids.hill!);
+        const s = await getParcelSlope(AUDITOR_A, ids.hill!);
         expect(s.labelPoint!.lon).toBeGreaterThan(24.03);
         expect(s.labelPoint!.lon).toBeLessThan(24.034);
         expect(s.labelPoint!.lat).toBeGreaterThan(43.02);
         expect(s.labelPoint!.lat).toBeLessThan(43.024);
 
-        const l = await getParcelSlope(READER_A, ids.ell!);
+        const l = await getParcelSlope(AUDITOR_A, ids.ell!);
         const inside = await globalPrisma.$queryRawUnsafe<Array<{ inside: boolean; centroidInside: boolean }>>(
             `SELECT ST_Contains("geometry", ST_SetSRID(ST_MakePoint($1, $2), 4326)) AS inside,
                     ST_Contains("geometry", ST_Centroid("geometry")) AS "centroidInside"
@@ -137,20 +137,20 @@ describeFn('parcel slope — real PostGIS raster', () => {
     });
 
     it('a flat field is flat in both schemes', async () => {
-        const s = await getParcelSlope(READER_A, ids.flat!);
+        const s = await getParcelSlope(AUDITOR_A, ids.flat!);
         expect(s.medianDeg!).toBeLessThan(0.5);
         expect(s.bands!.degrees.under3).toBe(1);
         expect(s.bands!.percent.upTo5).toBe(1);
     });
 
     it('a parcel of a few pixels says it is low confidence', async () => {
-        const s = await getParcelSlope(READER_A, ids.smallHill!);
+        const s = await getParcelSlope(AUDITOR_A, ids.smallHill!);
         expect(s.status).toBe('measured');
         expect(s.lowConfidence).toBe(true);
     });
 
     it('a tile not fetched yet is pending, never flat', async () => {
-        const s = await getParcelSlope(READER_A, ids.offTile!);
+        const s = await getParcelSlope(AUDITOR_A, ids.offTile!);
         expect(s).toMatchObject({ status: 'unknown', unknownReason: 'elevation-pending', bands: null, medianDeg: null });
         expect(s.box).toMatchObject({ west: 24.03, south: 42.5 });
     });
@@ -159,7 +159,7 @@ describeFn('parcel slope — real PostGIS raster', () => {
         await globalPrisma.demTile.deleteMany({ where: { tileKey: 'N42_E024' } });
         await globalPrisma.demTile.create({ data: { tileKey: 'N42_E024', sourceUrl: 'test', fileSha256: TAG, absent: true } });
         try {
-            const s = await getParcelSlope(READER_A, ids.offTile!);
+            const s = await getParcelSlope(AUDITOR_A, ids.offTile!);
             expect(s).toMatchObject({ status: 'unknown', unknownReason: 'no-elevation', medianDeg: null });
         } finally {
             await globalPrisma.demTile.deleteMany({ where: { tileKey: 'N42_E024', fileSha256: TAG } });
@@ -167,16 +167,16 @@ describeFn('parcel slope — real PostGIS raster', () => {
     });
 
     it('no outline is unknown', async () => {
-        const s = await getParcelSlope(READER_A, ids.noOutline!);
+        const s = await getParcelSlope(AUDITOR_A, ids.noOutline!);
         expect(s).toMatchObject({ status: 'unknown', unknownReason: 'no-outline', box: null, labelPoint: null });
     });
 
     it("another farm cannot read this farm's parcel", async () => {
-        await expect(getParcelSlope(READER_B, ids.hill!)).rejects.toMatchObject({ code: 'PARCEL_NOT_FOUND' });
+        await expect(getParcelSlope(AUDITOR_B, ids.hill!)).rejects.toMatchObject({ code: 'PARCEL_NOT_FOUND' });
     });
 
     it('the contour line (#3615) on the eastward-rising hill runs north–south, across the slope', async () => {
-        const line = await getParcelContourLine(READER_A, ids.hill!);
+        const line = await getParcelContourLine(AUDITOR_A, ids.hill!);
         expect(line).not.toBeNull();
         // Rising east means downhill is west.
         expect(Math.abs(line!.downhillDeg - 270)).toBeLessThan(3);
@@ -188,12 +188,12 @@ describeFn('parcel slope — real PostGIS raster', () => {
     });
 
     it('no contour line on flat ground, nor for another farm', async () => {
-        expect(await getParcelContourLine(READER_A, ids.flat!)).toBeNull();
-        expect(await getParcelContourLine(READER_B, ids.hill!)).toBeNull();
+        expect(await getParcelContourLine(AUDITOR_A, ids.flat!)).toBeNull();
+        expect(await getParcelContourLine(AUDITOR_B, ids.hill!)).toBeNull();
     });
 
     it('the GPS pack gives the sloped parcel both lines, the flat one only the edge line', async () => {
-        const pack = await buildTerminalExport(READER_A, null);
+        const pack = await buildTerminalExport(AUDITOR_A, null);
         const shp = await loadShpjs();
         const layers = (await shp(pack.zip)) as unknown as Array<{ fileName: string; features: Array<{ properties: Record<string, unknown> }> }>;
         const ab = layers.find((l) => l.fileName === 'ab_lines')!.features.map((f) => f.properties);

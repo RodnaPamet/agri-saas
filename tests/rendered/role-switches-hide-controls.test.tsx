@@ -67,6 +67,7 @@ jest.mock('@/app/t/[tenantSlug]/(app)/journal/JournalEntryModal', () => ({ Journ
 import { FarmTasksClient } from '@/app/t/[tenantSlug]/(app)/farm-tasks/FarmTasksClient';
 import { FarmTaskDetailClient } from '@/app/t/[tenantSlug]/(app)/farm-tasks/[taskId]/FarmTaskDetailClient';
 import { EvidenceClient } from '@/app/t/[tenantSlug]/(app)/evidence/EvidenceClient';
+import { SeasonsClient } from '@/app/t/[tenantSlug]/(app)/planning/seasons/SeasonsClient';
 import JournalDetailPage from '@/app/t/[tenantSlug]/(app)/journal/[id]/page';
 import { useNavSections } from '@/components/layout/SidebarNav';
 
@@ -220,7 +221,7 @@ describe.each<Viewport>(['mobile', 'desktop'])('switched-off controls (%s)', (vi
     });
 
     describe('a journal entry', () => {
-        const mount = (answer: { mayEdit?: boolean; mayDelete?: boolean }) => {
+        const mount = (answer: { mayEdit?: boolean; mayDelete?: boolean; fieldOperation?: object }) => {
             mockData = {
                 '/journal/entry-1': {
                     id: 'entry-1', type: 'OBSERVATION', title: 'Scouted', status: 'DONE', version: 1,
@@ -243,7 +244,26 @@ describe.each<Viewport>(['mobile', 'desktop'])('switched-off controls (%s)', (vi
             expect(has('edit-journal-btn')).toBe(edit);
             expect(has('delete-journal-btn')).toBe(del);
         });
+
+        it.each([[[], true], [['reports.export'], false]])('the diary PDF, with %j off', (off, offered) => {
+            mockGrid = gridWithout(...off);
+            mount({ fieldOperation: { id: 'op-1' } });
+            expect(has('journal-title-heading')).toBe(true);
+            expect(has('journal-dnevnik-btn')).toBe(offered);
+        });
     });
+
+    // The row's icons exist in the table only; the phone's cards omit them.
+    (viewport === 'desktop' ? it : it.skip).each([[[], true], [['reports.export'], false]])(
+        'the season diary, with %j off', (off, offered) => {
+            mockGrid = gridWithout(...off);
+            const season = { id: 's1', name: 'Season 1', status: 'ACTIVE', startDate: '2025-10-01', endDate: '2026-09-30' };
+            mockData = { '/planning/seasons': [season] };
+            show(<SeasonsClient initialSeasons={[season]} tenantSlug="acme" permissions={{ canWrite: true }} />);
+            expect(screen.getByText('Season 1')).toBeInTheDocument();
+            expect(screen.queryByTestId('season-diary-s1') !== null).toBe(offered);
+        },
+    );
 
     it('the sidebar follows evidence.view', () => {
         function Probe() {

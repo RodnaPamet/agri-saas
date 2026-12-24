@@ -45,6 +45,8 @@ jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
     useTenantContext: () => ({ tenantName: 'Acme Farms', tenantSlug: 'acme', currencySymbol: '€' }),
+    // Whose role may export decides whether the downloads are offered.
+    usePermissions: () => ({ reports: { export: true } }),
 }));
 
 import { JournalClient } from '@/app/t/[tenantSlug]/(app)/journal/JournalClient';

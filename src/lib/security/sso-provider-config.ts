@@ -23,7 +23,9 @@ export interface SsoProviderView {
     type: TenantIdentityProvider['type'];
     name: string;
     isEnabled: boolean;
-    isEnforced: boolean;
+    /** @deprecated Always false: the setting was removed because no sign-in ever
+     *  read it. Kept so a client that decodes the field still can. */
+    isEnforced: false;
     emailDomains: string[];
     verifiedDomains: string[];
     /** Listed domains not proved yet, with the DNS record that proves each. */
@@ -50,7 +52,7 @@ export function toSsoProviderView(provider: TenantIdentityProvider): SsoProvider
         type: provider.type,
         name: provider.name,
         isEnabled: provider.isEnabled,
-        isEnforced: provider.isEnforced,
+        isEnforced: false,
         emailDomains: provider.emailDomains,
         verifiedDomains: provider.verifiedDomains,
         pendingDomains: provider.emailDomains

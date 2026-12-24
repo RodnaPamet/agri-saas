@@ -48,7 +48,6 @@ export async function upsert(
         name: string;
         type: 'SAML' | 'OIDC';
         isEnabled?: boolean;
-        isEnforced?: boolean;
         emailDomains?: string[];
         verifiedDomains?: string[];
         configJson?: Prisma.InputJsonValue;
@@ -75,7 +74,6 @@ export async function upsert(
             name: fields.name,
             type: fields.type,
             isEnabled: fields.isEnabled ?? false,
-            isEnforced: fields.isEnforced ?? false,
             emailDomains: fields.emailDomains ?? [],
             verifiedDomains: fields.verifiedDomains ?? [],
             configJson: fields.configJson ?? {},
@@ -95,13 +93,6 @@ export async function setEnabled(tenantId: string, id: string, isEnabled: boolea
     return prisma.tenantIdentityProvider.updateMany({
         where: { id, tenantId },
         data: { isEnabled },
-    }).then(() => prisma.tenantIdentityProvider.findFirstOrThrow({ where: { id, tenantId } }));
-}
-
-export async function setEnforced(tenantId: string, id: string, isEnforced: boolean): Promise<TenantIdentityProvider> {
-    return prisma.tenantIdentityProvider.updateMany({
-        where: { id, tenantId },
-        data: { isEnforced },
     }).then(() => prisma.tenantIdentityProvider.findFirstOrThrow({ where: { id, tenantId } }));
 }
 

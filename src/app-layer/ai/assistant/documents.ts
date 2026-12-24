@@ -34,6 +34,7 @@
  */
 import { z } from 'zod';
 
+import { assertCanExport } from '@/app-layer/policies/common';
 import { getLocation } from '@/app-layer/usecases/location';
 import { getDiaryTreatment } from '@/app-layer/usecases/diary-treatment';
 import type { RequestContext } from '@/app-layer/types';
@@ -101,6 +102,9 @@ export async function buildDiaryOffer(
     args: OfferDiaryDocumentArgsT,
     now: Date = new Date(),
 ): Promise<DiaryDocumentOffer> {
+    // The routes refuse a role without the export switch, so it is not offered
+    // a download it could not open.
+    assertCanExport(ctx);
     const campaign = args.campaign ?? currentCampaignLabel(now);
     try {
         campaignWindow(campaign);

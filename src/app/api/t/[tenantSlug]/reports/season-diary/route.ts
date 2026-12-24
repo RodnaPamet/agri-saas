@@ -4,7 +4,7 @@
  * Streams the combined БАБХ "ДНЕВНИК" for a whole season — one section-set
  * per Location that had a completed operation in the season window,
  * page-break between (a single PDF). Read-only data, authorised via
- * `assertCanRead` inside the generator (same privilege model as the
+ * `assertCanRead` and `assertCanExport` inside the generator (same model as the
  * per-location farm-record + year-on-farm routes; no `requirePermission`).
  */
 import { NextRequest } from 'next/server';

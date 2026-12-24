@@ -57,7 +57,7 @@ import type { Prisma } from '@prisma/client';
 
 import type { RequestContext } from '../types';
 import { runInTenantContext } from '@/lib/db-context';
-import { assertCanAdmin } from '../policies/common';
+import { assertCanAdmin, assertCanExport } from '../policies/common';
 import { assertModuleEnabled } from './modules';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { logEvent } from '../events/audit';
@@ -141,6 +141,9 @@ export async function exportFarmRecordToDrive(
     deps: { fetchImpl?: typeof fetch; now?: Date } = {},
 ): Promise<DriveExportResult> {
     assertCanAdmin(ctx);
+    // The generator asks this too; asked here, it is answered before the
+    // connection and the Drive folder are looked up.
+    assertCanExport(ctx);
     // The flag has to be checked HERE. `resolveGoogleConnectionToken` gates on
     // admin only — `completeGoogleConnect` is the one that checks the flag, and
     // it is not on this path.

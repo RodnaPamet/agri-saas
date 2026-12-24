@@ -30,7 +30,7 @@ import { ASSISTANT_TOOLS, runTool } from '@/app-layer/ai/assistant/tools';
 const FULL_TOOL_ACCESS = { farmData: true } as const;
 import { makeRequestContext } from '../../helpers/make-context';
 
-const ctx = makeRequestContext('READER');
+const ctx = makeRequestContext('AUDITOR');
 // Mid-November 2026 on the farm's clock: the 2026–2027 campaign.
 const NOW = new Date('2026-11-17T10:00:00Z');
 

@@ -1,10 +1,11 @@
 /**
  * GET …/arenda/rent/statement?year=2026 — «Ведомост»: «Рента за година» on
  * paper, a row per person with room to sign. Takes the page's own filters.
- * Needs PDF_EXPORTS, as every PDF route does.
+ * Needs `reports.export` and PDF_EXPORTS, as every PDF route does.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
+import { assertCanExport } from '@/app-layer/policies/common';
 import { getOwnerRentRoll } from '@/app-layer/usecases/land-rent';
 import { getRentPayer } from '@/app-layer/usecases/rent-payouts';
 import { generateRentStatementPdf } from '@/app-layer/reports/pdf/rent-statement';
@@ -23,6 +24,7 @@ type Ctx = { params: Promise<{ tenantSlug: string }> };
 
 export const GET = withApiErrorHandling(async (req: NextRequest, { params }: Ctx) => {
     const ctx = await getTenantCtx(await params, req);
+    assertCanExport(ctx);
     const filters = readRentFilters(req.nextUrl.searchParams);
     await requireFeature(ctx.tenantId, FEATURES.PDF_EXPORTS);
     const [roll, payer] = await Promise.all([getOwnerRentRoll(ctx, filters), getRentPayer(ctx)]);

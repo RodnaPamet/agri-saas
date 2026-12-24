@@ -58,6 +58,8 @@ jest.mock('@/lib/tenant-context-provider', () => {
             tenantSlug: 'acme',
             currencySymbol: '€',
         }),
+        // The downloads are part of what is checked, so they are offered.
+        usePermissions: () => ({ reports: { export: true } }),
     };
 });
 

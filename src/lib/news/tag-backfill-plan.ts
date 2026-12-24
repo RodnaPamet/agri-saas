@@ -5,7 +5,7 @@
  * `planNewsTagBackfill`, print it, and — only with `--apply` — write the
  * updates it names. Every decision that can be wrong lives here, where it can
  * be tested, which is the same split
- * `tests/unit/backfill-token-encryption.test.ts` uses for its own script.
+ * `tests/unit/encrypt-existing-data.test.ts` uses for its own script.
  *
  * The one judgement worth stating up front: **this recomputes the column, it
  * does not fill in blanks.** The obvious implementation selects rows where

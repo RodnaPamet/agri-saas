@@ -36,6 +36,7 @@ const mockLocalProvider = {
     createSignedUploadUrl: mockCreateSignedUploadUrl,
     head: mockHead,
     copy: mockCopy,
+    deletePrefix: jest.fn(),
 };
 
 const mockS3Provider = {
@@ -47,6 +48,7 @@ const mockS3Provider = {
     createSignedUploadUrl: mockCreateSignedUploadUrl,
     head: mockHead,
     copy: mockCopy,
+    deletePrefix: jest.fn(),
 };
 
 jest.mock('@/lib/storage', () => ({

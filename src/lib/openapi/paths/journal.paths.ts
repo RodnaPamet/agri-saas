@@ -28,6 +28,7 @@ import {
     UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
+    EXPORT_SWITCH_NOTE,
 } from './helpers';
 
 // ZodObjects, because that is what the generator reads to build inline
@@ -1485,7 +1486,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             '`404` `TREATMENT_NOT_FOUND` when the handle has no recorded lines \u2014 not an empty ' +
             'register, which is indistinguishable from a real document whose treatment recorded ' +
             'nothing, and a farmer cannot tell which they are holding.\n\n' +
-            'Node runtime, 60s budget.',
+            'Node runtime, 60s budget.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Journal', 'Farm records'],
         params: TreatmentParams,
         success: {
@@ -1541,7 +1543,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             'Unmarked parcels of a two-step treatment are COUNTED, not hidden: they arrive as ' +
             '`skippedIncomplete` and the document states what it omitted.\n\n' +
             'Node runtime, 60s budget \u2014 one activity is a handful of rows, so it needs none of ' +
-            'the campaign route\u2019s 120s.',
+            'the campaign route\u2019s 120s.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Journal', 'Farm records'],
         params: TreatmentParams,
         success: {
@@ -1587,7 +1590,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             'are treated as ordinary states and a new folder is made \u2014 `folderCreated` says ' +
             'so, which is what lets a client explain an apparently empty folder.\n\n' +
             'Behind the `integrations.google` flag and the `JOURNAL` module. Node runtime, 60s ' +
-            'budget.',
+            'budget.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Journal', 'Farm records', 'Integrations'],
         params: TreatmentParams,
         success: {

@@ -60,6 +60,11 @@ import { ApiErrorResponseSchema, RawErrorResponseSchema } from '@/lib/dto/common
  */
 export const NO_AUTH: Array<Record<string, string[]>> = [];
 
+/** On every operation that exports farm data or generates a file from it (`assertCanExport`). */
+export const EXPORT_SWITCH_NOTE =
+    '\n\nNeeds `reports.export`. A role without it, which includes the built-in READER and '
+    + 'MECHANISATOR, gets 403 `ROLE_PERMISSION_WITHHELD`.';
+
 /** The auth schemes the API actually uses. Registered once, referenced by name. */
 export function registerSecuritySchemes(registry: OpenAPIRegistry): void {
     registry.registerComponent('securitySchemes', 'sessionCookie', {
@@ -450,9 +455,10 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'reading a cached copy of this spec and your client matches on ' +
                 '`plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was ' +
                 'removed once the only client depending on it had shipped the codes.\n\n' +
-                '`ROLE_PERMISSION_WITHHELD` — this farm gave the caller a CUSTOM role with '
-                + 'one of its switches turned off. Params: `permission`, the switch, e.g. '
-                + '`tasks.edit`. No built-in role ever produces it. Same remedy as the codes '
+                '`ROLE_PERMISSION_WITHHELD` — the caller\'s role in this farm, usually a CUSTOM one, has '
+                + 'the switch this operation needs turned off. Params: `permission`, the switch, e.g. '
+                + '`tasks.edit`. For `reports.export` the built-in READER and MECHANISATOR get it '
+                + 'too: every export of farm data needs that switch. Same remedy as the codes '
                 + 'below: an administrator of that farm changes the role.\n\n'
                 + 'THREE PERMISSION codes are described here, and they are the most diffuse of all '
                 + 'of them — 106, 51 and 1 call sites respectively, under most mutating and '

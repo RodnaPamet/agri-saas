@@ -23,7 +23,7 @@
  * entry's.
  */
 import { createHash } from 'crypto';
-import { PrismaClient, PlatformAuditAction } from '@prisma/client';
+import { Prisma, PrismaClient, PlatformAuditAction } from '@prisma/client';
 import * as prismaModule from '../prisma';
 import { computePlatformEntryHash } from './platform-canonical-hash';
 import { toCanonicalTimestamp } from './canonical-hash';
@@ -79,6 +79,9 @@ export const PLATFORM_AUDIT_SCOPES = [
     // person's own acts, not the platform's, and must not interleave with
     // moderation, which also acts on accounts.
     'account',
+    // Deleted farms erased for good. Its own chain: "which farms were erased,
+    // and when" is one history, and the farm's own trail no longer exists.
+    'farm-erasure',
 ] as const;
 export type PlatformAuditScope = (typeof PLATFORM_AUDIT_SCOPES)[number];
 
@@ -116,10 +119,15 @@ function generateCuid(): string {
  * compile-time check alone, because a caller reaching this through an
  * `any`-shaped seam (a route body, a test double) would otherwise bypass the
  * type.
+ *
+ * On the CALLER's transaction, for a write whose record must commit or roll
+ * back with it (erasing a farm). Everybody else uses
+ * {@link appendPlatformAuditEntry}: this holds the scope's lock until the
+ * caller commits, so call it last.
  */
-export async function appendPlatformAuditEntry(
+export async function appendPlatformAuditEntryOnTx(
+    tx: Prisma.TransactionClient,
     input: AppendPlatformAuditInput,
-    client?: PrismaClient,
 ): Promise<AppendPlatformAuditResult> {
     if (!(PLATFORM_AUDIT_SCOPES as readonly string[]).includes(input.scope)) {
         throw new Error(
@@ -136,58 +144,63 @@ export async function appendPlatformAuditEntry(
     const actorUserId = input.actorUserId ?? null;
     const detailsForHash: unknown = input.detailsJson ?? null;
 
-    const db = client || getDefaultPrisma();
+    // 2. Per-SCOPE advisory lock. The `platform:` prefix namespaces against
+    //    the `org:` locks and the bare tenant locks, so a scope named the
+    //    same as a tenant id cannot collide with it.
+    await tx.$executeRawUnsafe(
+        `SELECT pg_advisory_xact_lock(hashtext($1))`,
+        'platform:' + input.scope,
+    );
 
-    return db.$transaction(async (tx) => {
-        // 2. Per-SCOPE advisory lock. The `platform:` prefix namespaces against
-        //    the `org:` locks and the bare tenant locks, so a scope named the
-        //    same as a tenant id cannot collide with it.
-        await tx.$executeRawUnsafe(
-            `SELECT pg_advisory_xact_lock(hashtext($1))`,
-            'platform:' + input.scope,
-        );
+    // 3-4. The last entry of THIS scope's chain, and a timestamp strictly
+    //      later than it. After the lock — see the module docblock.
+    const { previousHash, occurredAt } = await readChainTip(tx, 'platform', input.scope);
 
-        // 3-4. The last entry of THIS scope's chain, and a timestamp strictly
-        //      later than it. After the lock — see the module docblock.
-        const { previousHash, occurredAt } = await readChainTip(tx, 'platform', input.scope);
-
-        // 5. Hash over the canonical payload, previousHash included.
-        const entryHash = computePlatformEntryHash({
-            scope: input.scope,
-            actorType,
-            actorUserId,
-            action: input.action,
-            occurredAt,
-            detailsJson: detailsForHash,
-            previousHash,
-            version,
-        });
-
-        await tx.$executeRawUnsafe(
-            `INSERT INTO "PlatformAuditLog" (
-                "id", "scope", "actorUserId", "actorType",
-                "action", "detailsJson", "requestId",
-                "occurredAt", "entryHash", "previousHash", "version"
-            ) VALUES (
-                $1, $2, $3, $4,
-                $5::"PlatformAuditAction", $6::jsonb, $7,
-                $8::timestamp, $9, $10, $11
-            )`,
-            id,
-            input.scope,
-            actorUserId,
-            actorType,
-            input.action,
-            JSON.stringify(detailsForHash),
-            input.requestId ?? null,
-            occurredAt,
-            entryHash,
-            previousHash,
-            version,
-        );
-
-        return { id, entryHash, previousHash, occurredAt };
+    // 5. Hash over the canonical payload, previousHash included.
+    const entryHash = computePlatformEntryHash({
+        scope: input.scope,
+        actorType,
+        actorUserId,
+        action: input.action,
+        occurredAt,
+        detailsJson: detailsForHash,
+        previousHash,
+        version,
     });
+
+    await tx.$executeRawUnsafe(
+        `INSERT INTO "PlatformAuditLog" (
+            "id", "scope", "actorUserId", "actorType",
+            "action", "detailsJson", "requestId",
+            "occurredAt", "entryHash", "previousHash", "version"
+        ) VALUES (
+            $1, $2, $3, $4,
+            $5::"PlatformAuditAction", $6::jsonb, $7,
+            $8::timestamp, $9, $10, $11
+        )`,
+        id,
+        input.scope,
+        actorUserId,
+        actorType,
+        input.action,
+        JSON.stringify(detailsForHash),
+        input.requestId ?? null,
+        occurredAt,
+        entryHash,
+        previousHash,
+        version,
+    );
+
+    return { id, entryHash, previousHash, occurredAt };
+}
+
+/** {@link appendPlatformAuditEntryOnTx} in a transaction of its own. */
+export async function appendPlatformAuditEntry(
+    input: AppendPlatformAuditInput,
+    client?: PrismaClient,
+): Promise<AppendPlatformAuditResult> {
+    const db = client || getDefaultPrisma();
+    return db.$transaction((tx) => appendPlatformAuditEntryOnTx(tx, input));
 }
 
 export interface PlatformChainVerdict {

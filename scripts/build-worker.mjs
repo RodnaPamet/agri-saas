@@ -71,6 +71,14 @@ await build({
     outfile: 'dist/machine-listener.mjs',
 });
 
+// A one-off operator command, bundled here because the runtime image has no
+// `tsx` and no `scripts/` (docs/runbooks/audit-log-cleanup.md).
+await build({
+    ...common,
+    entryPoints: ['scripts/redact-audit-log.ts'],
+    outfile: 'dist/redact-audit-log.mjs',
+});
+
 console.log(
-    '✓ built dist/worker.mjs + dist/scheduler.mjs + dist/worker-healthcheck.mjs + dist/machine-listener.mjs',
+    '✓ built dist/worker.mjs + dist/scheduler.mjs + dist/worker-healthcheck.mjs + dist/machine-listener.mjs + dist/redact-audit-log.mjs',
 );

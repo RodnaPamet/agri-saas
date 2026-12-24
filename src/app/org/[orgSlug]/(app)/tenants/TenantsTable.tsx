@@ -18,6 +18,7 @@ import { InlineNotice } from '@/components/ui/inline-notice';
 import { useOrgPermissions } from '@/lib/org-context-provider';
 import type { TenantHealthRow, RagBadge } from '@/app-layer/schemas/portfolio';
 import { Heading } from '@/components/ui/typography';
+import { FARM_RETENTION_DAYS } from '@/lib/privacy/farm-retention';
 
 interface Props {
     rows: TenantHealthRow[];
@@ -273,6 +274,7 @@ export function TenantsTable({ rows, orgSlug, registrationOpen }: Props) {
                             <p className="text-sm text-content-default">
                                 {t.rich('removeBody', {
                                     name: deleteTarget.name,
+                                    days: FARM_RETENTION_DAYS,
                                     b: (chunks) => (
                                         <span className="font-medium text-content-emphasis">
                                             {chunks}

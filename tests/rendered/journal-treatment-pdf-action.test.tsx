@@ -37,10 +37,14 @@ jest.mock('next/navigation', () => ({
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
 
+let mockCanExport = true;
+afterEach(() => { mockCanExport = true; });
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
     useTenantContext: () => ({ tenantName: 'Acme Farms', tenantSlug: 'acme', currencySymbol: '€' }),
+    // Whose role may export decides whether the downloads are offered.
+    usePermissions: () => ({ reports: { export: mockCanExport } }),
 }));
 
 import { JournalClient } from '@/app/t/[tenantSlug]/(app)/journal/JournalClient';
@@ -296,4 +300,11 @@ describe('ЕПОРД, beside «Нов запис» (owner, 2026-12-19)', () => {
         // Our own page: no new tab.
         expect(link).not.toHaveAttribute('target');
     });
+});
+
+it('is not offered to a role that may not export', async () => {
+    mockCanExport = false;
+    mount([folded]);
+    await waitFor(() => expect(screen.getByText(/Тестов препарат/)).toBeInTheDocument());
+    expect(screen.queryByTestId('treatment-pdf-handle-1')).toBeNull();
 });

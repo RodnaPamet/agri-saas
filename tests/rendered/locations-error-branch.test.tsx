@@ -33,10 +33,14 @@ jest.mock('next/link', () => ({
     ),
 }));
 let mockIsPlatform = false;
+let mockCanExport = true;
+afterEach(() => { mockCanExport = true; });
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantHref: () => (p: string) => `/t/acme${p}`,
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantContext: () => ({ tenantSlug: 'acme', permissions: {}, appPermissions: {}, availableModules: [], isPlatformTenant: mockIsPlatform }),
+    // Whose role may export decides whether the downloads are offered.
+    usePermissions: () => ({ reports: { export: mockCanExport } }),
 }));
 
 const swr = jest.fn();
@@ -133,5 +137,15 @@ describe('a failed load is not an empty farm', () => {
 
         expect(screen.getByTestId('locations-table-skeleton')).toBeInTheDocument();
         expect(screen.queryByText('emptyTitle')).not.toBeInTheDocument();
+    });
+});
+
+describe('the СЕУ files need the export switch', () => {
+    it.each([[true, 1], [false, 0]])('mayExport %s', (mayExport, buttons) => {
+        mockCanExport = mayExport;
+        swr.mockReturnValue({ data: ROWS, error: undefined, isLoading: false, mutate: jest.fn() });
+        render(<LocationsClient tenantSlug="acme" />);
+        expect(screen.getByText('Home Farm')).toBeInTheDocument();
+        expect(screen.queryAllByRole('button', { name: 'menuItem' })).toHaveLength(buttons);
     });
 });

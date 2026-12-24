@@ -3,7 +3,7 @@
  *
  * `scripts/retire-sample-products.ts` is a shell: read, print, write. Every
  * decision is in `planArchetypeRetirement`, so this is where the script is
- * verified — the split `tests/unit/backfill-token-encryption.test.ts` uses.
+ * verified — the split `tests/unit/encrypt-existing-data.test.ts` uses.
  *
  * Two of these cases exist because the failure is silent and expensive:
  *

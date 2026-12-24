@@ -44,7 +44,10 @@ WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND relrowsecurity
 disabling a trigger, `session_replication_role`, DDL or `TRUNCATE` outside a
 migration, server-wide statistics views, and a table created later by a role
 whose default privileges do not cover `agrent_app`. A read of `src/` found no
-use of the first four. A read is not a run, which is what §3 is for.
+use of the first four. One operator command outside it sets
+`session_replication_role`, on the owner connection
+(`docs/runbooks/audit-log-cleanup.md`). A read is not a run, which is what §3
+is for.
 
 ## 3. Rehearsal, on a disposable database
 

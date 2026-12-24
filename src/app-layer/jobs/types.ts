@@ -529,6 +529,12 @@ export interface AccountErasureSweepPayload {
     limit?: number;
 }
 
+/** Erases farms deleted more than `FARM_RETENTION_DAYS` ago, once its flag is on. */
+export interface FarmErasureSweepPayload {
+    /** Cap for this run. Defaults to 5. */
+    limit?: number;
+}
+
 /**
  * The usage-event retention sweep (#493).
  *
@@ -1198,6 +1204,7 @@ export interface JobPayloadMap {
     'channel-auto-hide': ChannelAutoHidePayload;
     'memory-extract': MemoryExtractPayload;
     'account-erasure-sweep': AccountErasureSweepPayload;
+    'farm-erasure-sweep': FarmErasureSweepPayload;
     'usage-event-retention': UsageEventRetentionPayload;
     'personal-data-retention': PersonalDataRetentionPayload;
     'dsa-record-retention': DsaRecordRetentionPayload;
@@ -1737,6 +1744,14 @@ export const JOB_DEFAULTS: Record<JobName, {
         attempts: 1,
         // Inert — the type requires it and `attempts: 1` leaves nothing to
         // delay.
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
+    // ONE attempt, as above: the queue is the absence of `Tenant.erasedAt`, and
+    // tomorrow's run continues where this one stopped.
+    'farm-erasure-sweep': {
+        attempts: 1,
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: 200,
         removeOnFail: 500,

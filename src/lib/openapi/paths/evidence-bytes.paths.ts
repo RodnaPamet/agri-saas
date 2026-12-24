@@ -38,6 +38,7 @@ import {
     codedErrorResponses,
     op,
     rawErrorResponses,
+    EXPORT_SWITCH_NOTE,
 } from './helpers';
 
 const TAGS = ['Evidence'];
@@ -315,7 +316,8 @@ export function registerEvidenceBytesPaths(registry: OpenAPIRegistry): void {
             + 'this gate entirely.\n\n'
             + 'A soft-deleted evidence row answers `EVIDENCE_DELETED` even though the FILE '
             + 'is still stored — the record\'s state governs, not the object\'s.\n\n'
-            + 'Every success writes an `EVIDENCE_DOWNLOADED` audit entry.',
+            + 'Every success writes an `EVIDENCE_DOWNLOADED` audit entry.'
+            + '\n\nA saved ДНЕВНИК, which the farm-records register lists, only:' + EXPORT_SWITCH_NOTE,
         tags: TAGS,
         params: TenantParams.extend({
             fileId: z.string().openapi({

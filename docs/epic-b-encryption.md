@@ -140,9 +140,11 @@ id, a field name or a boolean such as `hasResolution`, and
 `tests/guards/audit-calls-carry-no-protected-values.test.ts` reads every
 audit call for that half.
 
-Rows written before 2026-12-22 can hold such values and are not rewritten:
-`detailsJson` is inside the hash. The audit-log read selects no payload
-column for that reason.
+Rows written before 2026-12-22 can hold such values. `details`, `diffJson`
+and `metadataJson` are outside the hash, and `dist/redact-audit-log.mjs`
+applies the same redaction to them (`docs/runbooks/audit-log-cleanup.md`).
+`detailsJson` is inside the hash and is never rewritten; the audit-log read
+selects no payload column for that reason.
 
 ## Runbooks
 

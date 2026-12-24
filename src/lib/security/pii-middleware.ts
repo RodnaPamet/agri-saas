@@ -97,7 +97,8 @@ const PII_FIELD_MAP: Record<string, PiiFieldSpec[]> = {
         { plain: 'toEmail', encrypted: 'toEmailEncrypted', mapped: false },
     ],
     // READ and rotation only: a new write stores no token at all (see
-    // `NEVER_STORED`), so these two exist for rows written before that.
+    // `NEVER_STORED`) and migration 20261223090000 cleared the older rows, so
+    // these two matter only for rows restored from an older backup.
     Account: [
         { plain: 'access_token', encrypted: 'accessTokenEncrypted', mapped: false },
         { plain: 'refresh_token', encrypted: 'refreshTokenEncrypted', mapped: false },
@@ -114,8 +115,8 @@ const PII_FIELD_MAP: Record<string, PiiFieldSpec[]> = {
  * party. They are nulled HERE rather than at the call sites because the
  * adapter's own `linkAccount` is one of the writers, and it is not our code.
  *
- * Nulled rather than deleted from the payload, so an update clears a value an
- * older row still holds.
+ * Nulled rather than deleted from the payload, so an update clears a value a
+ * row restored from an older backup still holds.
  */
 const NEVER_STORED: Record<string, readonly string[]> = {
     Account: [

@@ -6,7 +6,7 @@
  * `application/pdf`. With `{ save: true }` it also persists the PDF as a
  * FileRecord (domain 'reports') and returns `{ fileRecordId, fileName }`.
  *
- * Generating is a READ, authorised via `assertCanRead` inside the generator —
+ * Generating is a READ plus `reports.export`, both asked inside the generator —
  * matching the reports/pdf/generate + year-on-farm privilege model (no
  * `requirePermission`; reports are not a privileged route root). SAVING is a
  * write into the farm-records register, so it asks for write access here. The
