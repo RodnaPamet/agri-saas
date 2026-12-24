@@ -195,6 +195,7 @@ describe('the crop each treatment stands under', () => {
         ['another crop since', '2023-10-01', { year: 2025, sownAt: day('2025-04-01'), harvestedAt: day('2025-09-10') }, '2026-03-20', null],
         ['only a plan for next year', '2026-04-15', { year: 2027 }, '2026-09-05', 'Царевица'],
         ['one sowing entered twice', '2025-10-01', { year: 2026, sownAt: day('2025-10-03') }, '2026-05-10', 'Царевица'],
+        ['the crop before it harvested late', '2025-09-16', { year: 2025, harvestedAt: day('2025-10-05') }, '2026-01-24', 'Царевица'],
         ['not harvested yet', '2025-10-01', { year: 2026, harvestedAt: day('2026-07-10') }, '2026-07-01', 'Царевица'],
     ])('a planting counts until the crop history ends it: %s', async (_case, sown, note, on, crop) => {
         farm({
@@ -202,6 +203,21 @@ describe('the crop each treatment stands under', () => {
             seasons: [{ parcelId: 'p1', cropType: 'Друга култура', ...note }],
         });
         expect(await sheets()).toMatchObject([{ crop, before: null }]);
+    });
+
+    it.each([
+        ['a catch crop', { year: 2025, sownAt: day('2025-07-15') }, null],
+        ['a crop that was replaced', { year: 2026, sownAt: day('2025-09-05') }, null],
+        ['an undated other crop', { year: 2025 }, null],
+        ['the first planting itself', { year: 2025, sownAt: day('2024-10-05') }, 'Пшеница'],
+        ['the second planting itself', { year: 2026, sownAt: day('2026-04-18') }, 'Пшеница'],
+    ])('the crop before gives way to one noted between the plantings: %s', async (_case, note, before) => {
+        farm({
+            lines: [line(f, '2026-05-10', 'x')], fields: [f],
+            plantings: [planting(f, 'Царевица', '2026-04-20'), planting(f, 'Пшеница', '2024-10-01')],
+            seasons: [{ parcelId: 'p1', cropType: 'Елда', ...note }],
+        });
+        expect(await sheets()).toMatchObject([{ crop: 'Царевица', before }]);
     });
 
     it('names the crop before only when nothing was noted in between', async () => {

@@ -1790,16 +1790,18 @@ export async function gatherFarmRecord(
         };
         /** The harvest a crop sown on that day is for. */
         const harvestYear = (sown: Date) => sown.getUTCFullYear() + (sown.getUTCMonth() >= 7 ? 1 : 0);
+        /** Three weeks apart is one sowing entered in two places. */
+        const isLaterSowing = (a: Date, b: Date) => a.getTime() > b.getTime() + 21 * DAY_MS;
         /**
          * Whether the crop history shows, by that day, that a planting is over:
-         * harvested, followed by a later harvest year, or sown over. Three weeks
-         * apart is one sowing entered in two places.
+         * harvested, followed by a later harvest year, or sown over.
          */
         const plantingIsOver = (parcelId: string, sown: Date, by: Date) => seasons.some((x) =>
             x.parcelId === parcelId && !(x.sownAt && x.sownAt > by) && (
-                (x.harvestedAt !== null && x.harvestedAt > sown && x.harvestedAt < by)
+                (x.harvestedAt !== null && x.year >= harvestYear(sown)
+                    && x.harvestedAt > sown && x.harvestedAt < by)
                 || (x.year > harvestYear(sown) && x.year <= by.getUTCFullYear())
-                || (x.sownAt !== null && x.sownAt.getTime() > sown.getTime() + 21 * DAY_MS)
+                || (x.sownAt !== null && isLaterSowing(x.sownAt, sown))
             ));
         /** One field's strip, from its plantings (newest first) as of `by`. */
         const headerOf = (pc: ParcelRow, history: PlantingRow[], by: Date): FieldHeaderData => {
@@ -1837,10 +1839,15 @@ export async function gatherFarmRecord(
             // Which crop came before is known only between two plantings with
             // nothing else noted in between.
             if (wholeFarm && predecessor !== null) {
-                const before = history.find((h) => h.cropPlan?.cropType?.name === predecessor);
-                const from = before ? harvestYear(sownOn(before)!) : 0;
-                if (!current || seasons.some((x) =>
-                    x.parcelId === pc.id && x.year > from && x.year < harvestYear(sownOn(current)!))) {
+                const before = sownOn(history.find((h) => h.cropPlan?.cropType?.name === predecessor)!)!;
+                const now = current ? sownOn(current)! : null;
+                const known = [cropName, predecessor];
+                if (!now || seasons.some((x) => {
+                    if (x.parcelId !== pc.id || x.year < harvestYear(before) || x.year > harvestYear(now)) return false;
+                    if (x.year > harvestYear(before) && x.year < harvestYear(now)) return true;
+                    if (x.sownAt) return isLaterSowing(x.sownAt, before) && isLaterSowing(now, x.sownAt);
+                    return !known.includes(cropLabelForDocument(cropLabels, x.cropType));
+                })) {
                     predecessor = null;
                 }
             }
