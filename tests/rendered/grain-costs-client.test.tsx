@@ -435,7 +435,9 @@ describe('grain costs — the allocation basis (PHONE)', () => {
  * What is asserted is the request, because that is what the server stores.
  */
 describe('grain costs — an edit nobody touched sends the same cost back (PHONE)', () => {
-    const LINKS = { plantingId: null, seasonId: null, locationId: null, parcelId: null, leaseId: null };
+    const LINKS = {
+        plantingId: null, seasonId: null, locationId: null, parcelId: null, leaseId: null, itemId: null,
+    };
 
     /** Opened the way the page opens it: mounted closed, then given the row. */
     async function saveAfter(
@@ -485,6 +487,14 @@ describe('grain costs — an edit nobody touched sends the same cost back (PHONE
 
     it('keeps the link to a product', async () => {
         expect(await saveAfter(costRow({ itemId: 'it-1' }))).toMatchObject({ ...LINKS, itemId: 'it-1' });
+    });
+
+    // Old payroll rows could name a planting AND a season. The server refuses
+    // two links on every save, so leaving the links out of the request would
+    // lock such a row for good; it goes back with the one the form shows.
+    it('sends an old row that has two links back with one', async () => {
+        const body = await saveAfter(costRow({ category: 'PAYROLL', plantingId: 'pl-1', seasonId: 'se-1' }));
+        expect(body).toMatchObject({ ...LINKS, plantingId: 'pl-1' });
     });
 
     it('keeps the crop a cost was typed for', async () => {
@@ -540,6 +550,20 @@ describe('grain costs — an edit nobody touched sends the same cost back (PHONE
         );
         expect(body).toMatchObject(LINKS);
     });
+
+    // A column left out of the request is one the server keeps. The product was
+    // the one link this form never cleared: «none» brought it back on the next
+    // open, and a planting picked instead was refused as a second link.
+    it.each([['no link', 'none'], ['another kind of link', 'planting']] as const)(
+        'drops the product when the farmer picks %s',
+        async (_name, kind) => {
+            const body = await saveAfter(
+                costRow({ itemId: 'it-1' }),
+                pick('cost-link-kind-input', COPY.form.linkKind[kind]),
+            );
+            expect(body).toMatchObject(LINKS);
+        },
+    );
 });
 
 /**

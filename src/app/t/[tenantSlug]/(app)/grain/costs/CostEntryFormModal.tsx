@@ -10,9 +10,9 @@
  * ── Why attribution is a TYPE selector plus one picker ──────────────
  *
  * A cost entry may link to AT MOST ONE of planting / season / location /
- * parcel / lease — a row claiming two homes is rendered on two domain
+ * parcel / lease / product — a row claiming two homes is rendered on two domain
  * pages and summed twice by anything grouping per domain. The usecase
- * enforces that (`assertSingleDomainLink`), but a form with five
+ * enforces that (`assertSingleDomainLink`), but a form with six
  * independent pickers invites the farmer to fill in two and then rejects
  * them, which is a worse experience than not offering it. Choosing the
  * KIND first makes one-link-only structural here rather than a 400.
@@ -559,12 +559,17 @@ export function CostEntryFormModal({
 
     const onSubmit = async (values: FormValues) => {
         try {
+            // Every link column, the unused ones as null: the server keeps a
+            // column it is not sent. Left out of this list, a product survived
+            // the farmer picking «none», and blocked any other link as a second
+            // one.
             const links: Record<string, string | null> = {
                 plantingId: null,
                 seasonId: null,
                 locationId: null,
                 parcelId: null,
                 leaseId: null,
+                itemId: null,
             };
             if (values.linkKind !== 'none' && values.linkId) {
                 links[LINK_COLUMN[values.linkKind]] = values.linkId;
