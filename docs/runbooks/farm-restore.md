@@ -1,9 +1,9 @@
 # Runbook: restore a deleted farm, and the 30-day erasure
 
 A deleted farm is kept for **30 days** (`FARM_RETENTION_DAYS`) and is then
-erased for good by the daily job `farm-erasure-sweep` (04:50 UTC), once the
-flag `farms.erasure-sweep` is on. Until then nothing is erased, and the job
-only counts. One thing outlives the erasure: the plant-protection diary, kept as
+erased for good by the daily job `farm-erasure-sweep` (04:50 UTC). The owner
+turned it on on 2026-12-24 (flag `farms.erasure-sweep`); while that is off,
+nothing is erased and the job only counts. One thing outlives the erasure: the plant-protection diary, kept as
 one encrypted document for **3 years** from the deletion
 (`FARM_DIARY_RETENTION_YEARS`).
 
@@ -54,6 +54,8 @@ but not the farm's files, which are in no backup.
 
 ## Turn the erasure on
 
+It is on. These are the steps for turning it on again after a pause.
+
 1. **Read the dry run.** Each morning the worker logs one line with counts only:
 
    ```bash
@@ -77,8 +79,6 @@ but not the farm's files, which are in no backup.
    ```
    api PUT /api/admin/feature-flags '{"key":"farms.erasure-sweep","enabled":true,"cohorts":[]}'
    ```
-
-4. In the next change, delete the key from `DELIBERATELY_ROWLESS_FLAG_KEYS`.
 
 At most five farms go per night. Each one leaves `farm-erasure-sweep.erased` in
 the worker log and a `FARM_ERASED` entry in the platform audit chain, with the

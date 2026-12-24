@@ -3601,8 +3601,8 @@ recorded". See
 
 Owner decision 2026-12-23: a deleted farm is kept `FARM_RETENTION_DAYS` (30)
 after `Tenant.deletedAt`, then erased for good by `farm-erasure-sweep`
-(daily 04:50 UTC), **behind the flag `farms.erasure-sweep`, default OFF**. While
-OFF it only logs `farm-erasure-sweep.dry_run` with counts. Runbook, including
+(daily 04:50 UTC), **behind the flag `farms.erasure-sweep`**, default OFF and ON in
+production since 2026-12-24 (owner). While OFF it only logs `farm-erasure-sweep.dry_run` with counts. Runbook, including
 restoring a farm: `docs/runbooks/farm-restore.md`. Note:
 `docs/implementation-notes/2026-12-23-farm-erasure-sweep.md`.
 
