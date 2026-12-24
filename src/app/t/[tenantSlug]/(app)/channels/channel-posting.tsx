@@ -28,9 +28,9 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ErrorState } from '@/components/ui/error-state';
 import { apiPost, isOfflineError } from '@/lib/api-client';
+import { refusalMessage } from '@/lib/errors/refusal-message';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 
-import { refusalMessage } from '../rent/refusal-message';
 
 /** The directory read (`GET /api/social/channels`), as much of it as matters here. */
 export interface ChannelDirectoryRead {
