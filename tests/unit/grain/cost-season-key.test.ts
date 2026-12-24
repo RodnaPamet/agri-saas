@@ -18,7 +18,7 @@ import {
     cropSeasonKey,
     plantingSeasonKey,
     seasonKeyOf,
-    useSeasonKey,
+    seasonKeyOfUse,
     yearKeyOf,
     type SeasonWindow,
 } from '@/lib/grain/cost-season-key';
@@ -121,10 +121,10 @@ describe('costSeasonKeys', () => {
     });
 });
 
-describe('useSeasonKey', () => {
+describe('seasonKeyOfUse', () => {
     it('is the season of the planting that carries the use, else its harvest year', () => {
-        expect(useSeasonKey({ seasonId: 's26', harvestYear: 2026 })).toBe(seasonKeyOf('s26'));
-        expect(useSeasonKey({ seasonId: null, harvestYear: 2026 })).toBe(yearKeyOf(2026));
+        expect(seasonKeyOfUse({ seasonId: 's26', harvestYear: 2026 })).toBe(seasonKeyOf('s26'));
+        expect(seasonKeyOfUse({ seasonId: null, harvestYear: 2026 })).toBe(yearKeyOf(2026));
     });
 });
 

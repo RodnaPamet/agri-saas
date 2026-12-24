@@ -46,7 +46,7 @@ import type { CostAllocationBasis, CostCategory, Prisma } from '@prisma/client';
 import {
     costSeasonKeys,
     cropSeasonKey,
-    useSeasonKey,
+    seasonKeyOfUse,
     type SeasonWindow,
 } from '@/lib/grain/cost-season-key';
 
@@ -1196,7 +1196,7 @@ function computeStockUseCost(
         if (commodity == null) continue;
         const euro = use.currency === EXCHANGE_CURRENCY;
 
-        if (supersededByTyped.has(cropSeasonKey(commodity, use.category, useSeasonKey(share)))) {
+        if (supersededByTyped.has(cropSeasonKey(commodity, use.category, seasonKeyOfUse(share)))) {
             if (share.plantingId) exclusions.consumptionSupersededByTyped.push(share.plantingId);
             if (share.amount == null || !euro) continue;
             const key = `${commodity}/${use.category}`;

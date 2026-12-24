@@ -65,7 +65,7 @@ export function yearKeyOf(year: number): CostSeasonKey {
 
 /**
  * The key a planting contributes — its Season when it has one, else the year
- * of the date the caller counts as its own (null here, so `useSeasonKey` can
+ * of the date the caller counts as its own (null here, so `seasonKeyOfUse` can
  * fall back to the harvest year).
  */
 export function plantingSeasonKey(seasonId: string | null | undefined): CostSeasonKey | null {
@@ -128,7 +128,7 @@ export function costSeasonKeys(
 }
 
 /** The key a use contributes: its planting's season, else its harvest year. */
-export function useSeasonKey(use: { seasonId: string | null; harvestYear: number }): CostSeasonKey {
+export function seasonKeyOfUse(use: { seasonId: string | null; harvestYear: number }): CostSeasonKey {
     return plantingSeasonKey(use.seasonId) ?? yearKeyOf(use.harvestYear);
 }
 
