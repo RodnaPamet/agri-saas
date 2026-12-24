@@ -87,6 +87,9 @@ export const KNOWN_REFUSAL_CODES = [
     'SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE',
     'UPLOAD_BODY_TOO_LARGE',
     'UPLOAD_LENGTH_REQUIRED',
+    // The scan verdict the job asks for again before it opens the file.
+    'FILE_SCAN_PENDING',
+    'FILE_SCAN_REJECTED',
     // The file could not be read.
     'SPATIAL_FILE_UNREADABLE',
     'SPATIAL_KMZ_NO_KML',

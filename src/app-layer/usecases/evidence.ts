@@ -6,6 +6,7 @@ import { assertCanRead, assertCanWrite, assertCanAdmin, assertCanExport, assertN
 import { logEvent } from '../events/audit';
 import { validateFile, uploadFile } from '@/lib/storage';
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
+import { assertNotInfected } from '@/lib/upload/scan-verdict';
 import { badRequest, codedBadRequest, forbidden, codedNotFound } from '@/lib/errors/types';
 import { isCodedFailure } from '@/lib/errors/coded-failure';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
@@ -701,6 +702,10 @@ export async function uploadEvidenceFile(
     // bytes, and a decoder fed attacker-controlled input wants a scan in
     // front of it. Same ordering, same reason, as `account/avatar.ts`.
     const scanStatus = await scanUploadedBuffer(buffer);
+    // Refused here, with nothing decoded and nothing written: no mode would
+    // ever serve it back. A PENDING file is kept, and the download gate holds
+    // it — the split `ingestUploadedFile` calls `storeUnverified`.
+    assertNotInfected(scanStatus, { component: 'evidence', subjectId: ctx.tenantId });
 
     // EXIF/GPS stripped before the bytes land — #1812. An evidence photo is
     // the live case for this, not a hypothetical one: a farmer photographs a
