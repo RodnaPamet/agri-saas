@@ -798,42 +798,49 @@ async function recordInputApplicationImpl(
  * Observability is deliberately hand-rolled rather than reusing
  * `traceAgUsecase`: a reconciliation that RUNS cleanly but DETECTS drift
  * (no throw) is exactly the event the `AgLedgerReconciliationDrift` SLO
- * alert pages on. So the `ag.operation` metric outcome is keyed on the
- * COMBINED health (chain valid AND balance healthy), not on "did the
- * function throw" — a found break OR a balance drift/negative records
+ * alert pages on. So the `ag.operation` metric outcome is keyed on what was
+ * FOUND (chain valid AND every cache equal to its ledger sum), not on "did
+ * the function throw" — a break or a drifted balance records
  * `ag_outcome="failure"` so the alert fires, while still returning the
- * report to the caller (200, not 500). An actual exception also records
+ * report to the caller (200, not 500). A lot below zero is reported
+ * (`balances.negative`, `healthy: false`) but does NOT fail the metric: the
+ * farm used a product before entering its delivery, and the alert is for a
+ * ledger that was tampered with. An actual exception also records
  * failure via the `finally`. The span (via `traceUsecase`) carries the
  * full trace.
  */
 export async function reconcileStockLedger(ctx: RequestContext): Promise<StockLedgerReconciliation> {
     assertCanAdmin(ctx);
     const startMs = performance.now();
-    let healthy = false;
+    let intact = false;
     try {
         const verification = await traceUsecase('inventory.reconcileStockLedger', ctx, async () => {
             const result = await runInTenantContext(ctx, async (db) => {
                 const chain = await verifyStockChain(db, ctx.tenantId);
                 const balances = await verifyLotBalances(db, ctx.tenantId);
                 const v: StockLedgerReconciliation = { ...chain, balances };
-                const clean = chain.valid && balances.healthy;
+                // "Passed" means the same here as on the metric below: the
+                // chain holds and every cache matches. Lots below zero are
+                // named in the sentence, never called a failure.
+                const clean = chain.valid && balances.balanced;
                 const balanceIssue = balances.drift.length > 0 || balances.negative.length > 0;
+                const belowZero = `${balances.negative.length} lot(s) below zero`;
                 await logEvent(db, ctx, {
                     action: 'LEDGER_RECONCILIATION_RUN',
                     entityType: 'StockTransaction',
                     entityId: ctx.tenantId,
                     details: clean
-                        ? `Stock ledger verified intact: chain OK across ${chain.totalEntries} entries, ${balances.lotsChecked} lot balances reconciled`
+                        ? `Stock ledger verified intact: chain OK across ${chain.totalEntries} entries, ${balances.lotsChecked} lot balances reconciled, ${belowZero}`
                         : !chain.valid
                             ? `Stock ledger DRIFT detected at entry ${chain.firstBreakAt} (${chain.firstBreakId})`
-                            : `Stock ledger balance drift: ${balances.drift.length} cache mismatch(es), ${balances.negative.length} negative on-hand`,
+                            : `Stock ledger balance drift: ${balances.drift.length} cache mismatch(es), ${belowZero}`,
                     detailsJson: {
                         category: 'data_lifecycle',
                         summary: clean
-                            ? `Ledger reconciliation passed (${chain.totalEntries} entries, ${balances.lotsChecked} balances)`
+                            ? `Ledger reconciliation passed (${chain.totalEntries} entries, ${balances.lotsChecked} balances, ${belowZero})`
                             : !chain.valid
                                 ? `Ledger reconciliation FAILED — chain drift at entry ${chain.firstBreakAt}`
-                                : `Ledger reconciliation FAILED — ${balances.drift.length} balance drift, ${balances.negative.length} negative on-hand`,
+                                : `Ledger reconciliation FAILED — ${balances.drift.length} balance drift, ${belowZero}`,
                         data: {
                             valid: chain.valid,
                             totalEntries: chain.totalEntries,
@@ -864,14 +871,14 @@ export async function reconcileStockLedger(ctx: RequestContext): Promise<StockLe
             });
             return result;
         });
-        healthy = verification.valid && verification.balances.healthy;
+        intact = verification.valid && verification.balances.balanced;
         return verification;
     } finally {
         recordAgOperationMetrics({
             operation: 'inventory.reconcileStockLedger',
-            // Success only when BOTH halves are clean — a drifted/negative
-            // balance fires the same drift alert as a broken chain.
-            success: healthy,
+            // Success only when BOTH halves are intact — a drifted balance
+            // fires the same alert as a broken chain; a negative one does not.
+            success: intact,
             durationMs: Math.round(performance.now() - startMs),
         });
     }

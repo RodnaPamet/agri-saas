@@ -17906,7 +17906,7 @@
           },
           "negativeCount": {
             "type": "integer",
-            "description": "Lots whose on-hand went negative — never legitimate."
+            "description": "Lots whose on-hand went negative: more was used than was received, usually a delivery that has not been entered. Reported, never paged."
           }
         },
         "required": [
@@ -147376,7 +147376,7 @@
       "post": {
         "operationId": "reconcileStockLedger",
         "summary": "Walk the stock ledger and report drift",
-        "description": "**A detected break is a 200 report, not an error** — the caller needs the payload to triage. The signal goes out of band: the run writes `LEDGER_RECONCILIATION_RUN` to the audit log and emits the `ag.operation` SLO metric whose `failure` outcome drives the `AgLedgerReconciliationDrift` alert. So a client polling this will not be told by the status code, and an operator is told by the alert rather than by a caller noticing.\n\n**It checks TWO things and the balance half is easy to miss.** `valid` is the hash chain. `balanceHealthy`, `driftCount` and `negativeCount` are cached on-hand figures that have drifted from the ledger, and lots whose on-hand went negative. A caller reading only `valid` sees an intact chain over wrong numbers.\n\nRate-limited tighter than the default mutation tier, because a reconciliation walks the whole chain and should not be hammered. `admin.manage` — the same tier as key rotation, because it is an operator-driven fleet-integrity operation rather than a farm task.",
+        "description": "**A detected break is a 200 report, not an error** — the caller needs the payload to triage. The signal goes out of band: the run writes `LEDGER_RECONCILIATION_RUN` to the audit log and emits the `ag.operation` SLO metric whose `failure` outcome drives the `AgLedgerReconciliationDrift` alert. So a client polling this will not be told by the status code, and an operator is told by the alert rather than by a caller noticing.\n\n**It checks TWO things and the balance half is easy to miss.** `valid` is the hash chain. `balanceHealthy`, `driftCount` and `negativeCount` are cached on-hand figures that have drifted from the ledger, and lots whose on-hand went negative. A caller reading only `valid` sees an intact chain over wrong numbers.\n\nA negative lot does NOT fail the metric or raise the alert: the farm used a product before entering its delivery. A broken chain or a drifted figure does.\n\nRate-limited tighter than the default mutation tier, because a reconciliation walks the whole chain and should not be hammered. `admin.manage` — the same tier as key rotation, because it is an operator-driven fleet-integrity operation rather than a farm task.",
         "tags": [
           "Audit"
         ],

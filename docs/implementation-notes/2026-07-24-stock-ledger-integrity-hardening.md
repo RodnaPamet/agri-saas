@@ -54,6 +54,11 @@ state when the chain is intact but the cache is not. The `ag.operation`
 metric success (which drives the `AgLedgerReconciliationDrift` SLO alert)
 is now keyed on BOTH halves being clean.
 
+> **Changed 2026-12-24.** A lot below zero no longer fails that metric. It is a
+> normal state for a farm that has not entered a delivery, and it was raising a
+> CRITICAL tamper alert. It is still reported (`healthy: false`,
+> `negativeCount`) and is counted by the daily job on its own.
+
 ## 3. Negative / conservation (flag 3)
 
 `verifyLotBalances` gained a conservation check: any lot whose

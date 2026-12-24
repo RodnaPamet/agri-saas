@@ -11,12 +11,18 @@
  *      `SUM(quantityDelta)`.
  *
  * Drift on either axis is logged (per-tenant `logger.warn` with the
- * offending lot ids) and recorded on the `ag.operation` metric under
+ * offending lots) and recorded on the `ag.operation` metric under
  * `inventory.reconcileStockLedger` with a FAILURE outcome — the same
  * signal the `AgLedgerReconciliationDrift` SLO alert (observability epic)
  * already pages on, so the daily job and the on-demand admin reconcile
  * share one alert. The job itself never throws on drift (the report is the
  * deliverable); it only fails on an infrastructure error.
+ *
+ * A lot below zero is NOT drift. It means the farm used a product before
+ * entering its delivery, which the spray path records on purpose: the ledger
+ * is intact and says what happened. It is counted (`tenantsWithNegativeLots`)
+ * and logged under its own message, and it does not touch the metric, so an
+ * ordinary farm cannot raise the CRITICAL tamper alert.
  *
  * Cross-tenant pattern mirrors `lease-expiry-sweep.ts` — the privileged
  * worker prisma connection (superuser_bypass on RLS), bounded reads.
@@ -48,14 +54,17 @@ export interface TenantReconciliation {
     lotsChecked: number;
     balanced: boolean;
     driftCount: number;
-    /** Lots whose ledger sum is below zero (conservation violation). */
+    /** Lots whose ledger sum is below zero (more used than received). Not drift. */
     negativeCount: number;
 }
 
 export interface ReconcileInventoryLedgersResult {
     result: JobRunResult;
     tenantsChecked: number;
+    /** Tenants with a broken chain or a cache that disagrees with the ledger. */
     tenantsWithDrift: number;
+    /** Tenants with a lot below zero. Counted apart: it pages nobody. */
+    tenantsWithNegativeLots: number;
     reconciliations: TenantReconciliation[];
 }
 
@@ -87,15 +96,15 @@ export async function runReconcileInventoryLedgers(
             //     loop, not an N+1 over one query's rows.
             const reconciliations: TenantReconciliation[] = [];
             let tenantsWithDrift = 0;
+            let tenantsWithNegativeLots = 0;
 
             for (const tenantId of tenantIds) {
                 const tenantStart = performance.now();
                 const chain = await verifyStockChain(prisma as unknown as PrismaTx, tenantId);
                 const balances = await verifyLotBalances(prisma as unknown as PrismaTx, tenantId);
-                // Drift on EITHER axis, plus the third check (`healthy`
-                // folds in negative on-hand — a conservation violation the
-                // cache can faithfully mirror, so `balanced` alone misses it).
-                const hasDrift = !chain.valid || !balances.healthy;
+                // `balanced`, not `healthy`: `healthy` folds in the lots
+                // below zero, which are handled on their own further down.
+                const hasDrift = !chain.valid || !balances.balanced;
 
                 if (hasDrift) {
                     tenantsWithDrift += 1;
@@ -113,6 +122,15 @@ export async function runReconcileInventoryLedgers(
                             cached: d.cached,
                             computed: d.computed,
                         })),
+                    });
+                }
+
+                if (balances.negative.length > 0) {
+                    tenantsWithNegativeLots += 1;
+                    logger.info('stock lots used beyond what was received', {
+                        component: 'job',
+                        jobName: 'reconcile-inventory-ledgers',
+                        tenantId,
                         negativeLots: balances.negative.map((n) => ({
                             lotId: n.lotId,
                             lotCode: n.lotCode,
@@ -148,6 +166,7 @@ export async function runReconcileInventoryLedgers(
                 ...(options.tenantId ? { tenantId: options.tenantId } : {}),
                 tenantsChecked: tenantIds.length,
                 tenantsWithDrift,
+                tenantsWithNegativeLots,
             });
 
             const durationMs = Math.round(performance.now() - startMs);
@@ -161,10 +180,16 @@ export async function runReconcileInventoryLedgers(
                 itemsScanned: tenantIds.length,
                 itemsActioned: tenantsWithDrift,
                 itemsSkipped: tenantIds.length - tenantsWithDrift,
-                details: { tenantsChecked: tenantIds.length, tenantsWithDrift },
+                details: { tenantsChecked: tenantIds.length, tenantsWithDrift, tenantsWithNegativeLots },
             };
 
-            return { result, tenantsChecked: tenantIds.length, tenantsWithDrift, reconciliations };
+            return {
+                result,
+                tenantsChecked: tenantIds.length,
+                tenantsWithDrift,
+                tenantsWithNegativeLots,
+                reconciliations,
+            };
         },
         { tenantId: options.tenantId },
     );
