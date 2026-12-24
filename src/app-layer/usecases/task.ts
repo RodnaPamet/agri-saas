@@ -400,18 +400,12 @@ export async function updateTask(ctx: RequestContext, taskId: string, patch: {
 
 // ─── Delete ───
 //
-// ⚠ SOFT delete, despite what the call reads like. `Task` is in
-// `SOFT_DELETE_MODELS`, and `withSoftDeleteExtension` (`src/lib/prisma.ts:459`)
-// rewrites `db.task.delete` into `update({ data: { deletedAt } })` before it
-// reaches the database. Measured through the real tenant client:
+// SOFT: `flagTasksDeleted` writes `deletedAt`, and the row stays. `Task` is in
+// `SOFT_DELETE_MODELS`, which is what hides the flagged row from every read.
 //
-//     delete     -> SOFT (deletedAt=true)
-//     deleteMany -> SOFT (deletedAt=true)
-//
-// This said "Hard delete, FOUR child models cascade" until 2026-10-24, and
-// the unit test beside it is still named "deletes the row (children cascade)"
-// — it injects a mock transaction, and a mock cannot see an extension. Both
-// were wrong in the same direction; that is #2242.
+// Until 2026-12-24 both calls said `delete` and the extension
+// (`src/lib/prisma.ts:459`) turned them into the same flag. How that read as a
+// hard delete, twice, is #2242.
 //
 // **Nothing cascades**, because an update is not a delete. `TaskComment`,
 // `TaskLink`, `TaskWatcher` and `OperationParcel` all declare
@@ -508,7 +502,7 @@ export async function deleteTask(ctx: RequestContext, taskId: string) {
         // Work that is not on record any more used nothing: its product goes
         // back to the store with it.
         const uses = await lockUsesOfTasks(db, ctx, [taskId]);
-        await db.task.delete({ where: { id: taskId } });
+        await flagTasksDeleted(db, ctx, [taskId]);
         await syncInputConsumption(db, ctx, uses, {
             reason: 'TASK_DELETED',
             subject: { entityType: 'Task', entityId: taskId },
@@ -525,6 +519,19 @@ export async function deleteTask(ctx: RequestContext, taskId: string) {
     }, STOCK_REVERSAL_TX);
     await bumpEntityCacheVersion(ctx, 'task');
     return result;
+}
+
+/**
+ * Flag the rows, written out rather than `db.task.delete`. `Task` is in
+ * SOFT_DELETE_MODELS, and the extension answers a `delete` with an UPDATE on a
+ * connection of its OWN: outside this transaction, so it would wait for ever on
+ * the row this transaction has locked — and stay done if the transaction failed.
+ */
+async function flagTasksDeleted(db: PrismaTx, ctx: RequestContext, ids: string[]): Promise<void> {
+    await db.task.updateMany({
+        where: { id: { in: ids }, tenantId: ctx.tenantId, deletedAt: null },
+        data: { deletedAt: new Date(), deletedByUserId: ctx.userId ?? null },
+    });
 }
 
 /**
@@ -582,9 +589,7 @@ export async function bulkDeleteTask(
 
         const ids = rows.map((r) => r.id);
         const uses = await lockUsesOfTasks(db, ctx, ids);
-        await db.task.deleteMany({
-            where: { id: { in: ids }, tenantId: ctx.tenantId },
-        });
+        await flagTasksDeleted(db, ctx, ids);
         await syncInputConsumption(db, ctx, uses, {
             reason: 'TASK_DELETED',
             subject: { entityType: 'Task', entityId: ids[0] },

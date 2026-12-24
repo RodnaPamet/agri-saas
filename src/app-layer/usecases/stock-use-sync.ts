@@ -504,7 +504,9 @@ export async function settleWaitingUses(
            AND "productItemId" = ${delivery.itemId}
            AND "status" = 'DONE'
            AND "stockNote" = ANY(${[...SETTLED_BY_A_DELIVERY]}::text[])
-         ORDER BY "completedAt", "id"
+         -- A use in a unit no lot converts to waits for good; it must not use up
+         -- the limit before the ones this delivery can settle.
+         ORDER BY ("stockNote" = 'UNIT_MISMATCH'), "completedAt", "id"
          LIMIT ${SETTLE_LIMIT}
            FOR UPDATE SKIP LOCKED`;
     return syncInputConsumption(db, ctx, waiting.map((w) => w.id), {
