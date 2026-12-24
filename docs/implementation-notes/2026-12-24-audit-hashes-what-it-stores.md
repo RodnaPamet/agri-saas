@@ -75,6 +75,9 @@ Rows written after this change match the query as well and verify correctly, so 
 bound `createdAt` by it. The count names the one caller found by reading every audit payload; the full answer for a
 farm is `verifyTenantChain` (`GET /api/t/{slug}/audit-log/verify`), which is also read-only.
 
+**Counted in production on 24 December 2026, before this change was deployed: 0 rows.** No farm had closed a
+maintenance record, so no stored row is known to be affected.
+
 ## Risk assessment
 
 - **Existing chains:** no stored row, no verification code and no canonical form changes. A plain payload hashes to the
