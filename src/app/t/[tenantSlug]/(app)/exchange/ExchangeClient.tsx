@@ -193,12 +193,15 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
      * `'listings'` — there is no seller to name and no row to point at. Even
      * if the field did name the seller, filtering on it here would hide
      * exactly the listings this page exists to show (#2168).
+     *
+     * The same refetch runs when the connection comes back: ticks are not
+     * replayed, and this list has no poll to catch up with (#3860).
      */
     const onMarketTick = useCallback(() => {
         void mutate();
     }, [mutate]);
 
-    useRealtime('listing', onMarketTick);
+    useRealtime('listing', onMarketTick, onMarketTick);
 
     // Page 1 comes from SWR (re-keyed on every filter change); later pages are
     // accumulated here. `reload` reseeds when SWR hands over a new first page.

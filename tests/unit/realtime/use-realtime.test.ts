@@ -259,24 +259,55 @@ describe('a source the browser has given up on', () => {
         return { status } as Response;
     });
     const realFetch = globalThis.fetch;
+    let hidden = false;
     beforeEach(() => {
         jest.useFakeTimers();
         status = 200;
+        hidden = false;
         asked.mockClear();
         globalThis.fetch = asked as unknown as typeof fetch;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
     });
     afterEach(() => {
         jest.useRealTimers();
+        jest.restoreAllMocks();
         globalThis.fetch = realFetch;
+        delete (document as { hidden?: boolean }).hidden;
     });
 
+    const last = () => constructed[constructed.length - 1];
     /** What a non-200 does to a real `EventSource`. */
     const fail = (s: FakeEventSource) =>
         act(() => {
             s.readyState = FakeEventSource.CLOSED;
             s.onerror?.();
         });
+    const succeed = (s: FakeEventSource) =>
+        act(() => {
+            s.readyState = FakeEventSource.OPEN;
+            s.onopen?.();
+        });
     const pass = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+    const setHidden = (next: boolean) =>
+        act(async () => {
+            hidden = next;
+            document.dispatchEvent(new Event('visibilitychange'));
+            await jest.advanceTimersByTimeAsync(0);
+        });
+    const online = () =>
+        act(async () => {
+            window.dispatchEvent(new Event('online'));
+            await jest.advanceTimersByTimeAsync(0);
+        });
+    /** Fail the first connection and all eight quick tries. */
+    const exhaustQuickTries = async () => {
+        for (let i = 0; i < 8; i++) {
+            fail(last());
+            await pass(15_000);
+        }
+        expect(constructed).toHaveLength(9);
+        fail(last());
+    };
 
     it('is replaced, and the subscriber gets frames from the new one', async () => {
         const bell = jest.fn();
@@ -284,73 +315,185 @@ describe('a source the browser has given up on', () => {
 
         fail(constructed[0]);
         expect(constructed).toHaveLength(1);
-        await pass(2_000);
+        await pass(3_000);
         expect(constructed).toHaveLength(2);
 
-        act(() => constructed[1].onopen?.());
+        succeed(constructed[1]);
         expect(result.current).toBe('open');
         act(() => constructed[1].emit(notification('n-1')));
+        expect(bell).toHaveBeenCalledTimes(1);
         expect(bell).toHaveBeenCalledWith(notification('n-1'));
     });
 
-    it('waits longer each time, up to a minute, and starts over once it opens', async () => {
+    it('waits longer each time up to 15 seconds, and starts over once it opens', async () => {
+        jest.spyOn(Math, 'random').mockReturnValue(0.999_999);
         renderHook(() => useRealtime('notification', jest.fn()));
-        for (let i = 0; i < 8; i++) {
-            fail(constructed[constructed.length - 1]);
-            await pass(60_000);
-        }
-        expect(constructed).toHaveLength(9);
+        const longest = async () => {
+            const before = constructed.length;
+            fail(last());
+            let waited = 0;
+            while (constructed.length === before && waited < 60_000) {
+                await pass(500);
+                waited += 500;
+            }
+            return waited;
+        };
+        const waits: number[] = [];
+        for (let i = 0; i < 8; i++) waits.push(await longest());
+        expect(waits).toEqual([3_000, 6_000, 12_000, 15_000, 15_000, 15_000, 15_000, 15_000]);
 
-        // At the cap: never sooner than half a minute.
-        fail(constructed[8]);
+        succeed(last());
+        expect(await longest()).toBe(3_000);
+        // A direct reconnect each time: asking first would open every stream twice.
+        expect(asked).not.toHaveBeenCalled();
+    });
+
+    it('slows to about once a minute after eight quick tries, as for a deliberate 204', async () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        status = 204;
+        await exhaustQuickTries();
+
         await pass(29_000);
+        expect(asked).not.toHaveBeenCalled();
+        await pass(3_600_000);
+        expect(asked.mock.calls.length).toBeGreaterThan(55);
+        expect(asked.mock.calls.length).toBeLessThan(125);
+        // The question is a plain request: no stream is opened on a refusal.
         expect(constructed).toHaveLength(9);
-        await pass(31_000);
-        expect(constructed).toHaveLength(10);
-
-        act(() => constructed[9].onopen?.());
-        fail(constructed[9]);
-        await pass(2_000);
-        expect(constructed).toHaveLength(11);
     });
 
     it.each([401, 403])('asks only every few minutes once the answer is %i, and recovers', async (refused) => {
         renderHook(() => useRealtime('notification', jest.fn()));
         status = refused;
-        fail(constructed[0]);
-        await pass(2_000);
-        fail(constructed[1]);
-        await pass(150_000);
+        await exhaustQuickTries();
+        await pass(60_000);
         expect(asked).toHaveBeenCalledTimes(1);
         await pass(3_600_000);
         expect(asked.mock.calls.length).toBeGreaterThan(10);
         expect(asked.mock.calls.length).toBeLessThan(28);
-        expect(constructed).toHaveLength(2);
+        expect(constructed).toHaveLength(9);
 
         status = 200;
         await pass(300_000);
-        expect(constructed).toHaveLength(3);
+        expect(constructed).toHaveLength(10);
     });
 
     it.each([502, 204, null])('keeps asking through %p, and reopens when the answer is 200', async (down) => {
         renderHook(() => useRealtime('notification', jest.fn()));
         status = down;
-        fail(constructed[0]);
-        await pass(2_000);
-        fail(constructed[1]);
+        await exhaustQuickTries();
         await pass(300_000);
         expect(asked.mock.calls.length).toBeGreaterThan(3);
-        expect(constructed).toHaveLength(2);
+        expect(constructed).toHaveLength(9);
         status = 200;
         await pass(60_000);
-        expect(constructed).toHaveLength(3);
+        expect(constructed).toHaveLength(10);
     });
 
-    it('is not replaced after the last subscriber left', async () => {
+    it('waits while the page is hidden, and reopens at once when it is shown', async () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        // Hidden with a retry already pending, then for a long time.
+        fail(constructed[0]);
+        await setHidden(true);
+        await pass(600_000);
+        expect(constructed).toHaveLength(1);
+        await setHidden(false);
+        expect(constructed).toHaveLength(2);
+
+        // Failing while hidden schedules nothing either.
+        await setHidden(true);
+        fail(constructed[1]);
+        await pass(600_000);
+        expect(constructed).toHaveLength(2);
+        expect(asked).not.toHaveBeenCalled();
+    });
+
+    it('reopens at once when the network comes back, and drops the pending retry', async () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        fail(constructed[0]);
+        await online();
+        expect(constructed).toHaveLength(2);
+        succeed(constructed[1]);
+        await pass(120_000);
+        expect(constructed).toHaveLength(2);
+    });
+
+    it('never opens a second stream beside one that is open or opening', async () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        for (const state of [FakeEventSource.CONNECTING, FakeEventSource.OPEN]) {
+            constructed[0].readyState = state;
+            await online();
+            await setHidden(true);
+            await setHidden(false);
+        }
+        expect(constructed).toHaveLength(1);
+    });
+
+    it('asks once, not twice, when woken while a question is out', async () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        await exhaustQuickTries();
+        let answer: (r: Response) => void = () => {};
+        asked.mockImplementationOnce(() => new Promise<Response>((r) => (answer = r)));
+        await online();
+        await online();
+        expect(asked).toHaveBeenCalledTimes(1);
+        await act(async () => answer({ status: 200 } as Response));
+        expect(constructed).toHaveLength(10);
+    });
+
+    it('switching tabs does not hammer a server that keeps refusing', async () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        status = 204;
+        await exhaustQuickTries();
+        for (let i = 0; i < 60; i++) {
+            await setHidden(true);
+            await setHidden(false);
+            await pass(1_000);
+        }
+        expect(asked.mock.calls.length).toBeGreaterThan(1);
+        expect(asked.mock.calls.length).toBeLessThanOrEqual(5);
+        // The last switch must not have left the tab with nothing scheduled.
+        asked.mockClear();
+        await pass(60_000);
+        expect(asked).toHaveBeenCalled();
+    });
+
+    it('tells a consumer about a reopen, and not about the first open', async () => {
+        const reopened = jest.fn();
+        renderHook(() => useRealtime('listing', jest.fn(), reopened));
+        succeed(constructed[0]);
+        expect(reopened).not.toHaveBeenCalled();
+
+        fail(constructed[0]);
+        await pass(3_000);
+        expect(reopened).not.toHaveBeenCalled();
+        succeed(constructed[1]);
+        expect(reopened).toHaveBeenCalledTimes(1);
+
+        // The browser's own reconnect leaves the same gap.
+        act(() => {
+            constructed[1].readyState = FakeEventSource.CONNECTING;
+            constructed[1].onerror?.();
+        });
+        succeed(constructed[1]);
+        expect(reopened).toHaveBeenCalledTimes(2);
+        expect(constructed).toHaveLength(2);
+    });
+
+    it('leaves no timer and no page listener after the last subscriber left', async () => {
+        const added = [jest.spyOn(window, 'addEventListener'), jest.spyOn(document, 'addEventListener')];
+        const removed = [jest.spyOn(window, 'removeEventListener'), jest.spyOn(document, 'removeEventListener')];
         const { unmount } = renderHook(() => useRealtime('notification', jest.fn()));
         fail(constructed[0]);
         unmount();
+
+        const wakes = (spies: jest.SpyInstance[]) =>
+            spies.flatMap((spy) => spy.mock.calls.filter(([type]) => type === 'online' || type === 'visibilitychange'));
+        expect(wakes(added)).toHaveLength(2);
+        expect(wakes(removed)).toEqual(wakes(added));
+        await online();
         await pass(120_000);
+        expect(jest.getTimerCount()).toBe(0);
         expect(constructed).toHaveLength(1);
     });
 
@@ -359,6 +502,47 @@ describe('a source the browser has given up on', () => {
         act(() => constructed[0].onerror?.());
         await pass(120_000);
         expect(constructed).toHaveLength(1);
+    });
+
+    it('spreads the tabs a deploy closed at the same moment', () => {
+        // One tab at a time against the same clock: each run is one browser
+        // whose stream ends at 0, with the server away until `outage`.
+        let seed = 1;
+        jest.spyOn(Math, 'random').mockImplementation(() => {
+            seed = (seed * 48_271) % 2_147_483_647;
+            return seed / 2_147_483_647;
+        });
+        const TABS = 200;
+        const reconnectTimes = (outage: number) => {
+            const times: number[] = [];
+            for (let tab = 0; tab < TABS; tab++) {
+                constructed = [];
+                const { unmount } = renderHook(() => useRealtime('notification', jest.fn()));
+                const start = Date.now();
+                do {
+                    fail(last());
+                    act(() => void jest.advanceTimersToNextTimer());
+                } while (Date.now() - start <= outage);
+                times.push(Date.now() - start - outage);
+                expect(asked).not.toHaveBeenCalled();
+                unmount();
+            }
+            return times;
+        };
+        const busiest = (times: number[], window: number) =>
+            Math.max(...times.map((from) => times.filter((t) => t >= from && t < from + window).length));
+
+        // Back at once: the first tries alone cover two seconds.
+        const quick = reconnectTimes(0);
+        expect(Math.min(...quick)).toBeGreaterThanOrEqual(1_000);
+        expect(Math.max(...quick)).toBeLessThanOrEqual(3_000);
+        expect(busiest(quick, 500)).toBeLessThan(TABS * 0.4);
+
+        // A 20-second restart: spread over many seconds, all back within 15.
+        const restart = reconnectTimes(20_000);
+        expect(Math.max(...restart)).toBeLessThanOrEqual(15_000);
+        expect(Math.max(...restart) - Math.min(...restart)).toBeGreaterThan(8_000);
+        expect(busiest(restart, 1_000)).toBeLessThan(TABS * 0.25);
     });
 });
 
