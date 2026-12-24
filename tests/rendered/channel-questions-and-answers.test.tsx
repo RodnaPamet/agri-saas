@@ -20,7 +20,8 @@ const apiPut = jest.fn();
 jest.mock('@/lib/api-client', () => ({
     ...jest.requireActual('@/lib/api-client'),
     apiGet: (...a: unknown[]) => apiGet(...a),
-    apiPost: (...a: unknown[]) => apiPost(...a),
+    // Marking the channel read is `channels-unread-mute-search`'s subject.
+    apiPost: (...a: unknown[]) => (String(a[0]).endsWith('/read') ? Promise.resolve({}) : apiPost(...a)),
     apiPut: (...a: unknown[]) => apiPut(...a),
 }));
 
