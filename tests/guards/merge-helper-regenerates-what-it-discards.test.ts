@@ -73,6 +73,7 @@ const code = script
 const REGENERATOR: Readonly<Record<string, RegExp>> = {
     'src/generated/openapi.json': /npm run openapi:generate/,
     'src/generated/route-inventory.json': /npm run routes:inventory/,
+    'src/generated/assistant-actions.json': /npm run assistant-actions:generate/,
     'tests/contracts/__snapshots__/api-schemas.test.ts.snap':
         /jest tests\/contracts\/api-schemas\.test\.ts -u/,
     // Not generated from source: the script re-applies this branch's dependency

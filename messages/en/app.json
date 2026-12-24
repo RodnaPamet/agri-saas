@@ -6105,6 +6105,13 @@
                     "signInAgain": "Sign in again"
                 },
                 "deletion": {
+                    "unsent": {
+                        "waiting": "This device holds work of yours that has not been sent yet (changes and photos: {count}), and if you delete your account it will not be sent.",
+                        "waitingSomeStuck": "This device holds work of yours that has not been sent yet (changes and photos: {count}; cannot be sent right now: {stuck}), and if you delete your account it will not be sent.",
+                        "sync": "Sync first",
+                        "notAllSent": "Not everything was sent. You can try again or go on with the deletion.",
+                        "allSent": "Your work that was waiting on this device has been sent."
+                    },
                     "appleRemoval": "If you sign in with Apple, also remove Agrent from your Apple account: Settings → your name → Sign in with Apple → Agrent. Only you can do this.",
                     "exportFirst": "Before you go on, you can download a copy of your data.",
                     "exportFirstLink": "Download your data",
@@ -8301,6 +8308,7 @@
         "FARM_BRAND_NOT_PUBLISHED": "Publish the farm profile first — a printed address that is not published leads nowhere.",
         "FARM_BRAND_CONSENT_VERSION_UNKNOWN": "That version of the consent text does not exist yet.",
         "FARM_BRAND_PHOTOS_UNAVAILABLE": "A public profile cannot show photographs yet.",
+        "FARM_BRAND_NO_ACTIVE_OWNER": "The farm needs an active owner before its page can be published. The owner’s account is suspended or being deleted.",
         "FARM_BRAND_REMOVED_BY_MODERATION": "This farm page was taken down by a moderator and cannot be published again until that decision is reversed.",
         "FARM_HANDLE_RESERVED": "That address is reserved and cannot be used. Choose another.",
         "FARM_HANDLE_TAKEN": "That address is already taken by another farm.",
