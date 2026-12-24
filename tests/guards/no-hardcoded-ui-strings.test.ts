@@ -127,6 +127,18 @@ const FILE_ALLOWLIST: { pattern: RegExp; reason: string }[] = [
             + 'shows belongs in `messages/`, and would fail here (#3522).',
     },
     {
+        pattern: /^src\/lib\/assistant\/actions\/areas\//,
+        reason:
+            'WHAT A FARMER CALLS A THING — the fourth kind. Every hit is the `title:` '
+            + 'of an entry in the action list: the Bulgarian name of an action, beside '
+            + 'the Bulgarian `words` a farmer would say for it, both there to be '
+            + 'matched against what he asks. No component renders them. The button '
+            + 'itself still takes its text from `messages/`, so nothing on a screen '
+            + 'escapes the catalogue through this folder. If a screen ever shows these '
+            + 'titles, the English one has to come first and this entry is what to '
+            + 'look at again. Only `areas/`: the files beside it hold no copy.',
+    },
+    {
         pattern: /^src\/lib\/agriculture\/weed-options\.ts$/,
         reason:
             'NOT LANGUAGE — these are IDENTIFIERS. `Sorghum halepense`, '

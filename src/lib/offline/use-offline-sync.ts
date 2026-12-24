@@ -105,6 +105,8 @@ export interface OfflineSync {
     pending: number;
     /** Queued PHOTO uploads only — surfaced distinctly in the sync bar. */
     pendingPhotos: number;
+    /** The part of `pending` that is parked and will not go on its own. */
+    blocked: number;
     /**
      * `'sent'` — the server has it. `'queued'` — durably queued and the drain
      * WILL retry it. `'conflict'` — the server REFUSED it (409) and it is
@@ -180,7 +182,7 @@ export function useOfflineSync(): OfflineSync {
         getOutboxSnapshot,
         getServerOutboxSnapshot,
     );
-    const { pending, pendingPhotos, readable, conflicts, refused, lost, durability, queueGrowing, foreign } = snapshot;
+    const { pending, pendingPhotos, blocked, readable, conflicts, refused, lost, durability, queueGrowing, foreign } = snapshot;
     const [online, setOnline] = useState(true);
     // Honors a 429 Retry-After: schedule the next drain instead of hammering.
     const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -572,6 +574,7 @@ export function useOfflineSync(): OfflineSync {
         online,
         pending,
         pendingPhotos,
+        blocked,
         readable,
         submit,
         submitPhoto,

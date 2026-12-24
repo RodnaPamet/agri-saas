@@ -414,6 +414,10 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
     //     always linked and the guard can never fail. It is also the one path
     //     that did work for `/admin/public-profile` — asking the assistant to
     //     navigate — which is not a way a farmer finds a screen.
+    //   * `src/lib/assistant/actions/` is the hand-written list of everything
+    //     the app can do, and its guard makes it name EVERY page. Same
+    //     argument as the generated inventory: asking the assistant is not
+    //     how a farmer finds a screen.
     //   * `src/lib/nav/canonical-parents.ts` maps a page to its BREADCRUMB
     //     PARENT. It says where you came from, not that anything takes you
     //     there. P6 had no hub tile and this entry would have excused it.
@@ -465,6 +469,7 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
     const NOT_A_WAY_IN = [
         'src/generated/',
         'src/lib/assistant/generated/page-routes.ts',
+        'src/lib/assistant/actions/',
         'src/lib/nav/canonical-parents.ts',
         'src/app/robots.ts',
         'src/app/sitemap.ts',
