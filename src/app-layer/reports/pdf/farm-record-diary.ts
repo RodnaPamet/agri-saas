@@ -1182,7 +1182,15 @@ const EMPTY_PROFILE: FarmProfileData = {
 export type FarmRecordScope =
     | { kind: 'location'; locationId: string; from: string; to: string }
     /** One treatment, across every block it touched (#1740 item 3). */
-    | { kind: 'treatment'; treatmentGroupId: string };
+    | { kind: 'treatment'; treatmentGroupId: string }
+    /**
+     * Everything the farm recorded in a period, for the copy kept after a
+     * deleted farm is erased. Reads by the lines' own dates rather than by
+     * block, so a treatment whose block link is missing or whose field was
+     * removed is still in it, and takes no row limit: nothing left out here
+     * can be printed again.
+     */
+    | { kind: 'farm'; from: string; to: string };
 
 /**
  * The per-block register over a period — the original entry point, kept so
@@ -1202,8 +1210,9 @@ export async function gatherFarmRecord(
     scope: FarmRecordScope,
 ): Promise<FarmRecordData> {
     const locationId = scope.kind === 'location' ? scope.locationId : null;
-    const from = scope.kind === 'location' ? scope.from : null;
-    const to = scope.kind === 'location' ? scope.to : null;
+    const wholeFarm = scope.kind === 'farm';
+    const from = scope.kind === 'treatment' ? null : scope.from;
+    const to = scope.kind === 'treatment' ? null : scope.to;
     // Report read-gate (same privilege model as year-on-farm). Read the
     // FarmProfile directly (NOT via getFarmProfile, which requires
     // admin-settings permission) — the Epic B extension still decrypts
@@ -1256,8 +1265,9 @@ export async function gatherFarmRecord(
         // within the period. By TREATMENT: the tasks carrying the handle —
         // one per block, which is why a treatment-scoped document spans
         // blocks without needing a location at all.
-        const taskIds =
-            locationId != null
+        const taskIds = wholeFarm
+            ? null // Every task: the lines are selected by their date alone.
+            : locationId != null
                 ? (
                       await db.taskLink.findMany({
                           where: {
@@ -1280,11 +1290,11 @@ export async function gatherFarmRecord(
                       })
                   ).map((t) => t.id);
 
-        const lines = taskIds.length
+        const lines = taskIds === null || taskIds.length
             ? await db.operationParcel.findMany({
                   where: {
                       tenantId: ctx.tenantId,
-                      taskId: { in: taskIds },
+                      ...(taskIds === null ? {} : { taskId: { in: taskIds } }),
                       status: 'DONE',
                         // A deleted treatment is GONE from the register, as if
                         // it had never been recorded (owner ruling 2026-10-22,
@@ -1310,7 +1320,7 @@ export async function gatherFarmRecord(
                       // The period narrows a BLOCK register. A treatment is
                       // already one day's work by construction, so filtering
                       // it by a range it defines would be circular.
-                      ...(locationId != null
+                      ...(scope.kind !== 'treatment'
                           ? { completedAt: { gte: fromD, lte: toD } }
                           : {}),
                   },
@@ -1347,7 +1357,7 @@ export async function gatherFarmRecord(
         // write stamps them all with the same day — so the first is the day.
         // Falls back to the epoch-wide bounds when a handle resolves to
         // nothing, which the route turns into a 404 before rendering.
-        if (locationId == null) {
+        if (scope.kind === 'treatment') {
             const stamped = lines.find((l) => l.completedAt != null)?.completedAt ?? null;
             if (stamped) {
                 fromD = stamped;
@@ -1540,7 +1550,7 @@ export async function gatherFarmRecord(
                 type: 'OBSERVATION',
                 deletedAt: null,
                 occurredAt: { gte: fromD, lte: toD },
-                OR: [
+                OR: wholeFarm ? undefined : [
                     { locations: { none: {} } },
                     // A treatment-scoped document carries no RECORDED
                     // observations — the issue asks for "only this entry's
@@ -1558,7 +1568,7 @@ export async function gatherFarmRecord(
             },
             select: { occurredAt: true, title: true, notes: true },
             orderBy: { occurredAt: 'asc' },
-            take: MAX_OBSERVATION_ROWS,
+            take: wholeFarm ? undefined : MAX_OBSERVATION_ROWS,
         });
         const recorded: ObservationData[] = obs.map((o) => ({
             occurredAt: o.occurredAt,
@@ -1607,7 +1617,9 @@ export async function gatherFarmRecord(
         const parcels = await db.parcel.findMany({
             where: {
                 tenantId: ctx.tenantId,
-                deletedAt: null,
+                // A removed field's treatments are still in the lines above, so
+                // the farm's own copy keeps the sheet that names the field.
+                ...(wholeFarm ? {} : { deletedAt: null }),
                 ...(locationId != null
                     ? { locationId }
                     : { id: { in: treatedParcelIds ?? [] } }),
@@ -1621,9 +1633,10 @@ export async function gatherFarmRecord(
                 landDistrict: true,
                 locality: true,
                 produceStore: true,
+                location: { select: { name: true } },
             },
             orderBy: [{ name: 'asc' }, { id: 'asc' }],
-            take: MAX_FIELD_SHEETS,
+            take: wholeFarm ? undefined : MAX_FIELD_SHEETS,
         });
 
         // Култура / Сорт / Дата на сеитба / Предшественик come from the
@@ -1700,7 +1713,11 @@ export async function gatherFarmRecord(
             }
             return {
                 parcelId: pc.id,
-                fieldNo: pc.name || null,
+                // One document for every block: two blocks may each have a
+                // field «1», so the block is named with it.
+                fieldNo: (wholeFarm && pc.location?.name
+                    ? [pc.location.name, pc.name].filter(Boolean).join(' / ')
+                    : pc.name) || null,
                 cadastralId: pc.cadastralId,
                 landDistrict: pc.landDistrict,
                 locality: pc.locality,
@@ -1726,7 +1743,7 @@ export async function gatherFarmRecord(
             observations,
             fields,
         };
-    });
+    }, wholeFarm ? { timeout: 120_000, maxWait: 10_000 } : undefined);
 }
 
 export async function generateFarmRecordDiaryPdf(
@@ -1959,6 +1976,61 @@ export async function generateSeasonDiaryPdf(
 
     // NOTE: do NOT call doc.end() — the route's collectPdfBuffer finalises.
     return doc;
+}
+
+export interface WholeFarmDiary {
+    readonly pdf: Buffer;
+    readonly treatments: number;
+    readonly fertilizings: number;
+    readonly observations: number;
+}
+
+/**
+ * The whole farm's diary between two instants, or `null` when nothing was
+ * recorded. One section per calendar year, because each field sheet names the
+ * crop standing at the end of its section's period.
+ */
+export async function generateWholeFarmDiaryPdf(
+    ctx: RequestContext,
+    opts: { from: Date; to: Date; farmName: string },
+): Promise<WholeFarmDiary | null> {
+    const years: FarmRecordData[] = [];
+    for (let year = opts.from.getUTCFullYear(); year <= opts.to.getUTCFullYear(); year += 1) {
+        const start = new Date(Math.max(opts.from.getTime(), Date.UTC(year, 0, 1)));
+        const end = new Date(Math.min(opts.to.getTime(), Date.UTC(year + 1, 0, 1) - 1));
+        const data = await gatherFarmRecord(ctx, {
+            kind: 'farm', from: start.toISOString(), to: end.toISOString(),
+        });
+        if (!isRegisterEmpty(data)) years.push(data);
+    }
+    if (years.length === 0) return null;
+    // A value that could not be decrypted reads back as its envelope. Such a
+    // copy would look complete and say nothing, and the key goes next.
+    if (/"v[12]:[A-Za-z0-9+/=]{16,}/.test(JSON.stringify(years))) {
+        throw new Error('the diary holds a value this server cannot decrypt');
+    }
+
+    const doc = createPdfDocument({
+        tenantName: opts.farmName,
+        reportTitle: 'Дневник за проведените растителнозащитни мероприятия и торене',
+        reportSubtitle: opts.farmName,
+        generatedAt: new Date().toISOString(),
+        watermark: 'NONE',
+        fontFamily: 'unicode',
+    });
+    years.forEach((data, i) => {
+        if (i > 0) doc.addPage({ size: 'A4', layout: 'portrait' });
+        renderFarmRecordDiary(doc, data, BG_LABELS, false);
+    });
+    stampPageNumbers(doc, BG_LABELS);
+
+    const sum = (of: (d: FarmRecordData) => number) => years.reduce((n, d) => n + of(d), 0);
+    return {
+        pdf: await collectPdfBuffer(doc),
+        treatments: sum((d) => d.sprayLines.length),
+        fertilizings: sum((d) => d.fertilizeLines.length),
+        observations: sum((d) => d.observations.filter((o) => !o.derived).length),
+    };
 }
 
 /**
