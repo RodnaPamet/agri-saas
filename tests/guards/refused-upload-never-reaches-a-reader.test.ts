@@ -59,7 +59,8 @@ const PARSERS = [
     'parsePppRegisterText',
     'JSZip.loadAsync',
 ];
-const READS = new RegExp(`\\b(?:${[...MODEL_READERS, ...PARSERS].join('|').replace(/\./g, '\\.')})\\s*\\(`);
+const literal = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const READS = new RegExp(`\\b(?:${[...MODEL_READERS, ...PARSERS].map(literal).join('|')})\\s*\\(`);
 /** Queueing a staged file is handing it to a parser, one process later. */
 const QUEUES = /\benqueue\s*\([^;]*?\bstagingPathKey\b/;
 const opens = (code: string) => READS.test(code) || QUEUES.test(code);
