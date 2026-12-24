@@ -182,10 +182,16 @@ function primeParcelProductUnits(measure = 'RATE') {
     (mockDb.parcel.findFirst as jest.Mock).mockResolvedValue({ name: 'North 40', areaHa: 10 });
     (mockDb.item.findFirst as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Gly', defaultUnitId: 'u-l' });
     (mockDb.unit.findMany as jest.Mock).mockResolvedValue([
-        { id: 'u-rate', measure, symbol: 'L/ha' },
-        { id: 'u-l', measure: 'VOLUME', symbol: 'L' },
+        // `key` is on every real Unit row (it is the catalogue's identity) and
+        // it is what the conversion reads — a fixture without one is a unit
+        // nothing can convert, and stock is not moved on a guess.
+        { id: 'u-rate', measure, symbol: 'L/ha', key: measure === 'RATE' ? 'l-per-ha' : 'l' },
+        { id: 'u-l', measure: 'VOLUME', symbol: 'L', key: 'l' },
     ]);
 }
+
+/** The FEFO lot, in the unit it was opened in. */
+const LITRE_LOT = { id: 'lot-7', unitId: 'u-l', unit: { id: 'u-l', measure: 'VOLUME', key: 'l' } };
 
 describe('recordInputApplication', () => {
     it('is a no-op when both JOURNAL and INVENTORY are disabled', async () => {
@@ -253,7 +259,7 @@ describe('recordInputApplication', () => {
         (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue(null); // all modules
         primeParcelProductUnits('RATE');
         (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
-        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue({ id: 'lot-7', unitId: 'u-l' });
+        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue(LITRE_LOT);
 
         const res = await recordInputApplication(mockDb, editorCtx, line as any);
 
@@ -283,7 +289,7 @@ describe('recordInputApplication', () => {
         (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue(null);
         primeParcelProductUnits('VOLUME'); // dose unit measure not RATE
         (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
-        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue({ id: 'lot-7', unitId: 'u-l' });
+        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue(LITRE_LOT);
 
         const res = await recordInputApplication(mockDb, editorCtx, line as any);
         expect(res.consumed).toBe(2); // flat dose, no area multiply
@@ -305,7 +311,7 @@ describe('recordInputApplication', () => {
         primeParcelProductUnits();
         (mockDb.operationParcel.findFirst as jest.Mock).mockResolvedValue({ treatedAreaHa: 4 });
         (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
-        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue({ id: 'lot-7', unitId: 'u-l' });
+        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue(LITRE_LOT);
 
         // No `as any` on `line`, unlike its siblings above: the literal already
         // satisfies `InputApplicationLine`, and the cast would spend the last
@@ -316,5 +322,75 @@ describe('recordInputApplication', () => {
         expect(appendStockTransaction).toHaveBeenCalledWith(
             mockDb, editorCtx, expect.objectContaining({ quantityDelta: -8 }),
         );
+    });
+
+    // ── The unit the stock is kept in ──────────────────────────────────
+
+    /** A 2 l/ha dose of a product kept in kilograms, over the 10 ha parcel. */
+    function primeKilogramProduct() {
+        (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue(null);
+        (mockDb.parcel.findFirst as jest.Mock).mockResolvedValue({ name: 'Поле 1', areaHa: 10 });
+        (mockDb.operationParcel.findFirst as jest.Mock).mockResolvedValue({ treatedAreaHa: null });
+        (mockDb.item.findFirst as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Препарат', defaultUnitId: 'u-kg' });
+        (mockDb.unit.findMany as jest.Mock).mockResolvedValue([
+            { id: 'u-rate', measure: 'RATE', symbol: 'л/ха', key: 'l-per-ha' },
+            { id: 'u-kg', measure: 'WEIGHT', symbol: 'kg', key: 'kg' },
+            { id: 'u-l', measure: 'VOLUME', symbol: 'L', key: 'l' },
+        ]);
+        (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
+    }
+
+    it('posts NOTHING when the dose cannot be expressed in the lot\'s unit (litres into kilograms)', async () => {
+        primeKilogramProduct();
+        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue({
+            id: 'lot-kg', unitId: 'u-kg', unit: { id: 'u-kg', measure: 'WEIGHT', key: 'kg' },
+            unitCostAmount: 4, unitCostCurrency: 'EUR',
+        });
+
+        const res = await recordInputApplication(mockDb, editorCtx, line);
+
+        // It used to take 20 KILOGRAMS off the lot for 20 litres used.
+        expect(appendStockTransaction).not.toHaveBeenCalled();
+        expect(res.note).toBe('unit_mismatch');
+        expect(res.deductedFromLotId).toBeNull();
+        // The work still happened, and its record still stands.
+        expect(res.journalEntryId).toBe('log-1');
+    });
+
+    it('records a dose the product\'s unit cannot hold in the unit the farmer used', async () => {
+        primeKilogramProduct();
+        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue(null);
+
+        await recordInputApplication(mockDb, editorCtx, line);
+
+        // 2 l/ha over 10 ha is 20 LITRES. The entry said «20 kg».
+        const written = (JournalRepository.createLogEntry as jest.Mock).mock.calls[0][2];
+        expect(written.quantities).toEqual([
+            expect.objectContaining({ measure: 'VOLUME', value: 20, unitId: 'u-l' }),
+        ]);
+    });
+
+    it('posts the draw-down in the LOT\'s unit when it differs from the product\'s, and prices it', async () => {
+        (ModuleSettingsRepository.get as jest.Mock).mockResolvedValue(null);
+        primeParcelProductUnits('RATE');
+        (mockDb.operationParcel.findFirst as jest.Mock).mockResolvedValue({ treatedAreaHa: null });
+        (JournalRepository.createLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1' });
+        // The product is kept in litres; this older lot was opened in millilitres.
+        (InventoryRepository.getFefoLot as jest.Mock).mockResolvedValue({
+            id: 'lot-ml', unitId: 'u-ml', unit: { id: 'u-ml', measure: 'VOLUME', key: 'ml' },
+            unitCostAmount: 0.01, unitCostCurrency: 'EUR',
+        });
+
+        const res = await recordInputApplication(mockDb, editorCtx, line);
+
+        // 20 l is 20 000 ml, not 20 ml; and a price per ml is valid once the
+        // quantity is in ml.
+        expect(appendStockTransaction).toHaveBeenCalledWith(
+            mockDb, editorCtx,
+            expect.objectContaining({ quantityDelta: -20_000, unitId: 'u-ml', costAmount: 200, costCurrency: 'EUR' }),
+        );
+        // `consumed` stays in the product's own unit.
+        expect(res.consumed).toBe(20);
+        expect(res.note).toBeUndefined();
     });
 });

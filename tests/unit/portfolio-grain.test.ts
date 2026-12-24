@@ -61,6 +61,12 @@ interface FakeTenantData {
     costCurrencies?: string[];
     logCost: string | null;
     stockCost: string | null;
+    /**
+     * Raw stock movements. When set, the fake APPLIES the query's
+     * `where.type.in` to both the cost sum and the currency read, so a test
+     * proves the movement filter for real instead of trusting `stockCost`.
+     */
+    stockMovements?: Array<{ type: string; costAmount: string; costCurrency: string }>;
     bins: Array<{ id: string; capacityTonnes: string | null }>;
     /** groupBy(['locationId','unitId']) rows — a lot's quantity is in ITS unit. */
     stored: Array<{
@@ -110,12 +116,25 @@ interface RecordedAggregateArgs {
     };
 }
 
+interface RecordedStockArgs {
+    where?: { type?: { in?: readonly string[] } };
+}
+
 const contractGroupByArgs: RecordedGroupByArgs[] = [];
 
 /** Every `yieldRecord.aggregate` arg object, in order — production and the
  *  journal-linked subset are two different questions and a test should be
  *  able to prove BOTH were asked. */
 const yieldAggregateArgs: RecordedAggregateArgs[] = [];
+
+/** The movements a query's `where.type.in` lets through; no filter, no loss. */
+function matchingMovements(
+    movements: NonNullable<FakeTenantData['stockMovements']>,
+    args: RecordedStockArgs | undefined,
+) {
+    const allowed = args?.where?.type?.in;
+    return movements.filter((m) => !allowed || allowed.includes(m.type));
+}
 
 function fakeDbFor(tenantId: string) {
     const d = TENANT_DATA[tenantId];
@@ -207,8 +226,23 @@ function fakeDbFor(tenantId: string) {
             findMany: jest.fn(async () => (d.costCurrencies ?? []).map((c) => ({ costCurrency: c }))),
         },
         stockTransaction: {
-            aggregate: jest.fn(async () => ({ _sum: { costAmount: d.stockCost } })),
-            findMany: jest.fn(async () => []),
+            aggregate: jest.fn(async (args?: RecordedStockArgs) => ({
+                _sum: {
+                    costAmount: d.stockMovements
+                        ? String(
+                              matchingMovements(d.stockMovements, args).reduce(
+                                  (sum, m) => sum + Number(m.costAmount),
+                                  0,
+                              ),
+                          )
+                        : d.stockCost,
+                },
+            })),
+            findMany: jest.fn(async (args?: RecordedStockArgs) =>
+                matchingMovements(d.stockMovements ?? [], args).map((m) => ({
+                    costCurrency: m.costCurrency,
+                })),
+            ),
         },
         location: {
             findMany: jest.fn(async (args: unknown) => {
@@ -1021,5 +1055,35 @@ describe('getPortfolioGrainSummary — activity cost reports its own currency', 
         const res = await getPortfolioGrainSummary(ctxFor());
         expect(res.perTenant[0].costCurrencyMixed).toBe(true);
         expect(res.perTenant[0].costCurrencies).toEqual(['BGN', 'EUR']);
+    });
+
+    it('counts a stock purchase ONCE — by its use, never by delivery plus use', async () => {
+        // A sack bought for 400 and half of it spread is 200 of activity cost.
+        // Summing every movement answered 600, plus whatever a count
+        // correction or a move between stores happened to carry.
+        oneFarm();
+        TENANT_DATA['farm-a'] = {
+            yieldSum: null,
+            logCost: '500',
+            stockCost: null,
+            stockMovements: [
+                { type: 'RECEIPT', costAmount: '400', costCurrency: 'USD' },
+                { type: 'CONSUMPTION', costAmount: '200', costCurrency: 'EUR' },
+                { type: 'ADJUSTMENT', costAmount: '30', costCurrency: 'EUR' },
+                { type: 'TRANSFER', costAmount: '70', costCurrency: 'EUR' },
+            ],
+            costCurrencies: ['EUR'],
+            bins: [],
+            stored: [],
+            currency: null,
+        };
+
+        const res = await getPortfolioGrainSummary(ctxFor());
+        expect(res.perTenant[0].totalActivityCost).toBe(700);
+        // The currency list describes the SAME rows the sum counted: the
+        // purchase is not in the figure, so its currency cannot make the
+        // figure read as mixed.
+        expect(res.perTenant[0].costCurrencies).toEqual(['EUR']);
+        expect(res.perTenant[0].costCurrencyMixed).toBe(false);
     });
 });

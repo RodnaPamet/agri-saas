@@ -21,12 +21,12 @@ beforeEach(() => {
 
 describe('InventoryRepository trace reads', () => {
     it.each([
-        ['listParentLinks', 'childLotId'],
-        ['listChildLinks', 'parentLotId'],
-    ] as const)('%s orders by link id and takes what the walk asks for', async (method, key) => {
+        ['listParentLinks', 'childLotId', 'parentLot'],
+        ['listChildLinks', 'parentLotId', 'childLot'],
+    ] as const)('%s orders by link id, takes what the walk asks for and skips archived lots', async (method, key, neighbour) => {
         await InventoryRepository[method](db, ctx, ['a', 'b'], TRACE_LEVEL_LINK_CAP + 1);
         const args = findMany.mock.calls[0][0];
-        expect(args.where).toEqual({ tenantId: 't1', [key]: { in: ['a', 'b'] } });
+        expect(args.where).toEqual({ tenantId: 't1', [key]: { in: ['a', 'b'] }, [neighbour]: { deletedAt: null } });
         expect(args.orderBy).toEqual({ id: 'asc' });
         expect(args.take).toBe(501);
     });
@@ -37,9 +37,9 @@ describe('InventoryRepository trace reads', () => {
     });
 
     it.each([
-        ['hasUnvisitedParent', 'childLotId', 'parentLotId'],
-        ['hasUnvisitedChild', 'parentLotId', 'childLotId'],
-    ] as const)('%s is one existence read for a neighbour outside the visited set', async (method, from, to) => {
+        ['hasUnvisitedParent', 'childLotId', 'parentLotId', 'parentLot'],
+        ['hasUnvisitedChild', 'parentLotId', 'childLotId', 'childLot'],
+    ] as const)('%s is one existence read for a neighbour outside the visited set', async (method, from, to, neighbour) => {
         findFirst.mockResolvedValueOnce({ id: 'l1' });
         await expect(InventoryRepository[method](db, ctx, ['f1', 'f2'], ['R', 'f1', 'f2'])).resolves.toBe(true);
         expect(findFirst).toHaveBeenCalledTimes(1);
@@ -47,6 +47,8 @@ describe('InventoryRepository trace reads', () => {
             tenantId: 't1',
             [from]: { in: ['f1', 'f2'] },
             [to]: { notIn: ['R', 'f1', 'f2'] },
+            // Or a trace would be called cut because of a lot it leaves out.
+            [neighbour]: { deletedAt: null },
         });
 
         findFirst.mockResolvedValueOnce(null);
