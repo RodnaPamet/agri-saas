@@ -4,7 +4,7 @@
  * in `@/app-layer/usecases/farm-erasure`.
  *
  * OFF until the runtime flag `farms.erasure-sweep` is turned on, because it
- * cannot be undone. While OFF a run writes nothing at all: it logs how many
+ * cannot be undone. While OFF a run erases no farm: it logs how many
  * farms are due and how many of those a live subscription would hold back, as
  * counts. The owner reads that line, then turns the flag on (no cohorts: a job
  * carries no user).
@@ -14,6 +14,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { deleteExpiredFarmDiaries } from '@/app-layer/usecases/farm-diary-archive';
 import {
     countFarmsDueForErasure,
     eraseFarm,
@@ -36,7 +37,11 @@ export async function runFarmErasureSweep(
     const startedAt = new Date();
     const log = { component: 'farm-erasure-sweep', jobRunId };
 
-    // First, so that OFF means nothing below can write.
+    // Whatever the flag says: a diary exists only because an earlier run saved
+    // it, and turning the erasure off is no reason to keep it past its years.
+    const diariesExpired = await deleteExpiredFarmDiaries(startedAt);
+    if (diariesExpired > 0) logger.info('farm-erasure-sweep.diaries_expired', { ...log, diariesExpired });
+
     const enforce = await isFeatureEnabled('farms.erasure-sweep', null);
     const reading = await countFarmsDueForErasure(startedAt);
 
@@ -92,7 +97,7 @@ export async function runFarmErasureSweep(
             itemsScanned: enforce ? scanned : reading.due,
             itemsActioned: erased,
             itemsSkipped: skipped,
-            details: { dryRun: !enforce, ...reading },
+            details: { dryRun: !enforce, ...reading, diariesExpired },
         },
     };
 }

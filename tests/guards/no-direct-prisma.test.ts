@@ -477,6 +477,12 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // `findFarmsDueForErasure`, and the usecase re-reads the deletion date
         // under the farm's row lock before it touches anything.
         'farm-erasure.ts',
+        // The diary kept from an erased farm (owner decision 2026-12-24).
+        // `FarmDiaryArchive` is tenantless and bypass-only, and outlives the
+        // farm. Its callers are the same sweep and an operator command; no
+        // request reaches it. The diary itself is read in tenant context, by
+        // `gatherFarmRecord`.
+        'farm-diary-archive.ts',
         // The sole-owner handover before account deletion (owner decision
         // 2026-12-22). PERSON-scoped: the routes carry no farm slug in the path,
         // so there is no tenant context to borrow, and the read spans every farm

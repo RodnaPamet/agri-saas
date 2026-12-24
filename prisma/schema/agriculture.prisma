@@ -1923,3 +1923,32 @@ model OwnerRentPayout {
   @@index([tenantId, seasonYear])
   @@index([tenantId, ownerId])
 }
+
+/// The plant-protection diary of an erased farm, printed once before the
+/// erasure and kept three years after the farm was deleted (owner decision
+/// 2026-12-24). No tenant: the farm and its key are gone, so the document and
+/// the name are encrypted under the GLOBAL KEK. Written by
+/// `farm-erasure-sweep`, read only by the operator command `farm-diary`.
+model FarmDiaryArchive {
+  id               String   @id @default(cuid())
+  /// The tombstoned `Tenant` row. Not named `tenantId`: this is not one of the
+  /// farm's rows, and the erasure must not find it as one. Unique, so a rerun
+  /// cannot replace a whole diary with one printed from a half-erased farm.
+  erasedFarmId     String   @unique
+  farmName         String
+  farmDeletedAt    DateTime
+  /// Deleted by the same daily job once this has passed.
+  keepUntil        DateTime
+  periodFrom       DateTime
+  periodTo         DateTime
+  /// The finished PDF. In the database, because that is what is backed up.
+  pdfBase64        String
+  /// Of the PDF's bytes, checked whenever it is read.
+  pdfSha256        String
+  treatmentCount   Int
+  fertilizingCount Int
+  observationCount Int
+  createdAt        DateTime @default(now())
+
+  @@index([keepUntil])
+}

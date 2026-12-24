@@ -44,6 +44,8 @@ import { FARM_RETENTION_DAYS } from '@/lib/privacy/farm-retention';
 import { clearTenantDekCache, clearTenantPreviousDekCache } from '@/lib/security/tenant-key-manager';
 import { getProviderByName, getStorageProvider, type StorageProviderType } from '@/lib/storage';
 
+import { DiaryUnreadable } from '@/app-layer/reports/pdf/farm-record-diary';
+import { keepFarmDiary } from './farm-diary-archive';
 import { withdrawFarmPublicationOnTx } from './public-farm-profile';
 
 /** Rows per statement, each in its own transaction. */
@@ -59,6 +61,7 @@ const DAY_MS = 86_400_000;
 
 export type FarmErasureBlock =
     | 'ACTIVE_SUBSCRIPTION'
+    | 'DIARY_NOT_SAVED'
     | 'STORAGE_DELETE_FAILED'
     | 'ROWS_REMAIN'
     | 'UNEXPECTED_ERROR';
@@ -316,6 +319,7 @@ async function finish(
     tenantId: string,
     deleted: Readonly<Record<string, number>>,
     objects: number,
+    diaryKept: boolean,
 ): Promise<string[]> {
     return prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT 1 FROM "Tenant" WHERE "id" = ${tenantId} FOR UPDATE`;
@@ -343,6 +347,7 @@ async function finish(
                 rowsDeleted: Object.values(deleted).reduce((a, b) => a + b, 0),
                 objectsDeleted: objects,
                 deletedByModel: deleted,
+                diaryKept,
             },
         });
         return [];
@@ -360,6 +365,16 @@ export async function eraseFarm(tenantId: string, now: Date = new Date()): Promi
     // The public page carries no farm id, so it must be found through the brand
     // while the brand still exists. Usually withdrawn on the day of deletion.
     await prisma.$transaction((tx) => withdrawFarmPublicationOnTx(tx, tenantId, { unpublish: true }));
+
+    // Before the first row goes. A diary that cannot be saved keeps the farm.
+    let diaryKept: boolean;
+    try {
+        diaryKept = await keepFarmDiary(tenantId, now);
+    } catch (err) {
+        // A database error can quote a row, so only its kind is kept; ours names ids.
+        const detail = err instanceof DiaryUnreadable ? err.message : err instanceof Error ? err.name : 'unknown';
+        throw new FarmErasureBlocked('DIARY_NOT_SAVED', detail);
+    }
 
     const order = await deletionOrder();
     let objects = 0;
@@ -385,7 +400,7 @@ export async function eraseFarm(tenantId: string, now: Date = new Date()): Promi
             );
         }
         objects += await deleteUnrecordedObjects(tenantId);
-        const left = await finish(tenantId, deleted, objects);
+        const left = await finish(tenantId, deleted, objects, diaryKept);
         if (left.length === 0) {
             // This process only. Another keeps an unwrapped key until it
             // restarts or evicts it, with no rows left for it to open.

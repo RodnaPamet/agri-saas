@@ -113,8 +113,8 @@ describe('the section/service extractors this file depends on', () => {
         expect(h.length).toBeGreaterThan(500);
         expect(h).not.toContain('reverse_proxy');
         // The needle has to be CODE-ONLY, and `35-187-80-26.sslip.io` stopped
-        // being that in #2129: the header now lists the live file's five site
-        // blocks by name, because "this file is one block of five" cannot be
+        // being that in #2129: the header now lists the live file's six site
+        // blocks by name, because "this file is two blocks of six" cannot be
         // said without naming them. A bare hostname therefore appears in the
         // prose on purpose.
         //
@@ -232,8 +232,8 @@ describe('deploy/Caddyfile — the header says it is a FRAGMENT (#2129)', () => 
         expect(h).not.toMatch(/differ in exactly one token/i);
     });
 
-    it('this file still holds exactly ONE site block, as the header claims', () => {
-        // If a second block is ever added here, "one block of five" becomes
+    it('this file holds exactly the TWO agrent site blocks, as the header claims', () => {
+        // If another block is ever added here, "two blocks of six" becomes
         // wrong and the count in the header has to move with it. Asserted on
         // the CODE, not the prose: a site block opens at column 0 and ends
         // the line with `{`.
@@ -245,8 +245,7 @@ describe('deploy/Caddyfile — the header says it is a FRAGMENT (#2129)', () => 
         // version of this pattern had `\s` inside the leading class and
         // counted that nested block as a second site.
         const blocks = code.filter((l) => /^[a-z0-9*][a-z0-9*.,\s-]*\{\s*$/.test(l));
-        expect(blocks).toHaveLength(1);
-        expect(blocks[0]).toContain('app.agrent.bg');
+        expect(blocks).toEqual(['35-187-80-26.sslip.io {', 'app.agrent.bg {']);
     });
 
     it('CONTROL: the block detector does not count the global block or prose', () => {

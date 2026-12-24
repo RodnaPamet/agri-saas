@@ -12,20 +12,25 @@ jest.mock('@/lib/feature-flags', () => ({
     isFeatureEnabled: (key: string, userId: string | null) => mockFlag(key, userId),
 }));
 
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
+import { writeFileSync } from 'fs';
 
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 
 import { runFarmErasureSweep } from '@/app-layer/jobs/farm-erasure-sweep';
+import { gatherFarmRecord } from '@/app-layer/reports/pdf/farm-record-diary';
+import { deleteExpiredFarmDiaries, listFarmDiaries, openFarmDiary } from '@/app-layer/usecases/farm-diary-archive';
 import { eraseFarm, findFarmsDueForErasure } from '@/app-layer/usecases/farm-erasure';
 import { verifyPlatformChain } from '@/lib/audit/platform-audit-writer';
 import { farmLogoStorageKey } from '@/lib/farm-identity/farm-logo';
+import { runInTenantContext } from '@/lib/db-context';
 import { FARM_DELETE_MODELS } from '@/lib/privacy/farm-erasure-registry';
 import appPrisma from '@/lib/prisma';
 import { ensureTenantDek, getTenantDek } from '@/lib/security/tenant-key-manager';
 import { getProviderByName, getStorageProvider } from '@/lib/storage';
 
+import { makeRequestContext } from '../helpers/make-context';
 import { seedFarmRows, type SeededRow } from '../helpers/seed-farm-rows';
 import { DB_AVAILABLE, DB_URL } from './db-helper';
 
@@ -67,6 +72,65 @@ async function makeFile(tenantId: string, name: string): Promise<string> {
 }
 const stored = (key: string) => getProviderByName('local').head(key).then(() => true, () => false);
 
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+const readDiary = (tenantId: string, from = daysAgo(3 * 365)) => gatherFarmRecord(
+    makeRequestContext('OWNER', { tenantId, userId: user }),
+    { kind: 'farm', from: from.toISOString(), to: new Date().toISOString() },
+);
+/**
+ * What the farm did, with each of the ways a treatment falls out of the
+ * per-block register: its field was removed, or nothing links it to a block.
+ */
+async function makeDiary(tenantId: string) {
+    const unit = await db.unit.create({ data: { key: `u-${tenantId}`, name: 'l', symbol: 'л/дка', measure: 'RATE' } });
+    const item = await db.item.create({
+        data: { tenantId, name: 'Препарат', category: 'PESTICIDE', defaultUnitId: unit.id, quarantinePeriodDays: 21 },
+    });
+    const block = await db.location.create({ data: { tenantId, name: 'Северен блок' } });
+    const line = async (
+        note: string, completedAt: Date, removed: { field?: Date; task?: Date } = {},
+        operationType: 'SPRAY' | 'FERTILIZE' = 'SPRAY',
+    ) => {
+        const parcel = await db.parcel.create({
+            data: { tenantId, locationId: block.id, name: note, areaHa: 3, deletedAt: removed.field },
+        });
+        const task = await db.task.create({
+            data: {
+                tenantId, title: note, type: 'FIELD_OPERATION', operationType,
+                createdByUserId: user, deletedAt: removed.task,
+            },
+        });
+        await db.operationParcel.create({
+            data: {
+                tenantId, taskId: task.id, parcelId: parcel.id, productItemId: item.id, doseUnitId: unit.id,
+                doseValue: 2, status: 'DONE', completedAt, targetNote: note,
+            },
+        });
+    };
+    await line('Ръжда', daysAgo(60));
+    await line('Мана', daysAgo(500), { field: daysAgo(100) });
+    await line('Оттеглено', daysAgo(70), { task: daysAgo(69) });
+    await line('Отдавна', daysAgo(5 * 365));
+    await line('Торена', daysAgo(50), {}, 'FERTILIZE');
+    await db.logEntry.create({
+        data: {
+            tenantId, type: 'OBSERVATION', status: 'DONE', createdByUserId: user,
+            occurredAt: daysAgo(81), title: 'В блока', locations: { create: { locationId: block.id } },
+        },
+    });
+    // One more than the printed register would take.
+    await db.logEntry.createMany({
+        data: Array.from({ length: 501 }, (_, i) => ({
+            tenantId, type: 'OBSERVATION' as const, status: 'DONE' as const, createdByUserId: user,
+            occurredAt: daysAgo(80), title: `Наблюдение ${i}`,
+        })),
+    });
+    // Under the farm's own key, which the erasure destroys.
+    await runInTenantContext(makeRequestContext('OWNER', { tenantId, userId: user }), (tx) => tx.farmProfile.updateMany({
+        where: { tenantId }, data: { producerName: 'ЗК Пример', eik: '000000000' },
+    }));
+}
+
 /** The sweep's own order, bounded to this suite: the queue is the whole database's. */
 const sweep = () => runFarmErasureSweep({ limit: 1000 });
 
@@ -90,6 +154,7 @@ describeFn('erasing a deleted farm', () => {
         for (const t of [GONE, LIVE, RECENT]) {
             shared.push(...await seedFarmRows(db, FARM_DELETE_MODELS, { tenantId: t, userId: user }));
         }
+        await makeDiary(GONE);
         await db.$executeRawUnsafe(
             `UPDATE "BillingAccount" SET "stripeSubscriptionId" = NULL WHERE "tenantId" = $1`, GONE,
         );
@@ -172,6 +237,7 @@ describeFn('erasing a deleted farm', () => {
             }
             await db.$executeRawUnsafe(`DELETE FROM "Channel" WHERE "key" = $1`, `topic:fe-${SFX}`);
             await db.$executeRawUnsafe(`DELETE FROM "ContentReport" WHERE "reporterUserId" = $1`, other);
+            await db.farmDiaryArchive.deleteMany({ where: { erasedFarmId: { in: FARMS } } });
             await db.$executeRawUnsafe(`DELETE FROM "User" WHERE "id" = ANY($1)`, [user, other]);
             await db.$executeRawUnsafe(`DELETE FROM "Tenant" WHERE "id" = ANY($1)`, FARMS);
             for (const t of FARMS) await getStorageProvider().deletePrefix(`tenants/${t}/`);
@@ -199,6 +265,33 @@ describeFn('erasing a deleted farm', () => {
         expect(await stored(goneFile)).toBe(true);
     });
 
+    it('the diary copy takes every treatment of the period, whatever happened to its field', async () => {
+        const data = await readDiary(GONE);
+        expect(data.sprayLines.map((l) => l.targetNote)).toEqual(expect.arrayContaining(['Ръжда', 'Мана']));
+        for (const gone of ['Оттеглено', 'Отдавна']) {
+            expect(data.sprayLines.map((l) => l.targetNote)).not.toContain(gone);
+        }
+        expect(data.fields.map((f) => f.fieldNo)).toContain('Северен блок / Мана');
+        // No heading says where these two were, so each row does.
+        expect(data.fertilizeLines.map((l) => l.place)).toContain('Северен блок / Торена');
+        expect(data.observations.find((o) => o.phenophase === 'В блока')?.place).toBe('Северен блок');
+        expect(data.observations.filter((o) => !o.derived).length).toBeGreaterThanOrEqual(501);
+        expect(data.profile.eik).toBe('000000000');
+    });
+
+    it('a diary that cannot be saved keeps the whole farm', async () => {
+        // An envelope no key opens, as after a lost key.
+        const [profile] = await db.$queryRaw<{ eik: string }[]>`SELECT "eik" FROM "FarmProfile" WHERE "tenantId" = ${GONE}`;
+        await db.$executeRaw`UPDATE "FarmProfile" SET "eik" = ${`v2:${'A'.repeat(64)}`} WHERE "tenantId" = ${GONE}`;
+        const before = await census(GONE);
+        await sweep();
+        expect(await farm(GONE)).toMatchObject({ erasedAt: null, erasureBlockedReason: 'DIARY_NOT_SAVED', erasureAttempts: 1 });
+        expect(await census(GONE)).toEqual(before);
+        expect(await stored(goneFile)).toBe(true);
+        expect(await count('FarmDiaryArchive', 'erasedFarmId', GONE)).toBe(0);
+        await db.$executeRaw`UPDATE "FarmProfile" SET "eik" = ${profile!.eik} WHERE "tenantId" = ${GONE}`;
+    });
+
     it('a stored object that cannot be deleted keeps its row, and is found again', async () => {
         const provider = getProviderByName('local');
         const real = provider.delete.bind(provider);
@@ -212,7 +305,7 @@ describeFn('erasing a deleted farm', () => {
             spy.mockRestore();
         }
         const t = await farm(GONE);
-        expect(t).toMatchObject({ erasedAt: null, erasureAttempts: 1, erasureBlockedReason: 'STORAGE_DELETE_FAILED' });
+        expect(t).toMatchObject({ erasedAt: null, erasureAttempts: 2, erasureBlockedReason: 'STORAGE_DELETE_FAILED' });
         expect(await stored(goneFile)).toBe(true);
         expect(await count('FileRecord', 'tenantId', GONE)).toBe(1);
         // It did not hold up the rest of the farm.
@@ -240,6 +333,34 @@ describeFn('erasing a deleted farm', () => {
         // A request that still names the farm must not bring a key back.
         await expect(getTenantDek(GONE)).rejects.toThrow();
         expect((await farm(GONE)).encryptedDek).toBeNull();
+    });
+
+    it('keeps the diary: whole, encrypted, for three years from the deletion', async () => {
+        // Raw: what is in the table is an envelope of the platform's key.
+        const raw = await db.farmDiaryArchive.findUniqueOrThrow({ where: { erasedFarmId: GONE } });
+        expect(raw.pdfBase64).toMatch(/^v1:/);
+        expect(raw.farmName).toMatch(/^v1:/);
+        expect(raw.treatmentCount).toBeGreaterThanOrEqual(2);
+        expect(raw.observationCount).toBeGreaterThanOrEqual(501);
+        const { deletedAt } = await farm(GONE);
+        const until = new Date(deletedAt!);
+        until.setUTCFullYear(until.getUTCFullYear() + 3);
+        expect(raw.farmDeletedAt).toEqual(deletedAt);
+        expect(raw.keepUntil).toEqual(until);
+        const since = new Date(deletedAt!);
+        since.setUTCFullYear(since.getUTCFullYear() - 3);
+        expect(raw.periodFrom.toISOString()).toBe(`${since.toISOString().slice(0, 10)}T00:00:00.000Z`);
+
+        // Printed on the first attempt, before anything went; the later run,
+        // which saw a half-erased farm, did not replace it.
+        expect((await listFarmDiaries()).find((d) => d.id === raw.id)).toMatchObject({ farmName: `name-${GONE}` });
+        const { pdf } = await openFarmDiary(raw.id);
+        expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+        expect(createHash('sha256').update(pdf).digest('hex')).toBe(raw.pdfSha256);
+        if (process.env.KEEP_DIARY_PDF) writeFileSync(process.env.KEEP_DIARY_PDF, pdf);
+        const opened = await db.platformAuditLog.findMany({ where: { scope: 'farm-erasure', action: 'FARM_DIARY_OPENED' } });
+        expect(opened.filter((o) => JSON.stringify(o.detailsJson).includes(raw.id)).map((o) => o.detailsJson))
+            .toEqual([{ archiveId: raw.id, tenantId: GONE }]);
     });
 
     it('leaves the other farm and the 29-day farm exactly as they were', async () => {
@@ -297,9 +418,11 @@ describeFn('erasing a deleted farm', () => {
 
     it('records the erasure once, by id and counts, in a chain that verifies', async () => {
         const entries = await db.platformAuditLog.findMany({ where: { scope: 'farm-erasure' } });
-        const mine = entries.filter((e) => JSON.stringify(e.detailsJson).includes(GONE));
+        // Opening its diary names the farm too, and is not an erasure.
+        const mine = entries.filter((e) => e.action !== 'FARM_DIARY_OPENED' && JSON.stringify(e.detailsJson).includes(GONE));
         expect(mine).toHaveLength(1);
         expect(mine[0]!.action).toBe('FARM_ERASED');
+        expect(mine[0]!.detailsJson).toMatchObject({ diaryKept: true });
         expect(JSON.stringify(mine[0]!.detailsJson)).not.toContain('name-');
         expect(await verifyPlatformChain('farm-erasure')).toMatchObject({ intact: true });
     });
@@ -309,7 +432,7 @@ describeFn('erasing a deleted farm', () => {
         expect(await eraseFarm(GONE)).toEqual({ applied: false, deleted: {}, objects: 0 });
         await sweep();
         expect(await farm(GONE)).toEqual(before);
-        expect(await db.platformAuditLog.count({ where: { scope: 'farm-erasure', detailsJson: { path: ['tenantId'], equals: GONE } } }))
+        expect(await db.platformAuditLog.count({ where: { scope: 'farm-erasure', action: 'FARM_ERASED', detailsJson: { path: ['tenantId'], equals: GONE } } }))
             .toBe(1);
     });
 
@@ -323,6 +446,16 @@ describeFn('erasing a deleted farm', () => {
         await db.$executeRawUnsafe(`UPDATE "Tenant" SET "deletedAt" = NULL WHERE "id" = $1`, RESTORED);
         expect((await eraseFarm(RESTORED)).applied).toBe(false);
         expect(await farm(RESTORED)).toMatchObject({ name: `name-${RESTORED}`, erasureStartedAt: null });
+    });
+
+    it('the diary goes when its years are over, even with the erasure switched off', async () => {
+        const { keepUntil } = await db.farmDiaryArchive.findUniqueOrThrow({ where: { erasedFarmId: GONE } });
+        await deleteExpiredFarmDiaries(new Date(keepUntil.getTime() - 1000));
+        expect(await count('FarmDiaryArchive', 'erasedFarmId', GONE)).toBe(1);
+        await db.farmDiaryArchive.update({ where: { erasedFarmId: GONE }, data: { keepUntil: daysAgo(1) } });
+        mockFlag.mockResolvedValue(false);
+        expect((await sweep()).result.details).toMatchObject({ dryRun: true, diariesExpired: 1 });
+        expect(await count('FarmDiaryArchive', 'erasedFarmId', GONE)).toBe(0);
     });
 
     describe('the four triggers open for this and nothing else', () => {

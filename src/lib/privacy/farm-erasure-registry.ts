@@ -1,7 +1,10 @@
 /**
  * What erasing a deleted farm does to every column that names a farm (owner
- * decision 2026-12-23: a deleted farm's data goes for good after 30 days, with
- * no kind of record named as an exception).
+ * decision 2026-12-23: a deleted farm's data goes for good after 30 days).
+ *
+ * One record is kept, by his decision of 2026-12-24: the plant-protection
+ * diary, for three years. Its ROWS are deleted here like all others; what stays
+ * is the document printed from them first (`usecases/farm-diary-archive.ts`).
  *
  * The rule is DELETE. `farm-erasure-registry-complete` derives the population
  * from the Prisma DMMF, so a new model that names a farm fails CI until it is
@@ -18,9 +21,9 @@
 /** Rows deleted outright, by their `tenantId`. */
 export const FARM_DELETE_GROUPS: readonly { readonly what: string; readonly models: readonly string[] }[] = [
     {
-        what: 'Land, crops and field work: the farm\'s own record of its fields. The plant-protection '
-            + 'diary is among them; keeping it is the farmer\'s duty, and the farm can print it '
-            + 'before it is deleted and during the 30 days if it is restored.',
+        what: 'Land, crops and field work: the farm\'s own record of its fields. The rows of the '
+            + 'plant-protection diary are among them; the diary itself has been printed and '
+            + 'saved in FarmDiaryArchive before any of them goes.',
         models: [
             'Location', 'Parcel', 'ParcelCropSeason', 'ParcelIndexReading', 'ParcelComment',
             'ParcelWeedObservation', 'ParcelNdviMonth', 'OperationParcel', 'LandscapeFeature',
@@ -209,6 +212,8 @@ export const FARM_COLUMN_EXCEPTIONS: readonly FarmColumnException[] = [
 export const FARM_ERASURE_KEPT_WITHOUT_FARM_COLUMN: Readonly<Record<string, string>> = {
     ContentReport: 'DSA notices and their saved copies, decisions and statements of reasons are a legal '
         + 'record with six years of their own (`dsa-record-retention`).',
+    FarmDiaryArchive: 'The plant-protection diary as one encrypted document, kept three years after the '
+        + 'farm was deleted and then removed by the same daily job.',
     OrgAuditLog: 'The organisation\'s own chain. It records that a farm existed under it; rewriting one '
         + 'entry breaks every later one.',
     PlatformAuditLog: 'The platform\'s chain, where this erasure itself is recorded by id and counts.',

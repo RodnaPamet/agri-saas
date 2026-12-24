@@ -37,7 +37,8 @@
 | Machine type | `e2-highmem-2` — 2 vCPU, 16 GiB RAM (measured 2026-12-21; this row said `e2-standard-4` until P11.1). **Shared with playerz** |
 | Boot disk | 80 GB `pd-balanced` — **the database lives on it** |
 | Stack dir | `/opt/agrent` (`docker-compose.vm.yml`, `.env`, `Caddyfile`) |
-| Public origins | `https://app.agrent.bg` and `https://35-187-80-26.sslip.io` (same Caddy site block, same app) |
+| Public origin | `https://app.agrent.bg`. The old `https://35-187-80-26.sslip.io` answers `/api/readyz` and redirects everything else there (since 2026-12-24) |
+| Deletion protection | On since 2026-12-24. Deleting the instance needs `--no-deletion-protection` first |
 | Images | `ghcr.io/rodnapamet/agri-saas` — tags `:latest` and `:sha-<short>` |
 | Containers | `agrent-app`, `agrent-worker`, `agrent-db`, `agrent-pgbouncer`, `agrent-redis`, `agrent-redis-cache` (P11.1), `agrent-caddy`, `agrent-watchtower`, `agrent-zarnoborsa`, `agrent-clamav-1`. Every one carries a memory and CPU ceiling since P11.1 |
 
@@ -188,8 +189,8 @@ deploy/apply.sh
 their caches expire.
 
 Overridable: `VM_NAME`, `VM_ZONE`, `REMOTE_DIR`, `COMPOSE_BASENAME`,
-`HEALTH_ORIGIN` (defaults to `https://35-187-80-26.sslip.io`, not
-`app.agrent.bg` — both resolve to the same app).
+`HEALTH_ORIGIN` (defaults to `https://app.agrent.bg`; the sslip.io address
+redirects the manifest and the service worker, so the check would fail there).
 
 `apply.sh` never edits `/opt/agrent/.env` and never echoes it. Env
 changes are made on the VM by hand, backed up first
@@ -362,7 +363,8 @@ has been done, the unprivileged browser is reviewed and not proved:
 sudo docker exec agrent-zarnoborsa sh -c 'cd /opt/zarnoborsa && node dist/zarnoborsa-fetch.mjs --out /var/lib/agrent/zarnoborsa/latest.json; id -u; ls -l /var/lib/agrent/zarnoborsa'
 ```
 
-**The metadata guard is tracked here and NOT installed.** The VM's metadata
+**The metadata guard is installed since 2026-12-23.** The steps below are kept
+for a rebuilt VM. The VM's metadata
 server hands out the machine's own identity, and no container needs it. The
 guard is one host rule (`deploy/metadata-guard/agrent-metadata-guard`) and the
 unit that restores it after a boot or a Docker restart. It covers every
@@ -716,6 +718,7 @@ banner says otherwise.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | §0: one public origin; the sslip.io address redirects. Webhook routes take at most 1 MiB. Deletion protection on. §1e: the metadata guard is installed. |
 | 2026-12-21 | §1e: container privileges, and the metadata guard with its pre-checks. Tracked, not installed. |
 | 2026-09-10 | Initial VM runbook (#842). Four axes with the actual commands, rollback split into image-only vs schema-affecting vs snapshot, and an explicit inventory of what is not deployed. Values verified against the running VM and the repo, not copied from the EKS runbook this replaces. |
 | 2026-12-21 | §2c rewritten: it still described the daily disk snapshot deleted on 2026-10-12. It now points at "Recovering for real", the WAL archive (PITR) and the nightly dump, and says to fetch the encryption key from Secret Manager first. |

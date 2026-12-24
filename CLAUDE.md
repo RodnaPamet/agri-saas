@@ -66,8 +66,9 @@ docker-compose up -d
 The production deployment runs on a single GCP VM, and **Claude has
 `gcloud` access to it** — project `hazel-design-419410`, instance
 **`agrent`**, zone `europe-west1-b`. It is served at
-**`https://app.agrent.bg`** and at `https://35-187-80-26.sslip.io` —
-the live Caddy site block carries both names, though the repo copy
+**`https://app.agrent.bg`**. The old `https://35-187-80-26.sslip.io` answers
+only `/api/readyz` and redirects the rest there since 2026-12-24 —
+the live Caddyfile serves both names, though the repo copy
 (`deploy/Caddyfile`) listed only the sslip.io one until #842, because
 `deploy/apply.sh` does not copy that file and `deploy/check-drift.sh`
 does not hash it:
@@ -3601,8 +3602,8 @@ recorded". See
 
 Owner decision 2026-12-23: a deleted farm is kept `FARM_RETENTION_DAYS` (30)
 after `Tenant.deletedAt`, then erased for good by `farm-erasure-sweep`
-(daily 04:50 UTC), **behind the flag `farms.erasure-sweep`, default OFF**. While
-OFF it only logs `farm-erasure-sweep.dry_run` with counts. Runbook, including
+(daily 04:50 UTC), **behind the flag `farms.erasure-sweep`**, default OFF and ON in
+production since 2026-12-24 (owner). While OFF it only logs `farm-erasure-sweep.dry_run` with counts. Runbook, including
 restoring a farm: `docs/runbooks/farm-restore.md`. Note:
 `docs/implementation-notes/2026-12-23-farm-erasure-sweep.md`.
 
@@ -3613,6 +3614,15 @@ a row that is also another farm's (strip) or a person's (clear), with a reason.
 Never DELETE a `UserSession` there: a missing row reads as not revoked, and a
 phone's refresh tokens cascade away with it.
 
+- **The plant-protection diary is the one record of the farm's own kept** (owner decision
+  2026-12-24), `FARM_DIARY_RETENTION_YEARS` (3) from the deletion, as ONE printed
+  PDF in `FarmDiaryArchive`: global KEK, bypass-only, read by the operator command
+  `dist/farm-diary.mjs`. `keepFarmDiary` runs before the first delete, and a
+  diary it cannot save blocks the farm (`DIARY_NOT_SAVED`). Never move it later
+  or let its failure pass: the farm's key goes at the end. It reads the `farm`
+  scope of `gatherFarmRecord`, which has no row limit on purpose, and names the
+  block and field on every row, because no other record is left to say where a
+  treatment was. Expired copies go in the same job whatever the flag says.
 - **It is many short transactions and must stay resumable.** `erasedAt`, written
   last after re-checking every table, is the only claim that a farm is gone.
 - **A stored object goes before its `FileRecord`.** The row is the list of what

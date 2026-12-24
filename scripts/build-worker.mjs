@@ -79,6 +79,14 @@ await build({
     outfile: 'dist/redact-audit-log.mjs',
 });
 
+// Lists and writes out the diaries kept from erased farms
+// (docs/runbooks/farm-restore.md).
+await build({
+    ...common,
+    entryPoints: ['scripts/farm-diary.ts'],
+    outfile: 'dist/farm-diary.mjs',
+});
+
 console.log(
-    '✓ built dist/worker.mjs + dist/scheduler.mjs + dist/worker-healthcheck.mjs + dist/machine-listener.mjs + dist/redact-audit-log.mjs',
+    '✓ built dist/worker.mjs + dist/scheduler.mjs + dist/worker-healthcheck.mjs + dist/machine-listener.mjs + dist/redact-audit-log.mjs + dist/farm-diary.mjs',
 );

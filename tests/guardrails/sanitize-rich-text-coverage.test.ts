@@ -314,6 +314,10 @@ const RICH_TEXT_COVERAGE: Readonly<
  * text — sanitisation does not apply. Each carries a written reason.
  */
 const NON_RICH_TEXT_MODELS: Readonly<Record<string, string>> = {
+    FarmDiaryArchive:
+        'The diary kept from an erased farm: a PDF this product printed, in ' +
+        'base64, and a copy of the farm name already stored on `Tenant`. No ' +
+        'request writes either; the only writer is the erasure job.',
     FarmDocument:
         'FarmDocument.name is a document TITLE — a single-line label a person ' +
         'types or that arrives as a filename, never markup. It is encrypted ' +
