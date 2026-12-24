@@ -597,7 +597,10 @@ const RENDERED_TEST_FLOOR = 329;
 //
 // 65 → 66 (A3): `ag-inventory-trace-evidence.spec.ts` — opens a lot's trace
 // page from the modal and checks its evidence labels in a real browser.
-const E2E_SPEC_FLOOR = 66;
+//
+// 66 → 67: `ag-inventory-delivery.spec.ts` — «Нова доставка» from a phone, from
+// a product the farm did not have to the stock and the purchase it records.
+const E2E_SPEC_FLOOR = 67;
 const REGISTRY_FLOOR = 5;
 
 /** Max a live count may exceed its floor before the floor must rise. */
