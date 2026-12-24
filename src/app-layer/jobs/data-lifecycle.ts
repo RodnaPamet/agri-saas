@@ -105,7 +105,7 @@ export interface RetentionSweepResult {
 /** The database refused a delete because another row points at this one. */
 function isStillReferenced(err: unknown): boolean {
     const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
-    return code === 'P2003' || (code === 'P2010' && String(message).includes('23503'));
+    return code === 'P2003' || (code === 'P2010' && /\b(23503|23001)\b/.test(String(message)));
 }
 
 /**
@@ -123,6 +123,9 @@ async function purgeRow(
     details: Record<string, unknown>,
 ): Promise<void> {
     await db.$transaction(async (tx) => {
+        // Which machines did the task is part of the task, and that link alone
+        // would keep both of them for ever.
+        if (model === 'Task') await tx.taskAsset.deleteMany({ where: { taskId: record.id, tenantId: record.tenantId } });
         await tx.$executeRawUnsafe(`DELETE FROM "${model}" WHERE "id" = $1`, record.id);
         await appendAuditEntry(
             {

@@ -38,7 +38,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
     if (!DB_AVAILABLE) return;
-    for (const t of ['LogLocation', 'LogEquipment', 'LogEntry', 'Asset', 'Location']) {
+    for (const t of ['TaskAsset', 'Task', 'LogLocation', 'LogEquipment', 'LogEntry', 'Asset', 'Location']) {
         await prisma.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "tenantId" = $1`, ctx?.tenantId).catch(() => {});
     }
     await prisma.$disconnect();
@@ -79,10 +79,15 @@ describeFn('the blocks and machines of a journal entry', () => {
         await expect(createLogEntry(ctx, { type: 'OBSERVATION', title: 'z', equipmentIds: [used] }))
             .rejects.toMatchObject({ code: 'INVALID_EQUIPMENT' });
 
+        const task = await prisma.task.create({
+            data: { tenantId, title: 'x', type: 'FIELD_OPERATION', createdByUserId: ctx.userId, deletedAt: new Date(Date.now() - 100 * 86_400_000) },
+        });
+        await prisma.taskAsset.create({ data: { tenantId, taskId: task.id, assetId: machine } });
+
         const results = await purgeSoftDeletedOlderThan({ tenantId });
         expect(results.find((r) => r.model === 'Asset')).toMatchObject({ purged: 1, stillReferenced: 1 });
-        // The models after it were reached.
-        expect(results.at(-1)!.model).not.toBe('Asset');
+        // The models after it were reached, and a task goes with its machine links.
+        expect(results.find((r) => r.model === 'Task')).toMatchObject({ purged: 1, stillReferenced: 0 });
         const left = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Asset" WHERE "id" IN (${used}, ${unused})`;
         expect(left).toEqual([{ id: used }]);
     });
