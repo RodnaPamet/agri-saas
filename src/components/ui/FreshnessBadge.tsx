@@ -61,7 +61,7 @@ interface FreshnessBadgeProps {
 // emerald/amber/rose scales so each theme's tokens.css governs the
 // contrast. Both themes have already had these tokens contrast-tuned
 // (GAP-CI-77) to clear WCAG AA 4.5:1 against the alpha-blended
-// `bg-{success,warning,error}` tints sitting over `bg-default`.
+// `bg-bg-{success,warning,error}` tints sitting over `bg-bg-default`.
 const LEVEL_STYLES: Record<
     FreshnessLevel,
     { dot: string; text: string; bg: string; border: string; label: string }
@@ -69,22 +69,22 @@ const LEVEL_STYLES: Record<
     fresh: {
         dot: 'bg-bg-success-emphasis',
         text: 'text-content-success',
-        bg: 'bg-success',
-        border: 'border-success',
+        bg: 'bg-bg-success',
+        border: 'border-border-success',
         label: 'Fresh',
     },
     stale: {
         dot: 'bg-bg-warning-emphasis',
         text: 'text-content-warning',
-        bg: 'bg-warning',
-        border: 'border-warning',
+        bg: 'bg-bg-warning',
+        border: 'border-border-warning',
         label: 'Stale',
     },
     outdated: {
         dot: 'bg-bg-error-emphasis',
         text: 'text-content-error',
-        bg: 'bg-error',
-        border: 'border-error',
+        bg: 'bg-bg-error',
+        border: 'border-border-error',
         label: 'Outdated',
     },
     unknown: {

@@ -136,13 +136,13 @@ export function getCategoryTone(category: CalendarEventCategory): ToneBundle {
     switch (category) {
         case 'evidence':
             return {
-                bg: 'bg-status-info',
+                bg: 'bg-bg-info-emphasis',
                 content: 'text-content-info',
                 border: 'border-border-info',
             };
         case 'policy':
             return {
-                bg: 'bg-status-warning',
+                bg: 'bg-bg-warning-emphasis',
                 content: 'text-content-warning',
                 border: 'border-border-warning',
             };
@@ -160,7 +160,7 @@ export function getCategoryTone(category: CalendarEventCategory): ToneBundle {
             };
         case 'practice':
             return {
-                bg: 'bg-status-success',
+                bg: 'bg-bg-success-emphasis',
                 content: 'text-content-success',
                 border: 'border-border-success',
             };
@@ -172,13 +172,13 @@ export function getCategoryTone(category: CalendarEventCategory): ToneBundle {
             };
         case 'risk':
             return {
-                bg: 'bg-status-danger',
+                bg: 'bg-bg-error-emphasis',
                 content: 'text-content-error',
                 border: 'border-border-error',
             };
         case 'finding':
             return {
-                bg: 'bg-status-warning',
+                bg: 'bg-bg-warning-emphasis',
                 content: 'text-content-warning',
                 border: 'border-border-warning',
             };
@@ -186,7 +186,7 @@ export function getCategoryTone(category: CalendarEventCategory): ToneBundle {
         // own to-do" rather than a compliance deadline.
         case 'farm-task':
             return {
-                bg: 'bg-status-success',
+                bg: 'bg-bg-success-emphasis',
                 content: 'text-content-success',
                 border: 'border-border-success',
             };
@@ -194,7 +194,7 @@ export function getCategoryTone(category: CalendarEventCategory): ToneBundle {
         // register as a policy review.
         case 'lease':
             return {
-                bg: 'bg-status-warning',
+                bg: 'bg-bg-warning-emphasis',
                 content: 'text-content-warning',
                 border: 'border-border-warning',
             };
@@ -210,7 +210,7 @@ export function getCategoryTone(category: CalendarEventCategory): ToneBundle {
         // same tone family as `evidence`/`agri-event`.
         case 'planting':
             return {
-                bg: 'bg-status-info',
+                bg: 'bg-bg-info-emphasis',
                 content: 'text-content-info',
                 border: 'border-border-info',
             };
@@ -218,7 +218,7 @@ export function getCategoryTone(category: CalendarEventCategory): ToneBundle {
         // escalation) — the danger tone matches `risk`.
         case 'agro-signal':
             return {
-                bg: 'bg-status-danger',
+                bg: 'bg-bg-error-emphasis',
                 content: 'text-content-error',
                 border: 'border-border-error',
             };
@@ -228,7 +228,7 @@ export function getCategoryTone(category: CalendarEventCategory): ToneBundle {
         // would overstate them.
         case 'agri-event':
             return {
-                bg: 'bg-status-info',
+                bg: 'bg-bg-info-emphasis',
                 content: 'text-content-info',
                 border: 'border-border-info',
             };
@@ -240,7 +240,7 @@ export function getCategoryTone(category: CalendarEventCategory): ToneBundle {
         // from a curated fact even though they share a colour family.
         case 'ai-news':
             return {
-                bg: 'bg-status-info',
+                bg: 'bg-bg-info-emphasis',
                 content: 'text-content-info',
                 border: 'border-border-info',
             };
