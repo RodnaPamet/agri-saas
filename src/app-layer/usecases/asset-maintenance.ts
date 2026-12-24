@@ -5,6 +5,7 @@ import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import type { AssetMaintenanceKind } from '@prisma/client';
 
@@ -70,13 +71,29 @@ export async function listAssetMaintenance(ctx: RequestContext, assetId: string)
     });
 }
 
+/** Advisory only — see the module docstring. */
+function suggestedStatus(record: { closedAt: Date | null }, asset: { status: string }) {
+    return !record.closedAt && asset.status === 'ACTIVE' ? ('IN_MAINTENANCE' as const) : null;
+}
+
 export async function createAssetMaintenance(
     ctx: RequestContext,
     assetId: string,
     input: CreateMaintenanceInput,
+    idempotencyKey?: string | null,
 ) {
     assertCanWrite(ctx);
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'asset-maintenance',
+        body: { assetId, ...input },
+        read: async (db, id) => {
+            const record = await AssetMaintenanceRepository.getById(db, ctx, id);
+            const asset = record && (await AssetRepository.getById(db, ctx, record.assetId));
+            return record && asset && { record, suggestStatus: suggestedStatus(record, asset) };
+        },
+        recordId: (created) => created.record.id,
+    }, async (db) => {
         const asset = await AssetRepository.getById(db, ctx, assetId);
         if (!asset) throw codedNotFound('ASSET_NOT_FOUND', 'That asset was not found.');
 
@@ -107,11 +124,7 @@ export async function createAssetMaintenance(
             },
         });
 
-        // Advisory only — see the module docstring.
-        const suggestStatus =
-            !record.closedAt && asset.status === 'ACTIVE' ? 'IN_MAINTENANCE' : null;
-
-        return { record, suggestStatus };
+        return { record, suggestStatus: suggestedStatus(record, asset) };
     });
 }
 

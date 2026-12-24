@@ -504,6 +504,9 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
     // A farm's map markers (#3661).
     FarmMarker:
         'listFarmMarkers findMany by tenantId, ordered by createdAt desc, take:1000 — covered by @@index([tenantId, createdAt]); a farm keeps tens of pins.',
+    // Which Idempotency-Key made which record (#3896).
+    IdempotentRequest:
+        'read by (tenantId, key) — covered by @@unique([tenantId, key]); old keys are deleted by tenantId + createdAt — covered by @@index([tenantId, createdAt]).',
     // A farm's own task templates (#3656).
     TaskTemplate:
         'listOwnTemplates findMany by tenantId, ordered by createdAt desc, take:200 — covered by @@index([tenantId, createdAt]); a farm keeps a handful of templates.',

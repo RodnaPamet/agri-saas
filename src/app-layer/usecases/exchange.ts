@@ -9,6 +9,7 @@ import { isBlocked as isExchangeBlocked, isFarmDeleted } from './exchange-messag
 import { personBlockExists } from './person-blocks';
 import { logEvent } from '../events/audit';
 import { runInTenantContext, withTenantDb, PrismaTx } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
 import { codedBadRequest, codedConflict, codedForbidden, codedNotFound } from '@/lib/errors/types';
@@ -304,7 +305,7 @@ export async function listInquiriesByInquirer(ctx: RequestContext) {
 // ─── Writes ──────────────────────────────────────────────────────────
 
 /** Publish a new listing owned by the caller's tenant. */
-async function createListingRow(ctx: RequestContext, input: CreateListingInput) {
+async function createListingRow(ctx: RequestContext, input: CreateListingInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
 
     const region = regionByCode(input.regionCode);
@@ -318,7 +319,16 @@ async function createListingRow(ctx: RequestContext, input: CreateListingInput) 
         );
     }
 
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'exchange-listing',
+        body: { ...input },
+        read: async (db, id) => {
+            const listing = await ExchangeRepository.getListing(db, id);
+            return listing?.sellerTenantId === ctx.tenantId ? listing : null;
+        },
+        recordId: (row) => row.id,
+    }, async (db) => {
         // Per-tenant ACTIVE-listing quota — the real spam control, since the
         // EXCHANGE module is available on the FREE plan. Self-hosted mode has
         // its own ceiling (`EXCHANGE_MAX_ACTIVE_LISTINGS`, default 100).
@@ -398,8 +408,8 @@ async function createListingRow(ctx: RequestContext, input: CreateListingInput) 
  * `farmHandle: null` — the attribution appearing only after a refresh, which
  * reads as the flag not having been saved.
  */
-export async function createListing(ctx: RequestContext, input: CreateListingInput) {
-    const listing = await createListingRow(ctx, input);
+export async function createListing(ctx: RequestContext, input: CreateListingInput, idempotencyKey?: string | null) {
+    const listing = await createListingRow(ctx, input, idempotencyKey);
     // The market moved — #2123. Coalesced at the publisher, so a burst of
     // listings produces one tick; synchronous and it never throws, because a
     // notification failure must not cost the write that caused it.

@@ -19,6 +19,7 @@ import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
+import { answerToRepeat, createOnceInTenantContext, type CreateOnceRequest } from '@/lib/db/create-once';
 import { codedBadRequest, codedClientError, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { logger } from '@/lib/observability/logger';
@@ -259,9 +260,22 @@ export async function createEpordNotice(
     ctx: RequestContext,
     input: EpordNoticeInput,
     deps: Deps = {},
+    idempotencyKey?: string | null,
 ): Promise<EpordNoticeView> {
     assertCanWrite(ctx);
     const now = deps.now ?? new Date();
+    const request: CreateOnceRequest<EpordNoticeView> = {
+        key: idempotencyKey,
+        kind: 'epord-notice',
+        body: { ...input },
+        read: async (db, noticeId) => {
+            const row = await db.epordNotice.findFirst({ where: { id: noticeId, tenantId: ctx.tenantId } });
+            return row && toView(row, now);
+        },
+        recordId: (row) => row.id,
+    };
+    const saved = await answerToRepeat(ctx, request);
+    if (saved) return saved;
     const preview = await previewEpordNotice(ctx, input, { ...deps, now });
     if (preview.timeProblem) {
         throw codedBadRequest('EPORD_TIME_INVALID', 'ЕПОРД takes whole hours, an end after the start, at most 24 hours.', {
@@ -284,7 +298,7 @@ export async function createEpordNotice(
     }
     const id = randomUUID();
     const blocks: StoredBlock[] = preview.blocks.map((b) => ({ ...b, submittedAt: null }));
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, request, async (db) => {
         const row = await db.epordNotice.create({
             data: {
                 id,

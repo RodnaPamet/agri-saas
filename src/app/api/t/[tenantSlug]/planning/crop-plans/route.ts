@@ -9,6 +9,7 @@ import { withValidatedBody } from '@/lib/validation/route';
 import { csvEnumField } from '@/lib/validation/query-params';
 import { jsonResponse } from '@/lib/api-response';
 import { CreateCropPlanSchema } from '@/app-layer/schemas/planning.schemas';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * Crop plans — the succession CONFIG the engine expands into Planting
@@ -56,7 +57,7 @@ export const POST = withApiErrorHandling(
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
             await assertModuleEnabled(ctx, 'PLANNING');
-            const plan = await createCropPlan(ctx, body);
+            const plan = await createCropPlan(ctx, body, readIdempotencyKey(req));
             return jsonResponse(plan, { status: 201 });
         },
     ),

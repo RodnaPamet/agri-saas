@@ -27,6 +27,7 @@ import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import {
     encodeCursor, decodeCursor, keysetBefore,
     encodeNumericCursor, decodeNumericCursor, keysetBeforeNumeric,
@@ -387,7 +388,7 @@ export interface CropSeasonInput {
 }
 
 /** Record what a parcel grew in a given harvest year. */
-export async function createParcelCropSeason(ctx: RequestContext, input: CropSeasonInput) {
+export async function createParcelCropSeason(ctx: RequestContext, input: CropSeasonInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     assertYear(input.year);
     const cropType = sanitizePlainText(input.cropType).trim();
@@ -397,7 +398,13 @@ export async function createParcelCropSeason(ctx: RequestContext, input: CropSea
     const notes = cleanNotes(input.notes);
     assertYieldKgPerDca(input.yieldKgPerDca ?? null);
 
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'parcel-crop-season',
+        body: { ...input },
+        read: (db, id) => db.parcelCropSeason.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null } }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         await requireParcel(db, ctx, input.parcelId);
         const row = await db.parcelCropSeason.create({
             data: {
