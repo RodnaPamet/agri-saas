@@ -8257,6 +8257,15 @@ exports[`API contract — per-schema snapshots schema: CreateFarmRequest 1`] = `
       "maxLength": 13,
       "description": "The farm's ЕИК, 9 or 13 digits. OMIT it for «Земеделски стопанин — физическо лице», who has none. Two refusals are specific and worth handling in the form: \`EIK_LOOKS_LIKE_EGN\` (a personal identity number was typed — say so, do not say \\"invalid\\") and \`EIK_INVALID\` (checksum). Both are decided before the value is hashed or stored, so a number that cannot exist leaves no trace.",
       "example": "831641791"
+    },
+    "urn": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 40,
+      "description": "The farm's УРН, its registration number as an agricultural producer, for a farmer who has no ЕИК. It may be sent beside \`eik\` too: each is checked by itself. Digits; spaces are ignored. The refusals are \`URN_LOOKS_LIKE_EGN\` (a personal identity number was typed: say so, do not say \\"invalid\\") and \`URN_INVALID\`, both decided before anything is created. The person receives an email asking for a document that shows the number.",
+      "example": "123456"
     }
   },
   "required": [
@@ -8298,7 +8307,7 @@ exports[`API contract — per-schema snapshots schema: CreateFarmResponse 1`] = 
         "pending_review",
         "deferred"
       ],
-      "description": "\`not_requested\` — no ЕИК was supplied. \`pending_review\` — a claim was recorded and a human will look at it; this is the value for BOTH a free and an already-taken ЕИК, by design. \`deferred\` — the farm was created but the claim could not be recorded, so the ЕИК is not yet on file and can be added from farm settings. Never treat \`pending_review\` as acceptance."
+      "description": "\`not_requested\` — neither an ЕИК nor a УРН was supplied. \`pending_review\` — a claim was recorded and a human will look at it; this is the value for BOTH a free and an already-taken number, by design. \`deferred\` — the farm was created but the claim could not be recorded, so the number is not yet on file and can be added from farm settings; with both numbers sent, neither is. Never treat \`pending_review\` as acceptance."
     }
   },
   "required": [
@@ -13463,8 +13472,73 @@ exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForRevie
       ],
       "description": "The Prisma enum has a FOURTH member, \`REJECTED\`, which nothing in this product writes or reads — see the issue linked from \`farm-identity-review.ts\`. It is deliberately absent here rather than offered as a filter nothing can produce."
     },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "EIK",
+        "URN"
+      ],
+      "description": "Which number the claim is about, and so which one the reviewer supplies. \`EIK\`: look the farm up in the commercial register. \`URN\`: there is no public register, so ask the farm for a document that shows the УРН and the name, with the ЕГН covered."
+    },
+    "documentSeen": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "DFZ_DOCUMENT",
+        "REGISTRATION_CARD",
+        "OTHER_OFFICIAL_DOCUMENT",
+        null
+      ],
+      "description": "The kind of document the reviewer saw, on a VERIFIED claim of \`kind: URN\`. Null on every other claim."
+    },
     "claimedByUserId": {
       "type": "string"
+    },
+    "claimant": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "email": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "email"
+      ],
+      "description": "Who submitted the number. Null when that account no longer exists."
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ]
+      },
+      "description": "The farm’s active owners, oldest first. Often one of them is the claimant."
     },
     "createdAt": {
       "type": "string",
@@ -13491,7 +13565,11 @@ exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForRevie
     "tenantName",
     "tenantSlug",
     "status",
+    "kind",
+    "documentSeen",
     "claimedByUserId",
+    "claimant",
+    "owners",
     "createdAt",
     "verifiedAt",
     "disputedAt"
@@ -13771,6 +13849,20 @@ exports[`API contract — per-schema snapshots schema: FarmProfile 1`] = `
         "DISPUTED"
       ],
       "description": "What the farmer should be told about their ЕИК:\\n\\n- \`NONE\` — no claim has been made. The number shown, if any, predates verification. With NO number shown, the farm can submit one: \`POST …/admin/farm-profile/eik\`.\\n- \`PENDING\` — claimed, waiting for a staff reviewer. Nothing is wrong; nothing is confirmed either.\\n- \`VERIFIED\` — a reviewer confirmed the number against the Търговски регистър. This is the only state in which \`eik\` is authoritative.\\n- \`DISPUTED\` — the claim collided with an existing verified claim on the same number.\\n\\n**\`DISPUTED\` is not an accusation and must not be worded as one.** It arises from a mistyped digit as readily as from anything else, so render it neutrally and actionably — \\"does not match an existing record, contact the Agrent team\\" — never as a suggestion that the farmer misrepresented themselves.\\n\\nPrecedence when a farm has several claims: VERIFIED, then PENDING, then DISPUTED. PENDING outranks DISPUTED deliberately — a farm whose first claim collided and who has since submitted another should see the one in flight, not the dead one."
+    },
+    "urnVerification": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "PENDING",
+        "VERIFIED",
+        "DISPUTED"
+      ],
+      "description": "The same four states for the farm’s УРН claim, made with \`POST …/admin/farm-profile/urn\`.\\n\\n- \`NONE\` — no claim. A \`urn\` shown beside it is only what the farm typed.\\n- \`PENDING\` — submitted. A reviewer waits for a document that shows the number. The farm can still correct it by submitting again.\\n- \`VERIFIED\` — \`urn\` is the number staff confirmed, and it can no longer be changed here.\\n- \`DISPUTED\` — could not be confirmed. Word it neutrally, as for \`eikVerification\`."
+    },
+    "farmVerified": {
+      "type": "boolean",
+      "description": "True when the ЕИК OR the УРН is \`VERIFIED\`. This is what «проверено стопанство» goes by. Say which number was confirmed from the two fields above: \`eikVerification\` stays \`NONE\` for a farm verified only by its УРН."
     }
   },
   "required": [
@@ -13787,7 +13879,9 @@ exports[`API contract — per-schema snapshots schema: FarmProfile 1`] = `
     "sizeHa",
     "grainProduced",
     "version",
-    "eikVerification"
+    "eikVerification",
+    "urnVerification",
+    "farmVerified"
   ],
   "description": "The one-per-tenant farm identity block printed on the БАБХ ДНЕВНИК. Every field is nullable because the paper form tolerates blanks — an all-null body is the normal answer for a tenant that has not filled it in, not an error. eik/urn are encrypted at rest and returned as plaintext: treat them as sensitive on screen and in logs. There is no egn: the product does not hold a national identity number. sizeHa is a number and grainProduced is an array that is [] rather than null."
 }"
@@ -16039,7 +16133,7 @@ exports[`API contract — per-schema snapshots schema: ImportJobStatus 1`] = `
         "string",
         "null"
       ],
-      "description": "Stable code for WHY the import failed, for a client that wants to say it in its own language (#1447). NULL unless \`state\` is \`failed\`.\\n\\nAlso null when the job DIED rather than refused — and in that case do not show \`failedReason\`. A refusal names itself with a code, so a null code means the message is whatever the exception carried: «connect ECONNREFUSED 127.0.0.1:6379», a stack-trace line, an ORM error. Show your own \\"something went wrong, try again\\" copy, as for \`SPATIAL_IMPORT_INTERNAL\`. \`failedReason\` is the fallback for a code you do not RECOGNISE — a sentence written for a person — not the fallback for no code at all. (Raised by agrent-ios, who shipped this distinction in their client before the spec said it.)\\n\\nA boundary upload (\`getSpatialImportJob\`) sends, for a file it could not read (#3309): \`SPATIAL_FILE_UNREADABLE\` (\`params.format\`: \`geojson\`, \`kml\` or \`shapefile\`) when the bytes are not GeoJSON, KML or a ZIP for that format — valid JSON that is not GeoJSON (an Esri JSON or TopoJSON export) and valid XML that is not KML (a GPX, or an HTML page saved in place of the file) included — or the ZIP holds no readable shapefile, or the geometry is too malformed to read, so the remedy is to re-export the file; \`SPATIAL_KMZ_NO_KML\` when a \`.kmz\` archive holds no \`.kml\` document; \`SPATIAL_NO_POLYGONS\` (\`params.skipped\`, the number of non-polygon features passed over: points and lines when it is above zero, an empty layer when it is zero) when the file is GeoJSON, KML or a shapefile and holds no polygons; \`SPATIAL_COORDINATES_OUT_OF_RANGE\` when the coordinates are neither WGS84 degrees nor Bulgarian cadastre metres, which usually means a projected layer exported without its \`.prj\`; and \`SPATIAL_UPLOAD_TOO_LARGE\` (\`params.sizeBytes\`, \`params.limitBytes\`, \`params.format\`) when a \`.kmz\` is within the upload cap but its KML is over the KML cap once unpacked — \`sizeBytes\` is then the unpacked size, or the bytes unpacked when the cap was crossed if the archive misstated it; and \`SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE\` (\`params.unpackedBytes\`, \`params.limitBytes\`) when a zipped shapefile is within the 5 MB upload cap but inflates past what the server will hold (#3317). A code of its OWN rather than the one above, because the two are different sentences: that one says the file chosen is too big, this one says a file inside the cap expands too far, and a client showing the first for the second sends somebody off to shrink a file that already looked fine. \`unpackedBytes\` is the declared total when the archive was honest about it, and the bytes counted when the cap was crossed when it was not. Before #3309 every one of these arrived with a NULL code. Then, for a file it read: \`SPATIAL_PARSE_TIMEOUT\` (\`params.seconds\`) when the parse outran its budget; \`SPATIAL_FILE_TOO_COMPLEX\` (no params) when a KML or KMZ holds more elements than one import may read, whatever they are, so export only the parcel layer; \`SPATIAL_TOO_MANY_PARCELS\`, \`SPATIAL_PARCEL_TOO_COMPLEX\` and \`SPATIAL_IMPORT_TOO_COMPLEX\` (each \`params.limit\`, plus \`params.count\` or \`params.vertices\`) for the complexity caps; \`SPATIAL_GEOMETRY_UNPARSEABLE\` and \`SPATIAL_GEOMETRY_INVALID\` (\`params.count\`) for topology; \`SPATIAL_SOURCE_CRS_UNRESOLVED\` when a prj-less projected layer could not be placed in Bulgaria; and \`SPATIAL_IMPORT_INTERNAL\` for a broken server invariant — the one case where the uploader can do nothing but retry, so it carries no params and no detail.\\n\\nA cadastre import (\`getCadastreImportJob\`) sends \`CADASTRE_GEOMETRY_UNPARSEABLE\`, \`CADASTRE_GEOMETRY_INVALID\` (\`params.count\`) and \`CADASTRE_SOURCE_CRS_UNRESOLVED\`. Those three conditions are the same ones the upload path hits, and they are deliberately DIFFERENT codes: nobody uploaded a file, so \\"fix the geometry and re-upload\\" is not the remedy. It also sends \`CADASTRE_NOT_CONFIGURED\` when КАИС OpenData is not configured on the deployment — \`GET …/cadastre-import\` reports that as \`enabled: false\` up front, but the POST does not gate on it, so a client that enqueues anyway learns it here — and \`CADASTRE_IMPORT_INTERNAL\`, the counterpart of \`SPATIAL_IMPORT_INTERNAL\`.",
+      "description": "Stable code for WHY the import failed, for a client that wants to say it in its own language (#1447). NULL unless \`state\` is \`failed\`.\\n\\nAlso null when the job DIED rather than refused — and in that case do not show \`failedReason\`. A refusal names itself with a code, so a null code means the message is whatever the exception carried: «connect ECONNREFUSED 127.0.0.1:6379», a stack-trace line, an ORM error. Show your own \\"something went wrong, try again\\" copy, as for \`SPATIAL_IMPORT_INTERNAL\`. \`failedReason\` is the fallback for a code you do not RECOGNISE — a sentence written for a person — not the fallback for no code at all. (Raised by agrent-ios, who shipped this distinction in their client before the spec said it.)\\n\\nA boundary upload (\`getSpatialImportJob\`) sends, for a file it could not read (#3309): \`SPATIAL_FILE_UNREADABLE\` (\`params.format\`: \`geojson\`, \`kml\` or \`shapefile\`) when the bytes are not GeoJSON, KML or a ZIP for that format — valid JSON that is not GeoJSON (an Esri JSON or TopoJSON export) and valid XML that is not KML (a GPX, or an HTML page saved in place of the file) included — or the ZIP holds no readable shapefile, or the geometry is too malformed to read, so the remedy is to re-export the file; \`SPATIAL_KMZ_NO_KML\` when a \`.kmz\` archive holds no \`.kml\` document; \`SPATIAL_NO_POLYGONS\` (\`params.skipped\`, the number of non-polygon features passed over: points and lines when it is above zero, an empty layer when it is zero) when the file is GeoJSON, KML or a shapefile and holds no polygons; \`SPATIAL_COORDINATES_OUT_OF_RANGE\` when the coordinates are neither WGS84 degrees nor Bulgarian cadastre metres, which usually means a projected layer exported without its \`.prj\`; and \`SPATIAL_UPLOAD_TOO_LARGE\` (\`params.sizeBytes\`, \`params.limitBytes\`, \`params.format\`) when a \`.kmz\` is within the upload cap but its KML is over the KML cap once unpacked — \`sizeBytes\` is then the unpacked size, or the bytes unpacked when the cap was crossed if the archive misstated it; and \`SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE\` (\`params.unpackedBytes\`, \`params.limitBytes\`) when a zipped shapefile is within the 5 MB upload cap but inflates past what the server will hold (#3317). A code of its OWN rather than the one above, because the two are different sentences: that one says the file chosen is too big, this one says a file inside the cap expands too far, and a client showing the first for the second sends somebody off to shrink a file that already looked fine. \`unpackedBytes\` is the declared total when the archive was honest about it, and the bytes counted when the cap was crossed when it was not. Before #3309 every one of these arrived with a NULL code. \`FILE_SCAN_REJECTED\` and \`FILE_SCAN_PENDING\` (no params) when the staged file's scan verdict no longer allows it to be opened: the upload is scanned before it is queued, and the job asks again before it reads. Then, for a file it read: \`SPATIAL_PARSE_TIMEOUT\` (\`params.seconds\`) when the parse outran its budget; \`SPATIAL_FILE_TOO_COMPLEX\` (no params) when a KML or KMZ holds more elements than one import may read, whatever they are, so export only the parcel layer; \`SPATIAL_TOO_MANY_PARCELS\`, \`SPATIAL_PARCEL_TOO_COMPLEX\` and \`SPATIAL_IMPORT_TOO_COMPLEX\` (each \`params.limit\`, plus \`params.count\` or \`params.vertices\`) for the complexity caps; \`SPATIAL_GEOMETRY_UNPARSEABLE\` and \`SPATIAL_GEOMETRY_INVALID\` (\`params.count\`) for topology; \`SPATIAL_SOURCE_CRS_UNRESOLVED\` when a prj-less projected layer could not be placed in Bulgaria; and \`SPATIAL_IMPORT_INTERNAL\` for a broken server invariant — the one case where the uploader can do nothing but retry, so it carries no params and no detail.\\n\\nA cadastre import (\`getCadastreImportJob\`) sends \`CADASTRE_GEOMETRY_UNPARSEABLE\`, \`CADASTRE_GEOMETRY_INVALID\` (\`params.count\`) and \`CADASTRE_SOURCE_CRS_UNRESOLVED\`. Those three conditions are the same ones the upload path hits, and they are deliberately DIFFERENT codes: nobody uploaded a file, so \\"fix the geometry and re-upload\\" is not the remedy. It also sends \`CADASTRE_NOT_CONFIGURED\` when КАИС OpenData is not configured on the deployment — \`GET …/cadastre-import\` reports that as \`enabled: false\` up front, but the POST does not gate on it, so a client that enqueues anyway learns it here — and \`CADASTRE_IMPORT_INTERNAL\`, the counterpart of \`SPATIAL_IMPORT_INTERNAL\`.",
       "example": "SPATIAL_IMPORT_TOO_COMPLEX"
     },
     "failedParams": {
@@ -17935,14 +18029,14 @@ exports[`API contract — per-schema snapshots schema: KnowledgeAskResult 1`] = 
   "properties": {
     "answer": {
       "type": "string",
-      "description": "Grounded in \`sources\`. When \`sources\` is empty this is the fixed \\"not in my sources\\" answer rather than a model completion."
+      "description": "Grounded in \`sources\`. When \`sources\` is empty this is the fixed \\"not in my sources\\" answer, or the safe fallback (see \`intent\`)."
     },
     "sources": {
       "type": "array",
       "items": {
         "$ref": "#/components/schemas/KnowledgeAskSource"
       },
-      "description": "EMPTY means retrieval found nothing — which is a successful request with no grounded answer, not a failure."
+      "description": "EMPTY means no answer could be given from sources: nothing was found, what was found did not hold the answer, or the answer failed the safety check. A successful request, not a failure."
     },
     "intent": {
       "type": "string",
@@ -17952,11 +18046,11 @@ exports[`API contract — per-schema snapshots schema: KnowledgeAskResult 1`] = 
         "regulatory",
         "general"
       ],
-      "description": "Present only while the safety advisor is switched on for the caller (a runtime flag; absent otherwise). The question's advisory intent, read from English or Bulgarian. For \`dosage\`, \`chemical-mixing\` or \`regulatory\` with an EMPTY \`sources\`, \`answer\` is a safe fallback pointing to the product label, a licensed agronomist and the regulator rather than the \\"not in my sources\\" answer — render it, do not treat it as \\"nothing found\\"."
+      "description": "Always sent since 2026-12-24 (it followed a runtime flag before); still optional here, so a client written against the older contract keeps working. The question's advisory intent, read from English or Bulgarian; also \`dosage\` or \`regulatory\` when a general question's answer was replaced for stating an unsupported dose or waiting period. For \`dosage\`, \`chemical-mixing\` or \`regulatory\` with an EMPTY \`sources\`, \`answer\` is a safe fallback pointing to the product label, a licensed agronomist and the regulator rather than the \\"not in my sources\\" answer — render it, do not treat it as \\"nothing found\\"."
     },
     "disclaimer": {
       "type": "string",
-      "description": "Present whenever \`intent\` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic, English for one in Latin script). Show it with the answer."
+      "description": "Sent whenever \`intent\` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic or in Bulgarian typed with Latin letters, otherwise English). Show it with the answer."
     }
   },
   "required": [
@@ -31407,6 +31501,39 @@ exports[`API contract — per-schema snapshots schema: RentRoll 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ReopenFarmClaimAsPlatformAdminRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    }
+  },
+  "required": [
+    "reason"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ReopenFarmClaimRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    }
+  },
+  "required": [
+    "reason"
+  ],
+  "description": "\`reason\` is required and is for the audit trail only; the farm is not shown it."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ResendVerificationRequest 1`] = `
 "{
   "type": "object",
@@ -33937,6 +34064,41 @@ exports[`API contract — per-schema snapshots schema: SubmitFarmEikResponse 1`]
         "pending_review"
       ],
       "description": "Always this. The same value \`POST /api/me/farms\` answers for a number submitted at creation."
+    }
+  },
+  "required": [
+    "identityVerification"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SubmitFarmUrnRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "urn": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    }
+  },
+  "required": [
+    "urn"
+  ],
+  "description": "\`urn\` is 4 to 20 digits, sent as a string; spaces are ignored. Send it in the body only, never in a URL: what a person types here may be their ЕГН."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SubmitFarmUrnResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "identityVerification": {
+      "type": "string",
+      "enum": [
+        "pending_review"
+      ],
+      "description": "Always this."
     }
   },
   "required": [
@@ -37505,19 +37667,63 @@ exports[`API contract — per-schema snapshots schema: VerifyEmailResponse 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: VerifyFarmClaimFromConsoleRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "eik": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "For a claim of \`kind: EIK\`: the ЕИК found in the commercial register."
+    },
+    "urn": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "For a claim of \`kind: URN\`: the УРН read from the document the farmer showed. Spaces are ignored. An ЕГН typed here is refused as \`URN_LOOKS_LIKE_EGN\` and kept nowhere."
+    },
+    "documentSeen": {
+      "type": "string",
+      "enum": [
+        "DFZ_DOCUMENT",
+        "REGISTRATION_CARD",
+        "OTHER_OFFICIAL_DOCUMENT"
+      ],
+      "description": "Required with \`urn\`. The kind of document only; there is no field for a copy of it or for any other number on it.\\n\\n- \`DFZ_DOCUMENT\`: a document from Държавен фонд „Земеделие“\\n- \`REGISTRATION_CARD\`: the registration card of an agricultural producer\\n- \`OTHER_OFFICIAL_DOCUMENT\`: another official document that shows the УРН"
+    }
+  },
+  "description": "Exactly one of \`eik\` and \`urn\`; \`documentSeen\` is required with \`urn\`. Numbers are STRINGS: a 13-digit ЕИК exceeds the safe integer range, and a leading zero would be eaten by a numeric round-trip."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`] = `
 "{
   "type": "object",
   "properties": {
     "eik": {
       "type": "string",
+      "minLength": 1,
       "maxLength": 32,
-      "description": "From the register, not from the row. Trimmed. Malformed is a 400; well-formed-but-different is a 422."
+      "description": "For a claim of \`kind: EIK\`: the ЕИК found in the commercial register."
+    },
+    "urn": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "For a claim of \`kind: URN\`: the УРН read from the document the farmer showed. Spaces are ignored. An ЕГН typed here is refused as \`URN_LOOKS_LIKE_EGN\` and kept nowhere."
+    },
+    "documentSeen": {
+      "type": "string",
+      "enum": [
+        "DFZ_DOCUMENT",
+        "REGISTRATION_CARD",
+        "OTHER_OFFICIAL_DOCUMENT"
+      ],
+      "description": "Required with \`urn\`. The kind of document only; there is no field for a copy of it or for any other number on it.\\n\\n- \`DFZ_DOCUMENT\`: a document from Държавен фонд „Земеделие“\\n- \`REGISTRATION_CARD\`: the registration card of an agricultural producer\\n- \`OTHER_OFFICIAL_DOCUMENT\`: another official document that shows the УРН"
     }
   },
-  "required": [
-    "eik"
-  ]
+  "description": "Exactly one of \`eik\` and \`urn\`; \`documentSeen\` is required with \`urn\`. Malformed is a 400; well-formed-but-different is a 422."
 }"
 `;
 

@@ -7,6 +7,8 @@ import { badRequest, codedBadRequest } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { staleData } from '@/lib/errors/types';
 import { isUniqueViolation } from '@/lib/errors/prisma';
+import { assertNoEgnAsUrn, normaliseUrn } from '@/lib/farm-identity/urn-input';
+import { lockFarmUrn } from './farm-identity-claim';
 
 /**
  * БАБХ farm-record — the one-per-tenant FarmProfile identity block printed on
@@ -50,7 +52,12 @@ export interface FarmProfileFields {
      */
     egn?: string | null;
     eik?: string | null;
-    /** УРН — the holding's registration number. Encrypted at rest. */
+    /**
+     * УРН — the holding's registration number. Encrypted at rest.
+     *
+     * Free text until staff verify a УРН claim (OD76); from then on it can only
+     * be sent back unchanged, like `eik`.
+     */
     urn?: string | null;
     address?: string | null;
     municipality?: string | null;
@@ -143,12 +150,22 @@ export type ProfileShape = StringShape & {
      * DISPUTED. PENDING outranks DISPUTED deliberately — a farm whose first
      * claim collided and who has since submitted another should see the one
      * in flight, not the dead one.
+     *
+     * About the ЕИК only. A farm verified by its УРН reads `NONE` here, so
+     * that no client says «ЕИК потвърден» about a number nobody checked.
      */
     eikVerification: EikVerificationState;
+    /** The same, for the farm's УРН claim (OD76). */
+    urnVerification: EikVerificationState;
+    /** Verified by either number. This is what makes a farm «проверено». */
+    farmVerified: boolean;
 };
 
+/** The part of the profile that comes from the farm's claims. */
+type ClaimStates = Pick<ProfileShape, 'eikVerification' | 'urnVerification' | 'farmVerified'>;
+
 /**
- * The four states a farm's ЕИК can be in, from the farmer's point of view.
+ * The four states a farm's ЕИК, or its УРН, can be in, from the farmer's point of view.
  *
  * `DISPUTED` is NOT an accusation and must not be worded as one. It means the
  * claim collided with an existing VERIFIED claim on the same number, which
@@ -170,6 +187,8 @@ const EMPTY_PROFILE: ProfileShape = {
     // overwritten by the caller from the claim query regardless, so it is a
     // default rather than an assertion.
     eikVerification: 'NONE',
+    urnVerification: 'NONE',
+    farmVerified: false,
 };
 
 /** Decimal → number. See the module note on why this is not a string. */
@@ -182,7 +201,8 @@ function toNum(v: unknown): number | null {
 /**
  * Project a row (or the empty default) onto the wire shape.
  *
- * `eikVerification` is REQUIRED, and used to carry `= 'NONE'` as a default.
+ * `claims` is REQUIRED. It was `eikVerification`, which used to carry
+ * `= 'NONE'` as a default.
  * That default is what shipped #1358: both of `upsertFarmProfile`'s return
  * paths omitted the argument, so a PUT answered `NONE` for a VERIFIED farm
  * while the GET derived it correctly — and because the parameter was optional,
@@ -192,16 +212,16 @@ function toNum(v: unknown): number | null {
  * The same reasoning as the upload convention's `scanStatus`: a default that
  * means "unknown" also means "the safe-looking answer", so omitting the
  * argument is indistinguishable from deciding it. Keep this required — if a
- * new caller genuinely has no claims to read, it should pass `'NONE'` in so
+ * new caller genuinely has no claims to read, it should pass them in as `'NONE'` so
  * the decision is visible at the call site.
  */
 function project(
     row: Record<string, unknown> | null,
-    eikVerification: EikVerificationState,
+    claims: ClaimStates,
 ): ProfileShape {
-    if (!row) return { ...EMPTY_PROFILE, eikVerification };
+    if (!row) return { ...EMPTY_PROFILE, ...claims };
     return {
-        eikVerification,
+        ...claims,
         ...PROFILE_FIELDS.reduce(
             (acc, k) => ({ ...acc, [k]: (row[k] as string | null) ?? null }),
             {} as StringShape,
@@ -216,7 +236,7 @@ function project(
 }
 
 /**
- * The farm's own ЕИК verification state, from its claims.
+ * The farm's own verification states, from its claims.
  *
  * Runs in the SAME tenant context as the profile read, which is both correct
  * and the point: a farm asks about its OWN claims, which is exactly what RLS
@@ -224,19 +244,28 @@ function project(
  * that returns zero rows precisely when the incumbent is another tenant,
  * which is why P3.4 put a partial unique index behind that case.
  *
- * Reads only `status`. The ЕИК hash is never selected: a farm learning the
+ * Reads only `kind` and `status`. The hash is never selected: a farm learning the
  * blind index of its own number gains nothing and it is a stable
  * per-identity token.
  */
-async function deriveEikVerification(
-    db: { farmIdentityClaim: { findMany: (args: unknown) => Promise<{ status: string }[]> } },
+async function deriveClaimStates(
+    db: { farmIdentityClaim: { findMany: (args: unknown) => Promise<{ kind: string; status: string }[]> } },
     tenantId: string,
-): Promise<EikVerificationState> {
+): Promise<ClaimStates> {
     const rows = await db.farmIdentityClaim.findMany({
         where: { tenantId },
-        select: { status: true },
+        select: { kind: true, status: true },
     });
-    if (rows.length === 0) return 'NONE';
+    const stateOf = (kind: 'EIK' | 'URN') => stateFrom(rows.filter((r) => r.kind === kind));
+    const [eikVerification, urnVerification] = [stateOf('EIK'), stateOf('URN')];
+    return {
+        eikVerification,
+        urnVerification,
+        farmVerified: eikVerification === 'VERIFIED' || urnVerification === 'VERIFIED',
+    };
+}
+
+function stateFrom(rows: { status: string }[]): EikVerificationState {
     const held = new Set(rows.map((r) => r.status));
     // VERIFIED > PENDING > DISPUTED. See the field's docblock for why PENDING
     // outranks DISPUTED.
@@ -250,14 +279,14 @@ async function deriveEikVerification(
 export async function getFarmProfile(ctx: RequestContext): Promise<ProfileShape> {
     assertCanViewAdminSettings(ctx);
     return runInTenantContext(ctx, async (db) => {
-        const [row, eikVerification] = await Promise.all([
+        const [row, claims] = await Promise.all([
             db.farmProfile.findUnique({ where: { tenantId: ctx.tenantId } }),
-            deriveEikVerification(
-                db as unknown as Parameters<typeof deriveEikVerification>[0],
+            deriveClaimStates(
+                db as unknown as Parameters<typeof deriveClaimStates>[0],
                 ctx.tenantId,
             ),
         ]);
-        return project(row as Record<string, unknown> | null, eikVerification);
+        return project(row as Record<string, unknown> | null, claims);
     });
 }
 
@@ -433,6 +462,38 @@ export async function upsertFarmProfile(
                 }
             }
 
+            // ── a VERIFIED `urn` is refused only when it would CHANGE (OD76) ──
+            //
+            // The same rule as `eik` and for the same clients, with one
+            // difference: until staff verify it, the farm may type what it
+            // likes here, as it always could, except an ЕГН. An unchanged
+            // value is let through whatever it is: one typed before that check
+            // existed would otherwise stop every save from the phone.
+            if (said('urn')) {
+                await lockFarmUrn(db, ctx.tenantId);
+                const held = await db.farmProfile.findUnique({
+                    where: { tenantId: ctx.tenantId },
+                    select: { urn: true },
+                });
+                const next = norm(input.urn);
+                if (next !== (held?.urn ?? null)) {
+                    if (next !== null) assertNoEgnAsUrn(next);
+                    const verified = await db.farmIdentityClaim.count({
+                        where: { tenantId: ctx.tenantId, kind: 'URN', status: 'VERIFIED' },
+                    });
+                    if (verified > 0) {
+                        if (next === null || normaliseUrn(next) !== held?.urn) {
+                            throw codedBadRequest(
+                                'FARM_PROFILE_URN_NOT_EDITABLE',
+                                'The УРН of this farm is verified and is not changed on this form.',
+                            );
+                        }
+                        // The same number, typed with spaces: keep ours.
+                        update.urn = held.urn;
+                    }
+                }
+            }
+
             // ── `egn` is refused only when it carries a VALUE (#2257) ──
             //
             // There is no column any more. The key is still accepted by the
@@ -472,16 +533,16 @@ export async function upsertFarmProfile(
                 // Derived, not defaulted: this path returns the CURRENT
                 // state, and the claims are part of that state even though
                 // this branch wrote nothing.
-                const noopVerification = await deriveEikVerification(
-                    db as unknown as Parameters<typeof deriveEikVerification>[0],
+                const noopClaims = await deriveClaimStates(
+                    db as unknown as Parameters<typeof deriveClaimStates>[0],
                     ctx.tenantId,
                 );
                 return current
                     ? project(
                           current as unknown as Record<string, unknown>,
-                          noopVerification,
+                          noopClaims,
                       )
-                    : { ...EMPTY_PROFILE, eikVerification: noopVerification };
+                    : { ...EMPTY_PROFILE, ...noopClaims };
             }
 
             if (expectedVersion === undefined) {
@@ -564,11 +625,11 @@ export async function upsertFarmProfile(
             // response describes the state the caller just produced. The
             // claims are untouched by a profile write — `eik` is refused when
             // it would CHANGE — so this cannot disagree with a subsequent GET.
-            const eikVerification = await deriveEikVerification(
-                db as unknown as Parameters<typeof deriveEikVerification>[0],
+            const claims = await deriveClaimStates(
+                db as unknown as Parameters<typeof deriveClaimStates>[0],
                 ctx.tenantId,
             );
-            return project(row, eikVerification);
+            return project(row, claims);
         });
 
     /**

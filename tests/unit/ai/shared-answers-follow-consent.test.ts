@@ -3,7 +3,7 @@
  * an answer from one person, or one consent state, to another.
  *
  *  - The field briefing's cache and its single-flight lock are per FARM and
- *    day (`field-briefing:v1:<tenantId>:<date>`), so colleagues share one
+ *    day (`field-briefing:v2:<tenantId>:<date>`), so colleagues share one
  *    briefing. That is only safe because the route asks the CALLER's own two
  *    switches BEFORE it reads the cache or waits on the flight: a colleague
  *    with the second switch off must get 403, not the briefing somebody else's
@@ -24,7 +24,7 @@ const farmCache = new Map<string, unknown>();
 const cacheReads: string[] = [];
 const getFieldBriefing = jest.fn(async (ctx: { tenantId: string; userId: string }) => {
     // The real key's shape: per farm and day, no person in it.
-    const key = `field-briefing:v1:${ctx.tenantId}:2026-12-22`;
+    const key = `field-briefing:v2:${ctx.tenantId}:2026-12-22`;
     cacheReads.push(ctx.userId);
     if (!farmCache.has(key)) farmCache.set(key, { briefing: `made for ${ctx.userId}` });
     return farmCache.get(key);
@@ -105,7 +105,7 @@ describe('the farm-wide briefing is served only to a caller whose own switches a
             path.join(__dirname, '../../../src/app-layer/usecases/satellite-briefing.ts'),
             'utf8',
         );
-        expect(usecase).toMatch(/const cacheKey = `field-briefing:v1:\$\{ctx\.tenantId\}:\$\{date\}`;/);
+        expect(usecase).toMatch(/const cacheKey = `field-briefing:v2:\$\{ctx\.tenantId\}:\$\{date\}`;/);
         expect(usecase).toMatch(/takeFlight\(cacheKey,/);
         const route = readFileSync(
             path.join(__dirname, '../../../src/app/api/t/[tenantSlug]/reports/field-briefing/route.ts'),

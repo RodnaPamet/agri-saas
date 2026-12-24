@@ -155,6 +155,8 @@ export async function attachFarmMarkerPhoto(ctx: RequestContext, markerId: strin
         domain: 'general',
         fallbackName: 'marker-photo',
         component: 'farm-markers',
+        // Kept and served through the download gate, never opened here.
+        storeUnverified: true,
         maxImageDimension: MARKER_PHOTO_MAX_DIMENSION,
         extraCheck: ({ mimeType }) =>
             ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)

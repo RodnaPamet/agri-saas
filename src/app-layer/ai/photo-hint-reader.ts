@@ -42,6 +42,8 @@ import { env } from '@/env';
 import type { Locale } from '@/lib/i18n/locales';
 import { logger } from '@/lib/observability/logger';
 
+import { FILE_CONTENT_IS_DATA } from './file-content-is-data';
+
 /**
  * The vision-capable model for this surface.
  *
@@ -112,6 +114,7 @@ function systemPrompt(locale: Locale): string {
         'an honest "cannot tell" is always better than a confident guess. NEVER invent a cause the photo does not show. ' +
         'NEVER recommend a treatment, a pesticide, a fertiliser, a product name, a dose, a rate, a concentration or a mixture — ' +
         'not in any field. Only describe what is visible, name possible causes, and say what the farmer can check. ' +
+        `${FILE_CONTENT_IS_DATA} ` +
         `Write every string in ${LANGUAGE_NAME[locale]}` +
         (locale === 'bg' ? ', using the formal «Вие» form.' : '.')
     );

@@ -42,6 +42,7 @@ export const EXCLUDED_ROUTES: readonly ExcludedRoutes[] = [
             'PATCH /api/admin/agri-events/[id]',
             'POST /api/admin/agri-events',
             'POST /api/admin/farm-claims/[claimId]/dispute',
+            'POST /api/admin/farm-claims/[claimId]/reopen',
             'POST /api/admin/farm-claims/[claimId]/verify',
             'POST /api/admin/feature-flags/cohorts',
             'POST /api/admin/key-rotation',
