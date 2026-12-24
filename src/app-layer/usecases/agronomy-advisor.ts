@@ -1,22 +1,23 @@
 /**
  * Agronomy advisor usecase — the safety-guarded knowledge answer (#3505).
  *
- * `askAdvisor` is what `POST /api/t/{tenantSlug}/knowledge/ask` calls while
- * the `ai.advisor-routing` flag is ON. It runs EXACTLY the knowledge base's
- * retrieval and answer — it calls `askKnowledgeBase` itself rather than a
- * copy of it, so the two cannot drift — and then applies the safety guard
- * (`ai/safety/knowledge-guard.ts`): the question's intent, the safe fallback
- * for a high-stakes question with no sources, and the disclaimer in the
- * question's language.
+ * `askAdvisor` is what `POST /api/t/{tenantSlug}/knowledge/ask` calls, for
+ * every question. It sat behind `ai.advisor-routing` until 2026-12-24, when
+ * the owner made the safety layer permanent: a switch that turns off a
+ * disclaimer and a pure check made the advice less safe instead of off.
+ *
+ * It runs EXACTLY the knowledge base's retrieval and answer — it calls
+ * `askKnowledgeBase` itself rather than a copy of it, so the two cannot drift
+ * — and then applies the safety guard (`ai/safety/knowledge-guard.ts`): the
+ * question's intent, the check that a dose is in a cited passage, the safe
+ * fallback, and the disclaimer in the question's language.
  *
  * ## The spend gates still apply, by construction
  *
  * Nothing here calls a model or an embedding. `askKnowledgeBase` does, and it
  * reaches `retrieve` (which carries its own embedding-spend gate) and
  * `completeWithRouting` (which calls `assertAiBudget` unconditionally). The
- * guard's own refusal path spends nothing: it runs only when retrieval found
- * no sources, which is the branch where `askKnowledgeBase` already returned
- * without calling the model.
+ * guard is pure: refusing an answer costs nothing beyond the call that made it.
  *
  * ## Why this no longer delegates to `askAgronomyAdvisor`
  *
@@ -36,6 +37,7 @@ import { auditAdvisoryEvent, AI_ADVISORY_REFUSED } from '@/app-layer/ai/safety/a
 import {
     guardKnowledgeAnswer,
     type GuardedKnowledgeAnswer,
+    type RefusalReason,
 } from '@/app-layer/ai/safety/knowledge-guard';
 import { askKnowledgeBase, type AskKnowledgeBaseOptions } from './rag';
 import type { RequestContext } from '../types';
@@ -53,6 +55,14 @@ const DEFAULT_DEPS: AskAdvisorDeps = {
     audit: auditAdvisoryEvent,
 };
 
+/** What the audit row says. It names the reason, never the question or the answer. */
+const REFUSAL_DETAIL: Readonly<Record<RefusalReason, string>> = {
+    'no-sources': 'no sources for high-stakes query',
+    'not-in-sources': 'the retrieved sources do not answer a high-stakes query',
+    uncited: 'the answer cited none of its sources',
+    'unsupported-figure': 'the answer stated an amount or waiting period that no cited source holds',
+};
+
 export async function askAdvisor(
     ctx: RequestContext,
     query: string,
@@ -61,9 +71,9 @@ export async function askAdvisor(
 ): Promise<GuardedKnowledgeAnswer> {
     const kb = await deps.askKnowledgeBase(ctx, query, opts);
     const guarded = guardKnowledgeAnswer(query, kb);
-    if (guarded.refused) {
+    if (guarded.refusalReason) {
         // The audit sink is best-effort and never throws (see its docblock).
-        await deps.audit(ctx, AI_ADVISORY_REFUSED, guarded.intent, 'no sources for high-stakes query');
+        await deps.audit(ctx, AI_ADVISORY_REFUSED, guarded.intent, REFUSAL_DETAIL[guarded.refusalReason]);
     }
     return guarded;
 }

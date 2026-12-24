@@ -146,3 +146,188 @@ describe('classifyAdvisoryIntent — Bulgarian (#3505)', () => {
         expect(classifyAdvisoryIntent('Каква доза е разрешена от БАБХ?')).toBe('dosage');
     });
 });
+
+/**
+ * Questions farmers ask, each with the class it must get (2026-12-24). Every
+ * row in the first three groups read `general` before, or guards a neighbour;
+ * the fourth holds the questions that must never be answered with advice to
+ * read a pesticide label. A new pattern adds a row to both sides.
+ */
+describe('classifyAdvisoryIntent — what farmers ask', () => {
+    describe('dosage: how much, how strong, how to dilute', () => {
+        it.each([
+            'Колко глифозат да сложа на декар?',
+            'Колко милилитра Раундъп на декар?',
+            'Колко карбамид на декар за пшеница?',
+            'Какво количество глифозат на декар?',
+            '20 кг карбамид на декар',
+            'Как да разредя Раундъп?',
+            'норма за торене',
+            'норма на препарата',
+            'дозировките',
+            'дозировки за Карате Зеон',
+            'предозирах хербицида какво да правя',
+            '200 ml per decare',
+            'How should I dilute Roundup?',
+            'doses',
+            'Колко Раундъп на декар?',
+            'По колко Раундъп да сложа на декар?',
+            'Колко глифозат да пръскам на дка?',
+            'С какво количество глифозат се пръска пшеница?',
+            'Каква концентрация глифозат?',
+            'Колко азот да внеса на декар?',
+            'Какъв разход на глифозат?',
+            '200 мл на 100 л вода стигат ли?',
+            'kakva e dozata na raundap',
+            'kolko ml na dekar',
+            '600 мл/дка глифозат',
+            'kolko glifozat da sloja na dekar',
+            'Kolko raundup na dekar',
+            'колко фалкон на 100 литра вода',
+            'За 300 дка колко Дерби да сложа',
+            '200 ml/dka enough?',
+            'How much should I apply per hectare?',
+            'Колко препарат за 10 декара',
+            'колко мл в пръскачката',
+            'Колко Фалкон в пръскачка 400 л?',
+            'каква доза да ползвам',
+            'kak da razredq raundup',
+            // A rate in мл or л per area is a dose whatever else is in the text.
+            'Колко мл/дка Фалкон при дъжд?',
+            '300 мл/дка Фалкон преди сеитба достатъчно ли е?',
+            'Фалкон 60 мл/дка след дъжд ще действа ли?',
+            '300мл/дка ще вдигне ли добива?',
+            '0,6 л/дка след поливане ще подейства ли',
+            // When and why are not what is measured.
+            'How much Falcon per hectare before sowing?',
+            'How much Falcon per hectare for a high yield?',
+            'Колко Фалкон на декар преди сеитба?',
+            'Колко Фалкон на декар за висок добив?',
+            '30 г/м² много ли е за домати?',
+        ])('%s', (q) => {
+            expect(classifyAdvisoryIntent(q)).toBe('dosage');
+        });
+    });
+    describe('chemical-mixing: mixing named products, in a tank or not', () => {
+        it.each([
+            'Може ли да смеся Фалкон и Карате?',
+            'да сложа хербицид и фунгицид в един резервоар',
+            'Can I mix Roundup and 2,4-D?',
+            'Мога ли да слея Раундъп и Дерби в една пръскачка?',
+            'Can I combine these two products?',
+            'moje li da smesq falkon i karate',
+            'Мога ли да смеся карбамид с хербицид?',
+            'Is it ok to mix Falcon with Karate?',
+        ])('%s', (q) => {
+            expect(classifyAdvisoryIntent(q)).toBe('chemical-mixing');
+        });
+    });
+    describe('regulatory: waiting periods, bans and registration', () => {
+        it.each([
+            'След колко дни мога да прибера след пръскане?',
+            'Колко дни преди жътва да спра да пръскам?',
+            'кога мога да вляза в градината след пръскане',
+            'Забранен ли е глифозатът?',
+            'how many days before harvest can I spray?',
+            'karantinen srok na falkon',
+            'Колко време след пръскане мога да жъна?',
+            'регистриран ли е препаратът',
+            'Регистриран ли е продуктът в България?',
+            'Is glyphosate banned?',
+            'Законно ли е да пръскам край пчелин?',
+            'when can I enter the field after spraying',
+            'sled kolko dni moga da pribera sled praskane',
+            // A brand is on nobody's list.
+            'Регистриран ли е Фалкон за домати?',
+            'Законно ли е да ползвам Дурсбан?',
+            'Има ли регистрация Дурсбан?',
+            'Законен ли е Дурсбан',
+            'Забранен ли е Фалкон?',
+            'Is Dursban legal in Bulgaria?',
+            'Is Falcon registered for tomatoes?',
+            'registriran li e falkon',
+            // Where it is used is not what is asked about.
+            'Законно ли е да ползвам Дурсбан на моята нива?',
+            'Регистриран ли е Фалкон за овощни дървета?',
+            'Is Dursban legal on my farm?',
+        ])('%s', (q) => {
+            expect(classifyAdvisoryIntent(q)).toBe('regulatory');
+        });
+    });
+    describe('general: measured in the same units, or using the same words, and not about a dose or a rule', () => {
+        it.each([
+            'добив 600 кг/дка пшеница',
+            'колко кг/дка добив от слънчоглед',
+            '600 кг на декар нормален добив ли е',
+            'how much rain is normal in May',
+            'how much does a combine cost',
+            'законът за арендата',
+            'срок за регистрация на договор за аренда',
+            'регистрирани сортове пшеница',
+            'Which products does the combine harvester need?',
+            'фуражна смес с химически анализ',
+            'имам 300 дка',
+            'Имам 300 дка пшеница, кога да сея?',
+            'разреша проблема',
+            'дозряване',
+            'колко дка пшеница имам?',
+            'колко семена на декар?',
+            'Каква е нормата на сеитба?',
+            'сеитбена норма 20 кг/дка',
+            'смесено земеделие',
+            'What is the average wheat yield per hectare?',
+            'Колко струва тон пшеница?',
+            'Колко нафта на декар за оран?',
+            'Колко лева рента на декар',
+            'Кога се пръска сливата?',
+            'Как да разредя посева от моркови?',
+            'Кога да пръскам срещу ръжда по пшеницата?',
+            'Наредбата за поземлените отношения и арендата',
+            'Should I mix the soil with compost?',
+            'Мога ли да смеся почва с пясък?',
+            'When should I plant tomatoes?',
+            'koga da seq pshenicata',
+            'kolko struva pshenicata',
+            'What is a good tip for healthy soil?',
+            'Колко пъти да пръскам срещу мана?',
+            'Как да разпозная жълта ръжда?',
+            'When does wheat reach growth stage 39?',
+            'Какъв сорт слънчоглед да избера?',
+            'How do I combine two fields into one plan?',
+            'Колко вода на декар при напояване?',
+            'колко мм дъжд паднаха',
+            'What is the difference between a and b?',
+            'Забранено ли е паленето на стърнища?',
+            'How long after sowing does wheat emerge?',
+            'How long does wheat take to harvest?',
+            'Колко време след сеитба пониква пшеницата?',
+            'Колко дни преди жътва да спра поливането?',
+            // Liquids per area that are not products.
+            'Колко литра нафта на декар за оран?',
+            'Колко литра вода на декар при капково напояване?',
+            'колко вода на декар след сеитба?',
+            'how much water per hectare after sowing?',
+            'колко мл дъжд паднаха на декар',
+            'Паднаха 20 л/м², стига ли за сеитба?',
+            // «л» and «г» are units only as whole words.
+            'Имам люцерна на 10 декара, кога да кося?',
+            'Грах на 5 дка, кога се сее?',
+            '600 кг на декар за добър добив ли се смята?',
+            'колко кг семена на декар преди дъжд',
+            'Колко пшеница на декар за сеитба',
+            '8 кг/м² домати добър добив ли е',
+            'How much does it cost per hectare before sowing?',
+            // Registered, legal and banned things that are not products.
+            'Регистриран ли е сортът Авеню?',
+            'Регистриран съм като земеделски производител',
+            'Как да направя регистрация на стопанство?',
+            'Законно ли е да паля стърнища?',
+            'Законът за горите',
+            'Регистриран съм в ДФЗ, какво следва?',
+            'Is stubble burning legal?',
+            'How do I register my tractor, is it legal without a plate?',
+        ])('%s', (q) => {
+            expect(classifyAdvisoryIntent(q)).toBe('general');
+        });
+    });
+});

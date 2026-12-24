@@ -17041,14 +17041,14 @@
         "properties": {
           "answer": {
             "type": "string",
-            "description": "Grounded in `sources`. When `sources` is empty this is the fixed \"not in my sources\" answer rather than a model completion."
+            "description": "Grounded in `sources`. When `sources` is empty this is the fixed \"not in my sources\" answer, or the safe fallback (see `intent`)."
           },
           "sources": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/KnowledgeAskSource"
             },
-            "description": "EMPTY means retrieval found nothing — which is a successful request with no grounded answer, not a failure."
+            "description": "EMPTY means no answer could be given from sources: nothing was found, what was found did not hold the answer, or the answer failed the safety check. A successful request, not a failure."
           },
           "intent": {
             "type": "string",
@@ -17058,11 +17058,11 @@
               "regulatory",
               "general"
             ],
-            "description": "Present only while the safety advisor is switched on for the caller (a runtime flag; absent otherwise). The question's advisory intent, read from English or Bulgarian. For `dosage`, `chemical-mixing` or `regulatory` with an EMPTY `sources`, `answer` is a safe fallback pointing to the product label, a licensed agronomist and the regulator rather than the \"not in my sources\" answer — render it, do not treat it as \"nothing found\"."
+            "description": "Always sent since 2026-12-24 (it followed a runtime flag before); still optional here, so a client written against the older contract keeps working. The question's advisory intent, read from English or Bulgarian; also `dosage` or `regulatory` when a general question's answer was replaced for stating an unsupported dose or waiting period. For `dosage`, `chemical-mixing` or `regulatory` with an EMPTY `sources`, `answer` is a safe fallback pointing to the product label, a licensed agronomist and the regulator rather than the \"not in my sources\" answer — render it, do not treat it as \"nothing found\"."
           },
           "disclaimer": {
             "type": "string",
-            "description": "Present whenever `intent` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic, English for one in Latin script). Show it with the answer."
+            "description": "Sent whenever `intent` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic or in Bulgarian typed with Latin letters, otherwise English). Show it with the answer."
           }
         },
         "required": [
@@ -84594,7 +84594,7 @@
       "post": {
         "operationId": "askKnowledgeBase",
         "summary": "Ask the knowledge base a question",
-        "description": "Answers ONLY from retrieved sources, and the thing to get right as a client is which outcomes are errors.\n\n**\"The knowledge base had nothing to say\" is a 200, not a 4xx.** When retrieval finds nothing the usecase returns a fixed, calibrated answer with `sources: []` and never calls the model — so this route cannot fall through to an ungrounded completion. A real 4xx or 5xx therefore means the REQUEST failed: bad input, permission, rate limit, or a genuine server error. Those two cases must stay apart in a client; folding an empty retrieval into an error, or an error into the answer body, both mislead.\n\n`sources` is a deliberate PROJECTION of the retrieved chunks: id, the human-legible provenance label, type and language. The chunk TEXT and its ranking `score` are withheld — they are internal ranking detail, not citation material, and a client rendering a score would be presenting retrieval confidence as if it were answer confidence.\n\nUnlike the sibling article routes, which sit on the coarser usecase-layer read gate, this one carries the AUDITED `knowledge.view` permission check and a rate limit of **10 requests per minute** per IP-and-user. Each call is a model call the farm pays for, so the rate bound exists alongside the monthly AI budget: a monthly cap alone permits a loop spending it in a minute.",
+        "description": "Answers ONLY from retrieved sources, and the thing to get right as a client is which outcomes are errors.\n\n**\"The knowledge base had nothing to say\" is a 200, not a 4xx.** When retrieval finds nothing, or the model finds no answer in what was retrieved, the response is a fixed, calibrated answer with `sources: []` — so this route cannot fall through to an ungrounded completion. A real 4xx or 5xx therefore means the REQUEST failed: bad input, permission, rate limit, or a genuine server error. Those two cases must stay apart in a client; folding an empty retrieval into an error, or an error into the answer body, both mislead.\n\n**Every answer passes a safety check.** An answer to a dosage, mixing or regulatory question must cite a source, and any amount or waiting period an answer states must be written in a passage it cites. Otherwise the answer is replaced whole by a safe fallback (see `intent`).\n\n`sources` is a deliberate PROJECTION of the retrieved chunks: id, the human-legible provenance label, type and language. The chunk TEXT and its ranking `score` are withheld — they are internal ranking detail, not citation material, and a client rendering a score would be presenting retrieval confidence as if it were answer confidence.\n\nUnlike the sibling article routes, which sit on the coarser usecase-layer read gate, this one carries the AUDITED `knowledge.view` permission check and a rate limit of **10 requests per minute** per IP-and-user. Each call is a model call the farm pays for, so the rate bound exists alongside the monthly AI budget: a monthly cap alone permits a loop spending it in a minute.",
         "tags": [
           "Knowledge"
         ],
@@ -84628,7 +84628,7 @@
         },
         "responses": {
           "200": {
-            "description": "The grounded answer and its citations. Also the shape returned when retrieval found nothing — a fixed answer with an EMPTY `sources`.",
+            "description": "The grounded answer and its citations. Also the shape returned when there is no answer to give — a fixed answer with an EMPTY `sources`.",
             "content": {
               "application/json": {
                 "schema": {

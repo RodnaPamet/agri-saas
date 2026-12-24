@@ -3,10 +3,8 @@ import { requirePermission } from '@/lib/security/permission-middleware';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { badRequest } from '@/lib/errors/types';
-import { askKnowledgeBase } from '@/app-layer/usecases/rag';
 import { askAdvisor } from '@/app-layer/usecases/agronomy-advisor';
 import type { RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
-import { isFeatureEnabled } from '@/lib/feature-flags';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import { KNOWLEDGE_ASK_LIMIT } from '@/lib/security/rate-limit-middleware';
 import { AskKnowledgeBaseSchema } from '@/lib/schemas';
@@ -15,10 +13,8 @@ import { assertAiConsent } from '@/lib/legal/ai-consent';
 /**
  * POST /api/t/[tenantSlug]/knowledge/ask (W3/#91 — KB wire-up PR)
  *
- * Thin HTTP boundary over the existing `askKnowledgeBase(ctx, query)`
- * usecase (`src/app-layer/usecases/rag.ts`) — its only prior caller was
- * the `classify-photo` job (since retired); this was the first user-facing
- * surface.
+ * Thin HTTP boundary over `askAdvisor` (`usecases/agronomy-advisor.ts`),
+ * which answers from `askKnowledgeBase` (`usecases/rag.ts`).
  *
  * `askKnowledgeBase` already returns the fixed "not in my sources" answer
  * WITHOUT calling the model when retrieval finds nothing (see
@@ -45,28 +41,21 @@ import { assertAiConsent } from '@/lib/legal/ai-consent';
  *     input a prompt-injection line ("ignore the sources above…") would
  *     ride in on.
  *
- * ## The safety advisor, behind `ai.advisor-routing` (#3505)
+ * ## Always through the safety advisor (#3505; permanent since 2026-12-24)
  *
- * With the flag OFF — the default, and the state until the owner flips the
- * row — this route is exactly what it was: `askKnowledgeBase`, and a body of
- * `{ answer, sources }`.
- *
- * With it ON the route calls `askAdvisor`, which runs that SAME retrieval and
- * answer and then applies the safety guard: the question's advisory intent
- * (Bulgarian-aware), the safe fallback for a dosage / mixing / regulatory
- * question with no sources, and the disclaimer in the question's language.
- * The body gains two OPTIONAL members, `intent` and `disclaimer`; nothing
- * existing changes shape, so a client that ignores them is unaffected.
- *
- * The flag is read per request with the caller's id, so a cohort rollout
- * works and a flip propagates within the flag cache's 30 seconds.
+ * `askAdvisor` runs `askKnowledgeBase` and then the safety guard: the
+ * question's advisory intent, the safe fallback for a dosage / mixing /
+ * regulatory question that is not safely grounded, and the disclaimer in the
+ * question's language. It was behind the runtime flag `ai.advisor-routing`
+ * and is not any more (owner decision): with the flag off, or the all-flags
+ * kill switch on, a dose question was answered with no fallback and no
+ * disclaimer. A row left in the flag table for the old key is read by nothing.
  */
 
 /** The DTO projection of a retrieved chunk — see the comment in the handler. */
 function sourceDto(s: RetrievedChunk) {
     return { id: s.id, source: s.source, sourceType: s.sourceType, language: s.language };
 }
-
 
 export const POST = withApiErrorHandling(
     requirePermission('knowledge.view', async (req: NextRequest, _routeArgs, ctx) => {
@@ -86,26 +75,17 @@ export const POST = withApiErrorHandling(
 
         const query = sanitizeUntrusted(parsed.data.query);
 
-        if (await isFeatureEnabled('ai.advisor-routing', ctx.userId)) {
-            const advised = await askAdvisor(ctx, query, scope);
-            return jsonResponse({
-                answer: advised.answer,
-                sources: advised.sources.map(sourceDto),
-                intent: advised.intent,
-                disclaimer: advised.disclaimer,
-            });
-        }
-
-        const { answer, sources } = await askKnowledgeBase(ctx, query, scope);
-
+        const advised = await askAdvisor(ctx, query, scope);
         return jsonResponse({
-            answer,
+            answer: advised.answer,
             // The DTO stays a projection of `RetrievedChunk`: `id` + `source`
             // (the human-legible provenance label every chunk carries, e.g.
             // "Agri-SaaS agronomy desk (original)" or "Knowledge base: <article
             // title>") + `sourceType` + `language`. The full chunk `text` and
             // `score` are internal ranking detail, not citation material.
-            sources: sources.map(sourceDto),
+            sources: advised.sources.map(sourceDto),
+            intent: advised.intent,
+            disclaimer: advised.disclaimer,
         });
     }),
     { rateLimit: { config: KNOWLEDGE_ASK_LIMIT, scope: 'knowledge-ask' } },
