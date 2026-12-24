@@ -40818,7 +40818,7 @@
       "post": {
         "operationId": "createLocation",
         "summary": "Create a location",
-        "description": "A plan gate runs first: a FREE tenant at its farm/field cap gets 403 with `code: \"PLAN_LIMIT_EXCEEDED\"` and `params` carrying `plan`, `resource`, `limit` and `current` (#1679) — a permission-shaped status for a billing condition, so do not treat every 403 here as \"not allowed\". The shared 403 description says what the code means and what a client should do with it. The `message` no longer begins with the legacy `plan_limit_exceeded:` prefix (#1677), which was this refusal's only identifier before #1679 — switch on the code. It is NOT yet translated: `PLAN_LIMIT_EXCEEDED` is one of the three whose Bulgarian needs ICU plural agreement, so it still carries an English developer-facing sentence rather than copy with `exchange_listing` interpolated into it. Parcels are added afterwards, by import or by drawing.",
+        "description": "A plan gate runs first: a FREE tenant at its farm/field cap gets 403 with `code: \"PLAN_LIMIT_EXCEEDED\"` and `params` carrying `plan`, `resource`, `limit` and `current` (#1679) — a permission-shaped status for a billing condition, so do not treat every 403 here as \"not allowed\". The shared 403 description says what the code means and what a client should do with it. The `message` no longer begins with the legacy `plan_limit_exceeded:` prefix (#1677), which was this refusal's only identifier before #1679 — switch on the code. It is NOT yet translated: `PLAN_LIMIT_EXCEEDED` is one of the three whose Bulgarian needs ICU plural agreement, so it still carries an English developer-facing sentence rather than copy with `exchange_listing` interpolated into it. Parcels are added afterwards, by import or by drawing.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Locations"
         ],
@@ -40893,6 +40893,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -42053,7 +42063,7 @@
       "post": {
         "operationId": "createParcel",
         "summary": "Draw a parcel",
-        "description": "Enqueues an async SoilGrids fetch after commit, so `soilType` and `soilJson` stay null on the next read for a while. No `Idempotency-Key` is read here — a replayed create draws a SECOND parcel.",
+        "description": "Enqueues an async SoilGrids fetch after commit, so `soilType` and `soilJson` stay null on the next read for a while.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Parcels"
         ],
@@ -42138,6 +42148,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -43188,6 +43208,7 @@
       "post": {
         "operationId": "createParcelLease",
         "summary": "Record a lease over a parcel",
+        "description": "**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Leases"
         ],
@@ -43282,6 +43303,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -50221,7 +50252,7 @@
       "post": {
         "operationId": "createGrainBin",
         "summary": "Create a bin or store",
-        "description": "Answers with the id, name, kind and capacity ONLY — not the computed fill, which requires reading the stock.",
+        "description": "Answers with the id, name, kind and capacity ONLY — not the computed fill, which requires reading the stock.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Grain"
         ],
@@ -50343,6 +50374,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -63662,7 +63703,7 @@
       "post": {
         "operationId": "createParcelCropSeason",
         "summary": "Record what this parcel grew in a harvest year",
-        "description": "Back-fillable on purpose — years long before the farm started using this system are accepted, because an archive whose earliest entry is today is not an archive.\n\n`cropType` is NOT validated against the crop catalogue. Live data already holds values outside it, and refusing them would make the farm's own history un-recordable. Offer the catalogue in the picker; accept what they grew.\n\nA parcel may hold more than one season in a year — a catch crop after an early harvest is ordinary practice, so this is not refused as a duplicate.",
+        "description": "Back-fillable on purpose — years long before the farm started using this system are accepted, because an archive whose earliest entry is today is not an archive.\n\n`cropType` is NOT validated against the crop catalogue. Live data already holds values outside it, and refusing them would make the farm's own history un-recordable. Offer the catalogue in the picker; accept what they grew.\n\nA parcel may hold more than one season in a year — a catch crop after an early harvest is ordinary practice, so this is not refused as a duplicate.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Parcel history"
         ],
@@ -63753,6 +63794,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -71587,7 +71638,7 @@
       "post": {
         "operationId": "createExchangeListing",
         "summary": "Борса — publish a listing",
-        "description": "Publishes a listing for the calling tenant. Requires the EXCHANGE module — 403 `module_disabled: EXCHANGE` otherwise. Rate-limited separately from ordinary writes.\n\n**`publishAsFarm`** attributes the listing to the seller’s published farm (P6.7): the response’s `sellerDisplayName` becomes that farm’s verified name and `farmHandle` carries its public address. It is accepted whatever the farm’s publication state and is NOT refused when the farm has no public page — the attribution is resolved on every read, so a seller who ticks it first and publishes later has every listing they already posted attributed, with nothing to back-fill. Until then the listing reads as anonymous, or as whatever `sellerDisplayName` they typed.\n\nThe inverse holds too, and is the reason nothing is copied onto the row: withdrawing the farm’s public page returns every listing it had attributed to anonymous on the next read, so no listing is left naming an address that no longer answers.",
+        "description": "Publishes a listing for the calling tenant. Requires the EXCHANGE module — 403 `module_disabled: EXCHANGE` otherwise. Rate-limited separately from ordinary writes.\n\n**`publishAsFarm`** attributes the listing to the seller’s published farm (P6.7): the response’s `sellerDisplayName` becomes that farm’s verified name and `farmHandle` carries its public address. It is accepted whatever the farm’s publication state and is NOT refused when the farm has no public page — the attribution is resolved on every read, so a seller who ticks it first and publishes later has every listing they already posted attributed, with nothing to back-fill. Until then the listing reads as anonymous, or as whatever `sellerDisplayName` they typed.\n\nThe inverse holds too, and is the reason nothing is copied onto the row: withdrawing the farm’s public page returns every listing it had attributed to anonymous on the next read, so no listing is left naming an address that no longer answers.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Exchange"
         ],
@@ -71775,6 +71826,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -77889,7 +77950,7 @@
       "post": {
         "operationId": "createSeason",
         "summary": "Create a season",
-        "description": "`startDate` and `endDate` are calendar days (`yyyy-mm-dd`) on the way in and come back as full instants.\n\n**Refusal codes.**\n- `SEASON_NAME_REQUIRED` — the name was blank, or sanitised to nothing. A name of only markup or whitespace reaches this rather than being stored empty.\n- `SEASON_INVALID_DATE` — a date could not be parsed. `params.field` names which (`startDate`, `endDate`, or both comma-separated), because one check covers two inputs and the client would otherwise re-prompt for the one the operator typed correctly.\n- `SEASON_WINDOW_INVERTED` — both dates parsed and the window runs backwards. Deliberately NOT the same code as the one above: the dates are fine and the ORDER is wrong, so the remedy is different.",
+        "description": "`startDate` and `endDate` are calendar days (`yyyy-mm-dd`) on the way in and come back as full instants.\n\n**Refusal codes.**\n- `SEASON_NAME_REQUIRED` — the name was blank, or sanitised to nothing. A name of only markup or whitespace reaches this rather than being stored empty.\n- `SEASON_INVALID_DATE` — a date could not be parsed. `params.field` names which (`startDate`, `endDate`, or both comma-separated), because one check covers two inputs and the client would otherwise re-prompt for the one the operator typed correctly.\n- `SEASON_WINDOW_INVERTED` — both dates parsed and the window runs backwards. Deliberately NOT the same code as the one above: the dates are fine and the ORDER is wrong, so the remedy is different.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Planning"
         ],
@@ -78007,6 +78068,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -78411,7 +78482,7 @@
       "post": {
         "operationId": "createCropType",
         "summary": "Create a crop type",
-        "description": "**Refusal code.** `CROP_TYPE_NAME_REQUIRED` — the name was blank or sanitised to nothing.\n\nDistinct from `INVALID_CROP_TYPE`, which means a crop type id you REFERENCED does not resolve in this farm. This one is about the name you are creating.",
+        "description": "**Refusal code.** `CROP_TYPE_NAME_REQUIRED` — the name was blank or sanitised to nothing.\n\nDistinct from `INVALID_CROP_TYPE`, which means a crop type id you REFERENCED does not resolve in this farm. This one is about the name you are creating.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Planning"
         ],
@@ -78524,6 +78595,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -78743,7 +78824,7 @@
       "post": {
         "operationId": "createCropVariety",
         "summary": "Create a crop variety",
-        "description": "Note the direction of the Decimal fields: spacings, `seedsPerGram`, `germinationRate` and `gddBaseC` are sent as NUMBERS and read back as decimal STRINGS.\n\n**Refusal codes.**\n- `VARIETY_NAME_REQUIRED` — the name was blank or sanitised to nothing.\n- `INVALID_CROP_TYPE` — the parent `cropTypeId` does not resolve in this farm. Resolved through the tenant-bound session, so a crop type belonging to another farm is indistinguishable from one that does not exist — which is the point.",
+        "description": "Note the direction of the Decimal fields: spacings, `seedsPerGram`, `germinationRate` and `gddBaseC` are sent as NUMBERS and read back as decimal STRINGS.\n\n**Refusal codes.**\n- `VARIETY_NAME_REQUIRED` — the name was blank or sanitised to nothing.\n- `INVALID_CROP_TYPE` — the parent `cropTypeId` does not resolve in this farm. Resolved through the tenant-bound session, so a crop type belonging to another farm is indistinguishable from one that does not exist — which is the point.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Planning"
         ],
@@ -79008,6 +79089,16 @@
               }
             }
           },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
             "content": {
@@ -79237,7 +79328,7 @@
       "post": {
         "operationId": "createCropPlan",
         "summary": "Create a crop plan",
-        "description": "Creates the PLAN only. No plantings exist until `POST /crop-plans/{id}/generate` is called — `_count.plantings` of 0 is the tell.\n\n**Refusal codes.**\n- `CROP_PLAN_NAME_REQUIRED` — the name was blank or sanitised to nothing.\n- `CROP_PLAN_INVALID_DATE` — `firstSowDate` could not be parsed. `params.field` carries `firstSowDate`; the param is present even though this operation has only one date, so a client can read it the same way on create and update.\n- `INVALID_SEASON`, `INVALID_CROP_TYPE`, `INVALID_VARIETY`, `INVALID_PARCEL` — the referenced id does not resolve in this farm. All four are resolved through the tenant-bound session, so another farm’s id and a non-existent one are deliberately indistinguishable.\n- `PARCEL_LOCATION_MISMATCH` — the parcel resolves, but it does not belong to the location also given. Separate from `INVALID_PARCEL` because both ids are individually valid and it is the PAIR that is wrong.",
+        "description": "Creates the PLAN only. No plantings exist until `POST /crop-plans/{id}/generate` is called — `_count.plantings` of 0 is the tell.\n\n**Refusal codes.**\n- `CROP_PLAN_NAME_REQUIRED` — the name was blank or sanitised to nothing.\n- `CROP_PLAN_INVALID_DATE` — `firstSowDate` could not be parsed. `params.field` carries `firstSowDate`; the param is present even though this operation has only one date, so a client can read it the same way on create and update.\n- `INVALID_SEASON`, `INVALID_CROP_TYPE`, `INVALID_VARIETY`, `INVALID_PARCEL` — the referenced id does not resolve in this farm. All four are resolved through the tenant-bound session, so another farm’s id and a non-existent one are deliberately indistinguishable.\n- `PARCEL_LOCATION_MISMATCH` — the parcel resolves, but it does not belong to the location also given. Separate from `INVALID_PARCEL` because both ids are individually valid and it is the PAIR that is wrong.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Planning"
         ],
@@ -79420,6 +79511,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -87195,7 +87296,7 @@
       "post": {
         "operationId": "createTenantLease",
         "summary": "Register a lease",
-        "description": "The tenant-wide entry point: `parcelId` travels in the BODY here, because the Rent page picks the parcel in a combobox. The parcel-scoped route takes it as a path parameter instead.\n\n**Refusal code.** `LEASE_RENT_UNIT_NOT_EUR` (400) — a money `rentUnit` in a currency this product does not record, which today means лв/дка in any spelling the canonicaliser folds (`lv/dka`, `ЛВ / ДКА`, `лв./дка`). `params` carries `unit` (what was sent, verbatim), `currency` (`BGN`) and `expected` (`€/дка`), so a form can offer the fix rather than only report the refusal. `кг/дка` is NOT judged by this rule: produce rent is a mass and has no currency.\n\nIt is refused at the WRITE deliberately. Accepting it would save a lease that lists correctly and is then silently absent from every per-hectare and cost figure, because `resolveRentBasis` reports it unresolved — a lease that looks recorded and counts for nothing.",
+        "description": "The tenant-wide entry point: `parcelId` travels in the BODY here, because the Rent page picks the parcel in a combobox. The parcel-scoped route takes it as a path parameter instead.\n\n**Refusal code.** `LEASE_RENT_UNIT_NOT_EUR` (400) — a money `rentUnit` in a currency this product does not record, which today means лв/дка in any spelling the canonicaliser folds (`lv/dka`, `ЛВ / ДКА`, `лв./дка`). `params` carries `unit` (what was sent, verbatim), `currency` (`BGN`) and `expected` (`€/дка`), so a form can offer the fix rather than only report the refusal. `кг/дка` is NOT judged by this rule: produce rent is a mass and has no currency.\n\nIt is refused at the WRITE deliberately. Accepting it would save a lease that lists correctly and is then silently absent from every per-hectare and cost figure, because `resolveRentBasis` reports it unresolved — a lease that looks recorded and counts for nothing.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Leases"
         ],
@@ -87351,6 +87452,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -112086,7 +112197,7 @@
       "post": {
         "operationId": "createEpordNotice",
         "summary": "Prepare and keep a beekeepers' notice",
-        "description": "Agrent PREPARES the notice and the farmer submits it in ЕПОРД themselves (owner 2026-12-19); nothing here holds an ЕПОРД password or posts there. ЕПОРД takes one notice per physical block (ФБ), so the parcels are split by the МЗХ blocks they fall in. Refused when ЕПОРД would refuse it; a start more than 15 days out is kept, to be submitted from `window.opensAt`.",
+        "description": "Agrent PREPARES the notice and the farmer submits it in ЕПОРД themselves (owner 2026-12-19); nothing here holds an ЕПОРД password or posts there. ЕПОРД takes one notice per physical block (ФБ), so the parcels are split by the МЗХ blocks they fall in. Refused when ЕПОРД would refuse it; a start more than 15 days out is kept, to be submitted from `window.opensAt`.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Agro"
         ],
@@ -112161,6 +112272,16 @@
           },
           "404": {
             "description": "EPORD_PARCEL_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -112999,7 +113120,7 @@
       "post": {
         "operationId": "createLandOwner",
         "summary": "Add a person to the register",
-        "description": "Name, address and an optional phone. No ЕГН is taken.",
+        "description": "Name, address and an optional phone. No ЕГН is taken.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Leases"
         ],
@@ -113120,6 +113241,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -114091,7 +114222,7 @@
       "post": {
         "operationId": "createLandProperty",
         "summary": "Add an имот to the register",
-        "description": "The КИ is checked and stored dotted («20688-13-2» is «20688.13.2»). A farm lists an имот once.",
+        "description": "The КИ is checked and stored dotted («20688-13-2» is «20688.13.2»). A farm lists an имот once.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Leases"
         ],
@@ -114206,6 +114337,16 @@
           },
           "404": {
             "description": "LAND_PROPERTY_FIELD_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -116504,7 +116645,7 @@
       "post": {
         "operationId": "createFarmMarker",
         "summary": "Add a map marker",
-        "description": "A WGS84 point and a note, which may be empty. A photo is attached afterwards with `attachFarmMarkerPhoto`.",
+        "description": "A WGS84 point and a note, which may be empty. A photo is attached afterwards with `attachFarmMarkerPhoto`.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Map"
         ],
@@ -116602,6 +116743,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -117484,7 +117635,7 @@
       "post": {
         "operationId": "saveTaskTemplate",
         "summary": "Save a task template",
-        "description": "«Запази като шаблон»: a name, a task type and a description. A template never holds a day, an assignee or blocks.",
+        "description": "«Запази като шаблон»: a name, a task type and a description. A template never holds a day, an assignee or blocks.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Farm tasks"
         ],
@@ -117603,6 +117754,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -121881,7 +122042,7 @@
       "post": {
         "operationId": "createAsset",
         "summary": "Add an asset to the register",
-        "description": "`name` and `type` are required; everything else is optional.\n\n`type` is validated against the `AssetType` enum rather than accepted as a string, which is #2950: a typo, a lower-cased value or a localised label used to pass validation and fail at the database as a 500, leaving a mobile client with nothing to show the user. It is a 400 naming the field.\n\n`ownerUserId`, if given, must be an ACTIVE member of this farm (#3208) — a body naming somebody else’s user is refused, not stored.",
+        "description": "`name` and `type` are required; everything else is optional.\n\n`type` is validated against the `AssetType` enum rather than accepted as a string, which is #2950: a typo, a lower-cased value or a localised label used to pass validation and fail at the database as a 500, leaving a mobile client with nothing to show the user. It is a 400 naming the field.\n\n`ownerUserId`, if given, must be an ACTIVE member of this farm (#3208) — a body naming somebody else’s user is refused, not stored.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Assets"
         ],
@@ -121957,6 +122118,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -123568,7 +123739,7 @@
       "post": {
         "operationId": "createAssetMaintenance",
         "summary": "Open or record a maintenance entry",
-        "description": "One endpoint for both \"this machine is in the workshop now\" and \"record the service it had last month\": send `closedAt` to log completed work, omit it to leave the record open.\n\nRead `suggestStatus` in the response. The server does NOT change the asset’s status — see the field description.",
+        "description": "One endpoint for both \"this machine is in the workshop now\" and \"record the service it had last month\": send `closedAt` to log completed work, omit it to leave the record open.\n\nRead `suggestStatus` in the response. The server does NOT change the asset’s status — see the field description.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Assets"
         ],
@@ -123654,6 +123825,16 @@
           },
           "404": {
             "description": "`ASSET_NOT_FOUND` — no such asset on this farm. An id that exists under a DIFFERENT tenant answers identically, deliberately: a distinguishable 404 would let a caller enumerate other farms’ registers one id at a time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {

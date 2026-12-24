@@ -750,6 +750,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/grain/bins',
         operationId: 'createGrainBin',
+        createsOnce: true,
         summary: 'Create a bin or store',
         description:
             'Answers with the id, name, kind and capacity ONLY — not the computed fill, which requires reading the stock.',
