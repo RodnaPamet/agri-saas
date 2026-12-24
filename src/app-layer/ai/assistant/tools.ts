@@ -86,6 +86,7 @@ import { oneCropProblem, resolvePlace } from './place';
 import { buildDiaryOffer, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, type DiaryDocumentOffer } from './documents';
 import { linksFromPages, linksFromRows, type AssistantLink, type LinkShape } from './links';
 import { answerAgrentServices } from './agrent-services';
+import { KINDS_BEFORE_THE_HEADER } from './openable-proposals';
 import {
     ACTIVITY_KIND_VALUES,
     COST_CATEGORY_VALUES,
@@ -2151,20 +2152,32 @@ function assertKeyMayUseTool(ctx: RequestContext, keyScopes: AssistantTool['keyS
     for (const family of keyScopes) enforceApiKeyScope(ctx, family, 'read');
 }
 
-/** What the person allows the assistant to send (`assertAiConsent`'s grant). */
+/** What this request may use: the person's consent, and what their app can open. */
 export interface ToolAccess {
-    /** The second AI switch: farm records and past conversations. */
+    /** The second AI switch: farm records and past conversations (`assertAiConsent`'s grant). */
     readonly farmData: boolean;
+    /**
+     * The proposal kinds the calling app has a form for (`openableProposals`).
+     * Absent ⇒ the kinds that shipped before apps said so, never all of them:
+     * a caller that forgets it must not offer a form nobody can open.
+     */
+    readonly proposals?: readonly ProposalKind[];
+}
+
+/** Whether a tool exists at all for this request. */
+function isOffered(tool: AssistantTool, access: ToolAccess): boolean {
+    if (tool.farmData && !access.farmData) return false;
+    return !tool.proposes || (access.proposals ?? KINDS_BEFORE_THE_HEADER).includes(tool.proposes);
 }
 
 /**
  * The definitions handed to the model. Without the second AI switch, only the
- * tools that read nothing of the farm's — so the model is never even told the
- * others exist.
+ * tools that read nothing of the farm's, and never one preparing a form the
+ * app cannot open — so the model is never even told the others exist.
  */
 export function toolDefs(access: ToolAccess): AiToolDef[] {
     return Object.values(ASSISTANT_TOOLS)
-        .filter((t) => access.farmData || !t.farmData)
+        .filter((t) => isOffered(t, access))
         .map((t) => (access.farmData ? t.def : (t.basicDef ?? t.def)));
 }
 
@@ -2187,10 +2200,10 @@ export async function runTool(
     access: ToolAccess,
 ): Promise<ToolOutcome> {
     const tool = ASSISTANT_TOOLS[name];
-    // A farm-data tool the model asked for without being offered it (a
-    // hallucinated name, or a replayed call) answers exactly like a tool that
-    // does not exist: nothing runs, nothing of the farm's is read.
-    if (!tool || (tool.farmData && !access.farmData)) {
+    // A tool the model asked for without being offered it (a hallucinated
+    // name, or a replayed call) answers exactly like a tool that does not
+    // exist: nothing runs, nothing of the farm's is read.
+    if (!tool || !isOffered(tool, access)) {
         return { ok: false, content: `No such tool: ${name}`, truncated: false, links: [], proposal: null };
     }
     let parsed: unknown;
