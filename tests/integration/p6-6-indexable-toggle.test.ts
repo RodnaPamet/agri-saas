@@ -27,6 +27,7 @@ import {
     readPublicFarmProfile,
     listIndexableFarmHandles,
 } from '@/app-layer/usecases/public-farm-profile';
+import { giveFarmAnOwner } from '../helpers/farm-owner';
 import { makeRequestContext } from '../helpers/make-context';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -58,6 +59,7 @@ describeIfDb('the indexable toggle reaches the public page', () => {
         await globalPrisma.tenant.create({
             data: { id: tenantId, name: 'Индексиране', slug: tenantId },
         });
+        await giveFarmAnOwner(globalPrisma, tenantId);
         const ctx = makeRequestContext('ADMIN', { tenantId, userId: `u-${randomUUID()}` });
         const handle = `i${randomUUID().slice(0, 8).replace(/-/g, '')}`;
         handles.push(handle);
