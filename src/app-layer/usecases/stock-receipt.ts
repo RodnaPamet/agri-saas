@@ -107,7 +107,7 @@ async function receiveOnce(ctx: RequestContext, input: ReceiveDeliveryInput, key
                 return replay(db, ctx, input, key, recorded);
             }
         }
-        await lockStockLedger(db, ctx.tenantId);
+        await lockStockLedger(db, ctx);
 
         const itemId = input.newItem ? (await createItemOn(db, ctx, input.newItem)).id : input.itemId;
         const item = itemId ? await InventoryRepository.getItem(db, ctx, itemId) : null;

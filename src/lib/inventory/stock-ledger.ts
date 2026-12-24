@@ -13,7 +13,10 @@
  * handle) so the append is atomic with whatever drove it — a lot
  * receipt, an adjustment, or the spray-completion CONSUMPTION. The
  * StockTransaction table is append-only (DB trigger blocks UPDATE/DELETE);
- * corrections are posted as ADJUSTMENT entries, never edits.
+ * nothing is ever edited. A count correction is an ADJUSTMENT; the movement
+ * of a diary record that was deleted is taken back by a row of the SAME type
+ * with the opposite sign (`usecases/stock-consumption.ts`), because the cost
+ * rollups sum by type and must net to zero.
  *
  * Direct `db.stockTransaction.create/update/delete` from usecases is
  * banned by `tests/guardrails/no-direct-stock-writes.test.ts`.
@@ -86,16 +89,35 @@ export interface StockAppendResult {
 }
 
 /**
- * Serialise this tenant's stock writes for the rest of the caller's
- * transaction (distinct lock namespace from the audit chain's
- * `hashtext(tenantId)`). Every append takes it, and taking it twice in one
- * transaction is free, so a caller that must READ the ledger and then append
- * — the on-hand before a delivery, the next free lot number of the day — takes
- * it first and nothing can move between the two. Before the audit lock, never
- * after: that is the order every append already has.
+ * Serialise this transaction against every other writer of the farm's ledger,
+ * until it commits. A distinct lock namespace from the audit chain's
+ * `hashtext(tenantId)`.
+ *
+ * `appendStockTransaction` takes it itself; taking it twice in one transaction
+ * is free. A caller takes it early in two cases: the QUANTITY it is about to
+ * append depends on a balance it reads first, or it writes an audit row before
+ * the movement.
+ *
+ * ## The lock order
+ *
+ *     operation lines → their tasks → journal entries → STOCK → AUDIT
+ *
+ * The audit chain has a farm-wide lock of its own, held to the end of the
+ * transaction as this one is. Taken in both orders, a delete and a mark on two
+ * unrelated tasks wait for each other until both fail (2026-12-24: 5 rounds of
+ * 12). Stock comes first because every inventory write already ends with its
+ * audit row, and because a large delete would otherwise hold up every audited
+ * write of the farm, not only the stock ones.
+ *
+ * Rows come before both: a line, a task or an entry is updated and then
+ * audited everywhere else. `lockTreatmentRows` (usecases/stock-consumption.ts)
+ * takes them for a delete.
  */
-export async function lockStockLedger(db: PrismaTx, tenantId: string): Promise<void> {
-    await db.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `stock:${tenantId}`);
+export async function lockStockLedger(db: PrismaTx, ctx: RequestContext): Promise<void> {
+    await db.$executeRawUnsafe(
+        'SELECT pg_advisory_xact_lock(hashtext($1))',
+        `stock:${ctx.tenantId}`,
+    );
 }
 
 /**
@@ -108,7 +130,7 @@ export async function appendStockTransaction(
     input: StockAppendInput,
 ): Promise<StockAppendResult> {
     // 1 — serialise appends for this tenant's chain.
-    await lockStockLedger(db, ctx.tenantId);
+    await lockStockLedger(db, ctx);
 
     // 1b — idempotency: a retried emit carrying the same dedup key is a
     //      no-op. The check-then-insert is race-free because we already

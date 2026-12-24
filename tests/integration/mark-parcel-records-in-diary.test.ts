@@ -173,6 +173,11 @@ const entryFor = async (lineId: string) =>
         select: { id: true, recordedInDiary: true, operationParcelId: true },
     });
 
+/** The ledger names an entry by a plain id, with no relation to filter through. */
+const entryIdsFor = async (lineId: string) =>
+    (await globalPrisma.logEntry.findMany({ where: { tenantId, operationParcelId: lineId }, select: { id: true } }))
+        .map((e) => e.id);
+
 describeFn('recordedInDiary reaches the journal entry a mark emits (DB-backed)', () => {
     it('the OPERATOR path leaves it false, so the entry stays hidden', async () => {
         const entry = await entryFor(operatorLine);
@@ -191,7 +196,7 @@ describeFn('recordedInDiary reaches the journal entry a mark emits (DB-backed)',
         // than an absence. Without this, a farm where nothing ever deducts
         // would satisfy both.
         const tx = await globalPrisma.stockTransaction.findMany({
-            where: { tenantId, type: 'CONSUMPTION', logEntry: { operationParcelId: operatorLine } },
+            where: { tenantId, type: 'CONSUMPTION', logEntryId: { in: await entryIdsFor(operatorLine) } },
             select: { id: true, quantityDelta: true },
         });
         // Exactly one draw-down, for the operator's line. 2 L/ha over 10 ha.
@@ -251,7 +256,7 @@ describeFn('recordedInDiary reaches the journal entry a mark emits (DB-backed)',
         // a suppression and not an empty-shelf artefact — the operator case
         // above deducted from the same lot.
         const txForDiary = await globalPrisma.stockTransaction.findMany({
-            where: { tenantId, type: 'CONSUMPTION', logEntry: { operationParcelId: diaryLine } },
+            where: { tenantId, type: 'CONSUMPTION', logEntryId: { in: await entryIdsFor(diaryLine) } },
             select: { id: true },
         });
         expect(txForDiary).toEqual([]);

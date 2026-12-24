@@ -44,6 +44,7 @@ import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { withDeleted } from '@/lib/soft-delete';
 import { createFieldOperation, markOperationParcel, resolveOperationType } from './field-operation';
 import type { CreateFieldOperationInput } from './field-operation';
+import { lockTreatmentRows, STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
 
 /**
  * Record a treatment a farmer already carried out, across parcels in any
@@ -890,6 +891,10 @@ export async function deleteDiaryTreatment(
     // `clientMutationId` decision below turns on it.
 
     return runInTenantContext(ctx, async (db) => {
+        // While the lines are still there: an entry is found by its line too,
+        // and a line being marked at this moment is waited for.
+        const entryIds = (await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId })).map((e) => e.id);
+
         // ── The register lines, deleted EXPLICITLY ──
         //
         // Not by cascade, and that is the crux of this function. `Task` is in
@@ -926,8 +931,17 @@ export async function deleteDiaryTreatment(
         // No `deletedAt: null` filter: rows soft-deleted before this shipped
         // are taken too. There is no state left in which a withdrawn
         // treatment half-exists.
+        //
+        // What they consumed comes back first, while there is still an entry
+        // to find it by. ONE list for both, so nothing is deleted that did not
+        // give its stock back.
+        await undoEntryEffects(db, ctx, {
+            logEntryIds: entryIds,
+            reason: 'DIARY_RECORD_DELETED',
+            subject: { entityType: 'TreatmentGroup', entityId: treatmentGroupId },
+        });
         const entries = await db.logEntry.deleteMany({
-            where: { tenantId: ctx.tenantId, treatmentGroupId },
+            where: { tenantId: ctx.tenantId, id: { in: entryIds } },
         });
 
         // `clientMutationId` is RELEASED along with the task, and that is not
@@ -1008,7 +1022,7 @@ export async function deleteDiaryTreatment(
             entries: entries.count,
             lines: lineCount,
         };
-    });
+    }, STOCK_REVERSAL_TX);
 }
 
 
@@ -1531,13 +1545,19 @@ function changedTreatedAreas(
  * record was corrected. The trail is a legal-ish artefact: a row in it asserts
  * that a farmer changed a recorded treatment.
  *
- * ## No stock moves, and that is a ruling not an omission
+ * ## No stock moves on a corrected value, and that is a ruling not an omission
  *
  * A diary treatment never deducted stock (owner ruling 2026-10-13, carried by
  * `recordedInDiary` suppressing the CONSUMPTION in `recordInputApplication`), so
- * a correction has no inventory consequence to reverse. That is the property
- * that makes a correction a column update at all; were there a ledger entry per
- * line, this would have to be a reversal and a re-application.
+ * correcting a dose or a product has no inventory consequence to reverse. That
+ * is the property that makes it a column update at all; were there a ledger
+ * entry per line, it would have to be a reversal and a re-application.
+ *
+ * A DROPPED PARCEL is the exception, because it deletes journal entries. A line
+ * of this treatment can carry a movement all the same — one marked through
+ * Задачи rather than the diary — and an entry must not go and leave its stock
+ * deducted. `undoEntryEffects` gives it back; for the ordinary diary line it
+ * finds nothing and writes nothing.
  */
 export async function correctDiaryTreatment(
     ctx: RequestContext,
@@ -1825,14 +1845,30 @@ export async function correctDiaryTreatment(
         // its `treatmentGroupId` intact. That is the same trap the withdrawal
         // documents, and it is invisible unless you read the schema for a
         // relation that declares no action.
+        //
+        // Every row of the treatment is locked first, not only the dropped
+        // ones: a parcel dropped while it is being marked must wait for that
+        // mark, and the lines and entries that stay are written further down,
+        // after the farm-wide locks are taken.
+        const lockedEntries = setChange
+            ? await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId: handle })
+            : [];
         let remainingLineIds = lineIds;
         if (setChange && setChange.dropped.length > 0) {
             const dropped = new Set(setChange.dropped);
             const droppedLineIds = lines.filter((l) => dropped.has(l.parcelId)).map((l) => l.id);
             remainingLineIds = lineIds.filter((id) => !droppedLineIds.includes(id));
 
+            const droppedEntryIds = lockedEntries
+                .filter((e) => e.operationParcelId != null && droppedLineIds.includes(e.operationParcelId))
+                .map((e) => e.id);
+            await undoEntryEffects(db, ctx, {
+                logEntryIds: droppedEntryIds,
+                reason: 'DIARY_PARCEL_REMOVED',
+                subject: { entityType: 'TreatmentGroup', entityId: handle },
+            });
             await db.logEntry.deleteMany({
-                where: { tenantId: ctx.tenantId, operationParcelId: { in: droppedLineIds } },
+                where: { tenantId: ctx.tenantId, id: { in: droppedEntryIds } },
             });
             await db.operationParcel.deleteMany({
                 where: { tenantId: ctx.tenantId, id: { in: droppedLineIds } },
@@ -2261,7 +2297,7 @@ export async function correctDiaryTreatment(
                   }
                 : {}),
         };
-    });
+    }, STOCK_REVERSAL_TX);
 }
 
 /**

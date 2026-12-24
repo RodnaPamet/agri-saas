@@ -147,6 +147,12 @@ number that describes nothing.
   row survives as an unlinked record, which is exactly what the dashboard's
   overlap figure should then stop counting.
 
+  *Superseded 2026-12-24.* "What's deleted is deleted" (owner, 2026-10-24): the
+  yield a harvest entry minted is now retracted with the entry, as its stock
+  is. The key itself never worked either: `SET NULL` over both columns nulled
+  the NOT NULL `tenantId`, so the delete failed. See
+  `2026-12-24-stock-returns-with-the-diary-record.md`.
+
 - **The crop-plan fold is earliest-wins across both sources.** A planting
   harvested via a journal link *and* a yield record reports one date, not two
   competing ones. A yield record with a null `harvestedAt` is ignored rather
