@@ -12,8 +12,9 @@
  *   1. every write, every download and every page is in an action, or is
  *      excluded with a reason;
  *   2. an action or an exclusion cannot name what does not exist;
- *   3. a card may only stand for a write that is safe to send twice, and
- *      never for a delete, a message, a publication or a legal record.
+ *   3. a card or a command may only stand for a write that is named below
+ *      with a reason (`ALLOWED`), a card's write is safe to send twice, and
+ *      neither is ever a delete, a message, a publication or a legal record.
  *
  * ## If you came here because it failed
  *
@@ -38,6 +39,7 @@ import {
 
 const AREAS_DIR = 'src/lib/assistant/actions/areas';
 const EXCLUSIONS = 'src/lib/assistant/actions/exclusions.ts';
+const GUARD = 'tests/guards/assistant-actions-complete.test.ts';
 
 // ── What the app has, and what the list says. Read once, at module level, so
 //    a selection that comes back empty is visible in the counts test. ──
@@ -146,17 +148,102 @@ const SCREEN_ONLY: readonly { readonly kind: string; readonly is: (key: string) 
     },
     {
         kind: 'a publication',
-        is: (k) => /\/(publication|publish|unpublish|listings|farm-brand)(\/|$)/.test(k),
+        is: (k) =>
+            /\/(publication|publish|unpublish|listings|farm-brand)(\/|$)/.test(k)
+            // PUT on a promotion is its publish switch; the path does not say so.
+            || /\/admin\/promotions(\/|$)/.test(k),
+    },
+    {
+        kind: 'the end of an account or a farm changing hands',
+        is: (k) => /\/account\/deletion(\/|$)/.test(k),
+    },
+    {
+        // Finishing a job is what writes the diary and moves the stock.
+        kind: 'a change of the state of a job',
+        is: (k) => /\/tasks\/(\[taskId\]|bulk)\/status$/.test(k),
     },
     {
         kind: 'a legal record',
         is: (k) =>
-            /\/(treatments|activities|epord|nitrate[a-z-]*|landscape[a-z-]*|leases|payouts|heirs|shares|contracts|consent|eik|certificates|accept-terms|confirm-age|field-operations)(\/|$)/.test(k),
+            /\/(journal|treatments|activities|epord|nitrate[a-z-]*|landscape[a-z-]*|leases|payouts|heirs|shares|contracts|consent|eik|certificates|accept-terms|confirm-age|field-operations)(\/|$)/.test(k)
+            || /\/arenda\/(owners|properties)(\/|$)/.test(k),
     },
 ];
 
+/**
+ * The writes that may happen without the person reading a form first, each
+ * with the reason it is harmless. Nothing else may be a card or a command.
+ *
+ * It is a list of what is allowed because the list above, of what is
+ * forbidden, can only recognise a path somebody thought of: until this was
+ * here, deleting one's own account could be made a card and the guard passed.
+ * `SCREEN_ONLY` still comes first, so a line here cannot let a delete through.
+ *
+ * Whether a second send is harmless is a different question, answered by the
+ * route or by the entry's `naturalKey`.
+ */
+const ALLOWED: Readonly<Record<'CARD' | 'COMMAND', Readonly<Record<string, string>>>> = {
+    // One tap on a card that shows what will be saved: small, and easy to put
+    // right on the page the entry names.
+    CARD: {
+        // The person's own settings, set back the same way.
+        'PATCH /api/account/assistant-memory/[id]': 'the text of one note the assistant keeps',
+        'DELETE /api/account/assistant-memory/[id]': 'see DELETES_NOTHING',
+        'PUT /api/account/bottom-tabs': 'the order of the person\'s own tabs',
+        'PUT /api/account/channel-digest': 'a switch of the person\'s own',
+        'PUT /api/account/epord-reminder': 'a switch of the person\'s own',
+        'PUT /api/account/language': 'the person\'s own language',
+        'PUT /api/me/news-preferences': 'which news the person sees',
+        'PUT /api/t/[tenantSlug]/me/interests': 'which prices the person sees',
+        'POST /api/social/channels/[channelId]/join': 'left again with one tap, and says nothing in the channel',
+        'POST /api/social/channels/[channelId]/mute': 'a switch of the person\'s own',
+        'DELETE /api/social/channels/[channelId]/mute': 'a switch of the person\'s own',
+        // One new row, which the card shows whole.
+        'POST /api/t/[tenantSlug]/farm-tasks': 'a task, edited or deleted afterwards',
+        'POST /api/t/[tenantSlug]/grain/costs': 'a cost, edited or deleted afterwards',
+        'POST /api/t/[tenantSlug]/agro/parcels/[parcelId]/comments': 'a note on a parcel, deleted afterwards',
+        'POST /api/t/[tenantSlug]/tasks/[taskId]/comments': 'a remark on a task of the farm',
+        'POST /api/t/[tenantSlug]/tasks/[taskId]/links': 'a link, removed afterwards',
+        'POST /api/t/[tenantSlug]/farm-tasks/[taskId]/assets': 'a machine on a task, removed afterwards',
+        'POST /api/t/[tenantSlug]/inventory/lots/[lotId]/receive': 'a quantity taken in, put right with a correction',
+        'POST /api/t/[tenantSlug]/sample-data': 'the sample farm, cleared with its own button',
+        // One value changed to another, and back.
+        'PATCH /api/t/[tenantSlug]/tasks/[taskId]': 'the words and the date of a task, never its state',
+        'POST /api/t/[tenantSlug]/tasks/[taskId]/assign': 'who does a task',
+        'PATCH /api/t/[tenantSlug]/locations/[id]': 'the name of a block; the rest of the body is for a form',
+        'PUT /api/t/[tenantSlug]/locations/[id]': 'the same as PATCH, one line up',
+        'PATCH /api/t/[tenantSlug]/locations/[id]/parcels/[parcelId]': 'the crop or the name; the rest of the body is for a form',
+        'PATCH /api/t/[tenantSlug]/map-markers/[markerId]': 'the note of a marker',
+        'PATCH /api/t/[tenantSlug]/planning/plantings/[plantingId]': 'the expected yield, a guess by nature',
+        'PATCH /api/t/[tenantSlug]/inventory/lots/[lotId]': 'where a lot is kept',
+        'PUT /api/t/[tenantSlug]/arenda/rent/price': 'the price of a season, set again the same way',
+        'PATCH /api/t/[tenantSlug]/assets/[id]/maintenance/[maintenanceId]': 'closes one service record',
+        'POST /api/t/[tenantSlug]/evidence/[id]/archive': 'undone by the next line',
+        'POST /api/t/[tenantSlug]/evidence/[id]/unarchive': 'undone by the line above',
+        'POST /api/t/[tenantSlug]/documents/[documentId]/drive-copy': 'asks again for a copy that failed',
+    },
+    // Runs with no tap at all, so it leaves nothing on the farm.
+    COMMAND: {
+        // POSTs that only build a file or an answer.
+        'POST /api/t/[tenantSlug]/reports/campaign-diary': 'builds a PDF and keeps nothing',
+        'POST /api/t/[tenantSlug]/reports/season-diary': 'builds a PDF and keeps nothing',
+        'POST /api/t/[tenantSlug]/reports/year-on-farm': 'builds a PDF and keeps nothing',
+        'POST /api/t/[tenantSlug]/locations/[id]/farm-record': 'builds a PDF; it keeps one only when asked with `save`, which a command never sends',
+        'POST /api/t/[tenantSlug]/knowledge/ask': 'an answer to a question',
+        'POST /api/t/[tenantSlug]/cadastre/parcels/within': 'a search, a POST because the outline is long',
+        'POST /api/t/[tenantSlug]/locations/[id]/warning-explanation': 'an explanation of a warning',
+        'POST /api/t/[tenantSlug]/mzh/documents/[id]/key-points': 'a summary of a public document',
+        // The person's own, and nobody else sees a difference.
+        'POST /api/social/referrals': 'makes the person\'s own invitation link once, and sends it to nobody',
+        'PUT /api/t/[tenantSlug]/notifications/[id]': 'marks the person\'s own notification as read',
+        'PATCH /api/notifications/[id]': 'marks the person\'s own notification as read',
+        'POST /api/t/[tenantSlug]/push-subscriptions': 'notifications on this one device',
+        'DELETE /api/t/[tenantSlug]/push-subscriptions': 'see DELETES_NOTHING',
+    },
+};
+
 /** Rule 3. A download is a GET and changes nothing, so only writes are asked. */
-function unsafeShortcuts(list: List, handlers: readonly Handler[]): string[] {
+function unsafeShortcuts(list: List, handlers: readonly Handler[], allowed: typeof ALLOWED = ALLOWED): string[] {
     const byKey = new Map(handlers.map((h) => [h.key, h]));
     const out: string[] = [];
     for (const a of list.actions) {
@@ -164,7 +251,14 @@ function unsafeShortcuts(list: List, handlers: readonly Handler[]): string[] {
         if (a.way === 'CARD' || a.way === 'COMMAND') {
             for (const w of writes) {
                 const kind = SCREEN_ONLY.find((s) => s.is(w))?.kind;
-                if (kind) out.push(`${a.key} is a ${a.way}, but ${w} is ${kind}.\n  Use way: 'SCREEN' (or 'FORM'): the person does this on the app's own screen.`);
+                if (kind) {
+                    out.push(`${a.key} is a ${a.way}, but ${w} is ${kind}.\n  Use way: 'SCREEN' (or 'FORM'): the person does this on the app's own screen.`);
+                } else if (!(w in allowed[a.way])) {
+                    out.push(
+                        `${a.key} is a ${a.way}, and nobody has said yet that ${w} may be ${a.way === 'CARD' ? 'saved with one tap' : 'done with no tap at all'}.\n`
+                            + `  Use way: 'FORM' or 'SCREEN', or add the route with a reason to ALLOWED.${a.way} in ${GUARD}.`,
+                    );
+                }
             }
         }
         const needsKey = writes.filter((w) => !byKey.get(w)?.takesRepeatKey);
@@ -196,6 +290,8 @@ function badEntries(byArea: Readonly<Record<string, readonly AssistantAction[]>>
             if (!new RegExp(`^${area}\\.[a-z][a-z0-9-]*$`).test(a.key)) out.push(`${a.key}: the key must be '${area}.<name>', in small letters and dashes.`);
             if (keys.has(a.key)) out.push(`${a.key}: this key is used twice.`);
             keys.add(a.key);
+            // The failure message prints an entry to copy, with <…> to fill in.
+            if ([a.title, ...a.words].some((text) => /[<>]/.test(text))) out.push(`${a.key}: replace the <…> from the message with real text.`);
             if (!bulgarian.test(a.title)) out.push(`${a.key}: the title must be Bulgarian.`);
             const sameTitle = titles.get(a.title);
             if (sameTitle) out.push(`${a.key}: has the same title as ${sameTitle}, so a person cannot tell which is which.`);
@@ -223,7 +319,7 @@ describe('the list of everything the app can do', () => {
             `[assistant-actions] ${WRITES.length} write(s), ${DOWNLOADS.length} download(s), ${PAGES.length} page(s); `
                 + `${LIST.actions.length} action(s), ${LIST.excludedRoutes.length} excluded route(s), ${LIST.excludedPages.length} excluded page(s)`,
         );
-        // Floors well under today's numbers (437, 35, 126, 361): they catch a
+        // Floors well under today's numbers (437, 35, 126, 362): they catch a
         // scan that found almost nothing, not a route that was retired.
         expect(WRITES.length).toBeGreaterThanOrEqual(380);
         expect(DOWNLOADS.length).toBeGreaterThanOrEqual(25);
@@ -265,6 +361,11 @@ describe('the list of everything the app can do', () => {
         const keys = new Set(WRITES.map((h) => h.key));
         expect(Object.keys(DELETES_NOTHING).filter((k) => !keys.has(k))).toEqual([]);
     });
+
+    it.each(['CARD', 'COMMAND'] as const)('needs every line of the writes a %s may do', (way) => {
+        const done = new Set(LIST.actions.filter((a) => a.way === way).flatMap((a) => a.covers));
+        expect(Object.keys(ALLOWED[way]).filter((k) => !done.has(k))).toEqual([]);
+    });
 });
 
 describe('a mistake is caught', () => {
@@ -293,7 +394,7 @@ describe('a mistake is caught', () => {
 
     it('a new route nobody listed, with the file, the fix and the command', () => {
         const made = route('POST /api/example');
-        const [message, ...rest] = routesWithoutOneHome(LIST, [...HANDLERS, made]);
+        const [message, ...rest] = routesWithoutOneHome(list([]), [made]);
         expect(rest).toEqual([]);
         expect(message).toContain('POST /api/example (src/app/api/example/route.ts)');
         expect(message).toContain(`covers: ['POST /api/example']`);
@@ -318,7 +419,9 @@ describe('a mistake is caught', () => {
     });
 
     it('a new page nobody listed, and one that is both used and excluded', () => {
-        expect(pagesWithoutAHome(LIST, [...PAGES, '/example'])).toHaveLength(1);
+        // An empty list on purpose, here and above: with the real one, a route
+        // or page somebody forgot would fail this too and point at /example.
+        expect(pagesWithoutAHome(list([]), ['/example'])).toHaveLength(1);
         const both = list([action({ web: '/example' })], { excludedPages: ['/example'] });
         expect(pagesWithoutAHome(both, ['/example'])[0]).toContain('is excluded, but');
     });
@@ -335,11 +438,24 @@ describe('a mistake is caught', () => {
     it('a card that would save twice, until the route or the entry answers for it', () => {
         const card = (over: Partial<AssistantAction> = {}): List =>
             list([action({ way: 'CARD', covers: ['POST /api/example'], ...over })]);
-        expect(unsafeShortcuts(card(), [route('POST /api/example')])[0]).toContain('may save twice');
-        expect(unsafeShortcuts(card(), [route('POST /api/example', true)])).toEqual([]);
-        expect(unsafeShortcuts(card({ naturalKey: 'sets one value' }), [route('POST /api/example')])).toEqual([]);
-        expect(unsafeShortcuts(card({ naturalKey: 'sets one value' }), [route('POST /api/example', true)])[0]).toContain('nothing needs');
-        expect(unsafeShortcuts(card({ covers: [] }), [])[0]).toContain('saves nothing');
+        const allowed = { CARD: { 'POST /api/example': 'an example' }, COMMAND: {} };
+        const check = (cards: List, ...handlers: Handler[]): string[] => unsafeShortcuts(cards, handlers, allowed);
+        expect(check(card(), route('POST /api/example'))[0]).toContain('may save twice');
+        expect(check(card(), route('POST /api/example', true))).toEqual([]);
+        expect(check(card({ naturalKey: 'sets one value' }), route('POST /api/example'))).toEqual([]);
+        expect(check(card({ naturalKey: 'sets one value' }), route('POST /api/example', true))[0]).toContain('nothing needs');
+        expect(check(card({ covers: [] }))[0]).toContain('saves nothing');
+    });
+
+    it.each(['CARD', 'COMMAND'] as const)('a write nobody has allowed as a %s, with the place to allow it', (way) => {
+        const got = unsafeShortcuts(list([action({ way, covers: ['POST /api/example'] })]), [route('POST /api/example', true)]);
+        expect(got).toHaveLength(1);
+        expect(got[0]).toContain(`ALLOWED.${way} in ${GUARD}`);
+        expect(got[0].split('\n')).toHaveLength(2);
+        // What one of them may do says nothing about the other.
+        const other = way === 'CARD' ? 'COMMAND' : 'CARD';
+        const allowed = { CARD: {}, COMMAND: {}, [other]: { 'POST /api/example': 'an example' } };
+        expect(unsafeShortcuts(list([action({ way, covers: ['POST /api/example'] })]), [route('POST /api/example', true)], allowed)).toHaveLength(1);
     });
 
     it.each([
@@ -348,9 +464,17 @@ describe('a mistake is caught', () => {
         ['POST /api/social/conversations/[conversationId]/messages', 'a message'],
         ['POST /api/t/[tenantSlug]/farm-brand/publication', 'a publication'],
         ['POST /api/t/[tenantSlug]/journal/treatments', 'a legal record'],
+        ['POST /api/t/[tenantSlug]/journal', 'a legal record'],
+        ['POST /api/t/[tenantSlug]/arenda/owners', 'a legal record'],
+        ['PATCH /api/t/[tenantSlug]/arenda/properties/[propertyId]', 'a legal record'],
+        ['PUT /api/t/[tenantSlug]/admin/promotions/[id]', 'a publication'],
+        ['POST /api/account/deletion', 'the end of an account'],
+        ['POST /api/account/deletion/handover', 'the end of an account'],
+        ['POST /api/t/[tenantSlug]/tasks/[taskId]/status', 'a change of the state of a job'],
     ])('%s as a card or a command, whatever else is true of it', (key, kind) => {
+        const allowed = { CARD: { [key]: 'an example' }, COMMAND: { [key]: 'an example' } };
         for (const way of ['CARD', 'COMMAND'] as const) {
-            const got = unsafeShortcuts(list([action({ way, covers: [key] })]), [route(key, true)]);
+            const got = unsafeShortcuts(list([action({ way, covers: [key] })]), [route(key, true)], allowed);
             expect(got[0]).toContain(`is ${kind}`);
         }
         expect(unsafeShortcuts(list([action({ covers: [key] })]), [route(key, true)])).toEqual([]);
@@ -362,9 +486,10 @@ describe('a mistake is caught', () => {
                 action({ key: 'stock.example' }),
                 action({ title: 'Example', words: ['само едно'] }),
                 action({ title: 'Друг', words: ['направи пример', 'third one'] }),
+                action({ key: 'tasks.pasted', title: '<бутон>', words: ['<как го казва фермерът>', '<още едно>'] }),
             ],
         }).join('\n');
-        for (const part of ["must be 'tasks.<name>'", 'used twice', 'title must be Bulgarian', '2 to 4 ways', 'is also how', '"third one" must be Bulgarian']) {
+        for (const part of ["must be 'tasks.<name>'", 'used twice', 'title must be Bulgarian', '2 to 4 ways', 'is also how', '"third one" must be Bulgarian', 'tasks.pasted: replace the <…>']) {
             expect(got).toContain(part);
         }
     });

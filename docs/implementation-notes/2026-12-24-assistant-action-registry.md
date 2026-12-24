@@ -23,15 +23,15 @@ complete. The assistant does not read it yet; that is the next change.
 ## You added a route or a page
 
 The guard fails and prints the entry to add. Copy it into the area file, take
-the title from the button, write two to four ways a farmer would say it, and
-choose the `way`:
+the title from the button (with what it acts on, if the button is only a verb),
+write two to four ways a farmer would say it, and choose the `way`:
 
 | `way` | When |
 |---|---|
 | `SCREEN` | Always correct if in doubt. Required (or `FORM`) for deletes, messages to somebody, publications and legal records. |
 | `FORM` | There is a form that can be opened already filled in. |
-| `CARD` | One tap saves it. The route reads `Idempotency-Key`, or `naturalKey` says why a second send changes nothing. |
-| `COMMAND` | It only opens, shows or downloads something, or flips a switch on this device. |
+| `CARD` | One tap saves it. The route reads `Idempotency-Key`, or `naturalKey` says why a second send changes nothing. Its routes are named in the guard's `ALLOWED.CARD`. |
+| `COMMAND` | It only opens, shows or downloads something, or changes what only this person sees. If that is not a plain read, its routes are named in the guard's `ALLOWED.COMMAND`. |
 | `FILE` | It starts with a photo or a file. |
 
 Then `npm run assistant-actions:generate`. If no person ever does it (a
@@ -48,9 +48,14 @@ is an entry with `way: 'SCREEN'`.
   another file is invisible to a pattern for `export const POST`, and what the
   scan does not see the guard calls complete. `export *` in a route file is
   refused, because what it exports cannot be read from that file.
-- **The kinds that may not be a card are read from the route, not from a field
-  in the entry.** A field would be filled in by the same person who chose the
-  card.
+- **A write is a card or a command only if the guard names it.** The list of
+  allowed routes, each with a reason, is in the guard and not in the entry, so
+  making something quicker is a line somebody reviews. Deletes, legal records,
+  messages, publications, ending an account and changing the state of a job are
+  recognised from the route and refused even with such a line.
+- **A card can be for less than its route takes.** The parcel route also takes
+  the outline and the cadastral number. A comment on the entry says which
+  fields the card is for; the change that builds the card has to keep to it.
 - **Marking a field as done in an operation is `SCREEN`.** The save also writes
   the diary entry, takes the product out of stock and copies the certificate
   number, which is more than one tap should do unseen.

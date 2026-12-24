@@ -28,15 +28,19 @@
  *
  *   · `CARD`    — a card in the answer with one button. The row is saved when
  *                 the person taps it. Only for things that are safe to send
- *                 twice and easy to undo.
+ *                 twice and easy to undo. When the route takes more than that,
+ *                 a comment on the entry says which fields the card is for.
  *   · `FORM`    — the app's own form, filled in; the person reads and saves.
  *   · `SCREEN`  — the right screen is opened and the person does it there.
  *                 Every delete, legal record, message to somebody and
- *                 publication belongs here or in `FORM`; the guard refuses it
- *                 as a `CARD` or a `COMMAND`.
+ *                 publication belongs here or in `FORM`.
  *   · `COMMAND` — runs at once, because it only opens, shows or downloads, or
- *                 flips a switch on this person's own device.
+ *                 changes something only this person sees (notifications on
+ *                 this device, a notification marked as read).
  *   · `FILE`    — starts with a photo or a file the person picks.
+ *
+ * A write may be a `CARD` or a `COMMAND` only when the guard names it, with a
+ * reason, in `ALLOWED` (`tests/guards/assistant-actions-complete.test.ts`).
  *
  * It is an upper limit and not a promise: a card that is missing something
  * falls back to its form, and any of them may fall back to the screen.
@@ -50,7 +54,10 @@ export interface AssistantAction {
      * already installed hold the old value.
      */
     readonly key: string;
-    /** Bulgarian, as the button or the page says it. */
+    /**
+     * Bulgarian, and clear away from its screen. The words of the button when
+     * they say what happens; «Генерирай» or «Премести» need what they act on.
+     */
     readonly title: string;
     /** Two to four ways a farmer would ask for it out loud. */
     readonly words: readonly string[];
