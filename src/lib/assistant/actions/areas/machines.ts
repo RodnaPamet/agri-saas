@@ -39,7 +39,7 @@ export const MACHINES_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'machines.service-add',
-        title: 'История на поддръжката',
+        title: 'Запиши поддръжка',
         words: ['смених маслото', 'обслужих трактора', 'запиши повреда'],
         way: 'FORM',
         web: '/t/[tenantSlug]/assets/[id]',
@@ -81,7 +81,7 @@ export const MACHINES_ACTIONS: readonly AssistantAction[] = [
     {
         key: 'machines.delete',
         title: 'Изтриване на актив',
-        words: ['продадох трактора', 'махни машината', 'изтрий избраните машини'],
+        words: ['изтрий трактора', 'махни машината', 'изтрий избраните машини'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/assets',
         covers: [

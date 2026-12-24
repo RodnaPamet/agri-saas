@@ -43,20 +43,23 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
         covers: ['DELETE /api/account/avatar'],
     },
     {
+        // In the menu under the person's name, which is on every page. The
+        // dashboard stands for any of them: the admin pages open for few roles.
         key: 'account.language',
-        title: 'Език',
+        title: 'Смени езика',
         words: ['пусни на английски', 'смени езика'],
         way: 'CARD',
-        web: '/t/[tenantSlug]/admin',
+        web: '/t/[tenantSlug]/dashboard',
         covers: ['PUT /api/account/language'],
         naturalKey: 'sets the one language of the person',
     },
     {
+        // In the same menu as the language.
         key: 'account.theme',
         title: 'Тема',
         words: ['тъмен екран', 'светла тема'],
         way: 'COMMAND',
-        web: '/t/[tenantSlug]/admin',
+        web: '/t/[tenantSlug]/dashboard',
         covers: [],
     },
     {
@@ -146,7 +149,7 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'account.assistant-memory-clear',
-        title: 'Какво помни Агрент',
+        title: 'Изтрий всичко, което Агрент помни',
         words: ['забрави всичко', 'изтрий всичко запомнено'],
         way: 'SCREEN',
         web: '/account/profile',
@@ -154,7 +157,7 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'account.conversations-delete',
-        title: 'Минали разговори',
+        title: 'Изтрий минали разговори',
         words: ['изтрий разговора с асистента', 'изтрий всички разговори'],
         way: 'SCREEN',
         web: '/account/profile',
@@ -259,11 +262,14 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
         ],
     },
     {
+        // The one button for all of them is on the admin security page, which only
+        // administrators open. The person's own page lists every device, each with
+        // its own way out, and everybody can open it.
         key: 'account.sign-out-everywhere',
         title: 'Излез от всички свои устройства',
         words: ['излез навсякъде', 'отпиши ме от всички устройства'],
         way: 'SCREEN',
-        web: '/t/[tenantSlug]/admin/security',
+        web: '/account/security',
         covers: ['POST /api/t/[tenantSlug]/security/sessions/revoke-current'],
     },
     {
@@ -360,7 +366,7 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'account.accept-terms',
-        title: 'Преди да продължите',
+        title: 'Приеми условията',
         words: ['приеми условията', 'съгласен съм с условията'],
         way: 'SCREEN',
         web: '/accept-terms',

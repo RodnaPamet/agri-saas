@@ -44,7 +44,7 @@ export const STOCK_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'stock.receive',
-        title: 'Постъпване',
+        title: 'Запиши получена стока',
         words: ['дойдоха 20 литра', 'добави към партидата', 'получих още тор'],
         way: 'CARD',
         web: '/t/[tenantSlug]/inventory',
@@ -52,7 +52,7 @@ export const STOCK_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'stock.adjust',
-        title: 'Корекция',
+        title: 'Поправи наличността',
         words: ['преброих склада', 'поправи количеството', 'има по-малко, отколкото пише'],
         way: 'FORM',
         web: '/t/[tenantSlug]/inventory',
@@ -60,11 +60,11 @@ export const STOCK_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'stock.move',
-        title: 'Премести',
-        words: ['премести партидата', 'сложи я в другия склад', 'смени цената на партидата'],
+        title: 'Премести партида',
+        words: ['премести партидата', 'сложи я в другия склад'],
         way: 'CARD',
         web: '/t/[tenantSlug]/inventory',
         covers: ['PATCH /api/t/[tenantSlug]/inventory/lots/[lotId]'],
-        naturalKey: 'sets the place and price sent, so a second send changes nothing',
+        naturalKey: 'sets the one place of the lot, so a second send changes nothing',
     },
 ];

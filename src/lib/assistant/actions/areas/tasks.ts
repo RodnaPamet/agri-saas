@@ -61,7 +61,7 @@ export const TASKS_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'tasks.assign',
-        title: 'Възложи',
+        title: 'Възложи задача',
         words: ['дай задачата на Иван', 'кой ще я свърши', 'махни изпълнителя'],
         way: 'CARD',
         web: '/t/[tenantSlug]/farm-tasks/[taskId]',
@@ -69,9 +69,20 @@ export const TASKS_ACTIONS: readonly AssistantAction[] = [
         naturalKey: 'sets the one assignee, so a second send changes nothing',
     },
     {
+        // The same route as `tasks.finish`, which holds it: one route is in one
+        // entry. Here the person only picks the state on the task's page.
+        key: 'tasks.start',
+        title: 'Започни задача',
+        words: ['започвам задачата', 'тръгвам да я върша'],
+        way: 'SCREEN',
+        web: '/t/[tenantSlug]/farm-tasks/[taskId]',
+        covers: [],
+    },
+    {
+        // The form asks what was done. Starting a task is `tasks.start`.
         key: 'tasks.finish',
         title: 'Отбележи като готова',
-        words: ['завърших задачата', 'готова е', 'започвам задачата'],
+        words: ['завърших задачата', 'готова е'],
         way: 'FORM',
         web: '/t/[tenantSlug]/farm-tasks/[taskId]',
         covers: ['POST /api/t/[tenantSlug]/tasks/[taskId]/status'],
@@ -94,7 +105,7 @@ export const TASKS_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'tasks.link',
-        title: 'Свържи',
+        title: 'Свържи задача със запис',
         words: ['свържи задачата с блока', 'закачи задачата към машината'],
         way: 'CARD',
         web: '/t/[tenantSlug]/farm-tasks/[taskId]',
@@ -103,7 +114,7 @@ export const TASKS_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'tasks.unlink',
-        title: 'Премахни връзката',
+        title: 'Премахни връзка от задача',
         words: ['махни връзката от задачата', 'откачи блока от задачата'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/farm-tasks/[taskId]',
@@ -127,7 +138,7 @@ export const TASKS_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'tasks.machine-add',
-        title: 'Добави машина',
+        title: 'Добави машина към задача',
         words: ['сложи трактора към задачата', 'с коя машина ще се работи'],
         way: 'CARD',
         web: null,

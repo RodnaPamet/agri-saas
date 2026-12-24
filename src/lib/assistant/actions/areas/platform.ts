@@ -69,7 +69,7 @@ export const PLATFORM_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'platform.prices',
-        title: 'Запази деня',
+        title: 'Въведи цените за деня',
         words: ['въведи цените за днес', 'цени на зърното за деня'],
         way: 'FORM',
         web: '/t/[tenantSlug]/admin/market-prices',

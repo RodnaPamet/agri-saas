@@ -69,7 +69,7 @@ export const FARM_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'farm.eik-check',
-        title: 'Изпрати за проверка',
+        title: 'Изпрати ЕИК за проверка',
         words: ['провери ми ЕИК', 'потвърди стопанството'],
         way: 'FORM',
         web: '/t/[tenantSlug]/admin/farm-profile',
@@ -131,7 +131,7 @@ export const FARM_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'farm.member-certificates',
-        title: 'Запази сертификатите',
+        title: 'Запиши сертификатите на член',
         words: ['запиши сертификата за пръскане', 'удостоверение за растителна защита'],
         way: 'FORM',
         web: '/t/[tenantSlug]/admin/members',
@@ -139,7 +139,7 @@ export const FARM_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'farm.member-pause',
-        title: 'Деактивирай',
+        title: 'Спри или върни достъпа на член',
         words: ['спри достъпа на работника', 'върни му достъпа'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/admin/members',
@@ -268,7 +268,7 @@ export const FARM_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'farm.scim',
-        title: 'SCIM провизиониране',
+        title: 'Хора от фирмения списък (SCIM)',
         words: ['хората да идват от фирмения списък', 'SCIM токен'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/admin/scim',
@@ -315,7 +315,7 @@ export const FARM_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'farm.sign-out-others',
-        title: 'Отнеми всички потребителски сесии',
+        title: 'Изкарай всички от системата',
         words: ['изкарай всички от системата', 'изгубен телефон на работник'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/admin/security',
@@ -370,7 +370,7 @@ export const FARM_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'farm.stock-ledger-check',
-        title: 'Цялост на складовия регистър',
+        title: 'Провери склада за грешки',
         words: ['провери склада за грешки', 'излизат ли сметките на склада'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/admin/ledger-integrity',

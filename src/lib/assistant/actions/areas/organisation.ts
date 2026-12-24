@@ -4,7 +4,7 @@ import type { AssistantAction } from '../types';
 export const ORGANISATION_ACTIONS: readonly AssistantAction[] = [
     {
         key: 'organisation.open',
-        title: 'Преглед на портфолиото',
+        title: 'Преглед на групата',
         words: ['покажи групата стопанства', 'как са всички ферми'],
         way: 'COMMAND',
         web: '/org/[orgSlug]',
@@ -20,7 +20,7 @@ export const ORGANISATION_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'organisation.dashboard-arrange',
-        title: 'Добавяне на джаджа',
+        title: 'Подреди таблото на групата',
         words: ['подреди таблото на групата', 'махни кутийка от таблото'],
         way: 'SCREEN',
         web: '/org/[orgSlug]',
@@ -46,7 +46,7 @@ export const ORGANISATION_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'organisation.farms',
-        title: 'Състояние на наемателите',
+        title: 'Стопанствата в групата',
         words: ['кои стопанства са в групата', 'коя ферма изостава'],
         way: 'COMMAND',
         web: '/org/[orgSlug]/tenants',
@@ -54,16 +54,17 @@ export const ORGANISATION_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'organisation.farm-add',
-        title: 'Създаване на нов наемател',
+        title: 'Добави стопанство в групата',
         words: ['добави стопанство в групата', 'нова ферма в групата'],
         way: 'SCREEN',
         web: '/org/[orgSlug]/tenants/new',
         covers: ['POST /api/org/[orgSlug]/tenants'],
     },
     {
+        // Not only out of the group: the farm itself stops opening for everybody.
         key: 'organisation.farm-remove',
-        title: 'Изтриване на наемател',
-        words: ['махни стопанство от групата', 'изтрий ферма от групата'],
+        title: 'Изтрий стопанство от групата',
+        words: ['изтрий ферма от групата', 'закрий стопанство в групата'],
         way: 'SCREEN',
         web: '/org/[orgSlug]/tenants',
         covers: ['DELETE /api/org/[orgSlug]/tenants/[tenantId]'],
@@ -94,7 +95,7 @@ export const ORGANISATION_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'organisation.export',
-        title: 'Експорт на портфолиото',
+        title: 'Изтегли справка за групата',
         words: ['изтегли справка за групата', 'справка за всички ферми'],
         way: 'COMMAND',
         web: '/org/[orgSlug]',

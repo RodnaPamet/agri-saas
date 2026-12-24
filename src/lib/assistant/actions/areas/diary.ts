@@ -55,7 +55,7 @@ export const DIARY_ACTIONS: readonly AssistantAction[] = [
         title: 'Изтрий цялото третиране',
         words: ['изтрий пръскането', 'махни третирането'],
         way: 'SCREEN',
-        web: null,
+        web: '/t/[tenantSlug]/journal',
         covers: ['DELETE /api/t/[tenantSlug]/journal/treatments/[treatmentGroupId]'],
     },
     {
@@ -149,7 +149,7 @@ export const DIARY_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'diary.epord-add',
-        title: 'Ново уведомление',
+        title: 'Ново уведомление до пчеларите',
         words: ['уведоми пчеларите', 'ще пръскам, кажи на пчеларите', 'ново уведомление за ЕПОРД'],
         way: 'FORM',
         web: '/t/[tenantSlug]/journal/epord',

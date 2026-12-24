@@ -112,7 +112,7 @@ export const MESSAGES_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'messages.dm-react',
-        title: 'Реакция',
+        title: 'Реагирай на съобщение',
         words: ['сложи палец', 'реагирай на съобщението'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/exchange/threads/dm/[conversationId]',
@@ -147,7 +147,7 @@ export const MESSAGES_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'messages.channel-join',
-        title: 'Присъедини се',
+        title: 'Присъедини се към канал',
         words: ['влез в канала', 'искам да следя канала'],
         way: 'CARD',
         web: '/t/[tenantSlug]/channels',
@@ -156,7 +156,7 @@ export const MESSAGES_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'messages.channel-leave',
-        title: 'Напусни',
+        title: 'Напусни канала',
         words: ['излез от канала', 'не искам повече този канал'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/channels/[channelId]',

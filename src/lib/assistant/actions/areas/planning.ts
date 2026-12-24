@@ -79,20 +79,21 @@ export const PLANNING_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'planning.plan-generate',
-        title: 'Генерирай',
+        title: 'Създай задачите по плана',
         words: ['направи задачите по плана', 'изчисли сеитбите'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/planning/[cropPlanId]',
         covers: ['POST /api/t/[tenantSlug]/planning/crop-plans/[cropPlanId]/generate'],
     },
     {
+        // The route takes the yield and nothing else. Dates are moved in the plan.
         key: 'planning.planting-edit',
-        title: 'Промени очаквания добив или датите',
-        words: ['очаквам 600 кила от декар', 'премести сеитбата с една седмица'],
+        title: 'Промени очаквания добив',
+        words: ['очаквам 600 кила от декар', 'смени очаквания добив'],
         way: 'CARD',
         web: '/t/[tenantSlug]/planning/[cropPlanId]',
         covers: ['PATCH /api/t/[tenantSlug]/planning/plantings/[plantingId]'],
-        naturalKey: 'sets the planting to the values sent, so a second send changes nothing',
+        naturalKey: 'sets the one expected yield, so a second send changes nothing',
     },
     {
         key: 'planning.season-diary',

@@ -35,6 +35,8 @@ export const MAP_ACTIONS: readonly AssistantAction[] = [
         covers: ['POST /api/t/[tenantSlug]/locations'],
     },
     {
+        // The card is for the name ONLY. The route also archives a block, and that
+        // is not for one tap.
         key: 'map.block-edit',
         title: 'Преименувай блок',
         words: ['смени името на блока', 'промени блока'],
@@ -44,7 +46,7 @@ export const MAP_ACTIONS: readonly AssistantAction[] = [
             'PATCH /api/t/[tenantSlug]/locations/[id]',
             'PUT /api/t/[tenantSlug]/locations/[id]',
         ],
-        naturalKey: 'sets the block to the values sent, so a second send changes nothing',
+        naturalKey: 'sets the name sent, so a second send changes nothing',
     },
     {
         key: 'map.block-delete',
@@ -74,13 +76,16 @@ export const MAP_ACTIONS: readonly AssistantAction[] = [
         covers: ['POST /api/t/[tenantSlug]/locations/[id]/parcels'],
     },
     {
+        // The card is for the crop and the name ONLY. The route also takes the
+        // outline, the cadastral number and the diary header («землище»,
+        // «местност», «склад»): those go through a form, never one tap.
         key: 'map.parcel-edit',
         title: 'Смени културата или името на парцел',
         words: ['на тази нива има царевица', 'преименувай парцела', 'смени културата'],
         way: 'CARD',
         web: '/t/[tenantSlug]/locations/[locationId]',
         covers: ['PATCH /api/t/[tenantSlug]/locations/[id]/parcels/[parcelId]'],
-        naturalKey: 'sets the parcel to the values sent, so a second send changes nothing',
+        naturalKey: 'sets the crop or the name sent, so a second send changes nothing',
     },
     {
         key: 'map.parcel-delete',
@@ -259,7 +264,7 @@ export const MAP_ACTIONS: readonly AssistantAction[] = [
         title: 'Изтрий запис за плевели',
         words: ['махни плевелите от нивата', 'изтрий записа за плевели'],
         way: 'SCREEN',
-        web: null,
+        web: '/t/[tenantSlug]/parcels/[parcelId]',
         covers: ['DELETE /api/t/[tenantSlug]/agro/parcels/[parcelId]/weed-observations/[observationId]'],
     },
     {

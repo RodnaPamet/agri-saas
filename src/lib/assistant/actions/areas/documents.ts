@@ -83,8 +83,8 @@ export const DOCUMENTS_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'documents.evidence-review',
-        title: 'Изпрати за преглед',
-        words: ['одобри доказателството', 'върни доказателството'],
+        title: 'Прегледай доказателство',
+        words: ['одобри доказателството', 'върни доказателството', 'изпрати доказателството за преглед'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/evidence',
         covers: ['POST /api/t/[tenantSlug]/evidence/[id]/review'],
