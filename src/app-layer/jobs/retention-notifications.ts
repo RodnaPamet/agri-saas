@@ -1,7 +1,8 @@
 /**
  * Evidence retention notification job.
  * Finds evidence expiring within N days and creates reminder Tasks.
- * Idempotent: checks for existing tasks with same evidenceId link.
+ * Idempotent: checks for existing tasks with same evidenceId link — never by
+ * title, which is written in the farm's language and has been reworded (#3864).
  *
  * Usage:
  *   import { runEvidenceRetentionNotifications } from '@/app-layer/jobs/retention-notifications';
@@ -9,8 +10,10 @@
  *   await runEvidenceRetentionNotifications({ tenantId: 'xxx' });    // single tenant
  */
 import { Prisma } from '@prisma/client';
-import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
-import { formatDate } from '@/lib/format-date';
+import { RECIPIENT_FALLBACK_LOCALE, resolveRecipientLocale } from '@/lib/email/recipient-locale';
+import { createDateFormatters } from '@/lib/format-date';
+import type { Locale } from '@/lib/i18n/locales';
+import { translateFor } from '@/lib/i18n/server-messages';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
@@ -33,6 +36,30 @@ export interface RetentionNotificationResult {
     skippedDuplicate: number;
 }
 
+/**
+ * The language each farm's task is written in: its longest-standing active
+ * owner's, because the task is created unassigned. Same tie-break as a direct
+ * message to a farm. A farm absent from the map gets the recipient fallback.
+ */
+async function ownerLocales(tenantIds: string[]): Promise<Map<string, Locale>> {
+    const locales = new Map<string, Locale>();
+    if (tenantIds.length === 0) return locales;
+    const owners = await prisma.tenantMembership.findMany({
+        where: {
+            tenantId: { in: tenantIds },
+            role: 'OWNER',
+            status: 'ACTIVE',
+            user: { pseudonymisedAt: null },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { tenantId: true, user: { select: { uiLanguage: true } } },
+    });
+    for (const o of owners) {
+        if (!locales.has(o.tenantId)) locales.set(o.tenantId, resolveRecipientLocale(o.user.uiLanguage));
+    }
+    return locales;
+}
+
 export async function runEvidenceRetentionNotifications(
     options: RetentionNotificationOptions = {},
 ): Promise<RetentionNotificationResult> {
@@ -53,6 +80,8 @@ export async function runEvidenceRetentionNotifications(
             retentionUntil: true,
         },
     });
+
+    const localeByFarm = await ownerLocales([...new Set(expiring.map((ev) => ev.tenantId))]);
 
     let tasksCreated = 0;
     let skippedDuplicate = 0;
@@ -136,13 +165,21 @@ export async function runEvidenceRetentionNotifications(
          */
         const systemUserId = await resolveSystemUserId(ev.tenantId);
 
+        const locale = localeByFarm.get(ev.tenantId) ?? RECIPIENT_FALLBACK_LOCALE;
+        const taskTitle = await translateFor(locale, 'evidenceExpiryTask.title', { title: safeTitle });
+        const taskDescription = await translateFor(locale, 'evidenceExpiryTask.description', {
+            title: safeTitle,
+            date: createDateFormatters(locale).formatDate(ev.retentionUntil),
+            days: daysLeft,
+        });
+
         const task = await withTenantDb(ev.tenantId, async (db) => {
             const created = await db.task.create({
                 data: {
                     tenantId: ev.tenantId,
                     type: 'IMPROVEMENT',
-                    title: `Refresh expiring evidence: ${safeTitle}`,
-                    description: `Evidence "${safeTitle}" expires in ${daysLeft} days (${formatDate(ev.retentionUntil)}). Please upload refreshed evidence or extend the retention date.`,
+                    title: taskTitle,
+                    description: taskDescription,
                     status: 'OPEN',
                     /*
                      * #2729 — `'HIGH'`/`'MEDIUM'` were NOT members of

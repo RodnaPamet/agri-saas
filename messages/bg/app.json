@@ -451,7 +451,7 @@
             "fieldPractice": "Практика (незадължително)",
             "practicePlaceholder": "Свържи практика…",
             "fieldFolder": "Папка",
-            "folderPlaceholder": "напр. SOC2/2026 — изчистете, за да махнете от папка",
+            "folderPlaceholder": "напр. Договори/2026 — изчистете, за да махнете от папка",
             "fieldRetention": "Дата на задържане",
             "retentionFieldDescription": "Кога изтича периодът на задържане на това доказателство. Изчистете, за да премахнете политиката за задържане.",
             "retentionPlaceholder": "Без дата на задържане",
@@ -495,7 +495,7 @@
             "fieldCategory": "Категория",
             "folderLabel": "Папка",
             "folderOptional": "(незадължително)",
-            "folderPlaceholder": "напр. SOC2/2026 или Тримесечни прегледи на достъпа",
+            "folderPlaceholder": "напр. Договори/2026 или Почвени проби",
             "fieldContent": "Съдържание",
             "contentPlaceholder": "Поставете връзка или текст…",
             "cancel": "Отказ",
@@ -527,7 +527,7 @@
             "noPracticesMatch": "Няма съвпадащи практики",
             "folderLabel": "Папка",
             "folderFieldDescription": "Незадължително — групирайте това качване със свързани доказателства.",
-            "folderPlaceholder": "напр. SOC2/2026",
+            "folderPlaceholder": "напр. Договори/2026",
             "stop": "Спри",
             "cancel": "Отказ",
             "uploading": "Качване…",
@@ -7221,6 +7221,10 @@
             "title": "Ново съобщение",
             "body": "Имате ново съобщение относно {commodity}."
         }
+    },
+    "evidenceExpiryTask": {
+        "title": "Подновете документ с изтичащ срок: {title}",
+        "description": "Срокът на съхранение на „{title}“ изтича на {date} (остават дни: {days}). Качете обновен документ или удължете срока."
     },
     "notificationEmail": {
         "taskAssigned": {

@@ -47,9 +47,12 @@ import type { Polygon } from 'geojson';
 import { repairedGeometrySql, areaHectaresNonNullSql } from '@/lib/db/geo';
 import { ParcelRepository } from '../repositories/ParcelRepository';
 
-/** Marketing-grade but illustrative — one field, a few parcels. */
-const SAMPLE_LOCATION_NAME = 'Sample field';
-const SAMPLE_PARCEL_NAMES = ['North block', 'South block', 'River strip'];
+/**
+ * Marketing-grade but illustrative — one field, a few parcels. In Bulgarian,
+ * like the crop and season rows: these land in a farmer's own lists (#3864).
+ */
+const SAMPLE_LOCATION_NAME = 'Примерен блок';
+const SAMPLE_PARCEL_NAMES = ['Северен парцел', 'Южен парцел', 'Крайречна ивица'];
 
 /**
  * SYNTHETIC parcel outlines — invented rectangles, not anyone's real field.
@@ -167,7 +170,7 @@ export async function loadSampleData(ctx: RequestContext): Promise<{ created: bo
             data: {
                 tenantId: t,
                 name: SAMPLE_LOCATION_NAME,
-                description: 'Example field so you can see the app with data. Clear it any time.',
+                description: 'Примерен блок, за да разгледате приложението с данни. Можете да го изчистите по всяко време.',
                 kind: 'FIELD',
                 isSampleData: true,
                 createdByUserId: ctx.userId,
@@ -189,6 +192,7 @@ export async function loadSampleData(ctx: RequestContext): Promise<{ created: bo
                     tenantId: t,
                     locationId: location.id,
                     name,
+                    // Catalogue keys, not copy: `cropLabel` translates them.
                     cropType: i === 0 ? 'Wheat' : i === 1 ? 'Barley' : 'Grass',
                     isSampleData: true,
                 },
@@ -288,7 +292,7 @@ export async function loadSampleData(ctx: RequestContext): Promise<{ created: bo
                 data: {
                     tenantId: t,
                     itemId: item.id,
-                    lotCode: 'SAMPLE-LOT-001',
+                    lotCode: 'ПРИМЕР-001',
                     unitId: unit.id,
                     locationId: location.id,
                     quantityOnHand,
@@ -306,8 +310,8 @@ export async function loadSampleData(ctx: RequestContext): Promise<{ created: bo
                     type: 'OBSERVATION',
                     status: 'DONE',
                     occurredAt: new Date(),
-                    title: 'Crop emergence looking even across the field',
-                    notes: '<p>Sample observation — good establishment after rain.</p>',
+                    title: 'Равномерно поникване в целия блок',
+                    notes: '<p>Примерно наблюдение: добро поникване след дъжд.</p>',
                     isSampleData: true,
                     createdByUserId: ctx.userId,
                 },
@@ -320,8 +324,8 @@ export async function loadSampleData(ctx: RequestContext): Promise<{ created: bo
                     // This is SEEDED text, not a server-composed title, so it
                     // carries no descriptor and the #1073 backfill correctly
                     // leaves it alone — it has no spray line behind it.
-                    title: 'Азотно торене — северен блок',
-                    notes: '<p>Sample input-application record.</p>',
+                    title: 'Азотно торене — северен парцел',
+                    notes: '<p>Примерен запис за торене.</p>',
                     isSampleData: true,
                     createdByUserId: ctx.userId,
                 },
@@ -377,11 +381,17 @@ export async function loadSampleData(ctx: RequestContext): Promise<{ created: bo
 
         // Attach to a sample PARCEL so the calculator's row names a field the
         // farmer can see on the map, rather than reporting an area attached to
-        // nothing. `createMany` above does not return ids, so re-read one.
+        // nothing. By NAME: the first one is the wheat parcel, and the
+        // planting is wheat.
         const parcel = await db.parcel.findFirst({
-            where: { tenantId: t, locationId: location.id, isSampleData: true, deletedAt: null },
+            where: {
+                tenantId: t,
+                locationId: location.id,
+                name: SAMPLE_PARCEL_NAMES[0],
+                isSampleData: true,
+                deletedAt: null,
+            },
             select: { id: true },
-            orderBy: { name: 'asc' },
         });
 
         await db.planting.create({
