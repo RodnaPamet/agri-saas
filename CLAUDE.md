@@ -3244,7 +3244,8 @@ because each restore clears only its own. `liftSuspension` clears it, and when
 it stops a moderation erasure it also runs `restoreListingsAfterCancel`, which
 nothing else could reach. `listing-hiding-columns-are-filtered` holds every read
 to all three. An open exchange thread answers `counterpartyUnavailable` for a
-suspended person as for a leaving one, and never says which.
+suspended person as for a leaving one and for a deleted FARM, and never says
+which.
 
 **The two fail directions are OPPOSITE, and that asymmetry is the design.**
 Redis unreadable falls THROUGH to Postgres, because Redis is an optimisation
