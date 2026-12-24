@@ -4092,7 +4092,7 @@
             "equipmentAria": "Използвана техника",
             "fieldCost": "Разход",
             "costPlaceholder": "напр. 120",
-            "costHint": "По избор — колко струва тази работа.",
+            "costHint": "По избор. Само работата, без материалите от склада.",
             "harvestDestination": "Съхранение в",
             "harvestDestinationHint": "В кой силоз или склад постъпва добивът. Оставете празно, за да го зададете по-късно.",
             "harvestDestinationPlaceholder": "Изберете силоз или склад…",
