@@ -50,6 +50,7 @@ import {
     type ScreenRecord,
 } from '@/lib/assistant/screens';
 import { isPlatformTenant } from '@/lib/auth/platform-support';
+import { isScimEnabled, isTenantSsoEnabled } from '@/lib/auth/tenant-sso-availability';
 import { farmDayRange } from '@/lib/calendar-day-key';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { localizedRegionName, regionCodesMatchingName } from '@/lib/geo/bulgaria-regions';
@@ -164,16 +165,29 @@ const NOT_AVAILABLE = 'This screen is not available for this farm at the moment.
 /** Null when the person may open it, otherwise the reason. */
 async function whyNot(ctx: RequestContext, screen: AssistantScreen): Promise<string | null> {
     const flag = (key: Parameters<typeof isFeatureEnabled>[0]) => isFeatureEnabled(key, ctx.userId);
+    // The layout above every «Администрация» page asks for the second one.
+    const admin = ctx.permissions.canAdmin && !isWithheld(ctx, 'admin.view');
     switch (screen.need) {
         case 'admin':
-            if (!ctx.permissions.canAdmin) return ADMINS_ONLY;
+            if (!admin) return ADMINS_ONLY;
+            break;
+        case 'manage_farm':
+            if (!admin || isWithheld(ctx, 'admin.manage')) return ADMINS_ONLY;
+            break;
+        case 'scim':
+            if (!admin) return ADMINS_ONLY;
+            if (!(await isScimEnabled())) return NOT_AVAILABLE;
+            break;
+        case 'company_sign_in':
+            if (!admin) return ADMINS_ONLY;
+            if (!(await isTenantSsoEnabled())) return NOT_AVAILABLE;
             break;
         case 'public_page':
-            if (!ctx.permissions.canAdmin) return ADMINS_ONLY;
+            if (!admin) return ADMINS_ONLY;
             if (!(await flag('social.public-profile'))) return NOT_AVAILABLE;
             break;
         case 'operator':
-            if (!isPlatformTenant(ctx.tenantSlug) || !ctx.permissions.canAdmin) return NOT_AVAILABLE;
+            if (!isPlatformTenant(ctx.tenantSlug) || !admin) return NOT_AVAILABLE;
             break;
         case 'evidence':
             if (isWithheld(ctx, 'evidence.view')) return SWITCHED_OFF;

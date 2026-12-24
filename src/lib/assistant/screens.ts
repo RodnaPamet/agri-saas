@@ -53,6 +53,8 @@ export type ScreenFilter = (typeof SCREEN_FILTERS)[number];
  * Who may open it, beyond being a member of the farm.
  *
  *   · `admin`      — the «Администрация» screens, which refuse everybody else.
+ *   · `manage_farm` — those of them that need the right to manage the farm.
+ *   · `scim`, `company_sign_in` — «Администрация» screens switched off for all.
  *   · `operator`   — Agrent's own farm only; the page does not exist elsewhere.
  *   · `evidence`   — a custom role can switch the evidence list off.
  *   · `tasks`      — the same for tasks.
@@ -62,6 +64,9 @@ export type ScreenFilter = (typeof SCREEN_FILTERS)[number];
  */
 export type ScreenNeed =
     | 'admin'
+    | 'manage_farm'
+    | 'scim'
+    | 'company_sign_in'
     | 'operator'
     | 'evidence'
     | 'tasks'
@@ -174,13 +179,13 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     { key: 'farm.role-edit', title: 'Роли', need: 'admin' },
     { key: 'farm.two-step-rule', title: 'Сигурност на стопанството', need: 'admin' },
     { key: 'farm.email-notices', title: 'Известия по имейл', need: 'admin' },
-    { key: 'farm.billing', title: 'Абонамент', need: 'admin' },
-    { key: 'farm.stock-ledger-check', title: 'Цялост на складовия регистър', need: 'admin' },
+    { key: 'farm.billing', title: 'Абонамент', need: 'manage_farm' },
+    { key: 'farm.stock-ledger-check', title: 'Цялост на складовия регистър', need: 'manage_farm' },
     { key: 'farm.public-page', title: 'Публична страница', need: 'public_page' },
     { key: 'farm.integrations', title: 'Връзки с други системи', need: 'admin' },
-    { key: 'farm.api-keys', title: 'API ключове', need: 'admin' },
-    { key: 'farm.scim', title: 'Автоматично добавяне на хора (SCIM)', need: 'admin' },
-    { key: 'farm.company-sign-in', title: 'Вход с фирмен акаунт (SSO)', need: 'admin' },
+    { key: 'farm.api-keys', title: 'API ключове', need: 'operator' },
+    { key: 'farm.scim', title: 'Автоматично добавяне на хора (SCIM)', need: 'scim' },
+    { key: 'farm.company-sign-in', title: 'Вход с фирмен акаунт (SSO)', need: 'company_sign_in' },
     { key: 'farm.entra', title: 'Microsoft Entra ID', need: 'admin' },
     { key: 'account.open' },
     { key: 'account.security' },

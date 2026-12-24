@@ -219,11 +219,22 @@ describe('a page the person may not open', () => {
         expect((await go({ screen: first('admin') })).open).toBeDefined();
     });
 
+    it('a role without the right to manage the farm opens no billing and no ledger check', async () => {
+        const app = admin.appPermissions;
+        const viewer = { ...admin, appPermissions: { ...app, admin: { ...app.admin, manage: false } } } as typeof admin;
+        for (const screen of ['farm.billing', 'farm.stock-ledger-check']) {
+            expect(await go({ screen }, viewer)).toEqual({ note: expect.stringMatching(/administrator/) });
+            expect((await go({ screen })).open).toBeDefined();
+        }
+        const shut = { ...admin, appPermissions: { ...app, admin: { ...app.admin, view: false } } } as typeof admin;
+        expect((await go({ screen: first('admin') }, shut)).open).toBeUndefined();
+    });
+
     it('a module that is off, a flag that is off and no offers each stop it', async () => {
         moduleAvailable.mockResolvedValue(false);
         expect((await go({ screen: 'diary.open' })).open).toBeUndefined();
         featureEnabled.mockResolvedValue(false);
-        for (const need of ['channels', 'library', 'referrals', 'public_page']) {
+        for (const need of ['channels', 'library', 'referrals', 'public_page', 'scim', 'company_sign_in']) {
             expect((await go({ screen: first(need) })).open).toBeUndefined();
         }
         promotionsVisible.mockResolvedValue(false);
