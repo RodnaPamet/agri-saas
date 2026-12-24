@@ -93,9 +93,25 @@ export interface StockAppendResult {
  * until it commits. A distinct lock namespace from the audit chain's
  * `hashtext(tenantId)`.
  *
- * `appendStockTransaction` takes it itself. A caller needs it only when the
- * QUANTITY it is about to append depends on a balance it reads first; taking
- * it twice in one transaction is free.
+ * `appendStockTransaction` takes it itself; taking it twice in one transaction
+ * is free. A caller takes it early in two cases: the QUANTITY it is about to
+ * append depends on a balance it reads first, or it writes an audit row before
+ * the movement.
+ *
+ * ## The lock order
+ *
+ *     operation lines → their tasks → journal entries → STOCK → AUDIT
+ *
+ * The audit chain has a farm-wide lock of its own, held to the end of the
+ * transaction as this one is. Taken in both orders, a delete and a mark on two
+ * unrelated tasks wait for each other until both fail (2026-12-24: 5 rounds of
+ * 12). Stock comes first because every inventory write already ends with its
+ * audit row, and because a large delete would otherwise hold up every audited
+ * write of the farm, not only the stock ones.
+ *
+ * Rows come before both: a line, a task or an entry is updated and then
+ * audited everywhere else. `lockTreatmentRows` (usecases/stock-consumption.ts)
+ * takes them for a delete.
  */
 export async function lockStockLedger(db: PrismaTx, ctx: RequestContext): Promise<void> {
     await db.$executeRawUnsafe(

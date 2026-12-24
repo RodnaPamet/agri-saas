@@ -81,6 +81,69 @@ const AUDIT_LOT_CAP = 50;
 
 const round = (n: number, scale: number) => Math.round(n * 10 ** scale) / 10 ** scale;
 
+/**
+ * Lock everything a delete or a parcel change of one treatment (or activity)
+ * will write, and return its journal entries. Call it FIRST in the transaction,
+ * and use the entries it returns: they are the whole set.
+ *
+ * ## Why the lines are locked before the entries are read
+ *
+ * A line being marked at this moment holds its row until its entry and its
+ * movement are committed. Reading the entries without waiting for it misses
+ * them, and then the line goes and leaves an entry nobody can reach and stock
+ * nobody gets back.
+ *
+ * ## Why an entry is found by its line OR by the handle
+ *
+ * A line completed from Задачи gets a group id of its own, so the handle alone
+ * misses its entry — the one kind that did move stock. The line alone misses an
+ * entry whose line is already gone.
+ *
+ * The order (lines, tasks, entries, then the farm-wide locks) is the one on
+ * `lockStockLedger`.
+ */
+export async function lockTreatmentRows(
+    db: PrismaTx,
+    ctx: RequestContext,
+    treatment: { taskIds: string[]; treatmentGroupId: string },
+): Promise<Array<{ id: string; operationParcelId: string | null }>> {
+    const { taskIds, treatmentGroupId } = treatment;
+    const lines = await db.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "OperationParcel"
+         WHERE "tenantId" = ${ctx.tenantId} AND "taskId" = ANY(${taskIds}::text[])
+         ORDER BY "id" FOR UPDATE`;
+    await db.$queryRaw`
+        SELECT "id" FROM "Task"
+         WHERE "tenantId" = ${ctx.tenantId} AND "id" = ANY(${taskIds}::text[])
+         ORDER BY "id" FOR UPDATE`;
+    return db.$queryRaw<Array<{ id: string; operationParcelId: string | null }>>`
+        SELECT "id", "operationParcelId" FROM "LogEntry"
+         WHERE "tenantId" = ${ctx.tenantId}
+           AND ("operationParcelId" = ANY(${lines.map((l) => l.id)}::text[])
+                OR "treatmentGroupId" = ${treatmentGroupId})
+         ORDER BY "id" FOR UPDATE`;
+}
+
+/**
+ * The same for ONE entry: its line, then the entry. False when the entry is
+ * gone, because another delete committed while this one waited.
+ */
+export async function lockEntryRows(
+    db: PrismaTx,
+    ctx: RequestContext,
+    entry: { id: string; operationParcelId: string | null },
+): Promise<boolean> {
+    if (entry.operationParcelId) {
+        await db.$queryRaw`
+            SELECT "id" FROM "OperationParcel"
+             WHERE "tenantId" = ${ctx.tenantId} AND "id" = ${entry.operationParcelId} FOR UPDATE`;
+    }
+    const rows = await db.$queryRaw<unknown[]>`
+        SELECT "id" FROM "LogEntry"
+         WHERE "tenantId" = ${ctx.tenantId} AND "id" = ${entry.id} FOR UPDATE`;
+    return rows.length > 0;
+}
+
 /** The entries' movements of one type that were not taken back yet, oldest first. */
 async function openMovements(
     db: PrismaTx,
@@ -183,7 +246,9 @@ export async function isConsumptionReversed(
  * would only report a fault nobody can fix.
  *
  * A lot that existed only through the harvest is archived once it is empty. One
- * that anything else ever moved stays, with its history.
+ * that anything else ever moved stays, with its history, and so does one that
+ * another lot was derived from: a trace leaves archived lots out, and that
+ * would cut it in the middle.
  */
 async function takeBackHarvest(
     db: PrismaTx,
@@ -198,7 +263,12 @@ async function takeBackHarvest(
     await lockStockLedger(db, ctx);
     const lots = await db.inventoryLot.findMany({
         where: { tenantId: ctx.tenantId, id: { in: [...new Set(open.map((o) => o.lotId))] } },
-        select: { id: true, lotCode: true, quantityOnHand: true, _count: { select: { transactions: true } } },
+        select: {
+            id: true,
+            lotCode: true,
+            quantityOnHand: true,
+            _count: { select: { transactions: true, linksAsParent: true } },
+        },
         // guardrail-allow: unbounded — the lots of the harvests being deleted.
     });
     const lotById = new Map(lots.map((l) => [l.id, l]));
@@ -233,7 +303,7 @@ async function takeBackHarvest(
         onHand.set(lot.id, Number(res.quantityOnHand));
 
         // The harvest was the lot's one and only movement before this one.
-        if (quantity === produced && lot._count.transactions === 1) {
+        if (quantity === produced && lot._count.transactions === 1 && lot._count.linksAsParent === 0) {
             await InventoryRepository.archiveWithdrawnLot(db, ctx, lot);
         }
     }
@@ -259,7 +329,8 @@ async function retractMintedYields(db: PrismaTx, ctx: RequestContext, logEntryId
 
 /**
  * Undo everything these entries did outside the diary. EVERY path that deletes
- * a LogEntry calls this first, in the transaction that deletes it:
+ * a LogEntry locks its rows (`lockTreatmentRows`, `lockEntryRows`) and calls
+ * this before the entry goes, in the transaction that deletes it:
  *
  *   • `deleteLogEntry`          (journal.ts)
  *   • `deleteDiaryTreatment`    (diary-treatment.ts)

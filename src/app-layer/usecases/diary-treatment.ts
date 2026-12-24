@@ -43,7 +43,7 @@ import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { withDeleted } from '@/lib/soft-delete';
 import { createFieldOperation, markOperationParcel, resolveOperationType } from './field-operation';
 import type { CreateFieldOperationInput } from './field-operation';
-import { STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
+import { lockTreatmentRows, STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
 
 /**
  * Record a treatment a farmer already carried out, across parcels in any
@@ -890,6 +890,10 @@ export async function deleteDiaryTreatment(
     // `clientMutationId` decision below turns on it.
 
     return runInTenantContext(ctx, async (db) => {
+        // While the lines are still there: an entry is found by its line too,
+        // and a line being marked at this moment is waited for.
+        const entryIds = (await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId })).map((e) => e.id);
+
         // ── The register lines, deleted EXPLICITLY ──
         //
         // Not by cascade, and that is the crux of this function. `Task` is in
@@ -928,22 +932,15 @@ export async function deleteDiaryTreatment(
         // treatment half-exists.
         //
         // What they consumed comes back first, while there is still an entry
-        // to find it by. Read AFTER the lines were deleted: a line being marked
-        // at this moment holds its row, so that delete waited for the mark and
-        // this read sees the movement it posted.
-        const entryRows = await db.logEntry.findMany({
-            where: { tenantId: ctx.tenantId, treatmentGroupId },
-            select: { id: true },
-            // guardrail-allow: unbounded — the lines of ONE treatment, the same
-            // set the deleteMany below takes.
-        });
+        // to find it by. ONE list for both, so nothing is deleted that did not
+        // give its stock back.
         await undoEntryEffects(db, ctx, {
-            logEntryIds: entryRows.map((e) => e.id),
+            logEntryIds: entryIds,
             reason: 'DIARY_RECORD_DELETED',
             subject: { entityType: 'TreatmentGroup', entityId: treatmentGroupId },
         });
         const entries = await db.logEntry.deleteMany({
-            where: { tenantId: ctx.tenantId, treatmentGroupId },
+            where: { tenantId: ctx.tenantId, id: { in: entryIds } },
         });
 
         // `clientMutationId` is RELEASED along with the task, and that is not
@@ -1847,18 +1844,23 @@ export async function correctDiaryTreatment(
         // its `treatmentGroupId` intact. That is the same trap the withdrawal
         // documents, and it is invisible unless you read the schema for a
         // relation that declares no action.
+        //
+        // Every row of the treatment is locked first, not only the dropped
+        // ones: a parcel dropped while it is being marked must wait for that
+        // mark, and the lines and entries that stay are written further down,
+        // after the farm-wide locks are taken.
+        const lockedEntries = setChange
+            ? await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId: handle })
+            : [];
         let remainingLineIds = lineIds;
         if (setChange && setChange.dropped.length > 0) {
             const dropped = new Set(setChange.dropped);
             const droppedLineIds = lines.filter((l) => dropped.has(l.parcelId)).map((l) => l.id);
             remainingLineIds = lineIds.filter((id) => !droppedLineIds.includes(id));
 
-            const droppedEntries = await db.logEntry.findMany({
-                where: { tenantId: ctx.tenantId, operationParcelId: { in: droppedLineIds } },
-                select: { id: true },
-                // guardrail-allow: unbounded — the dropped lines of ONE treatment.
-            });
-            const droppedEntryIds = droppedEntries.map((e) => e.id);
+            const droppedEntryIds = lockedEntries
+                .filter((e) => e.operationParcelId != null && droppedLineIds.includes(e.operationParcelId))
+                .map((e) => e.id);
             await undoEntryEffects(db, ctx, {
                 logEntryIds: droppedEntryIds,
                 reason: 'DIARY_PARCEL_REMOVED',

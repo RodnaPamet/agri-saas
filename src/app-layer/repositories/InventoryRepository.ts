@@ -256,12 +256,13 @@ export class InventoryRepository {
     /**
      * Batch-hydrate lots by id for the traceability walk — one query for
      * a whole BFS level (never a per-node read). `attributesJson` carries
-     * `harvestedFromParcelId` for HARVEST_IN lots.
+     * `harvestedFromParcelId` for HARVEST_IN lots. Archived lots are left out,
+     * so a trace that starts from one answers LOT_NOT_FOUND, as the lot does.
      */
     static async getLotsByIds(db: PrismaTx, ctx: RequestContext, ids: string[]) {
         if (ids.length === 0) return [];
         return db.inventoryLot.findMany({ // guardrail-allow: unbounded — bounded by the id:{in} BFS frontier (≤ TRACE_MAX_DEPTH × TRACE_LEVEL_LINK_CAP)
-            where: { tenantId: ctx.tenantId, id: { in: ids } },
+            where: { tenantId: ctx.tenantId, id: { in: ids }, deletedAt: null },
             select: {
                 id: true,
                 lotCode: true,
@@ -284,6 +285,12 @@ export class InventoryRepository {
      * The caller passes one more than it will use, so a cap is a fact it
      * observes (a row past the cap came back) rather than one it cannot tell
      * from a graph that happens to be exactly that wide.
+     *
+     * An archived lot is not a neighbour. The links are append-only, so they
+     * stay when a deleted harvest archives its lot (`archiveWithdrawnLot`) or
+     * the sample data is cleared, and would lead a recall to grain that was
+     * never there. Left out HERE and in the two probes below rather than from
+     * the result, so the nodes, the edges and the completeness all agree.
      */
     static async listParentLinks(
         db: PrismaTx,
@@ -293,7 +300,7 @@ export class InventoryRepository {
     ) {
         if (childLotIds.length === 0) return [];
         return db.lotLink.findMany({
-            where: { tenantId: ctx.tenantId, childLotId: { in: childLotIds } },
+            where: { tenantId: ctx.tenantId, childLotId: { in: childLotIds }, parentLot: { deletedAt: null } },
             select: { id: true, parentLotId: true, childLotId: true, type: true, logEntryId: true },
             orderBy: { id: 'asc' },
             take,
@@ -309,7 +316,7 @@ export class InventoryRepository {
     ) {
         if (parentLotIds.length === 0) return [];
         return db.lotLink.findMany({
-            where: { tenantId: ctx.tenantId, parentLotId: { in: parentLotIds } },
+            where: { tenantId: ctx.tenantId, parentLotId: { in: parentLotIds }, childLot: { deletedAt: null } },
             select: { id: true, parentLotId: true, childLotId: true, type: true, logEntryId: true },
             orderBy: { id: 'asc' },
             take,
@@ -334,6 +341,7 @@ export class InventoryRepository {
                 tenantId: ctx.tenantId,
                 childLotId: { in: childLotIds },
                 parentLotId: { notIn: visitedLotIds },
+                parentLot: { deletedAt: null },
             },
             select: { id: true },
         });
@@ -353,6 +361,7 @@ export class InventoryRepository {
                 tenantId: ctx.tenantId,
                 parentLotId: { in: parentLotIds },
                 childLotId: { notIn: visitedLotIds },
+                childLot: { deletedAt: null },
             },
             select: { id: true },
         });

@@ -65,7 +65,7 @@ import { assertCanEditTreatment } from '../policies/task.policies';
 import { logEvent } from '../events/audit';
 import { resolveHarvestTarget } from './farm-activity';
 import { createFieldOperation, markOperationParcel } from './field-operation';
-import { STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
+import { lockTreatmentRows, STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
 import { ACTIVITY_LABELS_BG } from '@/lib/operations/activity-labels';
 
 /** One recorded parcel line of an activity, for the prefill. */
@@ -634,6 +634,13 @@ export async function correctFarmActivity(
         // every `If-Match` another client was holding.
         if (changed.length === 0) return previous;
 
+        // BEFORE the first write, and for the whole activity: a parcel dropped
+        // while it is being marked must wait for that mark, and the lines and
+        // entries that stay are written after the farm-wide locks are taken.
+        const lockedEntries = setChange
+            ? await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId: handle })
+            : [];
+
         if (day) {
             // BOTH, and the register-versus-list split is why. The journal list
             // sorts and filters on `LogEntry.occurredAt`; the printed record
@@ -673,12 +680,9 @@ export async function correctFarmActivity(
                 // deleting the line would leave its entry live, listed and
                 // printed, with a null link and its `treatmentGroupId` intact.
                 // The treatment withdrawal documents the same trap.
-                const droppedEntries = await db.logEntry.findMany({
-                    where: { tenantId: ctx.tenantId, operationParcelId: { in: ids } },
-                    select: { id: true },
-                    // guardrail-allow: unbounded — the dropped lines of ONE activity.
-                });
-                const entryIds = droppedEntries.map((e) => e.id);
+                const entryIds = lockedEntries
+                    .filter((e) => e.operationParcelId != null && ids.includes(e.operationParcelId))
+                    .map((e) => e.id);
                 // Whatever stock those entries moved goes back before they do.
                 await undoEntryEffects(db, ctx, {
                     logEntryIds: entryIds,

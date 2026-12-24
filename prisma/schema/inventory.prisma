@@ -34,7 +34,8 @@
 //    • agriculture.prisma Item:     lots InventoryLot[]
 //    • agriculture.prisma Location: inventoryLots InventoryLot[]
 //    • agriculture.prisma Unit:     invLots / stockTransactions
-//    • journal.prisma  LogEntry: stockTx StockTransaction[] / lotLinks LotLink[]
+//  NOT journal.prisma: `logEntryId` on StockTransaction and LotLink is a plain
+//  column with no key and no relation. A movement outlives the entry it names.
 // ═══════════════════════════════════════════════════════════════════
 
 /// A physical batch of an Item — one fertiliser-product delivery, one

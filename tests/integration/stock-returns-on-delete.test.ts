@@ -31,7 +31,7 @@ import { makeRequestContext } from '../helpers/make-context';
 import { runInTenantContext } from '@/lib/db-context';
 import { appendStockTransaction, verifyLotBalances, verifyStockChain } from '@/lib/inventory/stock-ledger';
 import { createFieldOperation, markOperationParcel } from '@/app-layer/usecases/field-operation';
-import { createLogEntry, deleteLogEntry } from '@/app-layer/usecases/journal';
+import { createLogEntry, deleteLogEntry, updateLogEntry } from '@/app-layer/usecases/journal';
 import {
     correctDiaryTreatment,
     deleteDiaryTreatment,
@@ -39,7 +39,7 @@ import {
 } from '@/app-layer/usecases/diary-treatment';
 import { recordFarmActivity } from '@/app-layer/usecases/farm-activity';
 import { correctFarmActivity } from '@/app-layer/usecases/farm-activity-correction';
-import { recordInputApplication, reconcileStockLedger } from '@/app-layer/usecases/inventory';
+import { adjustStock, recordInputApplication, reconcileStockLedger, traceLot } from '@/app-layer/usecases/inventory';
 import { reverseInputConsumption } from '@/app-layer/usecases/stock-consumption';
 import { InventoryRepository } from '@/app-layer/repositories/InventoryRepository';
 
@@ -200,6 +200,58 @@ async function expectLedgerHealthy() {
     expect(balances).toMatchObject({ healthy: true, drift: [], negative: [] });
 }
 
+/** Delete one line's entry and put the line back to PENDING. */
+async function putBack(handle: string, parcelId: string): Promise<{ id: string; taskId: string }> {
+    const line = await prisma.operationParcel.findFirstOrThrow({
+        where: { tenantId, parcelId, task: { treatmentGroupId: handle } },
+        select: { id: true, taskId: true },
+    });
+    const entry = await prisma.logEntry.findFirstOrThrow({ where: { tenantId, operationParcelId: line.id } });
+    await deleteLogEntry(ctx(), entry.id);
+    await markOperationParcel(ctx(), line.taskId, line.id, 'PENDING');
+    return line;
+}
+
+/** Entries whose line is gone: what a delete that missed one leaves behind. */
+const orphanCount = () =>
+    prisma.logEntry.count({
+        where: { tenantId, operationParcelId: null, type: { in: ['INPUT_APPLICATION', 'ACTIVITY'] } },
+    });
+
+/** Hold an advisory lock from another session; returns the release. */
+async function holdLock(key: string): Promise<() => Promise<void>> {
+    let release!: () => void;
+    const released = new Promise<void>((r) => { release = r; });
+    let held!: () => void;
+    const taken = new Promise<void>((r) => { held = r; });
+    const session = prisma.$transaction(
+        async (tx) => {
+            await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', key);
+            held();
+            await released;
+        },
+        { timeout: 30_000 },
+    );
+    await taken;
+    return async () => {
+        release();
+        await session;
+    };
+}
+
+/** Until `n` sessions of this database wait for a lock. */
+async function untilWaiting(n: number): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+        const [row] = await prisma.$queryRawUnsafe<Array<{ n: number }>>(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        if (row.n >= n) return;
+        await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error(`fewer than ${n} sessions are waiting for a lock`);
+}
+
 describeFn('deleting a diary record that moved stock (DB-backed)', () => {
     it('a journal entry with a consumption: the entry goes, the stock and its cost come back', async () => {
         const lotId = await pricedLot();
@@ -317,6 +369,13 @@ describeFn('deleting a diary record that moved stock (DB-backed)', () => {
         expect(yieldAfter.deletedAt).not.toBeNull();
         expect(yieldAfter.tenantId).toBe(tenantId);
         await expectLedgerHealthy();
+
+        // The lot is withdrawn, so a recall that starts from the input finds
+        // nothing: no renamed `CODE#id`, and no arrow to a lot it left out.
+        const trace = await traceLot(ctx(), inputLotId);
+        expect(trace.descendants).toEqual([]);
+        expect(trace.edges).toEqual([]);
+        expect(trace.completeness.downstream.status).toBe('COMPLETE');
     });
 
     it('a second reversal of the same entry adds nothing', async () => {
@@ -472,6 +531,24 @@ describeFn('a deleted harvest takes its stock back (DB-backed)', () => {
         await expectLedgerHealthy();
     });
 
+    it('keeps the lot when another lot was derived from it, so a trace still passes through', async () => {
+        const entry = await harvest(parcelB, `P-${randomUUID().slice(0, 8)}`);
+        const lot = await lotOf(entry.id);
+        const next = await createLogEntry(ctx(), {
+            type: 'HARVEST',
+            title: `Harvest ${TAG}`,
+            harvest: { itemId: produceId, quantity: 10, lotCode: `C-${randomUUID().slice(0, 8)}`, sourceLotIds: [lot.id] },
+        });
+        const child = await lotOf(next.id);
+
+        await deleteLogEntry(ctx(), entry.id);
+
+        expect(await onHand(lot.id)).toBe(0);
+        expect((await prisma.inventoryLot.findUniqueOrThrow({ where: { id: lot.id } })).deletedAt).toBeNull();
+        expect((await traceLot(ctx(), child.id)).ancestors.map((a) => a.id)).toEqual([lot.id]);
+        await expectLedgerHealthy();
+    });
+
     it('archives the empty lot and frees its code for the same harvest typed again', async () => {
         const lotCode = `R-${randomUUID().slice(0, 8)}`;
         const wrong = await harvest(parcelB, lotCode, 5000);
@@ -519,6 +596,186 @@ describeFn('a returned consumption leaves no trace of use (DB-backed)', () => {
         expect(await fields()).toEqual([]);
         expect(await parents()).toBe(false);
     });
+});
+
+describeFn('a treatment whose line was marked in Задачи (DB-backed)', () => {
+    const sprayInput = () => ({
+        kind: 'SPRAY' as const,
+        occurredOn: DAY,
+        parcelIds: [parcelA, parcelB],
+        productItemId: productId,
+        doseValue: 5,
+        doseUnitId: unitRateId,
+        title: `Spray ${TAG}`,
+    });
+
+    it('the entry carries a group id of its own, and goes with the treatment all the same', async () => {
+        const lotId = await pricedLot();
+        const handle = `mix-${randomUUID()}`;
+        const job = await createFieldOperation(
+            ctx(),
+            locationId,
+            {
+                assigneeUserId: userId,
+                parcelIds: [parcelA, parcelB],
+                productItemId: productId,
+                doseValue: 5,
+                doseUnitId: unitRateId,
+            },
+            undefined,
+            { treatmentGroupId: handle },
+        );
+        const lines = await prisma.operationParcel.findMany({ where: { taskId: job.taskId }, select: { id: true } });
+        const [inDiary, inTasks] = lines.map((l) => l.id);
+        await markOperationParcel(ctx(), job.taskId, inDiary, 'DONE', null, undefined, {
+            recordedInDiary: true,
+            treatmentGroupId: handle,
+        });
+        await markOperationParcel(ctx(), job.taskId, inTasks, 'DONE');
+        const entries = await prisma.logEntry.findMany({
+            where: { tenantId, operationParcelId: { in: [inDiary, inTasks] } },
+            select: { id: true, operationParcelId: true, treatmentGroupId: true },
+        });
+        // The control: only one of the two answers to the handle.
+        expect(entries.filter((e) => e.treatmentGroupId === handle).map((e) => e.operationParcelId)).toEqual([inDiary]);
+        expect(await onHand(lotId)).toBe(80);
+
+        await deleteDiaryTreatment(ctx(), handle);
+
+        expect(await prisma.logEntry.count({ where: { id: { in: entries.map((e) => e.id) } } })).toBe(0);
+        expect(await onHand(lotId)).toBe(100);
+        expect(await netCost(lotId)).toBe(0);
+        await expectLedgerHealthy();
+    });
+
+    it('a diary line put back and completed again from Задачи comes back too', async () => {
+        const lotId = await pricedLot();
+        const handle = `redo-${randomUUID()}`;
+        await recordDiaryTreatment(ctx(), sprayInput(), handle);
+        const { id: lineId, taskId } = await putBack(handle, parcelB);
+        await markOperationParcel(ctx(), taskId, lineId, 'DONE');
+        expect(await onHand(lotId)).toBe(80);
+        const again = await prisma.logEntry.findFirstOrThrow({ where: { tenantId, operationParcelId: lineId } });
+
+        await deleteDiaryTreatment(ctx(), handle);
+
+        expect(await prisma.logEntry.findUnique({ where: { id: again.id } })).toBeNull();
+        expect(await onHand(lotId)).toBe(100);
+        await expectLedgerHealthy();
+    });
+
+    it('a correction that drops a line waits for the mark in progress on it', async () => {
+        const lotId = await pricedLot();
+        const handle = `race-${randomUUID()}`;
+        await recordDiaryTreatment(ctx(), sprayInput(), handle);
+        const { id: lineId, taskId } = await putBack(handle, parcelB);
+        const orphans = await orphanCount();
+
+        // The mark stops at the stock lock with its line already written.
+        const release = await holdLock(`stock:${tenantId}`);
+        const mark = markOperationParcel(ctx(), taskId, lineId, 'DONE');
+        await untilWaiting(1);
+        const correct = correctDiaryTreatment(ctx(), handle, { parcels: [{ parcelId: parcelA, treatedAreaHa: null }] });
+        await untilWaiting(2);
+        await release();
+        await Promise.all([mark, correct]);
+
+        expect(await orphanCount()).toBe(orphans);
+        expect(await onHand(lotId)).toBe(100);
+        await expectLedgerHealthy();
+    });
+
+    it('an activity correction that drops a line waits for the mark in progress on it', async () => {
+        const handle = `racea-${randomUUID()}`;
+        await recordFarmActivity(ctx(), { kind: 'PRUNE', occurredOn: DAY, parcelIds: [parcelA, parcelB] }, handle);
+        const { id: lineId, taskId } = await putBack(handle, parcelB);
+        const orphans = await orphanCount();
+
+        // No product, so nothing takes the stock lock: the mark stops at the
+        // audit chain's, its line already written.
+        const release = await holdLock(tenantId);
+        const mark = markOperationParcel(ctx(), taskId, lineId, 'DONE');
+        await untilWaiting(1);
+        const correct = correctFarmActivity(ctx(), handle, { parcelIds: [parcelA] });
+        await untilWaiting(2);
+        await release();
+        await Promise.all([mark, correct]);
+
+        expect(await orphanCount()).toBe(orphans);
+    });
+});
+
+describeFn('one lock order: two writers never wait for each other (DB-backed)', () => {
+    /** Runs both at once, `rounds` times, and lists what failed. */
+    async function failuresOf(rounds: number, pair: () => Promise<[() => Promise<unknown>, () => Promise<unknown>]>) {
+        const failed: string[] = [];
+        for (let i = 0; i < rounds; i++) {
+            const [a, b] = await pair();
+            for (const r of await Promise.allSettled([a(), b()])) {
+                if (r.status === 'rejected') failed.push(`round ${i}: ${String(r.reason).replace(/\s+/g, ' ').slice(0, 160)}`);
+            }
+        }
+        return failed;
+    }
+
+    it('a delete beside a mark on another task', async () => {
+        const lotId = await pricedLot();
+        const failed = await failuresOf(12, async () => {
+            const { entryId } = await sprayThroughTask(parcelA);
+            const other = await createFieldOperation(ctx(), locationId, {
+                assigneeUserId: userId,
+                parcelIds: [parcelB],
+                productItemId: productId,
+                doseValue: 0.25, // 1 L a round, so the lot outlasts them all
+                doseUnitId: unitRateId,
+            });
+            const line = await prisma.operationParcel.findFirstOrThrow({ where: { taskId: other.taskId } });
+            return [
+                () => deleteLogEntry(ctx(), entryId),
+                () => markOperationParcel(ctx(), other.taskId, line.id, 'DONE'),
+            ];
+        });
+        expect(failed).toEqual([]);
+        expect(await onHand(lotId)).toBe(88);
+        await expectLedgerHealthy();
+    }, 120_000);
+
+    it('an edit that arrives while its entry is being deleted waits for the entry, not for the audit lock', async () => {
+        const lotId = await pricedLot();
+        const { entryId } = await sprayThroughTask(parcelA);
+        // The delete has done its work and waits to write its audit row. An
+        // edit that could still take the entry would then hold what the delete
+        // needs next, while waiting for what the delete gets first.
+        const release = await holdLock(tenantId);
+        const deleted = deleteLogEntry(ctx(), entryId);
+        await untilWaiting(1);
+        const edited = updateLogEntry(ctx(), entryId, { title: `Edited ${TAG}` });
+        await untilWaiting(2);
+        await release();
+
+        const [d, e] = await Promise.allSettled([deleted, edited]);
+        expect(d.status).toBe('fulfilled');
+        expect(e.status).toBe('rejected');
+        expect(String((e as PromiseRejectedResult).reason)).not.toMatch(/40P01|deadlock/i);
+        expect(await onHand(lotId)).toBe(100);
+        await expectLedgerHealthy();
+    });
+
+    it('a harvest being recorded beside a stock adjustment', async () => {
+        const lotId = await pricedLot();
+        const failed = await failuresOf(12, async () => [
+            () =>
+                createLogEntry(ctx(), {
+                    type: 'HARVEST',
+                    title: `Harvest ${TAG}`,
+                    harvest: { itemId: produceId, quantity: 10, parcelId: parcelB, lotCode: `L-${randomUUID().slice(0, 8)}` },
+                }),
+            () => adjustStock(ctx(), lotId, -1, 'count'),
+        ]);
+        expect(failed).toEqual([]);
+        expect(await onHand(lotId)).toBe(88);
+        await expectLedgerHealthy();
+    }, 120_000);
 });
 
 describeFn('the schema a deleted entry relies on (DB-backed)', () => {
