@@ -14,7 +14,13 @@ import { InventoryRepository } from '../repositories/InventoryRepository';
 import { LocationRepository } from '../repositories/LocationRepository';
 import { composeInputApplicationTitle } from '@/lib/journal/auto-title';
 import { createLogEntryWithAudit } from './journal-write';
-import { syncInputConsumption, type LineStock } from './stock-use-sync';
+import {
+    settledUses,
+    settleWaitingUses,
+    syncInputConsumption,
+    type LineStock,
+    type SettledUses,
+} from './stock-use-sync';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { AuditLogRepository } from '../repositories/AuditLogRepository';
 import { resolveEnabledModules } from '@/lib/modules';
@@ -310,9 +316,9 @@ export interface LotWrite {
 export async function createLotOn(
     db: PrismaTx,
     ctx: RequestContext,
-    item: { id: string; name: string; defaultUnitId: string },
+    item: { id: string; name: string; defaultUnitId: string; defaultUnit: { key: string } },
     write: LotWrite,
-): Promise<{ id: string; lotCode: string; unitId: string }> {
+): Promise<{ id: string; lotCode: string; unitId: string; settled: SettledUses | null }> {
     const lotCode = sanitizePlainText(write.lotCode.trim());
     if (!lotCode) throw badRequest('Lot code is required.');
 
@@ -327,9 +333,7 @@ export async function createLotOn(
             receivedAt: write.receivedAt,
             unitCostAmount: write.unitCostAmount,
             unitCostCurrency: write.unitCostCurrency,
-            ...(write.supplier
-                ? { attributesJson: { supplier: write.supplier } satisfies Prisma.InputJsonValue }
-                : {}),
+            ...(write.supplier ? { attributesJson: lotAttributes(write) } : {}),
             clientMutationId: write.clientMutationId,
             requestDigest: write.requestDigest,
         });
@@ -345,6 +349,7 @@ export async function createLotOn(
         throw err;
     }
 
+    let settled: SettledUses | null = null;
     if (write.initialQuantity > 0) {
         await appendStockTransaction(db, ctx, {
             lotId: lot.id,
@@ -355,6 +360,17 @@ export async function createLotOn(
             costAmount: write.receiptCost,
             costCurrency: write.unitCostCurrency,
         });
+        settled = settledUses(
+            await settleWaitingUses(db, ctx, { itemId: item.id, lotId: lot.id }),
+            item.defaultUnit.key,
+        );
+        // Kept, so that a re-sent delivery is given the same answer.
+        if (settled) {
+            await db.inventoryLot.update({
+                where: { id: lot.id, tenantId: ctx.tenantId },
+                data: { attributesJson: { ...lotAttributes(write), settledUses: { ...settled } } },
+            });
+        }
     }
 
     await logEvent(db, ctx, {
@@ -371,7 +387,11 @@ export async function createLotOn(
         },
     });
 
-    return lot;
+    return { ...lot, settled };
+}
+
+function lotAttributes(write: LotWrite): Record<string, string> {
+    return write.supplier ? { supplier: write.supplier } : {};
 }
 
 /** Locations a lot may be stored in. A FIELD is a growing area, not a shelf. */
@@ -535,6 +555,12 @@ export async function receiveStock(
         });
         // A re-send moved nothing, so it is not audited as a second receipt.
         if (res.deduplicated) return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
+        // More of a product is a delivery too: what was waiting for it comes off.
+        const settled = await settleWaitingUses(db, ctx, { itemId: lot.itemId, lotId });
+        const quantityOnHand =
+            settled.used.movements === 0
+                ? res.quantityOnHand
+                : Number((await InventoryRepository.getLot(db, ctx, lotId))!.quantityOnHand);
         await logEvent(db, ctx, {
             action: 'STOCK_RECEIVED',
             entityType: 'InventoryLot',
@@ -543,10 +569,10 @@ export async function receiveStock(
             detailsJson: {
                 category: 'custom',
                 summary: `Stock received into lot ${lot.lotCode}`,
-                data: { lotId, quantity, onHand: res.quantityOnHand },
+                data: { lotId, quantity, onHand: quantityOnHand },
             },
         });
-        return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
+        return { quantityOnHand, entryHash: res.entryHash };
     });
 }
 

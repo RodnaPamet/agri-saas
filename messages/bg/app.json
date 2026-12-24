@@ -5247,7 +5247,10 @@
         },
         "stockReason": {
             "DIARY_RECORD_DELETED": "изтрит запис в дневника",
-            "DIARY_PARCEL_REMOVED": "парцел, махнат от запис в дневника"
+            "DIARY_PARCEL_REMOVED": "парцел, махнат от запис в дневника",
+            "USE_CORRECTED": "поправен запис",
+            "USE_UNMARKED": "отбелязано като неизвършено",
+            "TASK_DELETED": "изтрита задача"
         },
         "itemCategory": {
             "SEED": "Семена",
@@ -5270,6 +5273,7 @@
         "deliveryNoAnswer": "Сървърът не отговори. Натиснете „Запиши доставката“ отново. Няма да се запише два пъти.",
         "deliveryAlreadyRecorded": "Тази доставка вече е записана, както я изпратихте първия път. Затворете формата и я проверете в списъка.",
         "deliverySaved": "Наличност: {before} → {after} {unit}. Партида {code}.",
+        "usesSettled": "Приспаднати са {quantity} {unit} за {count, plural, one {# по-ранно третиране} other {# по-ранни третирания}}.",
         "purchaseRecorded": "Покупката е записана в „Разходи“.",
         "productSearch": "Търсете продукт…",
         "productNotFound": "Няма такъв продукт.",

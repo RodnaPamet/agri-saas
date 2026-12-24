@@ -5247,7 +5247,10 @@
         },
         "stockReason": {
             "DIARY_RECORD_DELETED": "diary record deleted",
-            "DIARY_PARCEL_REMOVED": "parcel removed from a diary record"
+            "DIARY_PARCEL_REMOVED": "parcel removed from a diary record",
+            "USE_CORRECTED": "record corrected",
+            "USE_UNMARKED": "marked as not done",
+            "TASK_DELETED": "task deleted"
         },
         "itemCategory": {
             "SEED": "Seed",
@@ -5270,6 +5273,7 @@
         "deliveryNoAnswer": "No answer from the server. Press “Save delivery” again. It will not be recorded twice.",
         "deliveryAlreadyRecorded": "This delivery is already recorded, as you first sent it. Close the form and check it in the list.",
         "deliverySaved": "In stock: {before} → {after} {unit}. Lot {code}.",
+        "usesSettled": "{quantity} {unit} deducted for {count, plural, one {# earlier use} other {# earlier uses}}.",
         "purchaseRecorded": "The purchase is in “Costs”.",
         "productSearch": "Search products…",
         "productNotFound": "No such product.",

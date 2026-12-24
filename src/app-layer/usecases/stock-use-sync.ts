@@ -48,6 +48,7 @@ import { resolveEnabledModules } from '@/lib/modules';
 import { logger } from '@/lib/observability/logger';
 import { appliesAProduct } from '@/lib/operations/line-kind';
 import { appliedQuantityInUnit } from '@/lib/units/applied-quantity';
+import { convert } from '@/lib/units/unit-conversion';
 import { logEvent } from '../events/audit';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import {
@@ -306,6 +307,10 @@ async function sync(
         ...returned.map((u) => reversalOf(u, opts.reason)),
         ...posting.map((p) => p.row),
     ]);
+    // A spent key would leave the use off the ledger and say nothing.
+    if (appended.rows.slice(returned.length).some((row) => row.deduplicated)) {
+        throw new Error('A stock use was posted under a key that is already on the ledger.');
+    }
     await writeNotes(db, ctx, lines, notes);
 
     const result: StockUseSync = {
@@ -508,4 +513,22 @@ export async function settleWaitingUses(
         // A delivery that is on the farm must be recorded whatever an old use does.
         recordComesFirst: true,
     });
+}
+
+/** What a delivery settled: how many uses, and how much of it in the unit asked for. */
+export interface SettledUses {
+    count: number;
+    quantity: number;
+}
+
+/** Null when nothing was waiting. */
+export function settledUses(result: StockUseSync, unitKey: string): SettledUses | null {
+    let count = 0;
+    let quantity = 0;
+    for (const { posted } of result.lines.values()) {
+        if (posted.length === 0) continue;
+        count++;
+        for (const share of posted) quantity += convert(share.quantity, share.unitKey, unitKey);
+    }
+    return count > 0 ? { count, quantity: Math.round(quantity * 1e4) / 1e4 } : null;
 }
