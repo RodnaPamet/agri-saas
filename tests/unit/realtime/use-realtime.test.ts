@@ -299,14 +299,28 @@ describe('a source the browser has given up on', () => {
             window.dispatchEvent(new Event('online'));
             await jest.advanceTimersByTimeAsync(0);
         });
-    /** Fail the first connection and all eight quick tries. */
+    /** Sources built once the quick tries are spent: the first one and sixteen more. */
+    const SPENT = 17;
+    /** Fail the first connection and every quick try. */
     const exhaustQuickTries = async () => {
-        for (let i = 0; i < 8; i++) {
+        for (let i = 1; i < SPENT; i++) {
             fail(last());
             await pass(15_000);
         }
-        expect(constructed).toHaveLength(9);
+        expect(constructed).toHaveLength(SPENT);
         fail(last());
+    };
+    /** Leaves the next status question unanswered until the returned function is called. */
+    const holdNextAnswer = () => {
+        let settle: (status: number | null) => void = () => {};
+        asked.mockImplementationOnce(
+            () =>
+                new Promise<Response>((resolve, reject) => {
+                    settle = (code) =>
+                        code === null ? reject(new TypeError('offline')) : resolve({ status: code } as Response);
+                }),
+        );
+        return (code: number | null) => act(async () => settle(code));
     };
 
     it('is replaced, and the subscriber gets frames from the new one', async () => {
@@ -339,8 +353,8 @@ describe('a source the browser has given up on', () => {
             return waited;
         };
         const waits: number[] = [];
-        for (let i = 0; i < 8; i++) waits.push(await longest());
-        expect(waits).toEqual([3_000, 6_000, 12_000, 15_000, 15_000, 15_000, 15_000, 15_000]);
+        for (let i = 0; i < 16; i++) waits.push(await longest());
+        expect(waits).toEqual([3_000, 6_000, 12_000, ...Array<number>(13).fill(15_000)]);
 
         succeed(last());
         expect(await longest()).toBe(3_000);
@@ -348,7 +362,7 @@ describe('a source the browser has given up on', () => {
         expect(asked).not.toHaveBeenCalled();
     });
 
-    it('slows to about once a minute after eight quick tries, as for a deliberate 204', async () => {
+    it('slows to about once a minute after sixteen quick tries, as for a deliberate 204', async () => {
         renderHook(() => useRealtime('notification', jest.fn()));
         status = 204;
         await exhaustQuickTries();
@@ -359,7 +373,7 @@ describe('a source the browser has given up on', () => {
         expect(asked.mock.calls.length).toBeGreaterThan(55);
         expect(asked.mock.calls.length).toBeLessThan(125);
         // The question is a plain request: no stream is opened on a refusal.
-        expect(constructed).toHaveLength(9);
+        expect(constructed).toHaveLength(SPENT);
     });
 
     it.each([401, 403])('asks only every few minutes once the answer is %i, and recovers', async (refused) => {
@@ -371,11 +385,11 @@ describe('a source the browser has given up on', () => {
         await pass(3_600_000);
         expect(asked.mock.calls.length).toBeGreaterThan(10);
         expect(asked.mock.calls.length).toBeLessThan(28);
-        expect(constructed).toHaveLength(9);
+        expect(constructed).toHaveLength(SPENT);
 
         status = 200;
         await pass(300_000);
-        expect(constructed).toHaveLength(10);
+        expect(constructed).toHaveLength(SPENT + 1);
     });
 
     it.each([502, 204, null])('keeps asking through %p, and reopens when the answer is 200', async (down) => {
@@ -384,10 +398,10 @@ describe('a source the browser has given up on', () => {
         await exhaustQuickTries();
         await pass(300_000);
         expect(asked.mock.calls.length).toBeGreaterThan(3);
-        expect(constructed).toHaveLength(9);
+        expect(constructed).toHaveLength(SPENT);
         status = 200;
         await pass(60_000);
-        expect(constructed).toHaveLength(10);
+        expect(constructed).toHaveLength(SPENT + 1);
     });
 
     it('waits while the page is hidden, and reopens at once when it is shown', async () => {
@@ -432,13 +446,62 @@ describe('a source the browser has given up on', () => {
     it('asks once, not twice, when woken while a question is out', async () => {
         renderHook(() => useRealtime('notification', jest.fn()));
         await exhaustQuickTries();
-        let answer: (r: Response) => void = () => {};
-        asked.mockImplementationOnce(() => new Promise<Response>((r) => (answer = r)));
+        const answer = holdNextAnswer();
         await online();
         await online();
         expect(asked).toHaveBeenCalledTimes(1);
-        await act(async () => answer({ status: 200 } as Response));
-        expect(constructed).toHaveLength(10);
+        await answer(200);
+        expect(constructed).toHaveLength(SPENT + 1);
+        expect(asked).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses a 200 that arrives just after the page was hidden', async () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        await exhaustQuickTries();
+        const answer = holdNextAnswer();
+        await online();
+        await setHidden(true);
+        await answer(200);
+        expect(constructed).toHaveLength(SPENT + 1);
+    });
+
+    it('asks again at once when the network came back during a question that then failed', async () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        await exhaustQuickTries();
+        const answer = holdNextAnswer();
+        await online();
+        await online();
+        await answer(null);
+        expect(asked).toHaveBeenCalledTimes(2);
+        expect(constructed).toHaveLength(SPENT + 1);
+    });
+
+    it('asks at once when shown, if the network came back while the page was hidden', async () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        status = null;
+        await exhaustQuickTries();
+        await online();
+        expect(asked).toHaveBeenCalledTimes(1);
+        await setHidden(true);
+        await online();
+        expect(asked).toHaveBeenCalledTimes(1);
+        status = 200;
+        await setHidden(false);
+        expect(constructed).toHaveLength(SPENT + 1);
+    });
+
+    it('returns to the once-a-minute pace when a 200 follows a 403', async () => {
+        renderHook(() => useRealtime('notification', jest.fn()));
+        status = 403;
+        await exhaustQuickTries();
+        await pass(60_000);
+        status = 200;
+        await online();
+        expect(constructed).toHaveLength(SPENT + 1);
+        // The session is fine, but the open itself met a 502.
+        fail(last());
+        await pass(60_000);
+        expect(constructed).toHaveLength(SPENT + 2);
     });
 
     it('switching tabs does not hammer a server that keeps refusing', async () => {
@@ -458,7 +521,16 @@ describe('a source the browser has given up on', () => {
         expect(asked).toHaveBeenCalled();
     });
 
-    it('tells a consumer about a reopen, and not about the first open', async () => {
+    it('tells a consumer when the first open comes after a failure, since frames were missed', async () => {
+        const reopened = jest.fn();
+        renderHook(() => useRealtime('listing', jest.fn(), reopened));
+        fail(constructed[0]);
+        await pass(3_000);
+        succeed(constructed[1]);
+        expect(reopened).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells a consumer about a reopen, and not about an open with no failure before it', async () => {
         const reopened = jest.fn();
         renderHook(() => useRealtime('listing', jest.fn(), reopened));
         succeed(constructed[0]);
@@ -543,6 +615,11 @@ describe('a source the browser has given up on', () => {
         expect(Math.max(...restart)).toBeLessThanOrEqual(15_000);
         expect(Math.max(...restart) - Math.min(...restart)).toBeGreaterThan(8_000);
         expect(busiest(restart, 1_000)).toBeLessThan(TABS * 0.25);
+
+        // A slow one, with a migration: still at the quick pace a minute in.
+        const slow = reconnectTimes(60_000);
+        expect(Math.max(...slow)).toBeLessThanOrEqual(15_000);
+        expect(busiest(slow, 1_000)).toBeLessThan(TABS * 0.25);
     });
 });
 

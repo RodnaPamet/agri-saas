@@ -47,7 +47,7 @@ when somebody is signed in and the browser holds a subscription, it calls
   subscription, which another of the person's farms may be using.
 - **An unanswered check shows "can't check"**, since the switch sits on a page
   that is used offline.
-- **The stream retries quickly eight times, then about once a minute** (changed
+- **The stream retries quickly sixteen times, then about once a minute** (changed
   2026-12-24, #3860; it was one doubling pause capped at a minute). The quick
   pauses are random, up to 15 seconds, so tabs closed by one deploy come back
   spread out and soon. The server also refuses with 204 when the channel is off or

@@ -47,15 +47,17 @@
  * every open tab in the same second.
  *
  * A deliberate 204 (channel off, no session lineage, the stream cap) also ends
- * CLOSED, and `EventSource` does not say which it was. So after eight tries with
+ * CLOSED, and `EventSource` does not say which it was. So after sixteen tries with
  * no open the pace drops to about once a minute, and from there the status is
  * read first with a plain request: after a 401 or 403 the next question waits
  * minutes, because asking soon does not cure an ended session. It is not the
  * last one: the bell keeps this object alive for the life of the tab, and a 403
  * can also mean a database that was unreadable for a moment.
  *
- * Nothing is tried while the page is hidden. Becoming visible, or the network
- * coming back, tries at once.
+ * No try is started while the page is hidden. Becoming visible, or the network
+ * coming back, tries at once. The cost: the app icon's badge counts messages
+ * from this stream, so if the stream ends while an installed app is minimised,
+ * its number stays old until the app is opened.
  *
  * ## What was missed is refetched, not replayed
  *
@@ -85,8 +87,10 @@ interface Shared {
     retry: ReturnType<typeof setTimeout> | null;
     /** A status request is out, so nothing else may start one. */
     asking: boolean;
+    /** The network came back while down, and no try has started since. */
+    networkBack: boolean;
     triedAt: number;
-    /** Told when the connection opens after having been down. */
+    /** Told when the connection opens after a failure. */
     reopenListeners: Set<() => void>;
     unwatch: () => void;
     /** Listeners by kind. A kind with none is simply not routed. */
@@ -98,8 +102,8 @@ interface Shared {
     refs: number;
 }
 
-/** Tries at the quick pace: about 50 seconds, and a container restart takes under a minute. */
-const QUICK_TRIES = 8;
+/** Tries at the quick pace: two minutes on average and rarely under 80 seconds, so a minute-long restart fits. */
+const QUICK_TRIES = 16;
 const QUICK_MIN_MS = 1_000;
 const QUICK_BASE_MS = 3_000;
 const QUICK_MAX_MS = 15_000;
@@ -132,6 +136,7 @@ function open(): Shared {
         refused: false,
         retry: null,
         asking: false,
+        networkBack: false,
         triedAt: 0,
         reopenListeners: new Set(),
         unwatch: () => {},
@@ -180,28 +185,35 @@ function retryNow(s: Shared): void {
     // make every tab open two after a deploy.
     if (!isSlow(s)) return reopen(s);
     s.asking = true;
+    s.networkBack = false;
     void askStatus().then((status) => {
         s.asking = false;
-        if (shared !== s || document.hidden) return;
+        if (shared !== s) return;
+        s.refused = status === 401 || status === 403;
+        // Used even if the page was hidden meanwhile: the server is known to be up.
         if (status === 200) return reopen(s);
         s.failures += 1;
-        s.refused = status === 401 || status === 403;
-        scheduleRetry(s);
+        if (s.networkBack) wake(s);
+        else scheduleRetry(s);
     });
 }
 
 /** Something changed that makes it worth trying now rather than at the timer. */
-function wake(s: Shared, networkIsBack: boolean): void {
+function wake(s: Shared): void {
     if (document.hidden || !isDown(s) || s.asking) return;
     // Switching tabs says nothing new about a server that keeps refusing.
-    if (!networkIsBack && isSlow(s) && Date.now() - s.triedAt < QUICK_MAX_MS) return scheduleRetry(s);
+    if (!s.networkBack && isSlow(s) && Date.now() - s.triedAt < QUICK_MAX_MS) return scheduleRetry(s);
     cancelRetry(s);
     retryNow(s);
 }
 
 function watchPage(s: Shared): () => void {
-    const onOnline = () => wake(s, true);
-    const onVisibility = () => (document.hidden ? cancelRetry(s) : wake(s, false));
+    const onOnline = () => {
+        // Kept, because `wake` can do nothing while hidden or asking.
+        s.networkBack = isDown(s);
+        wake(s);
+    };
+    const onVisibility = () => (document.hidden ? cancelRetry(s) : wake(s));
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -211,6 +223,7 @@ function watchPage(s: Shared): () => void {
 }
 
 function reopen(s: Shared): void {
+    s.networkBack = false;
     s.source = new EventSource(STREAM_PATH, { withCredentials: true });
     listen(s);
 }
@@ -296,9 +309,10 @@ function release(s: Shared): void {
  * server's first byte and `idle`/`open` → `error` when the browser gives up or
  * retries. A consumer that only wants frames can ignore it.
  *
- * `onReopen` runs when the connection is back after having been down, never on
- * the first open. A consumer with no poll of its own refetches there, because
- * frames sent meanwhile are gone.
+ * `onReopen` runs when the connection opens after a failure, which includes a
+ * first open that took more than one try, and not on an open with no failure
+ * before it. A consumer with no poll of its own refetches there, because frames
+ * sent meanwhile are gone.
  */
 export function useRealtime(
     kind: StreamEventKind,
