@@ -462,6 +462,10 @@ describe('grain costs — an edit nobody touched sends the same cost back (PHONE
         // The stored note arrives from its own read; saving before it lands is
         // a different question.
         await screen.findByDisplayValue('Note');
+        // The form moves the caret to the amount 60 ms after it opens. A picker
+        // opened before that is closed by the move, and its option is clicked
+        // on the way out: no hand is that quick, but this test is.
+        await waitFor(() => expect(document.getElementById('cost-amount-input')).toHaveFocus());
         await touch(user);
         await user.click(screen.getByRole('button', { name: COPY.form.saveCost }));
         await waitFor(() => expect(sent).toHaveLength(1));
