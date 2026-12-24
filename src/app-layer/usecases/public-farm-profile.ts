@@ -77,6 +77,19 @@ import { publicProfileUrl } from '@/lib/public-profile/share-links';
 import { consentCoversLogo, consentVersionIsFromTheFuture, photosAvailable } from '@/lib/public-profile/consent';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 
+/**
+ * An owner who can still answer for the farm's page. A suspended or leaving
+ * owner cannot, and nor can an ERASED one: erasure keeps the User row
+ * (Art 17(3)(b)) and may leave its membership, so without `pseudonymisedAt` a
+ * farm whose other owner was erased last year would count as covered. Shared
+ * by the withdrawal and by the publish switch, so they cannot disagree.
+ */
+const ACCOUNTABLE_OWNER = {
+    role: 'OWNER',
+    status: 'ACTIVE',
+    user: { suspendedAt: null, deletionRequestedAt: null, pseudonymisedAt: null },
+} as const;
+
 export interface ProjectionResult {
     /** What the farm is published as, or null when it is not published. */
     readonly handle: string | null;
@@ -104,6 +117,10 @@ export async function setFarmBrandPublication(
     assertCanAdmin(ctx);
 
     await runInTenantContext(ctx, async (db) => {
+        // The row lock `withdrawFarmPublicationOnTx` takes, BEFORE the owner
+        // read below: an owner being suspended at this moment either finishes
+        // first and is seen, or finishes second and withdraws the page.
+        await db.$queryRaw`SELECT 1 FROM "FarmBrand" WHERE "tenantId" = ${ctx.tenantId} FOR UPDATE`;
         const brand = await db.farmBrand.findFirst({
             where: { tenantId: ctx.tenantId },
             select: { id: true, removedByModerationAt: true },
@@ -120,6 +137,21 @@ export async function setFarmBrandPublication(
                 'FARM_BRAND_REMOVED_BY_MODERATION',
                 'This farm page was taken down by a moderator and cannot be published again until that decision is reversed.',
             );
+        }
+        // Owner ruling 2026-12-24 (#3807): a page taken down because nobody was
+        // left to answer for it must not come back while that is still so, and
+        // an ADMIN could bring it back. Withdrawing is never refused.
+        if (published) {
+            const owner = await db.tenantMembership.findFirst({
+                where: { tenantId: ctx.tenantId, ...ACCOUNTABLE_OWNER },
+                select: { id: true },
+            });
+            if (!owner) {
+                throw codedConflict(
+                    'FARM_BRAND_NO_ACTIVE_OWNER',
+                    'The farm needs an active owner before its page can be published.',
+                );
+            }
         }
         await db.farmBrand.update({ where: { id: brand.id }, data: { published } });
     });
@@ -425,15 +457,8 @@ export async function farmsLeftWithoutAccountableOwnerOnTx(
     const others = await tx.tenantMembership.findMany({
         where: {
             tenantId: { in: [...ownedTenantIds] },
-            role: 'OWNER',
-            status: 'ACTIVE',
             userId: { not: userId },
-            // Accountable = can still answer for the page. A suspended or
-            // leaving owner cannot, and nor can an ERASED one: erasure keeps
-            // the User row (Art 17(3)(b)) and may leave its membership, so
-            // without `pseudonymisedAt` a farm whose other owner was erased
-            // last year would count as covered and keep its page up.
-            user: { suspendedAt: null, deletionRequestedAt: null, pseudonymisedAt: null },
+            ...ACCOUNTABLE_OWNER,
         },
         select: { tenantId: true },
         take: 1000,
