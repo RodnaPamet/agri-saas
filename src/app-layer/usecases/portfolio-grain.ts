@@ -38,7 +38,10 @@
  *                in the schema and never had.
  *   - Yield:     `aggregate` summing `grossTonnes`.
  *   - Cost:      `aggregate` summing `LogEntry.costAmount` +
- *                `aggregate` summing `StockTransaction.costAmount`.
+ *                `aggregate` summing `StockTransaction.costAmount` over
+ *                `COST_BEARING_MOVEMENTS`. A priced RECEIPT is goods, not
+ *                cost: counting it too charged a bag when it was bought and
+ *                again when it was used.
  *   - Bins:      `findMany` (BIN/STORAGE, bounded `take`) then ONE
  *                `inventoryLot.groupBy(['locationId','unitId'])` summing
  *                `quantityOnHand` for the HARVESTED_PRODUCE lots in
@@ -59,6 +62,7 @@
 
 import type { OrgContext } from '@/app-layer/types';
 import { forbidden } from '@/lib/errors/types';
+import { COST_BEARING_MOVEMENTS } from '@/app-layer/usecases/cost-rollup';
 import { getPortfolioData } from '@/app-layer/usecases/portfolio-data';
 import { withTenantDb, type PrismaTx } from '@/lib/db-context';
 import {
@@ -138,14 +142,14 @@ export interface PortfolioGrainTenantRow {
      * physical grain twice with nothing able to say so.
      */
     yieldAlsoInStoreTonnes: number;
-    /** SUM of LogEntry.costAmount + StockTransaction.costAmount. */
     /**
      * COST_METRICS.TENANT_ACTIVITY_SPEND — EVERY LogEntry and cost-bearing
      * StockTransaction in the tenant, including entries attributed to no
      * planting. Deliberately wider than the costs page's attributed figure:
      * an org operator comparing farms wants the money that left the
      * business, and unattributed spend is precisely the spend worth
-     * finding. See src/lib/grain/cost-metrics.ts.
+     * finding. A purchase still on the shelf is not in it: stock becomes a
+     * cost when it is used. See src/lib/grain/cost-metrics.ts.
      */
     totalActivityCost: number;
     /** Σ (volume × price) over live contracts, in `currency`. The
@@ -327,14 +331,15 @@ async function computeTenantGrainRow(
     });
     const yieldAlsoInStoreTonnes = dec(yieldFromJournalAgg._sum.grossTonnes);
 
-    // ── Cost: LogEntry.costAmount + StockTransaction.costAmount ──
+    // ── Cost: LogEntry.costAmount + StockTransaction.costAmount of what was used ──
     // Tenant-level totals only (no per-planting join needed here).
     const logCostAgg = await db.logEntry.aggregate({
         where: { tenantId: tenant.id, deletedAt: null },
         _sum: { costAmount: true },
     });
+    const usedStock = { tenantId: tenant.id, type: { in: [...COST_BEARING_MOVEMENTS] } };
     const stockCostAgg = await db.stockTransaction.aggregate({
-        where: { tenantId: tenant.id },
+        where: usedStock,
         _sum: { costAmount: true },
     });
     const totalActivityCost =
@@ -351,7 +356,7 @@ async function computeTenantGrainRow(
             take: 10,
         }),
         db.stockTransaction.findMany({
-            where: { tenantId: tenant.id, costCurrency: { not: null } },
+            where: { ...usedStock, costCurrency: { not: null } },
             select: { costCurrency: true },
             distinct: ['costCurrency'],
             take: 10,

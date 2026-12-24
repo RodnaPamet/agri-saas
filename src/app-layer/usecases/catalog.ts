@@ -161,9 +161,9 @@ export async function createItem(ctx: RequestContext, input: CreateItemInput) {
 export async function createItemOn(db: PrismaTx, ctx: RequestContext, input: CreateItemInput) {
     assertPesticideIsFilable(input);
     const name = sanitizePlainText(input.name.trim());
-    if (!name) throw badRequest('Product name is required.');
+    if (!name) throw codedBadRequest('PRODUCT_NAME_REQUIRED', 'A product name is required.');
     const unit = await db.unit.findUnique({ where: { id: input.defaultUnitId }, select: { id: true } });
-    if (!unit) throw badRequest('Default unit not found.');
+    if (!unit) throw codedBadRequest('PRODUCT_UNIT_NOT_FOUND', 'That unit was not found.');
 
     let item;
     try {
@@ -302,13 +302,13 @@ export async function updateItem(ctx: RequestContext, itemId: string, input: Upd
         const data: Prisma.ItemUpdateInput = {};
         if (input.name !== undefined) {
             const name = sanitizePlainText(input.name.trim());
-            if (!name) throw badRequest('Product name is required.');
+            if (!name) throw codedBadRequest('PRODUCT_NAME_REQUIRED', 'A product name is required.');
             data.name = name;
         }
         if (input.category !== undefined) data.category = input.category as ItemCategory;
         if (input.defaultUnitId !== undefined) {
             const unit = await db.unit.findUnique({ where: { id: input.defaultUnitId }, select: { id: true } });
-            if (!unit) throw badRequest('Default unit not found.');
+            if (!unit) throw codedBadRequest('PRODUCT_UNIT_NOT_FOUND', 'That unit was not found.');
             data.defaultUnit = { connect: { id: input.defaultUnitId } };
         }
         if (input.sku !== undefined) data.sku = input.sku ? sanitizePlainText(input.sku.trim()) : null;

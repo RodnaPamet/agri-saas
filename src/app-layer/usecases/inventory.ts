@@ -18,6 +18,7 @@ import { ModuleSettingsRepository } from '../repositories/ModuleSettingsReposito
 import { AuditLogRepository } from '../repositories/AuditLogRepository';
 import { resolveEnabledModules } from '@/lib/modules';
 import { computeAppliedQuantity } from '@/lib/units/applied-quantity';
+import { storedUnitCost } from '@/lib/inventory/stored-unit-cost';
 import { walkBounded, type TraceDirectionCompleteness } from '@/lib/inventory/trace-walk';
 import {
     appendStockTransaction,
@@ -431,15 +432,17 @@ export async function updateLot(ctx: RequestContext, lotId: string, input: Updat
         const previousCurrency = lot.unitCostCurrency ?? null;
         // The same number in another currency IS a change: what is typed here
         // is euro, and the row must stop saying otherwise.
+        // Rounded before it is compared, so the same typed price twice is one change.
+        const price = input.unitCostAmount == null ? input.unitCostAmount : storedUnitCost(input.unitCostAmount);
         const repriced =
-            input.unitCostAmount !== undefined &&
-            (previousPrice !== input.unitCostAmount ||
+            price !== undefined &&
+            (previousPrice !== price ||
                 (previousPrice !== null && !isStoredAsEuro(previousCurrency)));
 
         const result = {
             id: lot.id,
             locationId: moved ? (target?.id ?? null) : previousLocationId,
-            unitCostAmount: repriced ? input.unitCostAmount! : lotPriceInEuro(lot),
+            unitCostAmount: repriced ? price : lotPriceInEuro(lot),
             moved,
         };
         // Resubmitting the same values is legal (an edit form does it) but must
@@ -450,8 +453,8 @@ export async function updateLot(ctx: RequestContext, lotId: string, input: Updat
             ...(moved ? { locationId: target?.id ?? null } : {}),
             ...(repriced
                 ? {
-                      unitCostAmount: input.unitCostAmount,
-                      unitCostCurrency: input.unitCostAmount === null ? null : 'EUR',
+                      unitCostAmount: price,
+                      unitCostCurrency: price === null ? null : 'EUR',
                   }
                 : {}),
         });

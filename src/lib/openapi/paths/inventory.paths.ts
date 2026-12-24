@@ -312,10 +312,10 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
             'A product arrived. One call records it all in ONE transaction: the product when it is new (`newItem`), its lot, the RECEIPT on the ledger, and — with `recordPurchase` — the purchase in the costs. Either everything is recorded or nothing is.' +
             '\n\nRequires the INVENTORY module; with `recordPurchase` also the GRAIN module, as `POST /grain/costs` does.' +
             '\n\n**Units.** `quantity` and `unitCostAmount` are in `unitId` and are converted to the unit the product is kept in: 100 kg at 0.80 €/kg of a product kept in tonnes is 0.1 t at 800 €/t. Without `unitId` they are in the product’s own unit. A unit of another measure is 400 `DELIVERY_UNIT_NOT_CONVERTIBLE`. Everything in the answer is in the product’s unit.' +
-            '\n\n**Money** is euro. Send `unitCostAmount` OR `totalCostAmount`, or neither for a delivery without a price; `0` means it was free. The receipt and the purchase carry the exact total; the price per unit on the lot is rounded to 4 decimals.' +
+            '\n\n**Money** is euro. Send `unitCostAmount` OR `totalCostAmount`, or neither for a delivery without a price; `0` means it was free. The receipt and the purchase carry the exact total; the price per unit on the lot is rounded to 4 decimals, and refused with `DELIVERY_COST_OUT_OF_RANGE` when that would change it by more than 1%.' +
             '\n\n**Lot code.** Without `lotCode` the lot is named after the day it arrived in Bulgaria and the next free number of that day, `2026-05-04 · 1`.' +
             '\n\n`locationId` must be a storage location (`BIN` or `STORAGE`).' +
-            '\n\nRefusal codes: `PRODUCT_NOT_FOUND` (404); `DELIVERY_UNIT_NOT_CONVERTIBLE`, `DELIVERY_QUANTITY_OUT_OF_RANGE`, `DELIVERY_COST_OUT_OF_RANGE`, `PURCHASE_NEEDS_PRICE`, `STORAGE_LOCATION_NOT_FOUND`, `STORAGE_LOCATION_REQUIRED` (400).' +
+            '\n\nRefusal codes: `PRODUCT_NOT_FOUND` (404); `DELIVERY_UNIT_NOT_CONVERTIBLE`, `DELIVERY_QUANTITY_OUT_OF_RANGE`, `DELIVERY_COST_OUT_OF_RANGE`, `PURCHASE_NEEDS_PRICE`, `STORAGE_LOCATION_NOT_FOUND`, `STORAGE_LOCATION_REQUIRED` (400); for `newItem` also `PRODUCT_NAME_REQUIRED`, `PRODUCT_UNIT_NOT_FOUND`, `PESTICIDE_REGULATORY_FIELDS_REQUIRED` (400).' +
             '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the FIRST result, whatever has moved since, and records nothing. The key is bound to the body: with a different one it answers 409 `IDEMPOTENCY_KEY_REUSED`.',
         tags: ['Inventory'],
         params: TenantParams,
@@ -350,8 +350,8 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         summary: 'Move a lot, or correct its price',
         description:
             'Two fields are updatable, `locationId` and `unitCostAmount`; send one or both. Quantity is never edited — it only ever moves through the ledger, via receive and adjust.' +
-            '\n\nA price is euro per unit of the lot, `null` to say there is none. It applies to what is read from the lot from now on: movements already on the ledger keep the cost they were posted with.' +
-            '\n\nRefusal codes: `LOT_NOT_FOUND` (404); `STORAGE_LOCATION_NOT_FOUND`, `STORAGE_LOCATION_REQUIRED` (400).',
+            '\n\nA price is euro per unit of the lot, `null` to say there is none. It applies to what is read from the lot from now on: movements already on the ledger keep the cost they were posted with. It is rounded to 4 decimals, and the answer carries the rounded price; one that rounding would change by more than 1% is refused.' +
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404); `STORAGE_LOCATION_NOT_FOUND`, `STORAGE_LOCATION_REQUIRED`, `DELIVERY_COST_OUT_OF_RANGE` (400).',
         tags: ['Inventory'],
         params: LotParams,
         body: UpdateLotSchema,

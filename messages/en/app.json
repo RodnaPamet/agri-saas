@@ -5256,6 +5256,9 @@
         "deliveryDescription": "What came, how much and at what price.",
         "saveDelivery": "Save delivery",
         "deliveryFailed": "The delivery was not saved. Try again.",
+        "deliveryOffline": "No connection. Press “Save delivery” again. It will not be recorded twice.",
+        "deliveryNoAnswer": "No answer from the server. Press “Save delivery” again. It will not be recorded twice.",
+        "deliveryAlreadyRecorded": "This delivery is already recorded, as you first sent it. Close the form and check it in the list.",
         "deliverySaved": "In stock: {before} → {after} {unit}. Lot {code}.",
         "purchaseRecorded": "The purchase is in “Costs”.",
         "productSearch": "Search products…",
@@ -5289,6 +5292,8 @@
         "addPrice": "Add price",
         "savePrice": "Save price",
         "priceFailed": "The price was not saved. Try again.",
+        "priceOffline": "No connection. Try again.",
+        "priceNoAnswer": "No answer from the server. Try again.",
         "lotSupplier": "Supplier: {supplier}"
     },
     "planning": {
@@ -8566,6 +8571,7 @@
         "PRODUCT_IS_SAMPLE_ARCHETYPE": "\"{product}\" is a sample product, not a registered one. The farm record requires a product’s trade name, so add your own product and select it before completing this operation.",
         "PRODUCT_NAME_REQUIRED": "A product name is required.",
         "PRODUCT_NOT_FOUND": "That product was not found.",
+        "PRODUCT_UNIT_NOT_FOUND": "That unit was not found.",
         "PROMOTION_LEAD_ALREADY_SENT": "You have already requested an offer for this promotion.",
         "PROMOTION_NOT_AVAILABLE": "That offer is not currently running. It may have ended, been withdrawn, or not started yet.",
         "PROMOTION_NOT_FOUND": "That offer could not be found.",

@@ -1707,6 +1707,7 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
         ['DELIVERY_QUANTITY_OUT_OF_RANGE', 'That quantity is too small or too large for the unit the product is kept in.'],
         ['DELIVERY_COST_OUT_OF_RANGE', 'That price is too small or too large for the unit the product is kept in.'],
         ['PURCHASE_NEEDS_PRICE', 'A purchase needs a price above zero.'],
+        ['PRODUCT_UNIT_NOT_FOUND', 'That unit was not found.'],
         ['IDEMPOTENCY_KEY_REUSED', 'That key was already used for a different request.'],
     ];
 

@@ -33,6 +33,7 @@ import { QrCode } from '@/components/ui/qr-code';
 import { DomainCostEntriesPanel } from '@/components/agro/DomainCostEntriesPanel';
 import { DeliveryDialog, type DeliveryReceipt, type DeliveryRequest } from './DeliveryDialog';
 import { LotPriceBox } from './LotPriceBox';
+import { saveErrorText } from './save-error';
 
 interface Lot {
     id: string;
@@ -234,6 +235,13 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const writeKey = useWriteKey();
+    // Its own, so a movement posted in between cannot take the key of a
+    // delivery that is still unanswered.
+    const deliveryKey = useWriteKey();
+    // This opening of the form has already sent something.
+    const deliverySent = useRef(false);
+    // …and was told that an earlier press is already recorded.
+    const deliveryRecorded = useRef(false);
 
     // Product modal — dual-mode (create when editItemId is null, edit otherwise).
     const [showProduct, setShowProduct] = useState(false);
@@ -520,12 +528,36 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     const openDelivery = () => {
         setDelivered(null);
         setDeliveryNo((n) => n + 1);
+        deliverySent.current = false;
+        if (deliveryRecorded.current) deliveryKey.done();
+        deliveryRecorded.current = false;
         setShowDelivery(true);
     };
 
-    /** Rejects when it was not saved; the dialog keeps the form and says why. */
+    /**
+     * Rejects when it was not saved; the dialog keeps the form and says why.
+     *
+     * One opening of the form is one delivery with one key, whatever is
+     * corrected between two presses. After a lost answer nobody can tell
+     * whether the first press was recorded, and a corrected body with a key of
+     * its own would be a second delivery.
+     */
     const saveDelivery = async (body: DeliveryRequest) => {
-        const receipt = await postOnce<DeliveryReceipt>(buildUrl('/inventory/receipts'), body);
+        const url = buildUrl('/inventory/receipts');
+        const key = deliveryKey.keyFor(url, body, deliverySent.current);
+        deliverySent.current = true;
+        let receipt: DeliveryReceipt;
+        try {
+            receipt = await apiPost<DeliveryReceipt>(url, body, undefined, { headers: { 'Idempotency-Key': key } });
+        } catch (err) {
+            // Told that it IS recorded, the person starts over on purpose. The
+            // form still open keeps the key.
+            if ((err as { code?: unknown } | null)?.code === 'IDEMPOTENCY_KEY_REUSED') deliveryRecorded.current = true;
+            // It may have been recorded after all, and the lists show it.
+            void Promise.allSettled([mutate(), mutateItems()]);
+            throw err;
+        }
+        deliveryKey.done();
         setShowDelivery(false);
         setDelivered(receipt);
         // The purchase is a row of another page, whose list would otherwise
@@ -549,7 +581,13 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
             await Promise.all([mutateLot(), mutate()]);
             return true;
         } catch (err) {
-            setError(err instanceof Error && err.message ? err.message : t('priceFailed'));
+            setError(
+                saveErrorText(err, {
+                    offline: t('priceOffline'),
+                    noAnswer: t('priceNoAnswer'),
+                    failed: t('priceFailed'),
+                }),
+            );
             return false;
         }
     };

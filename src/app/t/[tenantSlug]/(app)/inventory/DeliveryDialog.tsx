@@ -31,6 +31,7 @@ import { formatEuroPrice } from '@/lib/inventory/euro-price';
 import { sameProductName, similarProducts } from '@/lib/inventory/similar-products';
 import { parseTypedNumber } from '@/lib/inventory/typed-number';
 import { canConvert } from '@/lib/units/unit-conversion';
+import { saveErrorText } from './save-error';
 
 export interface DeliveryProduct {
     id: string;
@@ -107,7 +108,7 @@ export function DeliveryDialog({
     locationOptions: Option[];
     /** Does this farm have «Разходи» at all? */
     costsAvailable: boolean;
-    /** Sends it; rejects with the sentence to show. The parent closes the dialog. */
+    /** Sends it; rejects when it was not saved. The parent closes the dialog. */
     onSave: (body: DeliveryRequest) => Promise<void>;
 }) {
     const t = useTranslations('inventory');
@@ -118,12 +119,19 @@ export function DeliveryDialog({
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
 
-    // Null until somebody chooses: a farm with no products starts on a new one,
-    // and that is only known once the list has loaded.
+    // Null until somebody chooses: a farm with no products starts on a new one.
     const [chosenMode, setChosenMode] = useState<'existing' | 'new' | null>(null);
-    const mode = chosenMode ?? (products?.length === 0 ? 'new' : 'existing');
+    // Asked once, of the first list that loads. The list is read again while the
+    // form is open, and a product appearing in it must not take away the fields
+    // somebody is filling in.
+    const [startsNew, setStartsNew] = useState<boolean | null>(null);
+    if (startsNew === null && products) setStartsNew(products.length === 0);
+    const mode = chosenMode ?? (startsNew ? 'new' : 'existing');
     const [itemId, setItemId] = useState('');
     const [name, setName] = useState('');
+    // The new product already sent from this form. When the answer is lost it may
+    // well be in the list by now, put there by this very delivery.
+    const [sentName, setSentName] = useState<string | null>(null);
     const [category, setCategory] = useState('');
     const [pppRegNo, setPppRegNo] = useState('');
     const [quarantineDays, setQuarantineDays] = useState('');
@@ -148,11 +156,15 @@ export function DeliveryDialog({
         () => products?.map((p) => ({ value: p.id, label: p.name })),
         [products],
     );
-    const similar = useMemo(
-        () => (mode === 'new' ? similarProducts(name, products ?? []) : []),
-        [mode, name, products],
+    // What the typed name is compared with. Without the product this form sent:
+    // sending the same thing again is how a lost answer is recovered, and being
+    // told to choose that product instead would record the delivery twice.
+    const others = useMemo(
+        () => (products ?? []).filter((p) => sentName === null || !sameProductName(p.name, sentName)),
+        [products, sentName],
     );
-    const alreadyThere = mode === 'new' && !!products?.some((p) => sameProductName(p.name, name));
+    const similar = useMemo(() => (mode === 'new' ? similarProducts(name, others) : []), [mode, name, others]);
+    const alreadyThere = mode === 'new' && others.some((p) => sameProductName(p.name, name));
     const isPesticide = category === 'PESTICIDE';
 
     const takeExisting = (id: string) => {
@@ -245,10 +257,26 @@ export function DeliveryDialog({
         };
         setBusy(true);
         setError(null);
+        // Before the send: the list can be read again while it is on its way.
+        if (body.newItem) setSentName(body.newItem.name);
         try {
             await onSave(body);
         } catch (err) {
-            setError(err instanceof Error && err.message ? err.message : t('deliveryFailed'));
+            const code = (err as { code?: unknown } | null)?.code;
+            // An answer after all: the product is somebody else's, so the form
+            // may say that it is there.
+            if (code === 'ITEM_NAME_ALREADY_EXISTS') setSentName(null);
+            setError(
+                // The server knows only that the key was used; here it means
+                // that an earlier press of this form was recorded.
+                code === 'IDEMPOTENCY_KEY_REUSED'
+                    ? t('deliveryAlreadyRecorded')
+                    : saveErrorText(err, {
+                          offline: t('deliveryOffline'),
+                          noAnswer: t('deliveryNoAnswer'),
+                          failed: t('deliveryFailed'),
+                      }),
+            );
         } finally {
             setBusy(false);
         }

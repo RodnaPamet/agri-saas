@@ -61,6 +61,9 @@ const apiGet = jest.fn();
 const apiPost = jest.fn();
 const apiPatch = jest.fn();
 jest.mock('@/lib/api-client', () => ({
+    // The error class and what reads it are the real ones: which sentence a
+    // failed save gets is decided by them.
+    ...jest.requireActual('@/lib/api-client'),
     apiGet: (...a: unknown[]) => apiGet(...a),
     apiPost: (...a: unknown[]) => apiPost(...a),
     apiPatch: (...a: unknown[]) => apiPatch(...a),
@@ -124,6 +127,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 }));
 
 import { InventoryClient } from '@/app/t/[tenantSlug]/(app)/inventory/InventoryClient';
+import { API_OFFLINE_CODE, API_TIMEOUT_CODE, ApiClientError } from '@/lib/api-client';
 
 // ─── Fixtures ────────────────────────────────────────────────────────
 
@@ -197,14 +201,16 @@ const user = () => userEvent.setup({ delay: null, pointerEventsCheck: 0 });
 // executing test for the helper itself.
 afterEach(restoreViewport);
 
+const pageElement = () => (
+    <TooltipProvider>
+        <main>
+            <InventoryClient tenantSlug="acme" />
+        </main>
+    </TooltipProvider>
+);
+
 function renderPage() {
-    return render(
-        <TooltipProvider>
-            <main>
-                <InventoryClient tenantSlug="acme" />
-            </main>
-        </TooltipProvider>,
-    );
+    return render(pageElement());
 }
 
 /** Resolve a Combobox trigger by its FormField label (aria-label is not forwarded). */
@@ -858,23 +864,180 @@ describe('InventoryClient — new delivery', () => {
         expect(screen.queryByRole('button', { name: 'Choose from the list' })).toBeNull();
     });
 
-    it('keeps the form, the message and the same key when the save fails', async () => {
+    const sentKey = (i: number) => apiPost.mock.calls[i][3].headers['Idempotency-Key'];
+    // What `apiPost` throws when the answer never came: English, and status 0.
+    const timedOut = () =>
+        new ApiClientError('The server is taking too long to respond.', API_TIMEOUT_CODE, 0);
+
+    it('keeps the form and the same key when the save fails', async () => {
         // Break: a fresh key on the second press records the delivery twice when
         // only the ANSWER of the first one was lost.
-        apiPost.mockRejectedValueOnce(new Error('connection lost'));
+        apiPost.mockRejectedValueOnce(timedOut());
         const u = user();
         renderPage();
         const save = await openDelivery(u);
         await pick(u, 'Product', 'Ammonium nitrate');
         type(/^Quantity/, '100');
         await u.click(save);
-        expect(await screen.findByRole('alert')).toHaveTextContent('connection lost');
+        await screen.findByRole('alert');
         expect(screen.getByLabelText(/^Quantity/)).toHaveValue('100');
 
         await u.click(save);
         await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
-        const key = (i: number) => apiPost.mock.calls[i][3].headers['Idempotency-Key'];
-        expect(key(1)).toBe(key(0));
+        expect(sentKey(1)).toBe(sentKey(0));
+    });
+
+    it.each([
+        [
+            'offline',
+            new ApiClientError('You are offline. Your data is saved locally.', API_OFFLINE_CODE, 0),
+            'No connection. Press “Save delivery” again. It will not be recorded twice.',
+        ],
+        [
+            'no answer in time',
+            timedOut(),
+            'No answer from the server. Press “Save delivery” again. It will not be recorded twice.',
+        ],
+        [
+            'a gateway error',
+            new ApiClientError('Request failed with status 502', 'UNKNOWN', 502),
+            'No answer from the server. Press “Save delivery” again. It will not be recorded twice.',
+        ],
+        [
+            'a refusal without a code',
+            new ApiClientError('Request failed with status 400', 'UNKNOWN', 400),
+            'The delivery was not saved. Try again.',
+        ],
+        [
+            'a refusal the server has words for',
+            new ApiClientError('Няма такъв продукт.', 'PRODUCT_NOT_FOUND', 404),
+            'Няма такъв продукт.',
+        ],
+    ])('says what happened in the reader\'s language: %s', async (_, failure, sentence) => {
+        // Break: the api client's own sentences are English, and two of them
+        // promise things about the data that are not true of this form.
+        apiPost.mockRejectedValueOnce(failure);
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        await u.click(save);
+        expect((await screen.findByRole('alert')).textContent).toBe(sentence);
+    });
+
+    it.each([
+        ['has products', [ROUNDUP, NITRATE]],
+        ['had none', []],
+    ])('sends the same new product again after a lost answer — a farm that %s', async (_, before) => {
+        // Break: the product list is re-read (a glance at another window is
+        // enough) and now holds the product the lost answer was about. The form
+        // then said "you already have it, choose it below", which is another
+        // body, another key and a second delivery.
+        itemsData = before;
+        apiPost.mockRejectedValueOnce(timedOut());
+        const u = user();
+        const { rerender } = renderPage();
+        const save = await openDelivery(u);
+        if (before.length > 0) {
+            await u.click(comboboxFor('Product'));
+            await u.click(await screen.findByRole('option', { name: 'New product' }));
+        }
+        type(/^Name/, 'Diesel');
+        await pick(u, 'Category', 'Fuel');
+        await pick(u, 'Unit', 'L');
+        type(/^Quantity/, '500');
+        await u.click(save);
+        await screen.findByRole('alert');
+
+        itemsData = [
+            ...before,
+            {
+                id: 'item-9',
+                name: 'Diesel',
+                category: 'FUEL',
+                defaultUnit: { id: 'u-l', key: 'l', symbol: 'L', measure: 'VOLUME' },
+            },
+        ];
+        rerender(pageElement());
+
+        expect(screen.getByLabelText(/^Name/)).toHaveValue('Diesel');
+        expect(screen.queryByText('You already have this product. Choose it below.')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Diesel' })).toBeNull();
+        expect(save).not.toBeDisabled();
+        await u.click(save);
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
+        expect(apiPost.mock.calls[1][1]).toEqual(apiPost.mock.calls[0][1]);
+        expect(sentKey(1)).toBe(sentKey(0));
+    });
+
+    it('does not turn a half-filled new product into the list when another one appears', async () => {
+        itemsData = [];
+        const u = user();
+        const { rerender } = renderPage();
+        await openDelivery(u);
+        type(/^Name/, 'Diesel');
+        itemsData = [NITRATE];
+        rerender(pageElement());
+        expect(screen.getByLabelText(/^Name/)).toHaveValue('Diesel');
+    });
+
+    it('keeps the key of a delivery that got no answer, whatever is changed in the form', async () => {
+        // Break: a corrected quantity after a lost answer got a key of its own,
+        // and both quantities were in stock. With one key the server either
+        // records the corrected one or says that the first is already in.
+        apiPost
+            .mockRejectedValueOnce(timedOut())
+            .mockRejectedValueOnce(
+                new ApiClientError('Ключът е използван.', 'IDEMPOTENCY_KEY_REUSED', 409),
+            );
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        await u.click(save);
+        await screen.findByRole('alert');
+        // The lists show whether it is there after all.
+        expect(mutateLots).toHaveBeenCalled();
+        expect(mutateItems).toHaveBeenCalled();
+
+        type(/^Quantity/, '120');
+        await u.click(save);
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
+        expect(sentKey(1)).toBe(sentKey(0));
+        await waitFor(() =>
+            expect(screen.getByRole('alert')).toHaveTextContent(
+                'This delivery is already recorded, as you first sent it. Close the form and check it in the list.',
+            ),
+        );
+
+        // Told so, the person opens a new form: that is a new delivery.
+        await u.click(screen.getByRole('button', { name: 'Cancel' }));
+        const saveAgain = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '120');
+        await u.click(saveAgain);
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(3));
+        expect(sentKey(2)).not.toBe(sentKey(0));
+    });
+
+    it('the same delivery typed again in a new form keeps the key of the lost answer', async () => {
+        apiPost.mockRejectedValueOnce(timedOut());
+        const u = user();
+        renderPage();
+        for (let i = 0; i < 2; i++) {
+            const save = await openDelivery(u);
+            await pick(u, 'Product', 'Ammonium nitrate');
+            type(/^Quantity/, '100');
+            await u.click(save);
+            await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(i + 1));
+            if (i === 0) {
+                await screen.findByRole('alert');
+                await u.click(screen.getByRole('button', { name: 'Cancel' }));
+            }
+        }
+        expect(sentKey(1)).toBe(sentKey(0));
     });
 
     it('has a name for every control, with everything open', async () => {
@@ -947,6 +1110,21 @@ describe('InventoryClient — the price of a lot', () => {
         await u.click(save);
         await waitFor(() => expect(apiPatch).toHaveBeenCalled());
         expect(apiPatch.mock.calls[0][1]).toEqual({ unitCostAmount: null });
+    });
+
+    it.each([
+        [new ApiClientError('You are offline.', API_OFFLINE_CODE, 0), 'No connection. Try again.'],
+        [new ApiClientError('Request timed out.', API_TIMEOUT_CODE, 0), 'No answer from the server. Try again.'],
+        [new ApiClientError('Request failed with status 400', 'UNKNOWN', 400), 'The price was not saved. Try again.'],
+        [new ApiClientError('Цената е твърде малка.', 'DELIVERY_COST_OUT_OF_RANGE', 400), 'Цената е твърде малка.'],
+    ])('says why a price was not saved: %s', async (failure, sentence) => {
+        apiPatch.mockRejectedValueOnce(failure);
+        const u = user();
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        type('Price per L (€)', '7');
+        await u.click(screen.getByRole('button', { name: 'Save price' }));
+        expect((await screen.findByRole('alert')).textContent).toBe(sentence);
     });
 
     it('names the supplier the delivery came from', async () => {

@@ -235,6 +235,20 @@ describeFn('receiving a delivery', () => {
         expect(await counts()).toEqual(before);
     });
 
+    it('leaves the key free when it refused, so the corrected form can send it again', async () => {
+        // The form keeps one key per delivery and relies on both halves: a
+        // refused body does not use the key up, a recorded one binds it.
+        const itemId = await newItem('kg');
+        const key = newKey();
+        await expect(receiveDelivery(ctx(), { itemId, quantity: 1, unitId: units.l }, key))
+            .rejects.toMatchObject({ code: 'DELIVERY_UNIT_NOT_CONVERTIBLE' });
+        const saved = await receiveDelivery(ctx(), { itemId, quantity: 1 }, key);
+        await expect(receiveDelivery(ctx(), { itemId, quantity: 2 }, key))
+            .rejects.toMatchObject({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED' });
+        expect(await prisma.inventoryLot.findMany({ where: { itemId }, select: { id: true } }))
+            .toEqual([{ id: saved.lot.id }]);
+    });
+
     it('binds the body on the plain lot route too, and never answers one with the other', async () => {
         const itemId = await newItem('kg');
         const key = newKey();
@@ -270,6 +284,41 @@ describeFn('receiving a delivery', () => {
             .rejects.toMatchObject({ status: 400, code: 'DELIVERY_QUANTITY_OUT_OF_RANGE' });
         await expect(receiveDelivery(ctx(), { itemId, quantity: 999_999_999, unitCostAmount: 9_999_999_999 }))
             .rejects.toMatchObject({ status: 400, code: 'DELIVERY_COST_OUT_OF_RANGE' });
+    });
+
+    it('refuses a price that four decimals would change, not only one they would erase', async () => {
+        const itemId = await newItem('g');
+        const before = await counts();
+        // Euro per gram: 0.00005 would be stored as 0.0001 (twice the price) and
+        // 0.00035 as 0.0004, and everything drawn from the lot is valued by it.
+        for (const unitCostAmount of [0.05, 0.35]) {
+            await expect(receiveDelivery(ctx(), { itemId, quantity: 1000, unitId: units.kg, unitCostAmount }))
+                .rejects.toMatchObject({ status: 400, code: 'DELIVERY_COST_OUT_OF_RANGE' });
+        }
+        expect(await counts()).toEqual(before);
+        // Within one part in a hundred the lot keeps a usable price.
+        expect((await receiveDelivery(ctx(), { itemId, quantity: 1000, unitId: units.kg, unitCostAmount: 35 })).lot)
+            .toMatchObject({ unitCostAmount: 0.035 });
+    });
+
+    it('gives a lot code when nothing is left of the typed one', async () => {
+        const itemId = await newItem('kg');
+        const key = newKey();
+        const input = { itemId, quantity: 1, receivedAt: '2026-05-04', lotCode: '<b></b>' };
+        const first = await receiveDelivery(ctx(), input, key);
+        expect(first.lot.lotCode).toBe('2026-05-04 · 1');
+        expect(await receiveDelivery(ctx(), input, key)).toEqual(first);
+    });
+
+    it('answers a new product it cannot take with a code, not an English sentence', async () => {
+        const before = await counts();
+        await expect(receiveDelivery(ctx(), {
+            newItem: { name: `Без мярка ${TAG}`, category: 'SEED', defaultUnitId: 'no-such-unit' }, quantity: 1,
+        })).rejects.toMatchObject({ status: 400, code: 'PRODUCT_UNIT_NOT_FOUND' });
+        await expect(receiveDelivery(ctx(), {
+            newItem: { name: '<b></b>', category: 'SEED', defaultUnitId: units.kg }, quantity: 1,
+        })).rejects.toMatchObject({ status: 400, code: 'PRODUCT_NAME_REQUIRED' });
+        expect(await counts()).toEqual(before);
     });
 
     it('sums the product over its lots in the product\'s unit, leaving sample stock out', async () => {
@@ -334,6 +383,29 @@ describeFn('correcting the price of a lot', () => {
                 changedFields: ['unitCostAmount'], before: { unitCostAmount: 2 }, after: { unitCostAmount: 3.5 },
             }),
             expect.objectContaining({ before: { unitCostAmount: 3.5 }, after: { unitCostAmount: null } }),
+        ]);
+    });
+
+    it('answers and audits the price the column keeps, and refuses one it would erase', async () => {
+        const itemId = await newItem('g');
+        const { lot } = await receiveDelivery(ctx(), { itemId, quantity: 10, unitCostAmount: 2 });
+        for (const unitCostAmount of [0.00004, 0.00006]) {
+            await expect(updateLot(ctx(), lot.id, { unitCostAmount }))
+                .rejects.toMatchObject({ status: 400, code: 'DELIVERY_COST_OUT_OF_RANGE' });
+        }
+        expect(Number((await lotRow(lot.id)).unitCostAmount)).toBe(2);
+
+        expect(await updateLot(ctx(), lot.id, { unitCostAmount: 3.123456 })).toMatchObject({ unitCostAmount: 3.1235 });
+        expect(Number((await lotRow(lot.id)).unitCostAmount)).toBe(3.1235);
+        // The same typed price again: nothing in the row would change.
+        await updateLot(ctx(), lot.id, { unitCostAmount: 3.123456 });
+        expect(await updateLot(ctx(), lot.id, { unitCostAmount: 0 })).toMatchObject({ unitCostAmount: 0 });
+        const audits = await prisma.auditLog.findMany({
+            where: { tenantId: TENANT_ID, entityId: lot.id, action: 'UPDATE' }, orderBy: { createdAt: 'asc' },
+        });
+        expect(audits.map((a) => a.detailsJson).filter((d) => 'before' in (d as object))).toEqual([
+            expect.objectContaining({ before: { unitCostAmount: 2 }, after: { unitCostAmount: 3.1235 } }),
+            expect.objectContaining({ before: { unitCostAmount: 3.1235 }, after: { unitCostAmount: 0 } }),
         ]);
     });
 

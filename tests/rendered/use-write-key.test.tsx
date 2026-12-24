@@ -21,6 +21,16 @@ it('repeats for the same send, and changes with the body, the target or a succes
     expect(result.current.keyFor('/a', { amount: 5 })).not.toBe(again);
 });
 
+it('stays the key of one write while its form is corrected, until it is recorded', () => {
+    const { result } = renderHook(() => useWriteKey());
+    const first = result.current.keyFor('/a', { amount: 5 });
+    expect(result.current.keyFor('/a', { amount: 6 }, true)).toBe(first);
+    // What was sent last is what a re-send is compared with.
+    expect(result.current.keyFor('/a', { amount: 6 })).toBe(first);
+    result.current.done();
+    expect(result.current.keyFor('/a', { amount: 6 }, true)).not.toBe(first);
+});
+
 it('is a key the server accepts', () => {
     const { result } = renderHook(() => useWriteKey());
     expect(result.current.keyFor('/a', {})).toMatch(/^[A-Za-z0-9_-]{1,128}$/);

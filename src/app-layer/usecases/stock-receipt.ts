@@ -31,8 +31,9 @@ import { lockStockLedger } from '@/lib/inventory/stock-ledger';
 import { costCategoryForItem } from '@/lib/grain/consumption-category';
 import { requestDigest } from '@/lib/http/request-digest';
 import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
+import { lostInRounding, storedUnitCost } from '@/lib/inventory/stored-unit-cost';
 import { canConvert, convert } from '@/lib/units/unit-conversion';
-import { MAX_MONEY, MAX_STOCK_QUANTITY, MAX_UNIT_COST } from '@/lib/schemas/column-limits';
+import { MAX_MONEY, MAX_STOCK_QUANTITY } from '@/lib/schemas/column-limits';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { AppError, codedBadRequest, codedNotFound } from '@/lib/errors/types';
 
@@ -79,10 +80,15 @@ export async function receiveDelivery(
         } catch (err) {
             // Outside the transaction, because the failed INSERT ended it.
             const generatedCodeTaken =
-                !input.lotCode && err instanceof AppError && err.code === 'LOT_CODE_ALREADY_EXISTS';
+                typedLotCode(input) === null && err instanceof AppError && err.code === 'LOT_CODE_ALREADY_EXISTS';
             if (!generatedCodeTaken || attempt === LOT_CODE_ATTEMPTS) throw err;
         }
     }
+}
+
+/** The batch number that was typed, or null when there is none to use: `<b></b>` is not one. */
+function typedLotCode(input: ReceiveDeliveryInput): string | null {
+    return sanitizePlainText(input.lotCode?.trim() ?? '').trim() || null;
 }
 
 async function receiveOnce(ctx: RequestContext, input: ReceiveDeliveryInput, key: string | null) {
@@ -119,7 +125,7 @@ async function receiveOnce(ctx: RequestContext, input: ReceiveDeliveryInput, key
 
         const onHandBefore = await onHandOf(db, ctx, item.id, unit);
         const lot = await createLotOn(db, ctx, item, {
-            lotCode: input.lotCode ?? (await nextLotCode(db, ctx, item.id, day)),
+            lotCode: typedLotCode(input) ?? (await nextLotCode(db, ctx, item.id, day)),
             locationId: place?.id ?? null,
             expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
             receivedAt,
@@ -262,7 +268,7 @@ async function inProductUnit(
     const quantity = exactQuantity.toDecimalPlaces(4);
     // Four decimals of a tonne are 100 g. Past them the column would store a
     // different delivery from the one typed, so it is refused, not rounded.
-    if (lost(exactQuantity, quantity) || quantity.gt(MAX_STOCK_QUANTITY)) {
+    if (lostInRounding(exactQuantity, quantity) || quantity.gt(MAX_STOCK_QUANTITY)) {
         throw codedBadRequest(
             'DELIVERY_QUANTITY_OUT_OF_RANGE',
             'That quantity is too small or too large for the unit the product is kept in.',
@@ -283,21 +289,14 @@ async function inProductUnit(
         typedUnitCost !== null
             ? new Prisma.Decimal(typedUnitCost).dividedBy(factor)
             : total.dividedBy(exactQuantity);
-    const unitCost = exactUnitCost.toDecimalPlaces(4);
-    // A price that rounds away would read as «безплатно» on everything drawn
-    // from the lot.
-    if (total.gt(MAX_MONEY) || unitCost.gt(MAX_UNIT_COST) || (unitCost.isZero() && !exactUnitCost.isZero())) {
+    const unitCost = storedUnitCost(exactUnitCost);
+    if (total.gt(MAX_MONEY)) {
         throw codedBadRequest(
             'DELIVERY_COST_OUT_OF_RANGE',
             'That price is too small or too large for the unit the product is kept in.',
         );
     }
-    return { quantity: quantity.toNumber(), unitCost: unitCost.toNumber(), total: total.toNumber() };
-}
-
-/** More than one part in a hundred went missing in the rounding. */
-function lost(exact: Prisma.Decimal, rounded: Prisma.Decimal): boolean {
-    return exact.minus(rounded).abs().gt(exact.abs().times(0.01));
+    return { quantity: quantity.toNumber(), unitCost, total: total.toNumber() };
 }
 
 /** How many product units one typed unit is. */
