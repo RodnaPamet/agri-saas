@@ -17,7 +17,7 @@ import { getTranslations } from 'next-intl/server';
 
 import { auth } from '@/auth';
 import { previewOrgInviteByToken } from '@/app-layer/usecases/org-invites';
-import { formatDateLong } from '@/lib/format-date';
+import { getDateFormat } from '@/lib/i18n/get-date-format';
 import { Heading } from '@/components/ui/typography';
 import { InlineNotice } from '@/components/ui/inline-notice';
 
@@ -55,6 +55,7 @@ export default async function OrgInvitePage({ params, searchParams }: InvitePage
     const session = await auth();
     const sessionEmail = session?.user?.email ?? null;
     const t = await getTranslations('org.invite');
+    const { formatDateLong } = await getDateFormat();
 
     const preview = await previewOrgInviteByToken(token, sessionEmail);
 
