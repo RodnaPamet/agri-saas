@@ -167,6 +167,16 @@ describe('POST /api/admin/farm-claims/{claimId}/reopen', () => {
         expect(reopenFarmClaimMock).not.toHaveBeenCalled();
     });
 
+    it('refuses a reason that holds an ЕГН, at both of the doors that take one', async () => {
+        reopenFarmClaimMock.mockResolvedValue({ result: 'REASON_LOOKS_LIKE_EGN' });
+        disputeFarmClaimMock.mockResolvedValue({ result: 'REASON_LOOKS_LIKE_EGN' });
+        for (const door of [REOPEN, DISPUTE]) {
+            const res = await door(req(url, { reason: 'x' }), params as never);
+            expect(res.status).toBe(400);
+            await expect(res.json()).resolves.toEqual({ result: 'REASON_LOOKS_LIKE_EGN' });
+        }
+    });
+
     it('answers 409 for a claim that is not disputed', async () => {
         reopenFarmClaimMock.mockResolvedValue({ result: 'NOT_DISPUTED' });
         expect((await REOPEN(req(url, { reason: 'x' }), params as never)).status).toBe(409);

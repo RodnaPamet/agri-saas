@@ -27,10 +27,17 @@ one VERIFIED makes the farm verified.
 
 - **The column was not renamed.** A rename breaks the previous image during a
   rollout, for a name only the usecases see.
-- **A waiting УРН may be corrected by the farm; an ЕИК may not.** An ЕИК has a
-  checksum, a УРН has none, so a wrong digit is only found at the review.
-- **ЕГН is searched for inside the text**, with separators removed, before the
-  value is hashed. About 1 in 100 ten-digit numbers looks like an ЕГН and is
+- **A waiting number may be corrected by the farm**, of either kind. A УРН has no
+  checksum and a mistyped ЕИК can pass its own, so a wrong digit is only found at
+  the review, and staff cannot change what was submitted.
+- **A confirmed УРН can be withdrawn by staff; a confirmed ЕИК cannot.** The УРН
+  rests on an emailed document with no register behind it, so a forged one can
+  pass and would then keep out the farmer whose number it is. `reopenFarmClaim`
+  puts it back to PENDING, clears `FarmProfile.urn` in the same transaction and
+  tells the owners. It is not `disputeFarmClaim`: a reviewer refusing a waiting
+  claim from an out-of-date list must not take back a confirmation.
+- **ЕГН is searched for inside the text**, across anything but a letter, before the
+  value is hashed, and in a reviewer's reason too, which goes to the audit chain. About 1 in 100 ten-digit numbers looks like an ЕГН and is
   refused too; the other direction would store one.
 - **Email goes out directly, not through `NotificationOutbox`**, which has no
   Reply-To. A lost email is logged; the bell and the profile still say it.

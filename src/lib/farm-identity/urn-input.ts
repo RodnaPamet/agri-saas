@@ -20,17 +20,25 @@ export function normaliseUrn(value: string): string {
 /**
  * Is there an ЕГН in this text, alone or among other characters?
  *
- * Looked for as typed and with the separators inside a number taken out, so
- * «750101 1234» is seen too. Returns a boolean and nothing else, for the reason
- * `looksLikeEgn` gives.
+ * Every row of neighbouring digit groups that adds up to ten digits is looked
+ * at, whatever separates them except a letter: «750101 1234» is seen, also with
+ * a dash or an invisible space inside, and also after another number. Ten digits
+ * typed inside a longer unbroken number are not: that is one number. Returns a
+ * boolean and nothing else, for the reason `looksLikeEgn` gives.
  *
  * About one 10-digit number in a hundred looks like an ЕГН without being one.
  * If a farm's УРН is such a number it is refused here, and that is the chosen
  * direction: the other one stores somebody's ЕГН.
  */
 export function carriesEgn(value: string): boolean {
-    const joined = value.replace(/(?<=\d)[\s.\-/]+(?=\d)/g, '');
-    return [value, joined].some((text) => (text.match(/\d+/g) ?? []).some(looksLikeEgn));
+    return value.split(/\p{L}+/u).some((stretch) => {
+        const groups = stretch.match(/\d+/g) ?? [];
+        return groups.some((_, from) => {
+            let joined = '';
+            for (let i = from; i < groups.length && joined.length < 10; i += 1) joined += groups[i];
+            return looksLikeEgn(joined);
+        });
+    });
 }
 
 /** Refuse an ЕГН in a УРН field: before the value is hashed, stored or logged. */

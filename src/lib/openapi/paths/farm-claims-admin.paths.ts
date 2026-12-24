@@ -202,7 +202,7 @@ export function registerFarmClaimsAdminPaths(registry: OpenAPIRegistry): void {
             + 'confirmed and what to do next.\n\n'
             + 'A VERIFIED claim is not disputable here (409): unwinding one has to unwind '
             + '`FarmProfile.eik` and whatever has been filed from it, which is a deliberate '
-            + 'operator action rather than a queue button.'
+            + 'operator action rather than a queue button. A verified УРН is taken back with `reopen`.'
             + TWO_DOORS,
         tags: ['Admin'],
         params: ClaimParams,
@@ -212,7 +212,7 @@ export function registerFarmClaimsAdminPaths(registry: OpenAPIRegistry): void {
             }),
         }),
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON or INVALID_BODY — a reason is required and may not be blank.',
+            400: 'INVALID_JSON or INVALID_BODY — a reason is required and may not be blank — or `{ result: "REASON_LOOKS_LIKE_EGN" }`: it holds a personal identity number, and nothing was recorded.',
             404: 'The claim does not exist, or this is not the platform-support tenant.',
             409: '`ALREADY_VERIFIED` — see above; unwinding a verified claim is not a queue action.',
         }),
@@ -227,13 +227,16 @@ export function registerFarmClaimsAdminPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/admin/farm-claims/{claimId}/reopen',
         operationId: 'reopenFarmClaimFromConsole',
-        summary: 'Put a DISPUTED claim back in the queue',
+        summary: 'Put a DISPUTED claim, or a VERIFIED УРН, back in the queue',
         description:
-            'DISPUTED goes back to PENDING, so that a wrong digit or a reviewer’s mistake is not '
-            + 'the end of it. Nothing is verified by this: the claim waits like any other. For a '
-            + 'УРН the farm can then also correct the number itself. The farm is not notified; its '
-            + 'profile reads `PENDING` again. The reviewer is taken from the session and recorded '
-            + 'with the reason.'
+            'DISPUTED goes back to PENDING (`REOPENED`), so that a wrong digit or a reviewer’s '
+            + 'mistake is not the end of it. Nothing is verified by this: the claim waits like any '
+            + 'other, and the farm can correct the number itself. The farm is not notified; its '
+            + 'profile reads `PENDING` again.\n\n'
+            + 'A VERIFIED claim of `kind: URN` can be taken back too (`WITHDRAWN`), because it rests '
+            + 'on an emailed document with no register behind it. The number leaves the farm profile '
+            + 'in the same step, and the owners are told. A VERIFIED ЕИК is not taken back here.\n\n'
+            + 'The reviewer is taken from the session and recorded with the reason.'
             + TWO_DOORS,
         tags: ['Admin'],
         params: ClaimParams,
@@ -241,14 +244,14 @@ export function registerFarmClaimsAdminPaths(registry: OpenAPIRegistry): void {
             description: '`reason` is required and is for the audit trail only; the farm is not shown it.',
         }),
         extraResponses: codedErrorResponses({
-            400: '`INVALID_BODY` — a reason is required and may not be blank.',
+            400: '`INVALID_BODY` — a reason is required and may not be blank — or `{ result: "REASON_LOOKS_LIKE_EGN" }`: it holds a personal identity number, and nothing was recorded.',
             404: 'The claim does not exist, or this is not the platform-support tenant.',
-            409: '`NOT_DISPUTED` — the claim is PENDING or VERIFIED. Re-read the queue.',
+            409: '`NOT_DISPUTED` — the claim is PENDING, or a VERIFIED ЕИК. Re-read the queue.',
         }),
         success: {
             status: 200,
             description: 'Waiting for review again.',
-            schema: z.object({ result: z.enum(['REOPENED']) }),
+            schema: z.object({ result: z.enum(['REOPENED', 'WITHDRAWN']) }),
         },
     });
 }

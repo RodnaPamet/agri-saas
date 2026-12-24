@@ -371,6 +371,31 @@ describe('a disputed claim', () => {
         mount([claim({ status })]);
         expect(screen.queryByRole('button', { name: 'reopen' })).not.toBeInTheDocument();
     });
+
+    it('a confirmed УРН is withdrawn the same way, and says first what that does', async () => {
+        answer(200, { result: 'WITHDRAWN' });
+        mount([claim({ kind: 'URN', status: 'VERIFIED' })]);
+        expect(screen.queryByText('withdrawHint')).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'reopen' }));
+        expect(screen.getByText('withdrawHint')).toBeInTheDocument();
+        await userEvent.type(screen.getByLabelText('reopenReasonLabel'), 'подправен документ');
+        await userEvent.click(screen.getByRole('button', { name: 'confirmReopen' }));
+        expect(await screen.findByText('outcome.WITHDRAWN')).toBeInTheDocument();
+        expect(post).toHaveBeenCalledWith(
+            '/api/t/platform/admin/farm-claims/c-1/reopen', { reason: 'подправен документ' },
+        );
+    });
+
+    it('a reason refused for an ЕГН stays in the field to be corrected', async () => {
+        answer(400, { result: 'REASON_LOOKS_LIKE_EGN' });
+        const { mutate } = mount([claim({ status: 'DISPUTED' })]);
+        await userEvent.click(screen.getByRole('button', { name: 'reopen' }));
+        await userEvent.type(screen.getByLabelText('reopenReasonLabel'), 'номер');
+        await userEvent.click(screen.getByRole('button', { name: 'confirmReopen' }));
+        expect(await screen.findByText('outcome.REASON_LOOKS_LIKE_EGN')).toBeInTheDocument();
+        expect(screen.getByLabelText('reopenReasonLabel')).toHaveValue('номер');
+        expect(mutate).not.toHaveBeenCalled();
+    });
 });
 
 describe('the answer to what the reviewer did', () => {
@@ -394,6 +419,23 @@ describe('the answer to what the reviewer did', () => {
         expect(screen.getByText(/Acme Farm/)).toHaveTextContent('outcome.DISPUTED_COLLISION');
     });
 
+    it.each([
+        ['URN', true],
+        ['EIK', false],
+    ])('a decision on a %s claim tells staff to delete the emailed document: %s', async (kind, told) => {
+        answer(200, { result: 'DISPUTED' });
+        let claims: unknown[] = [claim({ kind })];
+        tenantSwr.mockImplementation(() => ({
+            data: { claims }, error: undefined, isLoading: false, mutate: async () => { claims = []; },
+        }));
+        render(<FarmClaimsReviewClient tenantSlug="platform" />);
+        await userEvent.click(screen.getByRole('button', { name: 'dispute' }));
+        await userEvent.type(screen.getByLabelText('reasonLabel'), 'друго име');
+        await userEvent.click(screen.getByRole('button', { name: 'confirmDispute' }));
+        const notice = await screen.findByText(/outcome\.DISPUTED/);
+        expect(notice.textContent!.includes('deleteDocument')).toBe(told);
+    });
+
     it('a request that failed is not "this claim no longer exists"', async () => {
         post.mockRejectedValue(new TypeError('Failed to fetch'));
         mount([claim()]);
@@ -409,7 +451,8 @@ describe('the answer to what the reviewer did', () => {
         const results = Object.keys({
             VERIFIED: 1, ALREADY_VERIFIED: 1, NOT_FOUND: 1, DISPUTED_COLLISION: 1, ALREADY_DISPUTED: 1,
             EIK_MISMATCH: 1, EIK_INVALID: 1, URN_MISMATCH: 1, URN_INVALID: 1, URN_LOOKS_LIKE_EGN: 1,
-            WRONG_NUMBER_KIND: 1, DISPUTED: 1, REOPENED: 1, NOT_DISPUTED: 1, FAILED: 1,
+            WRONG_NUMBER_KIND: 1, DISPUTED: 1, REOPENED: 1, WITHDRAWN: 1, NOT_DISPUTED: 1,
+            REASON_LOOKS_LIKE_EGN: 1, FAILED: 1,
         } satisfies Record<Outcome, 1>);
         for (const locale of ['bg', 'en'] as const) {
             const { outcome, kind, document: seen } = (readCatalogue(locale) as unknown as {
@@ -436,7 +479,10 @@ describe('the farm profile page', () => {
             const method = init?.method ?? 'GET';
             requests.push({ url: String(url), method, body: init?.body ? JSON.parse(init.body) : null });
             const answer = answers[method] ?? { status: 200, body: { ...PROFILE, ...profile } };
-            return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
+            return {
+                ok: answer.status < 400, status: answer.status, json: async () => answer.body,
+                headers: new Headers({ 'Retry-After': '1500' }),
+            };
         }) as unknown as typeof fetch;
         render(<AdminFarmProfilePage />);
         return screen.findByLabelText('fields.eik');
@@ -458,7 +504,28 @@ describe('the farm profile page', () => {
         ]);
         // What was typed elsewhere on the form is still there.
         expect(screen.getByLabelText('fields.address')).toHaveValue('Плевен');
-        expect(screen.getByLabelText('fields.eik')).toHaveAttribute('readonly');
+    });
+
+    it('an ЕИК that still waits can be corrected, and the page says it was sent', async () => {
+        const field = await open({ eikVerification: 'PENDING' }, { POST: { status: 201, body: {} } });
+        expect(screen.getByText('eikField.state.PENDING')).toBeInTheDocument();
+        expect(screen.queryByText('numberSent')).not.toBeInTheDocument();
+        await userEvent.type(field, '175074752');
+        await userEvent.click(screen.getByRole('button', { name: 'eikField.resubmit' }));
+        expect(await screen.findByText('numberSent')).toBeInTheDocument();
+        expect(sent('POST')[0]).toMatchObject({ url: '/api/t/platform/admin/farm-profile/eik', body: { eik: '175074752' } });
+        expect(screen.getByRole('button', { name: 'eikField.resubmit' })).toBeDisabled();
+    });
+
+    it.each([
+        ['eik', 'eikField.submit'],
+        ['urn', 'urnField.submit'],
+    ])('too many attempts (%s) are said in the reader\'s words, not the limiter\'s', async (field, button) => {
+        await open({}, { POST: { status: 429, body: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Retry after 1500 seconds.' } } } });
+        await userEvent.type(screen.getByLabelText(`fields.${field}`), '0123456');
+        await userEvent.click(screen.getByRole('button', { name: button }));
+        expect(await screen.findByText('numberTooMany')).toBeInTheDocument();
+        expect(screen.queryByText(/Too many requests/)).not.toBeInTheDocument();
     });
 
     it('a refusal is shown in words, and the number stays to be corrected', async () => {
@@ -471,10 +538,10 @@ describe('the farm profile page', () => {
 
     it.each([
         ['VERIFIED', '831641791'],
-        ['PENDING', null],
+        ['PENDING', '831641791'],
         ['DISPUTED', null],
         ['NONE', '831641791'],
-    ])('is read-only once there is one (%s, stored: %s)', async (eikVerification, eik) => {
+    ])('is read-only once one is stored or decided (%s, stored: %s)', async (eikVerification, eik) => {
         const field = await open({ eik, eikVerification });
         expect(field).toHaveAttribute('readonly');
         expect(field).toHaveValue(eik ?? '');
@@ -516,6 +583,26 @@ describe('the farm profile page', () => {
         await userEvent.type(urnField(), '0123457');
         await userEvent.click(urnButton('urnField.resubmit')!);
         await waitFor(() => expect(sent('POST')[0]?.body).toEqual({ urn: '0123457' }));
+    });
+
+    it('changing a waiting number and pressing «Запис» does not pass for sending it', async () => {
+        const answers = {
+            POST: { status: 201, body: {} },
+            PUT: { status: 200, body: { ...PROFILE, urn: '0123457', urnVerification: 'PENDING' } },
+        };
+        await open({ urn: '0123456', urnVerification: 'PENDING' }, answers);
+        expect(screen.getByText('urnField.state.PENDING')).toBeInTheDocument();
+
+        await userEvent.clear(urnField());
+        await userEvent.type(urnField(), '0123457');
+        await userEvent.click(screen.getByRole('button', { name: 'save' }));
+        expect(await screen.findByText('saved')).toBeInTheDocument();
+        expect(sent('POST')).toEqual([]);
+        expect(screen.getByText('urnField.state.CHANGED')).toBeInTheDocument();
+
+        await userEvent.click(urnButton('urnField.resubmit')!);
+        expect(await screen.findByText('numberSent')).toBeInTheDocument();
+        expect(screen.getByText('urnField.state.PENDING')).toBeInTheDocument();
     });
 
     it('a number that looks like an ЕГН is refused in the server\'s words', async () => {

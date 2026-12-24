@@ -1,6 +1,6 @@
 /**
- * `POST /api/admin/farm-claims/:claimId/reopen` — a DISPUTED claim goes back to
- * PENDING, with a reason (OD76, #3862). The keyed door; the console's twin is
+ * `POST /api/admin/farm-claims/:claimId/reopen` — a DISPUTED claim, or a
+ * VERIFIED УРН, goes back to PENDING, with a reason (OD76, #3862). The keyed door; the console's twin is
  * under `/api/t/[tenantSlug]/admin/farm-claims`.
  *
  * It promotes nothing: the claim is verified or disputed again like any other.
@@ -17,7 +17,13 @@ import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
 
 export const runtime = 'nodejs';
 
-const STATUS_FOR = { REOPENED: 200, NOT_FOUND: 404, NOT_DISPUTED: 409 } as const;
+const STATUS_FOR = {
+    REOPENED: 200,
+    WITHDRAWN: 200,
+    REASON_LOOKS_LIKE_EGN: 400,
+    NOT_FOUND: 404,
+    NOT_DISPUTED: 409,
+} as const;
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest, { params }: { params: Promise<{ claimId: string }> }) => {

@@ -279,8 +279,8 @@ export function registerFarmProfilePaths(registry: OpenAPIRegistry): void {
         description:
             'Requires `admin.manage`. For a farm created without an ЕИК, or whose number could not be recorded at creation (`identityVerification: deferred`). Offer it when `GET …/admin/farm-profile` answers `eik: null` AND `eikVerification: NONE`.' +
             '\n\nThe number is NOT stored on the profile: it waits for a staff check, so after a 201 the profile still reads `eik: null` and `eikVerification` reads `PENDING`. Re-read the profile and say that it has been submitted, never that it was accepted.' +
-            '\n\nThe answer is the same whether or not another farm uses the number, exactly as at creation. It can be submitted once: after that the number is read-only, and a correction goes through support.' +
-            '\n\nNot idempotent. If the response was lost, a retry answers 409 `FARM_EIK_ALREADY_SUBMITTED`; re-read the profile, and treat `PENDING` as success.',
+            '\n\nThe answer is the same whether or not another farm uses the number, exactly as at creation. While the claim is `PENDING`, submitting another number corrects it. Once staff have decided, or a number is stored, it is read-only, and a correction goes through support.' +
+            '\n\nIf the response was lost, send it again: the same number twice is one claim and the same 201.',
         tags: ['Admin'],
         params: TenantParams,
         body: SubmitFarmEikSchema.openapi('SubmitFarmEikRequest', {
@@ -305,7 +305,7 @@ export function registerFarmProfilePaths(registry: OpenAPIRegistry): void {
                     '`error.code` is `EIK_LOOKS_LIKE_EGN` when a personal identity number was typed: say so, do not say "invalid". ' +
                     'It is `EIK_INVALID` when the checksum does not match. A missing or empty `eik` is the ordinary validation error.',
                 409:
-                    '`error.code` is `FARM_EIK_ALREADY_SUBMITTED`: this farm has a submitted or stored number, whatever its state. ' +
+                    '`error.code` is `FARM_EIK_ALREADY_SUBMITTED`: staff have already verified or disputed the farm’s ЕИК, or one is stored. ' +
                     'Re-read the profile and show `eikVerification`; do not offer a retry.',
             }),
         },
@@ -317,7 +317,7 @@ export function registerFarmProfilePaths(registry: OpenAPIRegistry): void {
         operationId: 'submitFarmUrn',
         summary: 'Submit the farm’s УРН to be verified',
         description:
-            'Requires `admin.manage`. For a farm that wants to be verified by its УРН: a farmer who is a natural person has no ЕИК. It does not depend on the ЕИК, whatever the state of that claim. Offer it when `urnVerification` is `NONE` or `PENDING`.' +
+            'Requires `admin.manage`. For a farm that wants to be verified by its УРН: a farmer who is a natural person has no ЕИК. It does not depend on the ЕИК, whatever the state of that claim. Offer it when `urnVerification` is `NONE` or `PENDING`. A confirmed number can be taken back by staff: `urn` is then `null` and `urnVerification` reads `PENDING` again.' +
             '\n\nThe person who submits receives an email asking for a document that shows the УРН and the name, with the ЕГН covered. Say so on the screen. There is no upload in the app.' +
             '\n\nThe profile’s `urn` does not change until staff verify: re-read the profile and show `urnVerification`. Submitting again while it is `PENDING` replaces the number, so a wrong digit can be corrected; the same number again changes nothing and sends no second email.' +
             '\n\nThe answer is the same whether or not another farm uses the number.' +

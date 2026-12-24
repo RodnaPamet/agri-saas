@@ -34,6 +34,7 @@ const Body = z.object({
 
 const STATUS_FOR: Record<string, number> = {
     DISPUTED: 200,
+    REASON_LOOKS_LIKE_EGN: 400,
     // A VERIFIED claim is not disputable here: unwinding one must also unwind
     // `FarmProfile.eik` and whatever has been filed from it. That is a
     // deliberate operator action, not a queue button.

@@ -432,7 +432,7 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
             + '**`ALREADY_VERIFIED` is a 409 here**, not a success: a verified claim is not '
             + 'disputable through the queue, because unwinding one must also unwind '
             + '`FarmProfile.eik` and whatever has been filed from it. That is an operator '
-            + 'action, not a queue button.',
+            + 'action, not a queue button. A verified УРН is taken back with `reopen`.',
         tags: TAGS,
         security: PLATFORM_KEY,
         params: z.object({ claimId: z.string() }),
@@ -451,7 +451,7 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
             schema: z.object({ result: z.string() }).passthrough(),
         },
         extraResponses: {
-            400: { description: 'A malformed body.' },
+            400: { description: 'A malformed body, or `REASON_LOOKS_LIKE_EGN` — the reason holds a personal identity number; nothing was recorded.' },
             404: { description: '`NOT_FOUND`.' },
             409: {
                 description:
@@ -466,23 +466,25 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/admin/farm-claims/{claimId}/reopen',
         operationId: 'reopenFarmClaimAsPlatformAdmin',
-        summary: 'Put a DISPUTED farm-identity claim back in the queue',
+        summary: 'Put a DISPUTED farm-identity claim, or a VERIFIED УРН, back in the queue',
         description:
-            'DISPUTED goes back to PENDING. Nothing is verified by it, and the farm is not '
-            + 'notified. `reason` is required and stays in the audit trail.',
+            'DISPUTED goes back to PENDING (`REOPENED`). Nothing is verified by it, and the farm is '
+            + 'not notified. A VERIFIED claim of `kind: URN` goes back too (`WITHDRAWN`): the number '
+            + 'leaves the farm profile and the owners are told. `reason` is required and stays in '
+            + 'the audit trail.',
         tags: TAGS,
         security: PLATFORM_KEY,
         params: z.object({ claimId: z.string() }),
         body: ReopenFarmClaimSchema.openapi('ReopenFarmClaimAsPlatformAdminRequest'),
         success: {
             status: 200,
-            description: '`REOPENED`.',
-            schema: z.object({ result: z.enum(['REOPENED']) }),
+            description: '`REOPENED` or `WITHDRAWN`.',
+            schema: z.object({ result: z.enum(['REOPENED', 'WITHDRAWN']) }),
         },
         extraResponses: {
-            400: { description: 'A malformed body. Raw `{ "error": "invalid_request" }`.' },
+            400: { description: 'A malformed body, raw `{ "error": "invalid_request" }`; or `REASON_LOOKS_LIKE_EGN`, and nothing was recorded.' },
             404: { description: '`NOT_FOUND`.' },
-            409: { description: '`NOT_DISPUTED` — the claim is PENDING or VERIFIED.' },
+            409: { description: '`NOT_DISPUTED` — the claim is PENDING, or a VERIFIED ЕИК.' },
             ...GATE_REFUSALS,
         },
     });

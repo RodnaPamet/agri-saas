@@ -58,7 +58,8 @@ export interface ClaimDecision {
     tenantId: string;
     claimId: string;
     kind: FarmIdentityNumberKind;
-    outcome: 'VERIFIED' | 'DISPUTED';
+    /** WITHDRAWN: a confirmed УРН taken back for another check. */
+    outcome: 'VERIFIED' | 'DISPUTED' | 'WITHDRAWN';
     /** When it was decided: a claim can be disputed, reopened and disputed again. */
     at: Date;
 }
@@ -84,7 +85,7 @@ export async function tellOwnersClaimDecided(decision: ClaimDecision): Promise<v
                     translateFor(locale, `farmClaimNotice.${key}`, { farm: o.tenant.name, address: address ?? '' });
                 const title = await say(`${outcome}.${kind}.title`);
                 const lines = [await say(`${outcome}.${kind}.message`)];
-                if (outcome === 'DISPUTED') lines.push(await say(address ? 'nextStep' : 'nextStepNoContact'));
+                if (outcome !== 'VERIFIED') lines.push(await say(address ? 'nextStep' : 'nextStepNoContact'));
                 return { userId: o.userId, email: o.user.email, slug: o.tenant.slug, title, message: lines.join(' ') };
             }));
             const rows = composed.map((m) => ({

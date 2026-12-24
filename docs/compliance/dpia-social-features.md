@@ -88,8 +88,11 @@ specifically.
   only on verification. The farmer sends a photo or scan of an official document
   BY EMAIL to the operator mailbox, asked to cover the ЕГН first; Agrent records
   the KIND of document (`documentSeen`) and keeps no copy. The emailed copy sits
-  in that mailbox until staff delete it. An ЕГН typed into the field is refused
-  and is not stored, hashed or logged.
+  in that mailbox until staff delete it: no job does, and account or farm erasure
+  does not reach it. The review page tells the reviewer to delete it after each
+  decision, and the privacy notice (`collectFarmNumber`) and the email itself tell
+  the farmer that this happens. An ЕГН typed into the field, or into a reviewer's
+  reason, is refused and is not stored, hashed or logged.
 
 ### 2.4 AI photo hint (P10.8)
 

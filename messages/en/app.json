@@ -963,13 +963,14 @@
         },
         "farmProfile": {
             "eikField": {
-                "hint": "You enter it once. We check it in the commercial register, and then it is printed in the diary.",
+                "hint": "We check it in the commercial register, and then it is printed in the diary.",
                 "submit": "Submit for review",
+                "resubmit": "Submit the corrected number",
                 "submitting": "Submitting…",
                 "failed": "The ЕИК was not sent. Try again.",
                 "state": {
                     "NONE": "If something is wrong, write to the Agrent team.",
-                    "PENDING": "Submitted for review. It will appear here once we confirm it.",
+                    "PENDING": "Submitted for review. It will appear here once we confirm it. If you made a mistake, enter the right number and submit it again.",
                     "VERIFIED": "Confirmed. If something is wrong, write to the Agrent team.",
                     "DISPUTED": "It does not match an existing record. Contact the Agrent team."
                 }
@@ -981,7 +982,8 @@
                 "submitting": "Submitting…",
                 "failed": "The УРН was not sent. Try again.",
                 "state": {
-                    "PENDING": "Submitted for review; it will appear here once we confirm it. We are waiting for a document that shows the number and the name, with the ЕГН covered. The instructions are in the email to the person who submitted the number. If something is wrong, correct the number and submit it again.",
+                    "PENDING": "Submitted for review. We are waiting for a document that shows the number and the name, with the ЕГН covered. The instructions are in the email to the person who submitted the number. If you made a mistake, correct the number and press “Submit the corrected number”: “Save” changes it in the profile only.",
+                    "CHANGED": "You have changed the number. To have the new one checked, press “Submit the corrected number”.",
                     "VERIFIED": "Confirmed. If something is wrong, write to the Agrent team.",
                     "DISPUTED": "We could not confirm the number you submitted. Often the reason is a wrong digit. Contact the Agrent team."
                 }
@@ -1004,6 +1006,8 @@
             "heading": "Farm profile",
             "identityHeading": "Farm identification",
             "about": "These details are printed in the „ДНЕВНИК за проведените растителнозащитни мероприятия и торене“ (Annex 1 to БАБХ order № РД 11-3194/31.12.2021). Every field is optional — the empty ones stay as dots on the form.",
+            "numberSent": "The number has been sent.",
+            "numberTooMany": "You have sent a number several times in a short while. Try again in {minutes} min.",
             "howToVerify": "To have the farm verified, it is enough for us to check one of the two numbers: ЕИК or УРН.",
             "farmVerified": "Verified farm",
             "loadFailed": "Could not load the farm profile.",
@@ -7158,6 +7162,7 @@
         "collectTitle": "What we hold",
         "collectAccount": "Account details: your name, email address and the language you chose for the interface.",
         "collectFarm": "Farm records you enter: fields and parcels, crops, field operations, journal entries, documents, photographs you attach to them, and the other operational data the application exists to keep.",
+        "collectFarmNumber": "The number we verify the farm by: the ЕИК or УРН you submit, and who submitted it. For a УРН we ask you to email us a photo or a copy of an official document with the ЕГН (personal identity number) covered. We use it only to compare the number and the name, note which kind of document we saw, and delete the email once the check is finished. We do not collect the ЕГН.",
         "collectRequests": "Offer requests: when you ask a supplier for an offer, the message you write and the promotion it refers to, together with the moment you gave consent.",
         "collectInsurance": "Insurance quote requests: the parcel (name, crop, area), its satellite risk reading at that moment, the quote we showed you, and the message you wrote.",
         "collectUsage": "How the application is used: which screens you open and which actions you take — saving a treatment, downloading a diary. It is linked to your account. We do not record what you typed, where you were, or anything about a specific field or crop, and it is never used to track you across other services or shared with an advertising network.",
@@ -7759,7 +7764,7 @@
         "urnReceived": {
             "subject": "Checking the farm “{farm}” by its registration number (УРН)",
             "intro": "We have received a УРН for the farm “{farm}”. To confirm it we need to see a document that shows the УРН and the name of the farmer: a document from State Fund Agriculture, a farmer’s registration card, or another official document.",
-            "howToReply": "Reply to this email and attach a photo or a scan of the document.",
+            "howToReply": "Reply to this email and attach a photo or a scan of the document. We delete the email with it once the check is finished.",
             "howNoContact": "Please have the document ready. The Agrent team will contact you.",
             "coverEgn": "Cover the ЕГН before you show the document. We do not need it."
         },
@@ -7781,6 +7786,12 @@
             "URN": {
                 "title": "We could not confirm the УРН of the farm “{farm}”",
                 "message": "We could not confirm the УРН submitted for the farm “{farm}”. Often the reason is a wrong digit."
+            }
+        },
+        "WITHDRAWN": {
+            "URN": {
+                "title": "The УРН of the farm “{farm}” is being checked again",
+                "message": "The confirmation of the farm “{farm}” by its УРН no longer applies, and the number is not in its profile until we have checked it again. If it was wrong, enter the right one in the farm profile."
             }
         },
         "nextStep": "Check the number in your documents and write to us at {address}.",
@@ -8038,7 +8049,9 @@
         "eikLabel": "ЕИК from the register",
         "eikHint": "Look the farm up in the commercial register and type the ЕИК recorded there.",
         "urnLabel": "УРН from the document",
-        "urnHint": "Copy it from the document the farmer sent. Compare the name on it too, with the farm and with the person who submitted the number. Do not write down anything else from the document.",
+        "urnHint": "Copy it from the document the farmer sent. Compare the name on it too, with the farm and with the person who submitted the number. Do not write down anything else from the document. Once you have decided, delete the email with it.",
+        "deleteDocument": "Delete the email with the document as soon as you no longer need it: Agrent keeps no copy.",
+        "withdrawHint": "The farm will no longer be verified by its УРН, the number will be removed from its profile, and the owners will get a message. The claim will wait for review again.",
         "documentLabel": "Which document did you see",
         "documentSeen": "Document seen",
         "document": {
@@ -8058,7 +8071,7 @@
         "confirmReopen": "Record the return",
         "reopenReasonLabel": "Why this claim is being checked again",
         "reasonLabel": "Why this claim is wrong",
-        "reasonNotShown": "Kept for the audit trail and the next reviewer. The farm is not shown this.",
+        "reasonNotShown": "Kept for the audit trail and the next reviewer. The farm is not shown this. Do not write an ЕГН.",
         "filterAria": "Filter by status",
         "verify": "Verify",
         "status": {
@@ -8077,14 +8090,16 @@
             "EIK_MISMATCH": "That ЕИК does not match what this farm claimed. Check the number and try again; nothing has been changed.",
             "EIK_INVALID": "That is not a valid ЕИК — the checksum does not match. It was refused before any lookup.",
             "NOT_FOUND": "This claim no longer exists.",
-            "DISPUTED_COLLISION": "Another farm already holds a verified claim on this number. This claim is now disputed and needs a decision between the two farms — trying again will not resolve it.",
+            "DISPUTED_COLLISION": "Another farm already holds a verified claim on this number. This claim is now disputed and needs a decision between the two farms — trying again will not resolve it. If the other one is wrong and is about a УРН, find it under “Verified” and return it for review.",
             "DISPUTED": "Recorded as disputed. This claim does not verify the farm and nothing was filed from it. The owners will get a message.",
             "ALREADY_DISPUTED": "This claim is disputed. Return it for review before you verify it.",
             "URN_MISMATCH": "That УРН does not match what this farm submitted. Check the number and try again; nothing has been changed.",
             "URN_INVALID": "That is not a valid УРН. Enter the number in digits only.",
             "URN_LOOKS_LIKE_EGN": "That looks like a personal identity number (ЕГН), not a УРН. We did not store it. Enter the УРН from the document.",
             "WRONG_NUMBER_KIND": "This claim is about the other kind of number. Reload the page.",
-            "REOPENED": "The claim is waiting for review again. The farm is not told about this.",
+            "REOPENED": "The claim is waiting for review again. The farm can now correct the number in its profile, but it is not told about this.",
+            "WITHDRAWN": "The verification is withdrawn and the number is removed from the farm profile. The claim is waiting for review again. The owners will get a message.",
+            "REASON_LOOKS_LIKE_EGN": "The reason contains a number that looks like a personal identity number (ЕГН). We did not record it. Write it without that number.",
             "NOT_DISPUTED": "This claim is no longer disputed. Nothing changed.",
             "FAILED": "The decision was not recorded. Please try again."
         }

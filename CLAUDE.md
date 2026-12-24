@@ -5996,9 +5996,9 @@ OFFERS it.
 **A claim is filed at TWO doors, and neither stores the number**: creating the
 farm, and `POST /admin/farm-profile/eik` for a farm that has none (#3844). Both
 refuse through `assertUsableEik` and answer `pending_review` whoever holds the
-number. The second takes ONE submission, under a per-farm lock; the profile's
-own save never carries `eik`, and `FarmProfile.eik` is still written only by
-staff verification.
+number. The second works under a per-farm lock and corrects a claim that is still
+PENDING, which is refused once staff have decided; the profile's own save never
+carries `eik`, and `FarmProfile.eik` is still written only by staff verification.
 
 **A claim is about an ЕИК or a УРН, and either verifies the farm (OD76,
 #3862).** `FarmIdentityClaim.kind` says which; the hash column keeps the name
@@ -6010,8 +6010,9 @@ text that names the number does need it (`eikVerification` /
 `urnVerification`). There is no register of УРН numbers: the farmer emails a
 document with the ЕГН covered, and only `documentSeen` (which KIND it was) is
 kept. An ЕГН typed as a УРН is refused by `assertNoEgnAsUrn` before anything is
-hashed. `FarmProfile.urn` stays a plain typed field until a claim is verified,
-so a filled `urn` proves nothing.
+hashed, and one in a reviewer's reason by the review usecases. `FarmProfile.urn`
+stays a plain typed field until a claim is verified, so a filled `urn` proves
+nothing.
 
 **A PLATFORM-KEY ROUTE CANNOT BACK A PAGE, and the answer is a second door —
 never a key in the browser.** `route-permissions.ts` says it for the flag
@@ -6044,8 +6045,10 @@ terminal, and that asymmetry nudges a reviewer toward approval. It still
 requires a REASON, because a reviewer's verdict and the automatic
 `DISPUTED_COLLISION` both leave `status = DISPUTED` and the row cannot
 otherwise say which happened. DISPUTED is not the end: `reopenFarmClaim` puts
-the claim back to PENDING, with a reason too, at both doors. Each decision tells
-the farm's OWNERS (`farm-claim-notices.ts`); a reopen does not.
+the claim back to PENDING, with a reason too, at both doors. On a VERIFIED УРН the
+same act WITHDRAWS it and clears `FarmProfile.urn`; a VERIFIED ЕИК is not
+withdrawn there. Each decision and a withdrawal tell the farm's OWNERS
+(`farm-claim-notices.ts`); a reopen does not.
 
 **`FarmIdentityClaimStatus.REJECTED` is RESERVED and unimplemented** (#2974,
 owner ruling): nothing writes or reads it, `ClaimStatus` narrows to the three

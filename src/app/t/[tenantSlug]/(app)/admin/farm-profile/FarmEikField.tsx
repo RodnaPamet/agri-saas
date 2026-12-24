@@ -1,9 +1,11 @@
 'use client';
 
 /**
- * The farm's ЕИК. Not part of the form around it: a number is submitted once,
+ * The farm's ЕИК. Not part of the form around it: a number is submitted,
  * checked by staff, and only then stored (#3844). So a farm with none gets a
  * field and its own button, and every other farm sees where its number stands.
+ * One still waiting can be sent again corrected: a wrong digit can pass the
+ * checksum, and staff cannot change what was submitted (#3862).
  */
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -12,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 
+import { NumberSent } from './NumberSent';
 import { useSubmitFarmNumber } from './use-submit-farm-number';
 
 export type EikVerification = 'NONE' | 'PENDING' | 'VERIFIED' | 'DISPUTED';
@@ -25,10 +28,12 @@ interface FarmEikFieldProps {
 
 export function FarmEikField({ eik, verification, onSubmitted }: FarmEikFieldProps) {
     const t = useTranslations('admin.farmProfile');
-    const { submit, busy, error } = useSubmitFarmNumber('eik');
+    const { submit, busy, error, sent } = useSubmitFarmNumber('eik');
     const [value, setValue] = useState('');
 
-    if (eik || verification !== 'NONE') {
+    const waiting = verification === 'PENDING';
+
+    if (eik || !(waiting || verification === 'NONE')) {
         return (
             <FormField label={t('fields.eik')} description={t(`eikField.state.${verification}`)}>
                 <Input value={eik} readOnly />
@@ -42,7 +47,7 @@ export function FarmEikField({ eik, verification, onSubmitted }: FarmEikFieldPro
 
     return (
         <div className="space-y-tight">
-            <FormField label={t('fields.eik')} description={t('eikField.hint')} error={error ?? undefined}>
+            <FormField label={t('fields.eik')} description={t(waiting ? 'eikField.state.PENDING' : 'eikField.hint')} error={error ?? undefined}>
                 <Input
                     inputMode="numeric"
                     autoComplete="off"
@@ -54,11 +59,12 @@ export function FarmEikField({ eik, verification, onSubmitted }: FarmEikFieldPro
             <Button
                 variant="secondary"
                 onClick={() => void send()}
-                disabled={busy || !value.trim()}
+                disabled={busy || !value.trim() || value === sent}
                 loading={busy}
             >
-                {busy ? t('eikField.submitting') : t('eikField.submit')}
+                {busy ? t('eikField.submitting') : t(waiting ? 'eikField.resubmit' : 'eikField.submit')}
             </Button>
+            <NumberSent shown={value === sent} />
         </div>
     );
 }

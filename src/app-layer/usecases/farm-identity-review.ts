@@ -400,7 +400,11 @@ async function decidedMeanwhile(claimId: string, stillPending: VerifyOutcome): P
 
 export interface DisputeFarmClaimInput {
     claimId: string;
-    /** Why, for the audit trail. Not shown to the claiming farm. */
+    /**
+     * Why, for the audit trail. Not shown to the claiming farm. Refused when it
+     * holds an ЕГН: the reviewer has the document open, and an audit entry can
+     * be neither corrected nor removed.
+     */
     reason: string;
     reviewedBy: string;
 }
@@ -418,13 +422,15 @@ export interface DisputeFarmClaimInput {
  */
 export async function disputeFarmClaim(
     input: DisputeFarmClaimInput,
-): Promise<{ result: 'DISPUTED' | 'NOT_FOUND' | 'ALREADY_VERIFIED' }> {
+): Promise<{ result: 'DISPUTED' | 'NOT_FOUND' | 'ALREADY_VERIFIED' | 'REASON_LOOKS_LIKE_EGN' }> {
+    if (carriesEgn(input.reason)) return { result: 'REASON_LOOKS_LIKE_EGN' };
     const at = new Date();
     const moved = await moveClaim(input.claimId, 'PENDING', { status: 'DISPUTED', disputedAt: at });
     if (!moved.claim) return { result: 'NOT_FOUND' };
     // A VERIFIED claim is not disputable here: unwinding one has to also
     // unwind the number on `FarmProfile` and whatever has been filed from it,
-    // which is a deliberate operator action and not a queue button.
+    // which must not happen because the list on the screen was out of date. A
+    // УРН is withdrawn with `reopenFarmClaim`.
     if (!moved.done && moved.claim.status === 'VERIFIED') return { result: 'ALREADY_VERIFIED' };
 
     await auditClaimReview(moved.claim, input.reviewedBy, 'DISPUTED', { reason: input.reason });
@@ -437,21 +443,48 @@ export async function disputeFarmClaim(
 }
 
 /**
- * Take a DISPUTED claim back to PENDING (OD76), so that a mistake, by the farm
- * or by a reviewer, is not the end of it. For a УРН it also lets the farm
- * correct the number, which only a waiting claim allows.
+ * Take a DISPUTED claim, or a VERIFIED one about a УРН, back to PENDING (OD76),
+ * so that a mistake, by the farm or by a reviewer, is not the end of it. The
+ * farm can then correct the number, which only a waiting claim allows.
  *
  * It promotes nothing: the claim goes back in the queue and is verified, or
  * disputed again, like any other.
+ *
+ * The VERIFIED case is for a УРН alone. It rests on a document sent by email,
+ * with no register behind it, so a forged one can pass and would then keep out
+ * the farmer whose number it is.
  */
 export async function reopenFarmClaim(
     input: DisputeFarmClaimInput,
-): Promise<{ result: 'REOPENED' | 'NOT_FOUND' | 'NOT_DISPUTED' }> {
+): Promise<{ result: 'REOPENED' | 'WITHDRAWN' | 'NOT_FOUND' | 'NOT_DISPUTED' | 'REASON_LOOKS_LIKE_EGN' }> {
+    if (carriesEgn(input.reason)) return { result: 'REASON_LOOKS_LIKE_EGN' };
     const moved = await moveClaim(input.claimId, 'DISPUTED', { status: 'PENDING', disputedAt: null });
     if (!moved.claim) return { result: 'NOT_FOUND' };
-    if (!moved.done) return { result: 'NOT_DISPUTED' };
-    await auditClaimReview(moved.claim, input.reviewedBy, 'REOPENED', { reason: input.reason });
-    return { result: 'REOPENED' };
+    if (moved.done) {
+        await auditClaimReview(moved.claim, input.reviewedBy, 'REOPENED', { reason: input.reason });
+        return { result: 'REOPENED' };
+    }
+    if (!(await withdrawVerifiedUrn(moved.claim))) return { result: 'NOT_DISPUTED' };
+    await auditClaimReview(moved.claim, input.reviewedBy, 'WITHDRAWN', { reason: input.reason });
+    // Unlike a reopen, this takes away something the owners were told they have.
+    const { id: claimId, tenantId, kind } = moved.claim;
+    await tellOwnersClaimDecided({ tenantId, claimId, kind, outcome: 'WITHDRAWN', at: new Date() });
+    return { result: 'WITHDRAWN' };
+}
+
+/** The claim and the number that verification wrote go together, as they came. */
+async function withdrawVerifiedUrn({ id, tenantId, kind, status }: ReviewedClaim): Promise<boolean> {
+    if (kind !== 'URN' || status !== 'VERIFIED') return false;
+    return prisma.$transaction(async (tx) => {
+        await lockFarmUrn(tx, tenantId);
+        const { count } = await tx.farmIdentityClaim.updateMany({
+            where: { id, tenantId, status: 'VERIFIED' },
+            data: { status: 'PENDING', verifiedAt: null, documentSeen: null },
+        });
+        if (count === 0) return false;
+        await tx.farmProfile.updateMany({ where: { tenantId }, data: { urn: null, version: { increment: 1 } } });
+        return true;
+    });
 }
 
 type ReviewedClaim = { id: string; tenantId: string; kind: FarmIdentityNumberKind; status: string };

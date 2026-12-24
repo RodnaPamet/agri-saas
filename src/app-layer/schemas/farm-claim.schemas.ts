@@ -48,5 +48,5 @@ export function suppliedNumber(body: z.infer<typeof VerifyFarmClaimSchema>): Sup
         : { eik: body.eik ?? '' };
 }
 
-/** Why a DISPUTED claim goes back to PENDING. For the audit trail only. */
+/** Why a DISPUTED claim, or a VERIFIED УРН, goes back to PENDING. For the audit trail only. */
 export const ReopenFarmClaimSchema = z.object({ reason: z.string().trim().min(1).max(500) }).strip();

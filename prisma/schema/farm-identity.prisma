@@ -157,7 +157,8 @@ enum FarmIdentityClaimStatus {
   /// state from which `FarmProfile.eik` may be written.
   VERIFIED
   /// Collided with an existing VERIFIED claim, or refused by a reviewer.
-  /// Staff can move it back to PENDING with a reason (OD76); nobody else can
+  /// Staff can move it back to PENDING with a reason (OD76), as they can a
+  /// VERIFIED claim about a УРН, whose number then leaves the profile; nobody else can
   /// — see the model docblock on why the incumbent is not demoted.
   DISPUTED
   /// RESERVED AND UNIMPLEMENTED (#2974, owner ruling 2026-11-10: document it

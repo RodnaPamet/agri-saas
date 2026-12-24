@@ -89,7 +89,7 @@ export type Outcome =
  * is the same bias the missing control created.
  */
 const SUCCEEDED: ReadonlySet<Outcome> = new Set<Outcome>([
-    'VERIFIED', 'ALREADY_VERIFIED', 'DISPUTED', 'REOPENED',
+    'VERIFIED', 'ALREADY_VERIFIED', 'DISPUTED', 'REOPENED', 'WITHDRAWN',
 ]);
 
 /**
@@ -101,8 +101,12 @@ const SUCCEEDED: ReadonlySet<Outcome> = new Set<Outcome>([
  */
 const NOTHING_CHANGED: ReadonlySet<Outcome> = new Set<Outcome>([
     'EIK_MISMATCH', 'EIK_INVALID', 'URN_MISMATCH', 'URN_INVALID', 'URN_LOOKS_LIKE_EGN',
-    'WRONG_NUMBER_KIND', 'FAILED',
+    'WRONG_NUMBER_KIND', 'REASON_LOOKS_LIKE_EGN', 'FAILED',
 ]);
+
+/** Answers after which the emailed document has done its work. */
+const DOCUMENT_USED: ReadonlySet<Outcome> = new Set<Outcome>(['VERIFIED', 'DISPUTED', 'DISPUTED_COLLISION']);
+
 
 /** The three reachable statuses, in queue-then-resolved order. */
 const STATUS_OPTIONS: readonly ClaimWire['status'][] = ['PENDING', 'VERIFIED', 'DISPUTED'];
@@ -179,6 +183,7 @@ export function FarmClaimsReviewClient({ tenantSlug }: { tenantSlug: string }) {
                 {outcome && !outcomeIsListed ? (
                     <InlineNotice variant={SUCCEEDED.has(outcome.result) ? 'success' : 'warning'} className="mt-2">
                         {`${outcome.claim.tenantName ?? t('tenantGone')}: ${t(`outcome.${outcome.result}`)}`}
+                        {outcome.claim.kind === 'URN' && DOCUMENT_USED.has(outcome.result) ? ` ${t('deleteDocument')}` : null}
                     </InlineNotice>
                 ) : null}
             </ListPageShell.Header>
@@ -267,7 +272,10 @@ function ClaimCard({ claim: c, decide, outcome }: { claim: ClaimWire; decide: De
     const isUrn = c.kind === 'URN';
     const typed = number.trim();
     const why = reason.trim();
-    const reopening = c.status === 'DISPUTED';
+    // Taking back a confirmed УРН is the same act on a claim that had passed.
+    const withdrawing = c.status === 'VERIFIED' && isUrn;
+    const reopening = c.status === 'DISPUTED' || withdrawing;
+    const decidable = c.status === 'PENDING' || reopening;
     // The claimant is usually an owner too; one line for one person.
     const otherOwners = c.owners.filter((o) => o.email !== c.claimant?.email);
 
@@ -346,7 +354,7 @@ function ClaimCard({ claim: c, decide, outcome }: { claim: ClaimWire; decide: De
                 </>
             ) : null}
 
-            {c.status !== 'VERIFIED' ? (
+            {decidable ? (
                 <div className="flex flex-wrap gap-tight">
                     {c.status === 'PENDING' ? (
                         <Button
@@ -366,8 +374,8 @@ function ClaimCard({ claim: c, decide, outcome }: { claim: ClaimWire; decide: De
                       * here — but it still asks for a reason, because both this
                       * and the collision case leave `status = DISPUTED` and the
                       * row cannot otherwise say which happened. Not a danger
-                      * action: nothing is taken away, and «Върни за проверка»
-                      * undoes it.
+                      * action: a claim can always be returned for review and
+                      * decided again.
                       */}
                     <Button variant="secondary" onClick={() => setAsking((open) => !open)} disabled={busy}>
                         {t(reopening ? 'reopen' : 'dispute')}
@@ -375,8 +383,9 @@ function ClaimCard({ claim: c, decide, outcome }: { claim: ClaimWire; decide: De
                 </div>
             ) : null}
 
-            {c.status !== 'VERIFIED' && asking ? (
+            {decidable && asking ? (
                 <div className="space-y-tight rounded-lg border border-border-subtle p-4">
+                    {withdrawing ? <p className="text-sm">{t('withdrawHint')}</p> : null}
                     {/*
                       * «Not shown to the farm» rides the FormField's
                       * `description` rather than a loose <p>: it is helper text

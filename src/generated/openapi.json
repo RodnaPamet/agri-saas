@@ -90593,7 +90593,7 @@
       "post": {
         "operationId": "submitFarmEik",
         "summary": "Submit the ЕИК of a farm that has none",
-        "description": "Requires `admin.manage`. For a farm created without an ЕИК, or whose number could not be recorded at creation (`identityVerification: deferred`). Offer it when `GET …/admin/farm-profile` answers `eik: null` AND `eikVerification: NONE`.\n\nThe number is NOT stored on the profile: it waits for a staff check, so after a 201 the profile still reads `eik: null` and `eikVerification` reads `PENDING`. Re-read the profile and say that it has been submitted, never that it was accepted.\n\nThe answer is the same whether or not another farm uses the number, exactly as at creation. It can be submitted once: after that the number is read-only, and a correction goes through support.\n\nNot idempotent. If the response was lost, a retry answers 409 `FARM_EIK_ALREADY_SUBMITTED`; re-read the profile, and treat `PENDING` as success.",
+        "description": "Requires `admin.manage`. For a farm created without an ЕИК, or whose number could not be recorded at creation (`identityVerification: deferred`). Offer it when `GET …/admin/farm-profile` answers `eik: null` AND `eikVerification: NONE`.\n\nThe number is NOT stored on the profile: it waits for a staff check, so after a 201 the profile still reads `eik: null` and `eikVerification` reads `PENDING`. Re-read the profile and say that it has been submitted, never that it was accepted.\n\nThe answer is the same whether or not another farm uses the number, exactly as at creation. While the claim is `PENDING`, submitting another number corrects it. Once staff have decided, or a number is stored, it is read-only, and a correction goes through support.\n\nIf the response was lost, send it again: the same number twice is one claim and the same 201.",
         "tags": [
           "Admin"
         ],
@@ -90677,7 +90677,7 @@
             }
           },
           "409": {
-            "description": "`error.code` is `FARM_EIK_ALREADY_SUBMITTED`: this farm has a submitted or stored number, whatever its state. Re-read the profile and show `eikVerification`; do not offer a retry.",
+            "description": "`error.code` is `FARM_EIK_ALREADY_SUBMITTED`: staff have already verified or disputed the farm’s ЕИК, or one is stored. Re-read the profile and show `eikVerification`; do not offer a retry.",
             "content": {
               "application/json": {
                 "schema": {
@@ -90750,7 +90750,7 @@
       "post": {
         "operationId": "submitFarmUrn",
         "summary": "Submit the farm’s УРН to be verified",
-        "description": "Requires `admin.manage`. For a farm that wants to be verified by its УРН: a farmer who is a natural person has no ЕИК. It does not depend on the ЕИК, whatever the state of that claim. Offer it when `urnVerification` is `NONE` or `PENDING`.\n\nThe person who submits receives an email asking for a document that shows the УРН and the name, with the ЕГН covered. Say so on the screen. There is no upload in the app.\n\nThe profile’s `urn` does not change until staff verify: re-read the profile and show `urnVerification`. Submitting again while it is `PENDING` replaces the number, so a wrong digit can be corrected; the same number again changes nothing and sends no second email.\n\nThe answer is the same whether or not another farm uses the number.\n\nFive submissions an hour per person, because each new number sends an email; past that it is a 429.",
+        "description": "Requires `admin.manage`. For a farm that wants to be verified by its УРН: a farmer who is a natural person has no ЕИК. It does not depend on the ЕИК, whatever the state of that claim. Offer it when `urnVerification` is `NONE` or `PENDING`. A confirmed number can be taken back by staff: `urn` is then `null` and `urnVerification` reads `PENDING` again.\n\nThe person who submits receives an email asking for a document that shows the УРН and the name, with the ЕГН covered. Say so on the screen. There is no upload in the app.\n\nThe profile’s `urn` does not change until staff verify: re-read the profile and show `urnVerification`. Submitting again while it is `PENDING` replaces the number, so a wrong digit can be corrected; the same number again changes nothing and sends no second email.\n\nThe answer is the same whether or not another farm uses the number.\n\nFive submissions an hour per person, because each new number sends an email; past that it is a 429.",
         "tags": [
           "Admin"
         ],
@@ -102661,7 +102661,7 @@
       "post": {
         "operationId": "disputeFarmClaimFromConsole",
         "summary": "Record a reviewer's verdict that a claim is wrong",
-        "description": "The refusal path, and it deliberately does NOT require an ЕИК: a reviewer who has established that a claim is wrong may not have a correct number to supply, and demanding one would make refusing harder than approving. A console that offered only `verify` would do exactly that, which nudges a reviewer toward approval — the opposite of what identity verification wants.\n\n**Distinct from `DISPUTED_COLLISION`.** That outcome comes out of `verify` when two farms claim one ЕИК and the SYSTEM notices. This is a judgement about one claim, reached from evidence the system does not hold. Both end with `status = DISPUTED`, which is why `reason` is REQUIRED — without it the row cannot say which of the two happened, and the next reviewer inherits a verdict with no grounds.\n\n`reason` is kept for the audit trail and is **not shown to the claiming farm**. Its owners ARE told, in the app and by email, that the number could not be confirmed and what to do next.\n\nA VERIFIED claim is not disputable here (409): unwinding one has to unwind `FarmProfile.eik` and whatever has been filed from it, which is a deliberate operator action rather than a queue button.\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.",
+        "description": "The refusal path, and it deliberately does NOT require an ЕИК: a reviewer who has established that a claim is wrong may not have a correct number to supply, and demanding one would make refusing harder than approving. A console that offered only `verify` would do exactly that, which nudges a reviewer toward approval — the opposite of what identity verification wants.\n\n**Distinct from `DISPUTED_COLLISION`.** That outcome comes out of `verify` when two farms claim one ЕИК and the SYSTEM notices. This is a judgement about one claim, reached from evidence the system does not hold. Both end with `status = DISPUTED`, which is why `reason` is REQUIRED — without it the row cannot say which of the two happened, and the next reviewer inherits a verdict with no grounds.\n\n`reason` is kept for the audit trail and is **not shown to the claiming farm**. Its owners ARE told, in the app and by email, that the number could not be confirmed and what to do next.\n\nA VERIFIED claim is not disputable here (409): unwinding one has to unwind `FarmProfile.eik` and whatever has been filed from it, which is a deliberate operator action rather than a queue button. A verified УРН is taken back with `reopen`.\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.",
         "tags": [
           "Admin"
         ],
@@ -102734,7 +102734,7 @@
             }
           },
           "400": {
-            "description": "INVALID_JSON or INVALID_BODY — a reason is required and may not be blank.",
+            "description": "INVALID_JSON or INVALID_BODY — a reason is required and may not be blank — or `{ result: \"REASON_LOOKS_LIKE_EGN\" }`: it holds a personal identity number, and nothing was recorded.",
             "content": {
               "application/json": {
                 "schema": {
@@ -102846,8 +102846,8 @@
     "/api/t/{tenantSlug}/admin/farm-claims/{claimId}/reopen": {
       "post": {
         "operationId": "reopenFarmClaimFromConsole",
-        "summary": "Put a DISPUTED claim back in the queue",
-        "description": "DISPUTED goes back to PENDING, so that a wrong digit or a reviewer’s mistake is not the end of it. Nothing is verified by this: the claim waits like any other. For a УРН the farm can then also correct the number itself. The farm is not notified; its profile reads `PENDING` again. The reviewer is taken from the session and recorded with the reason.\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.",
+        "summary": "Put a DISPUTED claim, or a VERIFIED УРН, back in the queue",
+        "description": "DISPUTED goes back to PENDING (`REOPENED`), so that a wrong digit or a reviewer’s mistake is not the end of it. Nothing is verified by this: the claim waits like any other, and the farm can correct the number itself. The farm is not notified; its profile reads `PENDING` again.\n\nA VERIFIED claim of `kind: URN` can be taken back too (`WITHDRAWN`), because it rests on an emailed document with no register behind it. The number leaves the farm profile in the same step, and the owners are told. A VERIFIED ЕИК is not taken back here.\n\nThe reviewer is taken from the session and recorded with the reason.\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.",
         "tags": [
           "Admin"
         ],
@@ -102897,7 +102897,8 @@
                     "result": {
                       "type": "string",
                       "enum": [
-                        "REOPENED"
+                        "REOPENED",
+                        "WITHDRAWN"
                       ]
                     }
                   },
@@ -102909,7 +102910,7 @@
             }
           },
           "400": {
-            "description": "`INVALID_BODY` — a reason is required and may not be blank.",
+            "description": "`INVALID_BODY` — a reason is required and may not be blank — or `{ result: \"REASON_LOOKS_LIKE_EGN\" }`: it holds a personal identity number, and nothing was recorded.",
             "content": {
               "application/json": {
                 "schema": {
@@ -102949,7 +102950,7 @@
             }
           },
           "409": {
-            "description": "`NOT_DISPUTED` — the claim is PENDING or VERIFIED. Re-read the queue.",
+            "description": "`NOT_DISPUTED` — the claim is PENDING, or a VERIFIED ЕИК. Re-read the queue.",
             "content": {
               "application/json": {
                 "schema": {
@@ -145065,7 +145066,7 @@
       "post": {
         "operationId": "disputeFarmClaimAsPlatformAdmin",
         "summary": "Refuse a farm-identity claim",
-        "description": "**Takes no `eik`, deliberately.** The refusal must be no harder than the approval: a console wiring only `verify` makes approving a field and a button while refusing needs a terminal, and that asymmetry nudges a reviewer toward approval.\n\nIt does require a `reason`, because a reviewer's verdict and the automatic `DISPUTED_COLLISION` both leave the row `DISPUTED` and nothing else would say which happened.\n\n**`ALREADY_VERIFIED` is a 409 here**, not a success: a verified claim is not disputable through the queue, because unwinding one must also unwind `FarmProfile.eik` and whatever has been filed from it. That is an operator action, not a queue button.",
+        "description": "**Takes no `eik`, deliberately.** The refusal must be no harder than the approval: a console wiring only `verify` makes approving a field and a button while refusing needs a terminal, and that asymmetry nudges a reviewer toward approval.\n\nIt does require a `reason`, because a reviewer's verdict and the automatic `DISPUTED_COLLISION` both leave the row `DISPUTED` and nothing else would say which happened.\n\n**`ALREADY_VERIFIED` is a 409 here**, not a success: a verified claim is not disputable through the queue, because unwinding one must also unwind `FarmProfile.eik` and whatever has been filed from it. That is an operator action, not a queue button. A verified УРН is taken back with `reopen`.",
         "tags": [
           "Platform review"
         ],
@@ -145114,7 +145115,7 @@
             }
           },
           "400": {
-            "description": "A malformed body."
+            "description": "A malformed body, or `REASON_LOOKS_LIKE_EGN` — the reason holds a personal identity number; nothing was recorded."
           },
           "401": {
             "description": "A key was supplied and did not match. RAW `{ \"error\": \"Unauthorized\" }`, not the coded envelope — the gate returns before the error handler shapes anything."
@@ -145194,8 +145195,8 @@
     "/api/admin/farm-claims/{claimId}/reopen": {
       "post": {
         "operationId": "reopenFarmClaimAsPlatformAdmin",
-        "summary": "Put a DISPUTED farm-identity claim back in the queue",
-        "description": "DISPUTED goes back to PENDING. Nothing is verified by it, and the farm is not notified. `reason` is required and stays in the audit trail.",
+        "summary": "Put a DISPUTED farm-identity claim, or a VERIFIED УРН, back in the queue",
+        "description": "DISPUTED goes back to PENDING (`REOPENED`). Nothing is verified by it, and the farm is not notified. A VERIFIED claim of `kind: URN` goes back too (`WITHDRAWN`): the number leaves the farm profile and the owners are told. `reason` is required and stays in the audit trail.",
         "tags": [
           "Platform review"
         ],
@@ -145225,7 +145226,7 @@
         },
         "responses": {
           "200": {
-            "description": "`REOPENED`.",
+            "description": "`REOPENED` or `WITHDRAWN`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -145234,7 +145235,8 @@
                     "result": {
                       "type": "string",
                       "enum": [
-                        "REOPENED"
+                        "REOPENED",
+                        "WITHDRAWN"
                       ]
                     }
                   },
@@ -145246,7 +145248,7 @@
             }
           },
           "400": {
-            "description": "A malformed body. Raw `{ \"error\": \"invalid_request\" }`."
+            "description": "A malformed body, raw `{ \"error\": \"invalid_request\" }`; or `REASON_LOOKS_LIKE_EGN`, and nothing was recorded."
           },
           "401": {
             "description": "A key was supplied and did not match. RAW `{ \"error\": \"Unauthorized\" }`, not the coded envelope — the gate returns before the error handler shapes anything."
@@ -145265,7 +145267,7 @@
             "description": "`NOT_FOUND`."
           },
           "409": {
-            "description": "`NOT_DISPUTED` — the claim is PENDING or VERIFIED."
+            "description": "`NOT_DISPUTED` — the claim is PENDING, or a VERIFIED ЕИК."
           },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",

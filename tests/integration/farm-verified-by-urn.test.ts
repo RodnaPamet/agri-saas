@@ -165,6 +165,12 @@ describeFn('OD76: a farm verified by its УРН', () => {
             expect(await isFarmVerified(f.as())).toBe(false);
         });
 
+        it.each(['123456 7891', '20 123 456', '12345678901234567890'])('control: %s holds no ЕГН and is filed', async (urn) => {
+            const f = await farm();
+            await submitFarmUrn(f.as(), { urn });
+            expect((await urnClaimOf(f.id)).status).toBe('PENDING');
+        });
+
         it('is possible beside an ЕИК claim in any state, and the other way round', async () => {
             const f = await farm();
             const eik = freshEik();
@@ -231,6 +237,10 @@ describeFn('OD76: a farm verified by its УРН', () => {
             ['plain', (e: string) => e],
             ['with spaces', (e: string) => `${e.slice(0, 6)} ${e.slice(6)}`],
             ['inside other text', (e: string) => `ЕГН: ${e}`],
+            ['after another number', (e: string) => `123456 ${e.slice(0, 6)} ${e.slice(6)}`],
+            ['with a dash that is not a hyphen', (e: string) => `${e.slice(0, 6)}\u2013${e.slice(6)}`],
+            ['with an underscore', (e: string) => `${e.slice(0, 6)}_${e.slice(6)}`],
+            ['with an invisible space', (e: string) => `${e.slice(0, 6)}\u200b${e.slice(6)}`],
         ])('an ЕГН is refused, %s, and kept nowhere', async (_label, write) => {
             const f = await farm();
             const egn = egnShaped();
@@ -587,16 +597,101 @@ describeFn('OD76: a farm verified by its УРН', () => {
             expect(await verifyUrn(id, right)).toEqual({ result: 'VERIFIED' });
         });
 
-        it('and only a disputed one', async () => {
-            const done = await verifiedByUrn();
+        it('an ЕИК with a wrong digit too: the farm corrects it itself and is verified (#3862)', async () => {
+            const f = await farm();
+            const right = freshEik();
+            await submitFarmEik(f.as(), { eik: freshEik() });
+            const [{ id }] = await claimsOf(f.id);
+            await disputeFarmClaim({ claimId: id, reason: 'друг номер', reviewedBy: REVIEWER });
+            await expect(submitFarmEik(f.as(), { eik: right })).rejects.toMatchObject({ code: 'FARM_EIK_ALREADY_SUBMITTED' });
+            await reopenFarmClaim({ claimId: id, reason: 'сгрешена цифра', reviewedBy: REVIEWER });
+            await submitFarmEik(f.as(), { eik: right });
+            expect(await verifyFarmClaim({ claimId: id, eik: right, reviewedBy: REVIEWER })).toEqual({ result: 'VERIFIED' });
+            expect(await getFarmProfile(f.as())).toMatchObject({ eik: right, eikVerification: 'VERIFIED' });
+        });
+
+        it('and not a waiting one, a missing one, or a confirmed ЕИК', async () => {
             const f = await farm();
             await submitFarmUrn(f.as(), { urn: freshUrn() });
             const reopen = (claimId: string) => reopenFarmClaim({ claimId, reason: 'проба', reviewedBy: REVIEWER });
             expect(await reopen((await urnClaimOf(f.id)).id)).toEqual({ result: 'NOT_DISPUTED' });
-            expect(await reopen(done.claimId)).toEqual({ result: 'NOT_DISPUTED' });
-            expect((await urnClaimOf(done.id)).status).toBe('VERIFIED');
             expect(await reopen('no-such-claim')).toEqual({ result: 'NOT_FOUND' });
+
+            const g = await farm();
+            const eik = freshEik();
+            await submitFarmEik(g.as(), { eik });
+            const [{ id }] = await claimsOf(g.id);
+            await verifyFarmClaim({ claimId: id, eik, reviewedBy: REVIEWER });
+            expect(await reopen(id)).toEqual({ result: 'NOT_DISPUTED' });
+            expect(await getFarmProfile(g.as())).toMatchObject({ eik, eikVerification: 'VERIFIED' });
         });
+    });
+
+    describe('staff withdraw a confirmed УРН', () => {
+        const withdraw = (claimId: string) =>
+            reopenFarmClaim({ claimId, reason: 'подправен документ', reviewedBy: REVIEWER });
+
+        it('the farm is no longer verified, the number leaves its profile, and it can type one again', async () => {
+            const f = await verifiedByUrn();
+            const { version } = await getFarmProfile(f.as());
+            expect(await withdraw(f.claimId)).toEqual({ result: 'WITHDRAWN' });
+
+            expect(await urnClaimOf(f.id)).toMatchObject({ status: 'PENDING', verifiedAt: null, documentSeen: null });
+            expect(await getFarmProfile(f.as())).toMatchObject({
+                urn: null, urnVerification: 'PENDING', farmVerified: false, version: version + 1,
+            });
+            expect(await isFarmVerified(f.as())).toBe(false);
+            expect((await upsertFarmProfile(f.as(), { urn: 'друго 1' })).urn).toBe('друго 1');
+
+            const entry = await db.auditLog.findFirstOrThrow({
+                where: { tenantId: f.id, entityId: f.claimId, actorType: 'PLATFORM_ADMIN' }, orderBy: { createdAt: 'desc' },
+            });
+            expect(entry.detailsJson).toMatchObject({ outcome: 'WITHDRAWN', reason: 'подправен документ', reviewedBy: REVIEWER });
+        });
+
+        it('the farmer whose number it is can then be verified', async () => {
+            const holder = await verifiedByUrn();
+            const real = await farm();
+            await submitFarmUrn(real.as(), { urn: holder.urn });
+            const { id } = await urnClaimOf(real.id);
+            expect(await verifyUrn(id, holder.urn)).toEqual({ result: 'DISPUTED_COLLISION' });
+
+            await withdraw(holder.claimId);
+            await disputeFarmClaim({ claimId: holder.claimId, reason: 'не е негов', reviewedBy: REVIEWER });
+            await reopenFarmClaim({ claimId: id, reason: 'номерът е негов', reviewedBy: REVIEWER });
+            expect(await verifyUrn(id, holder.urn)).toEqual({ result: 'VERIFIED' });
+            expect(await isFarmVerified(real.as())).toBe(true);
+            expect(await isFarmVerified(holder.as())).toBe(false);
+        });
+
+        it('once when two reviewers press together, and the owners are told once', async () => {
+            const f = await verifiedByUrn();
+            mail.sentMessages.length = 0;
+            const results = (await Promise.all([withdraw(f.claimId), withdraw(f.claimId)])).map((r) => r.result);
+            expect(results.sort()).toEqual(['NOT_DISPUTED', 'WITHDRAWN']);
+            const [m, ...rest] = mailTo(f.owner.email);
+            expect(rest).toEqual([]);
+            expect(m.subject).toMatch(/УРН/);
+            expect(m.text).toContain('вече не важи');
+            expect(m.text).toContain('staff@example.test');
+            expect(m.text).not.toMatch(new RegExp(`${f.urn}|подправен`));
+        });
+    });
+
+    it('an ЕГН in a reviewer’s reason is refused, and reaches neither the claim nor the audit trail', async () => {
+        const f = await farm();
+        await submitFarmUrn(f.as(), { urn: freshUrn() });
+        const { id } = await urnClaimOf(f.id);
+        const egn = egnShaped();
+        const withEgn = { claimId: id, reason: `на документа пише ${egn.slice(0, 6)} ${egn.slice(6)}`, reviewedBy: REVIEWER };
+        expect(await disputeFarmClaim(withEgn)).toEqual({ result: 'REASON_LOOKS_LIKE_EGN' });
+        expect((await urnClaimOf(f.id)).status).toBe('PENDING');
+        await disputeFarmClaim({ ...withEgn, reason: 'друго име' });
+        expect(await reopenFarmClaim(withEgn)).toEqual({ result: 'REASON_LOOKS_LIKE_EGN' });
+        expect((await urnClaimOf(f.id)).status).toBe('DISPUTED');
+        const trail = JSON.stringify(await db.auditLog.findMany({ where: { tenantId: f.id } }));
+        expect(trail).toContain('друго име');
+        expect(trail).not.toContain(egn.slice(0, 6));
     });
 
     it('the queue says what kind of number, and how to reach the farm, but never the number', async () => {

@@ -356,6 +356,7 @@ describe('POST dispute — the refusal path', () => {
     it.each([
         ['DISPUTED', 200],
         ['NOT_FOUND', 404],
+        ['REASON_LOOKS_LIKE_EGN', 400],
         ['ALREADY_VERIFIED', 409],
     ])('maps %s to %i, matching the keyed route', async (result, status) => {
         const { POST } = await import(disputePath);
@@ -413,6 +414,8 @@ describe('POST reopen — a disputed claim back in the queue (OD76)', () => {
 
     it.each([
         ['REOPENED', 200],
+        ['WITHDRAWN', 200],
+        ['REASON_LOOKS_LIKE_EGN', 400],
         ['NOT_FOUND', 404],
         ['NOT_DISPUTED', 409],
     ])('maps %s to %i', async (result, status) => {
