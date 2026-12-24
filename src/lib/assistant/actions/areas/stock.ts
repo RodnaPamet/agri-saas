@@ -1,0 +1,70 @@
+import type { AssistantAction } from '../types';
+
+/** The warehouse: products, lots and movements. */
+export const STOCK_ACTIONS: readonly AssistantAction[] = [
+    {
+        key: 'stock.open',
+        title: 'Складова наличност',
+        words: ['какво има в склада', 'колко торове имам', 'свършва ли препаратът'],
+        way: 'COMMAND',
+        web: '/t/[tenantSlug]/inventory',
+        covers: [],
+    },
+    {
+        key: 'stock.trace',
+        title: 'Отвори пълното проследяване',
+        words: ['откъде дойде партидата', 'къде е отишла партидата'],
+        way: 'COMMAND',
+        web: '/t/[tenantSlug]/inventory/lots/[lotId]/trace',
+        covers: [],
+    },
+    {
+        key: 'stock.product-add',
+        title: 'Нов продукт',
+        words: ['добави препарат', 'нов тор в склада', 'добави семена'],
+        way: 'FORM',
+        web: '/t/[tenantSlug]/inventory',
+        covers: ['POST /api/t/[tenantSlug]/items'],
+    },
+    {
+        key: 'stock.product-edit',
+        title: 'Редактиране на продукт',
+        words: ['промени продукта', 'смени мерната единица'],
+        way: 'FORM',
+        web: '/t/[tenantSlug]/inventory',
+        covers: ['PATCH /api/t/[tenantSlug]/items/[itemId]'],
+    },
+    {
+        key: 'stock.lot-add',
+        title: 'Нова партида',
+        words: ['добави партида', 'дойде нова партида препарат'],
+        way: 'FORM',
+        web: '/t/[tenantSlug]/inventory',
+        covers: ['POST /api/t/[tenantSlug]/inventory/lots'],
+    },
+    {
+        key: 'stock.receive',
+        title: 'Постъпване',
+        words: ['дойдоха 20 литра', 'добави към партидата', 'получих още тор'],
+        way: 'CARD',
+        web: '/t/[tenantSlug]/inventory',
+        covers: ['POST /api/t/[tenantSlug]/inventory/lots/[lotId]/receive'],
+    },
+    {
+        key: 'stock.adjust',
+        title: 'Корекция',
+        words: ['преброих склада', 'поправи количеството', 'има по-малко, отколкото пише'],
+        way: 'FORM',
+        web: '/t/[tenantSlug]/inventory',
+        covers: ['POST /api/t/[tenantSlug]/inventory/lots/[lotId]/adjust'],
+    },
+    {
+        key: 'stock.move',
+        title: 'Премести',
+        words: ['премести партидата', 'сложи я в другия склад', 'смени цената на партидата'],
+        way: 'CARD',
+        web: '/t/[tenantSlug]/inventory',
+        covers: ['PATCH /api/t/[tenantSlug]/inventory/lots/[lotId]'],
+        naturalKey: 'sets the place and price sent, so a second send changes nothing',
+    },
+];
