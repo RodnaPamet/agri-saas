@@ -68,6 +68,8 @@
         "maplibre:sync": "node scripts/sync-maplibre-worker.mjs",
         "page-routes:generate": "tsx scripts/generate-page-routes.ts",
         "page-routes:check": "tsx scripts/generate-page-routes.ts --check",
+        "assistant-actions:generate": "tsx scripts/generate-assistant-actions.ts",
+        "assistant-actions:check": "tsx scripts/generate-assistant-actions.ts --check",
         "tokens:generate": "node scripts/generate-tokens.mjs",
         "secret-patterns:generate": "tsx scripts/generate-secret-patterns.ts",
         "secret-patterns:check": "tsx scripts/generate-secret-patterns.ts --check",
