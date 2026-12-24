@@ -12553,7 +12553,7 @@ exports[`API contract — per-schema snapshots schema: ExchangeThread 1`] = `
     },
     "counterpartyUnavailable": {
       "type": "boolean",
-      "description": "The OTHER party cannot answer, so this thread accepts no messages — a send is refused with 403 \`THREAD_COUNTERPARTY_UNAVAILABLE\`. Says NOTHING about why, and a client must not guess: a pending erasure and a moderation termination both produce it. The history stays READABLE — a closed composer, not a withdrawn conversation. It is about the other party, so the person who asked to be erased sees \`false\` here and is refused by the grace-period gate instead. Computed per request, so it clears on the next read if the erasure is cancelled."
+      "description": "The OTHER party cannot answer, so this thread accepts no messages — a send is refused with 403 \`THREAD_COUNTERPARTY_UNAVAILABLE\`. Says NOTHING about why, and a client must not guess: a pending erasure, a suspension, a termination and a deleted farm all produce it. The history stays READABLE — a closed composer, not a withdrawn conversation. It is about the other party, so the person who asked to be erased sees \`false\` here and is refused by the grace-period gate instead. Computed per request, so it clears on the next read once the cause is gone."
     },
     "unreadCount": {
       "type": "integer"
@@ -21502,7 +21502,7 @@ exports[`API contract — per-schema snapshots schema: MyFarms 1`] = `
               "canAudit",
               "canExport"
             ],
-            "description": "The coarse permission tier FOR THIS FARM (#1768). Use it to decide whether to render a write control, and nothing else — it is ADVISORY: the server gate is the authority, and a client acting on a stale value is told why by \`WRITE_FORBIDDEN_FOR_ROLE\`. It is here rather than only on \`GET /api/auth/me\` for the same reason \`isPlatform\` is: that endpoint has no tenant in its path and resolves “the” tenant as the caller’s OLDEST membership, so its \`permissions\` describe the wrong farm for anyone holding two with different roles — an EDITOR of the farm they have open who was a READER of the farm they joined first is told they cannot write. Derived from this row’s \`role\`, so it costs no extra query and cannot disagree with it. Read it as optional: an older server omits it."
+            "description": "The coarse permission tier FOR THIS FARM (#1768). Use it to decide whether to render a write control, and nothing else — it is ADVISORY: the server gate is the authority, and a client acting on a stale value is told why by \`WRITE_FORBIDDEN_FOR_ROLE\`. It is here rather than only on \`GET /api/auth/me\` for the same reason \`isPlatform\` is: that endpoint has no tenant in its path and resolves “the” tenant as the caller’s OLDEST membership, so its \`permissions\` describe the wrong farm for anyone holding two with different roles — an EDITOR of the farm they have open who was a READER of the farm they joined first is told they cannot write. Every field but one follows from this row’s \`role\`; \`canExport\` is the caller’s own \`reports.export\` switch in this farm, custom role included, which is what every export route asks. Read it as optional: an older server omits it."
           },
           "isPlatform": {
             "type": "boolean",

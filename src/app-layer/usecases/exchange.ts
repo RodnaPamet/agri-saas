@@ -5,7 +5,7 @@ import {
     type ListingPageParams,
 } from '../repositories/exchange';
 import { assertCanRead, assertCanWrite } from '../policies/common';
-import { isBlocked as isExchangeBlocked } from './exchange-messaging';
+import { isBlocked as isExchangeBlocked, isFarmDeleted } from './exchange-messaging';
 import { personBlockExists } from './person-blocks';
 import { logEvent } from '../events/audit';
 import { runInTenantContext, withTenantDb, PrismaTx } from '@/lib/db-context';
@@ -763,7 +763,12 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
         // the silence is wanted — naming the state would disclose a moderation
         // decision to anybody who can type an id — and it is one fewer
         // server-authored sentence.
-        if (!listing || isHiddenFromOtherFarms(listing)) throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
+        // A deleted farm is a fourth cause of the same silence. Its listings are
+        // withdrawn with it; this covers one created in the same moment.
+        if (
+            !listing || isHiddenFromOtherFarms(listing)
+            || await isFarmDeleted(db, listing.sellerTenantId)
+        ) throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
         if (listing.status !== ExchangeListingStatus.ACTIVE) {
             // KEEPS `LISTING_NOT_ACTIVE` (#2564), rather than minting a third
             // new code: this is the reader with NOTHING to do about it, so the

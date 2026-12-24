@@ -52,6 +52,9 @@ const mockPrisma = {
     // `db.user.findUnique is not a function` and the failure reads as the
     // block logic breaking.
     user: { findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
+    // A deleted farm: `requireParty` reads the other farm's `deletedAt`. null (no
+    // row) means NOT deleted.
+    tenant: { findUnique: jest.fn().mockResolvedValue(null) },
 };
 
 jest.mock('@/lib/db-context', () => ({

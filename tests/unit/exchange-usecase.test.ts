@@ -18,6 +18,8 @@ const mockDb = {
     // tests/integration/exchange-inquiry-honours-blocks.test.ts.
     exchangeBlock: { findFirst: jest.fn().mockResolvedValue(null) },
     userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+    // The seller farm's `deletedAt`. No row by default: not deleted.
+    tenant: { findUnique: jest.fn().mockResolvedValue(null) },
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
 } as any;
 // The seller-tenant db handle handed to withTenantDb — the seller-context
@@ -304,6 +306,22 @@ describe('createListing', () => {
         // limit-1 cannot both read limit-1 and both write.
         expect(assertWithinLimitMock).toHaveBeenCalledWith(meCtx, 'exchange_listing', mockDb);
         expect(repo.createListing).not.toHaveBeenCalled();
+    });
+});
+
+describe('createInquiry on a deleted farm\'s listing', () => {
+    it('answers the ordinary not-found and writes nothing', async () => {
+        repo.getListing.mockResolvedValue(
+            listing({ sellerTenantId: 'tenant-2', status: 'ACTIVE', commodity: 'Wheat', side: 'SELL' }),
+        );
+        mockDb.tenant.findUnique.mockImplementationOnce(
+            async ({ where }: { where: { id: string } }) => ({
+                deletedAt: where.id === 'tenant-2' ? new Date() : null,
+            }),
+        );
+        await expect(createInquiry(meCtx, { listingId: 'lst-1', message: 'want 100t' }))
+            .rejects.toMatchObject({ code: 'LISTING_NOT_FOUND' });
+        expect(repo.createInquiry).not.toHaveBeenCalled();
     });
 });
 

@@ -130,9 +130,8 @@ because the 13-day gap is the reason the daily `Backup exists` probe exists.
 | Key | `/etc/inflect-db-backup/sa-key.json`, root:root 0600 |
 | Mechanism in repo | `deploy/backup/inflect-db-backup{,.service,.timer}` |
 
-The scope caveat above applies here identically: that VM runs as the same
-project-editor default account and is capped by the same
-`devstorage.read_only` scope.
+The identity caveat above does not carry over: that VM has run as its own
+service account since 2026-12-03, not as the default one described there.
 
 **Its globals half matters more than agrent's.** `pg_dump` omits roles while
 emitting every GRANT that needs them, and this database has far more of them:

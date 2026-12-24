@@ -13,7 +13,9 @@
  *
  * Every case drives `computePermissions` — the function the usecases gate on —
  * rather than asserting literals. A literal table here would be a THIRD copy
- * of the ladder, which is the defect this field exists to remove.
+ * of the ladder, which is the defect this field exists to remove. `canExport` is
+ * the exception: it is the resolved `reports.export`, custom role included, so
+ * it is compared with `appPermissionsFor`, which the export gate reads.
  */
 const auth = jest.fn();
 jest.mock('@/auth', () => ({ auth: () => auth() }));
@@ -41,7 +43,8 @@ import { NextRequest } from 'next/server';
 import type { Role } from '@prisma/client';
 
 import { GET } from '@/app/api/auth/me/route';
-import { computePermissions } from '@/lib/tenant-context';
+import { appPermissionsFor, computePermissions } from '@/lib/tenant-context';
+import { getPermissionsForRole } from '@/lib/permissions';
 
 const ALL_ROLES: Role[] = ['OWNER', 'ADMIN', 'EDITOR', 'AUDITOR', 'READER', 'MECHANISATOR'];
 
@@ -134,6 +137,42 @@ describe('every role gets the tier the usecases actually gate on', () => {
     });
 });
 
+describe('canExport is the switch the export gate asks, not the role', () => {
+    async function meWithCustomRole(role: Role, reportsExport: boolean) {
+        const base = getPermissionsForRole(role);
+        const customRole = {
+            baseRole: role,
+            permissionsJson: { ...base, reports: { ...base.reports, export: reportsExport } },
+        };
+        const row = userRow(role);
+        Object.assign(row.tenantMemberships[0], { customRole });
+        findUnique.mockResolvedValue(row);
+        const res = await GET(req(), { params: Promise.resolve({}) });
+        const body = (await res.json()) as MeBody;
+        // The fixture resolves the way the server gate resolves it.
+        expect(appPermissionsFor({ role, customRole }).reports.export).toBe(reportsExport);
+        return body.user!.permissions!;
+    }
+
+    it('a custom role that turns export OFF says so, and nothing else moves', async () => {
+        expect(computePermissions('EDITOR').canExport).toBe(true);
+        expect(await meWithCustomRole('EDITOR', false))
+            .toEqual({ ...computePermissions('EDITOR'), canExport: false });
+    });
+
+    it('a custom role that turns export ON says so too', async () => {
+        expect(computePermissions('READER').canExport).toBe(false);
+        expect(await meWithCustomRole('READER', true))
+            .toEqual({ ...computePermissions('READER'), canExport: true });
+    });
+
+    it('selects the custom role, without which the switch is invisible', async () => {
+        await callMe('EDITOR');
+        expect(findUnique.mock.calls[0][0].select.tenantMemberships.select.customRole)
+            .toEqual({ select: { baseRole: true, permissionsJson: true } });
+    });
+});
+
 describe('no membership means no referent', () => {
     it('permissions is NULL, not a set of falses', async () => {
         const body = await callMe(null);
@@ -164,17 +203,16 @@ describe('it costs nothing', () => {
 
         // `auth-me-avatar-url.test.ts` owns this property for the whole route;
         // asserted here too because every field added to this payload is a
-        // chance to break it, and the values are a pure function of the `role`
-        // the existing select already returns.
+        // chance to break it, and the values come from what the existing
+        // select returns.
         expect(findUnique).toHaveBeenCalledTimes(1);
     });
 
-    it('does not widen the membership select', async () => {
+    it('reads the role on the membership select', async () => {
         await callMe('OWNER');
 
-        // Nothing new is read: `role` was already selected for the adjacent
-        // field. If this ever needs a column the select does not have, the
-        // query-count property above is what pays for it.
+        // Selected for the adjacent field too. If this ever needs a column the
+        // select does not have, the query-count property above is what pays.
         const select = findUnique.mock.calls[0][0].select;
         expect(select.tenantMemberships.select.role).toBe(true);
     });

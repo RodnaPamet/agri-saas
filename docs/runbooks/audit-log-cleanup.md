@@ -1,9 +1,11 @@
 # Redacting older audit rows
 
-Audit rows written since 2026-12-22 name a changed field and never its value.
-Older rows can still hold values. This command applies the same redaction to
-them, in the three columns that are **not** part of the hash chain: `details`,
-`diffJson` and `metadataJson`. It is needed once and is safe to repeat.
+Audit rows written since 2026-12-22 are redacted by field name: a protected
+field is named and its value is left out. They can still quote an email address
+somebody typed into a name or a title. Older rows can hold protected values too.
+This command applies the same redaction to them and removes email addresses from
+every row, in the three columns that are **not** part of the hash chain:
+`details`, `diffJson` and `metadataJson`. It is safe to repeat.
 
 ## Run it
 
@@ -17,7 +19,8 @@ sudo docker compose -f docker-compose.vm.yml exec -T app node dist/redact-audit-
 # 2. Rewrite, then verify the chain of every farm it touched.
 sudo docker compose -f docker-compose.vm.yml exec -T app node dist/redact-audit-log.mjs --apply
 
-# 3. Count again. `rowsToClean` must be 0.
+# 3. Count again. `rowsToClean` is 0 or a few: rows written since step 2 can
+#    quote an email from a name or a title. Repeat step 2 to clean those too.
 sudo docker compose -f docker-compose.vm.yml exec -T app node dist/redact-audit-log.mjs
 ```
 

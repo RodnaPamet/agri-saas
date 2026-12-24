@@ -3244,7 +3244,8 @@ because each restore clears only its own. `liftSuspension` clears it, and when
 it stops a moderation erasure it also runs `restoreListingsAfterCancel`, which
 nothing else could reach. `listing-hiding-columns-are-filtered` holds every read
 to all three. An open exchange thread answers `counterpartyUnavailable` for a
-suspended person as for a leaving one, and never says which.
+suspended person as for a leaving one and for a deleted FARM, and never says
+which.
 
 **The two fail directions are OPPOSITE, and that asymmetry is the design.**
 Redis unreadable falls THROUGH to Postgres, because Redis is an optimisation
@@ -4755,8 +4756,10 @@ publishes a page the owner withdrew meanwhile. **Any read that gates on
 farm's public name to other farms.
 
 **Automatic withdrawal is `unpublish: true`** (`withdrawFarmPublicationOnTx`, on
-the caller's transaction): a farm soft-deleted (`deleteTenantUnderOrg`), and a
-farm left with no ACTIVE OWNER who is neither suspended nor leaving. That second
+the caller's transaction): a farm soft-deleted (`deleteTenantUnderOrg`, which in
+the same transaction sets the farm's ACTIVE exchange listings to WITHDRAWN; a
+restore brings back neither), and a farm left with no ACTIVE OWNER who is
+neither suspended nor leaving. That second
 case is `withdrawPagesWithoutAccountableOwnerOnTx`, called by `suspendAccountOnTx`
 and, since 2026-12-22, by `requestAccountDeletionOnTx`, so #1655's "stops being
 visible straight away" covers the farm page too. A co-owner in good standing

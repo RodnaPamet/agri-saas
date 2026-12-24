@@ -38,6 +38,9 @@ Then:
   is in their session, which was made while the farm was hidden.
 - **The public page stays down.** Deleting the farm withdrew it. The farm's
   owner publishes it again from the public-profile screen.
+- **The listings stay withdrawn.** Deleting the farm set every ACTIVE «Борса»
+  listing to `WITHDRAWN`, which is final. The seller posts them again.
+  Conversations need nothing: they take messages again at once.
 - **The slug and the organisation** are unchanged, since deletion touches
   neither.
 - Write down who asked and when. This step leaves no entry in the audit log.

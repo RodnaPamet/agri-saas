@@ -1140,7 +1140,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             '**A SOFT delete, and the word "remove" is the honest one.** The farm is '
             + 'marked deleted — filtered out of tenant resolution and every listing, so '
             + 'nobody can reach it — but no data is purged. This is not an erasure and '
-            + 'must not be offered to a user as one.\n\n'
+            + 'must not be offered to a user as one. Its public page and its ACTIVE exchange '
+            + 'listings are withdrawn with it, and restoring the farm does not bring them back.\n\n'
             + 'Organization-scoped: a farm id belonging to another organization is a 404, '
             + 'so the endpoint cannot be used to probe for farms elsewhere.',
         tags: TAGS,

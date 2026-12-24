@@ -45,7 +45,7 @@
 import prisma from '@/lib/prisma';
 import type { Role } from '@prisma/client';
 import { isPlatformTenant } from '@/lib/auth/platform-support';
-import { computePermissions, type Permissions } from '@/lib/tenant-context';
+import { wirePermissionsFor, type Permissions } from '@/lib/tenant-context';
 
 export interface MyFarm {
     id: string;
@@ -74,8 +74,8 @@ export interface MyFarm {
      * is allowed: the server gate stays the authority, and a client acting on
      * a stale value is told why by `WRITE_FORBIDDEN_FOR_ROLE`.
      *
-     * No extra query — `role` is already selected per row, and
-     * `computePermissions` is a pure function of it.
+     * `canExport` is the resolved `reports.export`, custom role included,
+     * which is what the export gate asks; the rest follow from `role`.
      */
     permissions: Permissions;
     /**
@@ -129,6 +129,7 @@ export async function listMyFarms(userId: string): Promise<MyFarm[]> {
         orderBy: { createdAt: 'asc' },
         select: {
             role: true,
+            customRole: { select: { baseRole: true, permissionsJson: true } },
             tenant: { select: { id: true, slug: true, name: true } },
         },
     });
@@ -138,7 +139,7 @@ export async function listMyFarms(userId: string): Promise<MyFarm[]> {
         slug: m.tenant.slug,
         name: m.tenant.name,
         role: m.role,
-        permissions: computePermissions(m.role),
+        permissions: wirePermissionsFor(m),
         // Computed per row from the env var rather than stored on the tenant:
         // which farm is the platform one is DEPLOYMENT configuration, not a
         // property of the farm, and a stored flag would survive a var change
