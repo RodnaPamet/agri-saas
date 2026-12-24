@@ -176,7 +176,8 @@ export async function ingestTenant(
     for (let i = 0; i < 100; i++) {
         const r = await runEmbedChunks({ tenantId: tenant.id, batchSize: 256 });
         embedded += r.embedded;
-        if (r.scanned === 0) break;
+        // Nothing left, or the AI spend gate refused: asking again changes neither.
+        if (r.embedded === 0) break;
     }
 
     return {

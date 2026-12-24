@@ -72,6 +72,11 @@ jest.mock('@/lib/observability/logger', () => ({
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
+const mockAuthorLocale = jest.fn();
+jest.mock('@/lib/email/recipient-locale', () => ({
+    recipientLocaleForUser: (...a: unknown[]) => mockAuthorLocale(...a),
+}));
+
 import { logger } from '@/lib/observability/logger';
 import {
     createArticle,
@@ -90,7 +95,89 @@ const ctx = makeRequestContext('ADMIN', { tenantId: 't1' });
 beforeEach(() => {
     jest.clearAllMocks();
     mockGetBySlug.mockResolvedValue(null);
+    mockAuthorLocale.mockResolvedValue('en');
+    mockVersionCreate.mockResolvedValue({ id: 'v-1' });
     mockCreate.mockResolvedValue({ id: 'art-1', slug: 'wheat-sop', title: 'Wheat SOP' });
+});
+
+// ─── The language an article is stored in ───
+//
+// The New Article dialog names none, and everything used to be stored as 'en',
+// which ranked a farm's own Bulgarian article below shared Bulgarian passages.
+
+describe('createArticle — language', () => {
+    const storedLanguage = () => mockCreate.mock.calls[0][2].language;
+
+    it('is Bulgarian for a Cyrillic article, whatever its markup', async () => {
+        await createArticle(ctx, { title: 'Жътва', content: '<blockquote><strong>Да</strong>&nbsp;</blockquote>' });
+        expect(storedLanguage()).toBe('bg');
+        expect(mockAuthorLocale).not.toHaveBeenCalled();
+    });
+
+    it('is the author\'s own app language when the text does not say', async () => {
+        mockAuthorLocale.mockResolvedValue('bg');
+        await createArticle(ctx, { title: 'Amistar Xtra 2026' });
+        expect(storedLanguage()).toBe('bg');
+        expect(mockAuthorLocale).toHaveBeenCalledWith(ctx.userId);
+    });
+
+    it('is not Bulgarian for an English article that names one Bulgarian term', async () => {
+        await createArticle(ctx, { title: 'Yellow rust', content: '<p>Known locally as жълта ръжда, scout weekly.</p>' });
+        expect(storedLanguage()).toBe('en');
+    });
+
+    it('is English for an article written in English, whatever language its author uses the app in', async () => {
+        mockAuthorLocale.mockResolvedValue('bg');
+        const body = 'Scout the crop every week from tillering and record the first pustules on the flag leaf. ';
+        await createArticle(ctx, { title: 'Yellow rust', content: `<p>${body.repeat(3)}Known locally as жълта ръжда.</p>` });
+        expect(storedLanguage()).toBe('en');
+    });
+
+    it('is the author\'s app language for a mixed text', async () => {
+        mockAuthorLocale.mockResolvedValue('bg');
+        await createArticle(ctx, { title: 'Препарати', content: `<p>${'Amistar Xtra, Priaxor EC. '.repeat(15)}${'Доза и карантинен срок. '.repeat(4)}</p>` });
+        expect(storedLanguage()).toBe('bg');
+        expect(mockAuthorLocale).toHaveBeenCalled();
+    });
+
+    it('is the one the caller names, when it names one', async () => {
+        await createArticle(ctx, { title: 'Жътва', language: 'en' });
+        expect(storedLanguage()).toBe('en');
+    });
+});
+
+// ─── A metadata edit reaches the retrieval chunks ───
+
+describe('updateArticleMetadata enqueues reindex-knowledge-article when the chunks copy the field', () => {
+    const published = {
+        id: 'art-1', tenantId: 't1', title: 'SOP', status: 'PUBLISHED', ownerUserId: null, language: 'en',
+        cropTags: ['Wheat'], regions: [], bbchStageMin: null, bbchStageMax: null,
+    };
+
+    it.each([
+        ['language', { language: 'bg' }],
+        ['crop tags', { cropTags: ['Barley'] }],
+        ['regions', { regions: ['Добруджа'] }],
+        ['the BBCH range', { bbchStageMin: 30, bbchStageMax: 39 }],
+        ['the title, which names the source', { title: 'Нова процедура' }],
+    ])('%s', async (_what, edit) => {
+        mockGetById.mockResolvedValue(published);
+        await updateArticleMetadata(ctx, 'art-1', edit);
+        expect(mockEnqueue).toHaveBeenCalledWith('reindex-knowledge-article', { tenantId: 't1', articleId: 'art-1' });
+    });
+
+    it('not for a field the chunks do not hold, nor for an unchanged value', async () => {
+        mockGetById.mockResolvedValue(published);
+        await updateArticleMetadata(ctx, 'art-1', { summary: 'x', language: 'en', cropTags: ['Wheat'] });
+        expect(mockUpdateMetadata).toHaveBeenCalledTimes(1);
+        expect(mockEnqueue).not.toHaveBeenCalled();
+    });
+
+    it('not for a draft, which has no chunks', async () => {
+        mockGetById.mockResolvedValue({ ...published, status: 'DRAFT' });
+        await updateArticleMetadata(ctx, 'art-1', { language: 'bg' });
+        expect(mockEnqueue).not.toHaveBeenCalled();
+    });
 });
 
 // ─── Crop tags / regions sanitisation ───

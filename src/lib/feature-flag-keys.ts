@@ -349,7 +349,8 @@ export const REFERENCED_FLAG_KEYS = [
 export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     // A5 (owner decision 2026-12-22): the keyword-only rollback. No row means
     // vectors stay on, which is the decided state; the operator inserts the
-    // row only to roll the vector branch back.
+    // row only to roll the vector branch back. The one key whose ON state is
+    // the safe one, so FEATURE_FLAGS_FORCE_OFF selects it (`retrieve.ts`).
     'ai.keyword-only-retrieval',
     // P11.8 (owner ruling 2026-12-21): the national registration switch. No
     // row until launch is the decided state — the LAUNCH CONSOLE
