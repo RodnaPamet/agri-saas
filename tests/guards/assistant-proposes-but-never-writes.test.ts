@@ -9,17 +9,27 @@
  * That is the most load-bearing sentence in the brief, and a comment saying so
  * is worth nothing the first time somebody adds a tool that writes — which is
  * an easy, well-meant change, because a tool that writes is a better demo. So
- * the constraint is checked on the IMPORTS of the assistant's tool surface:
+ * the constraint is checked on the IMPORTS of the assistant's own folder:
  *
- *   - no repository, and no Prisma client (the existing tools guard);
- *   - **no write VERB from any usecase.** `listTasks` is fine; a
- *     `createLogEntry` import is the assistant executing.
+ *   - no repository, and no Prisma client, in `tools.ts`
+ *     (`assistant-tools-go-through-usecases` holds that half);
+ *   - **every usecase it imports is on a list of READS** (`READ_USECASES`).
+ *     `listTasks` is on it; a `createLogEntry` import is the assistant
+ *     executing, and so is any name nobody has looked at yet.
  *
- * The verb list is a prefix match on the imported NAME, which is coarse on
- * purpose. A narrower rule — "no usecase that calls `prisma.create`" — would
- * need the whole call graph and would fail open on the shape it had not
- * modelled. This fails CLOSED on an unfamiliar verb: `scheduleX` or `applyX`
- * is refused until somebody writes down why it is a read.
+ * ## Why a list of reads and not a list of write verbs
+ *
+ * It was a prefix match on write verbs until 2026-12-24, and this docblock said
+ * that failed CLOSED on an unfamiliar one. It did the opposite: a verb nobody
+ * had listed was let through. `receiveStock`, `adjustStock`, `recordHarvestLot`,
+ * `markOperationParcel`, `moveLot`, `blendLots`, `correctTreatment`,
+ * `completeTask` and `reverseX` all passed. So did ANY verb behind
+ * `await import(…)`, because only the static form was read — and the promotions
+ * tool already uses the dynamic one.
+ *
+ * A list of reads refuses whatever it does not know, which is the direction a
+ * safety rule has to fail. The cost is one line when a tool reads something
+ * new: open the usecase, check it writes nothing, add it.
  *
  * ## What is NOT claimed
  *
@@ -27,27 +37,146 @@
  * so it goes through the egress scan like the answer — that is
  * `emit-answer.ts`'s job and `assistant-answer-goes-through-the-scan` holds
  * it. This guard is only about writes.
+ *
+ * Nor that a read usecase stays one: the list records what was checked when
+ * the name was added. And `stage-timing-store.ts` writes its own timing rows
+ * through Prisma; those are ours, not the farm's, and it imports no usecase.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import ts from 'typescript';
+
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
 
-/** Every file that can reach a write from the assistant's tool surface. */
 const PROPOSE = 'src/app-layer/ai/assistant/propose.ts';
 
-const SURFACE = [
-    'src/app-layer/ai/assistant/propose.ts',
-    'src/app-layer/ai/assistant/tools.ts',
-    'src/app-layer/ai/assistant/tool-loop.ts',
-    // Both read usecases on the model's behalf: the field a treatment was done
-    // on (#3162) and the ДНЕВНИК a download names (#3158). Reads only.
-    'src/app-layer/ai/assistant/place.ts',
-    'src/app-layer/ai/assistant/documents.ts',
-];
+/**
+ * The whole folder, not five named files: a new file in it is part of what the
+ * model can reach the moment a tool imports it. `agrent-services.ts` reads two
+ * usecases and was never on the hand-written list.
+ */
+function surfaceFiles(): string[] {
+    return collectSourceFiles({ roots: ['src/app-layer/ai/assistant'], floor: 10 })
+        .map((f) => path.relative(REPO_ROOT, path.resolve(REPO_ROOT, f)))
+        .sort();
+}
 
-const WRITE_VERBS = /^(create|update|delete|remove|archive|upsert|save|write|apply|submit|schedule|enqueue|send|publish|approve|reject|revoke)/i;
+/**
+ * Every usecase the assistant may import, as `module#name`. Each was opened and
+ * writes nothing the farm owns. A CONSTANT is listed too, so that the rule has
+ * no "looks harmless" branch.
+ */
+const READ_USECASES: ReadonlySet<string> = new Set([
+    'assistant-conversation#neutraliseFence', // text in, text out
+    'assistant-conversations-control#RECALL_MAX_EXCERPTS', // a constant
+    'assistant-conversations-control#searchPastConversations',
+    'cost-entry#listCostEntries',
+    'diary-treatment#getDiaryTreatment',
+    'exchange#listActiveListings',
+    'grain-net-worth#getGrainNetWorth',
+    'journal#listLogEntriesPaginated',
+    'knowledge#getSoilSection',
+    'location#getLocation',
+    'location#listLocationsPaginated',
+    'modules#assertModuleEnabled', // a gate; counts the visit on a metric
+    'modules#isModuleAvailable',
+    'parcel#listParcelPlaceOptions',
+    'parcel-risk#HISTORY_DEFAULT_DAYS', // constants
+    'parcel-risk#HISTORY_MAX_DAYS',
+    'parcel-risk#HISTORY_MIN_DAYS',
+    'parcel-risk#analyzeBlockRisk',
+    // Keeps the satellite index means it just measured, so the next chart need
+    // not fetch them again. A cache of a public image, not a farm's record.
+    'parcel-risk#getParcelRiskHistory',
+    'promotion-disclosure#promotionDisclosures',
+    'promotions#hasVisiblePromotions',
+    'promotions#listPromotionsForAssistant',
+    'task#listTasks',
+    'trends#getPriceTrends',
+]);
+
+/**
+ * A second look at the list itself: a name that opens with one of these is a
+ * write in this repo, whoever added it and whatever they thought.
+ */
+const WRITE_VERBS =
+    /^(add|adjust|append|apply|approve|archive|assign|blend|bulk|cancel|close|complete|correct|create|delete|duplicate|enqueue|import|mark|move|post|publish|receive|record|reject|remove|restore|retire|reverse|revoke|save|schedule|send|set|store|submit|sync|update|upsert|write)(?=[A-Z])/;
+
+/** `module` when a specifier names a usecase module, else null. */
+function usecaseModule(rel: string, specifier: string): string | null {
+    const resolved = specifier.startsWith('.')
+        ? path.posix.join(path.posix.dirname(rel), specifier)
+        : specifier.replace(/^@\//, 'src/');
+    return resolved.match(/^src\/app-layer\/usecases(?:\/(.+?))?(?:\.tsx?)?$/)
+        ? (resolved.replace(/^src\/app-layer\/usecases\/?/, '').replace(/\.tsx?$/, '') || 'index')
+        : null;
+}
+
+/**
+ * Every usecase a file can call, as `module#exportedName` — read from the
+ * syntax tree, so an alias, a relative path, a re-export and `await import(…)`
+ * all count. `*` stands for "the whole module" (a namespace import, or a
+ * dynamic one whose names cannot be read), which is never on the list. A type
+ * is erased at build time and cannot write, so types are skipped.
+ */
+function usecasesReachedBy(rel: string, source: string): string[] {
+    const file = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true);
+    const found: string[] = [];
+    const add = (module: string, names: string[]) => found.push(...names.map((n) => `${module}#${n}`));
+    /** The names taken off `await import(…)`, by destructuring or by `.name`. */
+    const takenOff = (call: ts.CallExpression): string[] => {
+        let node: ts.Node = call;
+        while (ts.isAwaitExpression(node.parent) || ts.isParenthesizedExpression(node.parent)) node = node.parent;
+        const parent = node.parent;
+        if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return [parent.name.text];
+        if (ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name)) {
+            return parent.name.elements.map((e) =>
+                e.dotDotDotToken ? '*' : (e.propertyName ?? e.name).getText(file),
+            );
+        }
+        return ['*'];
+    };
+    const visit = (node: ts.Node): void => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+            const module = usecaseModule(rel, node.moduleSpecifier.text);
+            const clause = node.importClause;
+            if (module && !clause?.isTypeOnly) {
+                const bindings = clause?.namedBindings;
+                if (!clause || clause.name || (bindings && ts.isNamespaceImport(bindings))) add(module, ['*']);
+                if (bindings && ts.isNamedImports(bindings)) {
+                    add(module, bindings.elements.filter((e) => !e.isTypeOnly).map((e) => (e.propertyName ?? e.name).text));
+                }
+            }
+        }
+        if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+            const module = usecaseModule(rel, node.moduleSpecifier.text);
+            if (module && !node.isTypeOnly) {
+                add(
+                    module,
+                    node.exportClause && ts.isNamedExports(node.exportClause)
+                        ? node.exportClause.elements.filter((e) => !e.isTypeOnly).map((e) => (e.propertyName ?? e.name).text)
+                        : ['*'],
+                );
+            }
+        }
+        if (ts.isCallExpression(node) && node.arguments.length > 0 && ts.isStringLiteralLike(node.arguments[0])) {
+            const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+            const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
+            const module = isImport || isRequire ? usecaseModule(rel, node.arguments[0].text) : null;
+            if (module) add(module, takenOff(node));
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(file);
+    return found;
+}
+
+/** What `source` reaches that nobody has recorded as a read. */
+function notKnownToBeReads(rel: string, source: string): string[] {
+    return usecasesReachedBy(rel, source).filter((u) => !READ_USECASES.has(u));
+}
 
 /** Named imports in one file, grouped by the module they came from. */
 function namedImportsOf(rel: string): { module: string; names: string[] }[] {
@@ -62,39 +191,68 @@ function namedImportsOf(rel: string): { module: string; names: string[] }[] {
 }
 
 describe('the assistant proposes but never writes (#2578)', () => {
-    it('control: every file in the surface exists and imports something', () => {
-        // Without this a rename makes the assertions below pass over nothing.
-        for (const rel of SURFACE) {
-            const groups = namedImportsOf(rel);
-            expect(groups.length).toBeGreaterThan(0);
-        }
-        console.log(`[assistant-writes] ${SURFACE.length} file(s) in the tool surface`);
-    });
+    const reached = surfaceFiles().map((rel) => ({
+        rel,
+        usecases: usecasesReachedBy(rel, readFileSync(path.join(REPO_ROOT, rel), 'utf8')),
+    }));
 
-    it('imports NO write verb from any usecase', () => {
-        const offenders: string[] = [];
-        for (const rel of SURFACE) {
-            for (const { module, names } of namedImportsOf(rel)) {
-                if (!module.includes('app-layer/usecases/')) continue;
-                for (const name of names) {
-                    if (WRITE_VERBS.test(name)) offenders.push(`${rel}: ${name} from ${module}`);
-                }
-            }
-        }
+    it('imports only usecases recorded as READS', () => {
+        const offenders = reached.flatMap(({ rel, usecases }) =>
+            usecases.filter((u) => !READ_USECASES.has(u)).map((u) => `${rel}: ${u}`),
+        );
+        // Something listed here is either a write, which the assistant may not
+        // do, or a read nobody has recorded: open it, check, add it above.
         expect(offenders).toEqual([]);
     });
 
-    it('imports at least one usecase READ — so the rule is not passing over nothing', () => {
-        // The positive control. A surface importing no usecase at all would
-        // satisfy the assertion above with perfect confidence.
-        const reads = SURFACE.flatMap((rel) =>
-            namedImportsOf(rel)
-                .filter((g) => g.module.includes('app-layer/usecases/'))
-                .flatMap((g) => g.names),
-        );
-        console.log(`[assistant-writes] usecase imports: ${reads.join(', ') || 'none'}`);
-        expect(reads.length).toBeGreaterThanOrEqual(1);
-        for (const name of reads) expect(WRITE_VERBS.test(name)).toBe(false);
+    it('records nothing the assistant has stopped importing', () => {
+        // Also the control: a reader that found no imports would make the
+        // assertion above pass, and every entry stale here.
+        const used = new Set(reached.flatMap((r) => r.usecases));
+        console.log(`[assistant-writes] ${reached.length} file(s), ${used.size} usecase import(s)`);
+        expect([...READ_USECASES].filter((u) => !used.has(u))).toEqual([]);
+    });
+
+    it('has no write on the list of reads', () => {
+        expect([...READ_USECASES].filter((u) => WRITE_VERBS.test(u.split('#')[1]))).toEqual([]);
+    });
+
+    describe('a planted write is caught', () => {
+        const TOOLS = 'src/app-layer/ai/assistant/tools.ts';
+
+        it.each([
+            'receiveStock', 'adjustStock', 'recordHarvestLot', 'markOperationParcel', 'postEntry',
+            'moveLot', 'blendLots', 'applyTreatment', 'correctTreatment', 'completeTask', 'reverseEntry',
+            'createLogEntry',
+        ])('%s, imported by name', (name) => {
+            const src = `import { ${name} } from '@/app-layer/usecases/inventory';`;
+            expect(notKnownToBeReads(TOOLS, src)).toEqual([`inventory#${name}`]);
+            // …and it could not be talked onto the list either.
+            expect(WRITE_VERBS.test(name)).toBe(true);
+        });
+
+        it.each([
+            ['renamed to look like a read', `import { adjustStock as listStock } from '@/app-layer/usecases/inventory';`, 'inventory#adjustStock'],
+            ['by a relative path', `import { adjustStock } from '../../usecases/inventory';`, 'inventory#adjustStock'],
+            ['as a whole module', `import * as stock from '@/app-layer/usecases/inventory';`, 'inventory#*'],
+            ['inside a tool', `async function run() { const { adjustStock: go } = await import('@/app-layer/usecases/inventory'); }`, 'inventory#adjustStock'],
+            ['inside a tool, called at once', `async function run() { (await import('@/app-layer/usecases/inventory')).adjustStock(); }`, 'inventory#adjustStock'],
+            ['inside a tool, kept whole', `async function run() { const m = await import('@/app-layer/usecases/inventory'); }`, 'inventory#*'],
+            ['handed on', `export { adjustStock } from '@/app-layer/usecases/inventory';`, 'inventory#adjustStock'],
+            ['under a name borrowed from another module', `import { listTasks } from '@/app-layer/usecases/inventory';`, 'inventory#listTasks'],
+        ])('%s', (_how, src, expected) => {
+            expect(notKnownToBeReads(TOOLS, src)).toEqual([expected]);
+        });
+
+        it('and a recorded read, or a type, is not', () => {
+            const src = [
+                `import { listTasks } from '@/app-layer/usecases/task';`,
+                `import type { StockRow } from '@/app-layer/usecases/inventory';`,
+                `import { type LotRow } from '@/app-layer/usecases/inventory';`,
+            ].join('\n');
+            expect(usecasesReachedBy(TOOLS, src)).toEqual(['task#listTasks']);
+            expect(notKnownToBeReads(TOOLS, src)).toEqual([]);
+        });
     });
 
     it('the propose module DERIVES its draft fields from production schemas', () => {
