@@ -2,7 +2,9 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
+import { listOwnNotificationPreferences } from '@/app-layer/usecases/notification-preference';
 import { auth } from '@/auth';
+import { env } from '@/env';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { prisma } from '@/lib/prisma';
 import { Heading } from '@/components/ui/typography';
@@ -13,6 +15,8 @@ import { FeedbackPrefsCard } from './FeedbackPrefsCard';
 import { AssistantMemoryCard } from './AssistantMemoryCard';
 import { AssistantConversationsCard } from './AssistantConversationsCard';
 import { ChannelDigestCard } from './ChannelDigestCard';
+import { NotificationPreferencesCard } from './NotificationPreferencesCard';
+import { PushAlertsCard } from './PushAlertsCard';
 import { AiConsentCard } from './AiConsentCard';
 import { AI_CONSENT_SELECT, aiConsentState } from '@/lib/legal/ai-consent';
 
@@ -48,6 +52,9 @@ export default async function AccountProfilePage() {
               select: { channelDigestOptIn: true },
           }))?.channelDigestOptIn ?? false)
         : false;
+
+    // One row per farm, so it doubles as the list the push card needs.
+    const preferences = await listOwnNotificationPreferences(session.user.id);
 
     /*
      * The AI consent control (owner ruling 2026-12-21). Always rendered: the
@@ -87,6 +94,12 @@ export default async function AccountProfilePage() {
                     one screen, two controls, because deleting a conversation
                     and forgetting a point are different acts. */}
                 <AssistantConversationsCard enabled={memoryEnabled} />
+
+                <PushAlertsCard
+                    farms={preferences.map((f) => ({ id: f.farmId, name: f.farmName }))}
+                    vapidPublicKey={env.VAPID_PUBLIC_KEY ?? null}
+                />
+                <NotificationPreferencesCard initial={preferences} />
 
                 {/* Renders NOTHING when channels are off, rather than a
                     disabled switch — P5.3's rule: a disabled control

@@ -105,6 +105,8 @@ export interface PersonPushSendInput {
      * window — see `PersonPushSubject`.
      */
     subject?: PersonPushSubject;
+    /** The 07:15 digest itself. See `PersonPushSendPayload`. */
+    isDigest?: boolean;
     /** P11.2 — the write's commit instant, ISO. See `PersonPushSendPayload`. */
     occurredAt?: string;
     /** A channel event held by the 30 s throttle. See `PersonPushSendPayload`. */
@@ -272,7 +274,7 @@ export async function runPersonPushSend(
 ): Promise<PersonPushSendResult> {
     const { recipientUserId, title, body, farmRelativePath, collapseKey } = input;
 
-    const decision = await resolvePersonDelivery(recipientUserId, new Date());
+    const decision = await resolvePersonDelivery(recipientUserId, new Date(), { isDigest: input.isDigest });
 
     if (decision.deferral !== null && input.trailing) {
         // Quiet hours began between the trailing job's own check and this

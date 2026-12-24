@@ -53,9 +53,9 @@ export const DELETION_FREEZE_EXEMPT_ACCOUNT_ROUTES: ReadonlyArray<
     ['/api/account/deletion/handover', ['POST']],
     // «Моите устройства» — signing a lost device out is lifecycle.
     ['/api/account/sessions', ['DELETE']],
-    // Links this browser's existing alerts to the current session and removes
-    // anybody else's. Creates nothing, and nobody else reads it.
-    ['/api/account/push-device', ['POST']],
+    // This browser's own alerts: linking them to the current session, and
+    // switching them on or off. Nobody else reads any of it.
+    ['/api/account/push-device', ['POST', 'PUT', 'DELETE']],
     // Credential lifecycle: add / remove a passkey, and its challenge.
     ['/api/account/passkeys', ['POST', 'DELETE']],
     // Private settings, read by nobody but the person.
@@ -63,6 +63,7 @@ export const DELETION_FREEZE_EXEMPT_ACCOUNT_ROUTES: ReadonlyArray<
     ['/api/account/bottom-tabs', ['PUT']],
     ['/api/account/channel-digest', ['PUT']],
     ['/api/account/epord-reminder', ['PUT']],
+    ['/api/account/notification-preferences', ['PUT']],
     // AI-processing consent (owner ruling 2026-12-21): a private setting, and
     // WITHDRAWING it must never be refused — it is a way out of a data flow.
     ['/api/account/ai-consent', ['POST', 'DELETE']],

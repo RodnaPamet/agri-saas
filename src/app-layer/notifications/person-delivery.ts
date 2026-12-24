@@ -33,6 +33,11 @@
  * absence as DISABLED would silence the feature for everybody while looking
  * like it worked.
  *
+ * ONLY THE FARMS THEY ARE IN NOW count (#3860). A row outlives a membership,
+ * and the settings screen lists current farms only, so a farm switched off and
+ * then left would otherwise silence their messages for good with nowhere to
+ * undo it.
+ *
  * ## Quiet hours are NOT per-person and are untouched here
  *
  * 22:00–06:00 `Europe/Sofia`, owner ruling 2026-10-21, deliberately not
@@ -96,13 +101,20 @@ export function strictestPreference(
 export async function resolvePersonDelivery(
     recipientUserId: string,
     now: Date,
+    options: { isDigest?: boolean } = {},
 ): Promise<DeliveryDecision> {
     const { preference, devices, rowsRead, farmPreferences } = await runWithoutRls(
         { reason: 'person-push-devices' },
         async (db) => {
             const [prefs, subs] = await Promise.all([
                 db.userNotificationPreference.findMany({
-                    where: { userId: recipientUserId },
+                    where: {
+                        userId: recipientUserId,
+                        tenant: {
+                            deletedAt: null,
+                            memberships: { some: { userId: recipientUserId, status: 'ACTIVE' } },
+                        },
+                    },
                     select: { delivery: true },
                 }),
                 db.pushSubscription.findMany({
@@ -151,5 +163,5 @@ export async function resolvePersonDelivery(
         rowsRead,
     });
 
-    return resolveDelivery({ preference, now, devices });
+    return resolveDelivery({ preference, now, devices, isDigest: options.isDigest });
 }

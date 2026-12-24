@@ -10,18 +10,26 @@ import { NextIntlClientProvider } from 'next-intl';
 import { readCatalogue } from '../helpers/catalogue';
 
 jest.mock('@/lib/tenant-context-provider', () => ({
-    useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantContext: () => ({ tenantId: 'farm-1' }),
 }));
 let pathname = '/a';
 jest.mock('next/navigation', () => ({ usePathname: () => pathname }));
 
 import { PushOptIn } from '@/components/pwa/PushOptIn';
+import { PushAlertsCard } from '@/app/account/profile/PushAlertsCard';
 import { PushSessionSync } from '@/components/pwa/PushSessionSync';
 
 const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/1';
-const en = readCatalogue('en') as unknown as { pushOptIn: Record<string, string> };
+const en = readCatalogue('en') as unknown as {
+    pushOptIn: Record<string, string>;
+    account: { pushAlerts: Record<string, string> };
+};
 const copy = en.pushOptIn;
+const card = en.account.pushAlerts;
+const DEVICE = '/api/account/push-device';
+const USER_AGENT = navigator.userAgent;
+const userAgent = (value: string) =>
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value });
 
 let subscription: object | null;
 let farms: string[];
@@ -55,11 +63,16 @@ beforeEach(() => {
         const method = init.method ?? 'GET';
         calls.push({ method, url, body: JSON.parse(String(init.body)) });
         if (fails.has(method + url)) return answer({ error: { code: 'X', message: 'x' } }, 500);
-        return answer(url === '/api/account/push-device' ? { farms } : { ok: true, id: '1' });
+        const { farmId } = JSON.parse(String(init.body)) as { farmId?: string };
+        const named = farmId ? [farmId] : ['farm-1', 'farm-2'];
+        if (method === 'PUT') farms = [...new Set([...farms, ...named])];
+        if (method === 'DELETE') farms = farmId ? farms.filter((f) => f !== farmId) : [];
+        return answer({ farms });
     }) as unknown as typeof fetch;
 });
 
 afterEach(() => {
+    userAgent(USER_AGENT);
     delete (navigator as unknown as { serviceWorker?: unknown }).serviceWorker;
     delete (window as unknown as { PushManager?: unknown }).PushManager;
     delete (window as unknown as { Notification?: unknown }).Notification;
@@ -89,14 +102,14 @@ it('is on for this farm, and the off switch removes this farm’s registration',
     expect(await screen.findByRole('button', { name: copy.enableAlerts })).toBeEnabled();
     expect(calls).toContainEqual({
         method: 'DELETE',
-        url: '/api/t/acme/push-subscriptions',
-        body: { endpoint: ENDPOINT },
+        url: DEVICE,
+        body: { endpoint: ENDPOINT, farmId: 'farm-1' },
     });
 });
 
 it('stays on, and says so, when switching off fails', async () => {
     farms = ['farm-1'];
-    fails.add('DELETE/api/t/acme/push-subscriptions');
+    fails.add(`DELETE${DEVICE}`);
     show();
     fireEvent.click(await screen.findByRole('button', { name: copy.turnOff }));
     expect(await screen.findByRole('alert')).toHaveTextContent(copy.turnOffFailed);
@@ -104,7 +117,7 @@ it('stays on, and says so, when switching off fails', async () => {
 });
 
 it('switches on, and says so when that fails', async () => {
-    fails.add('POST/api/t/acme/push-subscriptions');
+    fails.add(`PUT${DEVICE}`);
     show();
     fireEvent.click(await screen.findByRole('button', { name: copy.enableAlerts }));
     expect(await screen.findByRole('alert')).toHaveTextContent(copy.turnOnFailed);
@@ -124,6 +137,87 @@ it('claims neither on nor off when the server cannot be asked, and asks again on
     fails.clear();
     act(() => void window.dispatchEvent(new Event('online')));
     expect(await screen.findByText(copy.alertsOn)).toBeInTheDocument();
+});
+
+describe('the same switch on the profile, for every farm', () => {
+    const ONE = [{ id: 'farm-1', name: 'North' }];
+    const TWO = [...ONE, { id: 'farm-2', name: 'South' }];
+    const showCard = (mine = TWO, vapidPublicKey: string | null = 'AAAA') =>
+        render(
+            <NextIntlClientProvider locale="en" messages={en as never}>
+                <PushAlertsCard farms={mine} vapidPublicKey={vapidPublicKey} />
+            </NextIntlClientProvider>,
+        );
+
+    it('switches every farm on and off, naming no farm', async () => {
+        showCard();
+        fireEvent.click(await screen.findByRole('button', { name: copy.enableAlerts }));
+        expect(await screen.findByText(card.onAll)).toBeInTheDocument();
+        expect(calls.at(-1)).toEqual({
+            method: 'PUT', url: DEVICE, body: { endpoint: ENDPOINT, keys: { p256dh: 'k', auth: 'a' } },
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: copy.turnOff }));
+        expect(await screen.findByRole('button', { name: copy.enableAlerts })).toBeEnabled();
+        expect(calls.at(-1)).toEqual({ method: 'DELETE', url: DEVICE, body: { endpoint: ENDPOINT } });
+    });
+
+    it('names the farms that are missing and offers to add them', async () => {
+        farms = ['farm-1'];
+        showCard();
+        expect(await screen.findByText(card.onSome.replace('{farms}', 'South'))).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: copy.turnOff })).toBeEnabled();
+
+        fails.add(`PUT${DEVICE}`);
+        fireEvent.click(screen.getByRole('button', { name: card.addMissing }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(copy.turnOnFailed);
+        // Still on for the first farm, so it can still be switched off.
+        expect(screen.getByRole('button', { name: copy.turnOff })).toBeEnabled();
+
+        fails.clear();
+        fireEvent.click(screen.getByRole('button', { name: card.addMissing }));
+        expect(await screen.findByText(card.onAll)).toBeInTheDocument();
+    });
+
+    it('is still on, and can be switched off, when only a former farm is registered', async () => {
+        farms = ['farm-left'];
+        showCard(ONE);
+        expect(await screen.findByRole('button', { name: copy.turnOff })).toBeEnabled();
+    });
+
+    it('says how to allow what the browser blocks, and offers no dead button', async () => {
+        Object.assign(window.Notification, { permission: 'denied' });
+        showCard();
+        expect(await screen.findByText(card.blocked)).toBeInTheDocument();
+        expect(screen.queryByRole('button')).toBeNull();
+        expect(calls).toEqual([]);
+    });
+
+    it('says so where push is unsupported, and how to get it on an iPhone', async () => {
+        delete (window as unknown as { PushManager?: unknown }).PushManager;
+        const { unmount } = showCard();
+        expect(await screen.findByText(card.unsupported)).toBeInTheDocument();
+        unmount();
+
+        userAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Version/17.5 Mobile Safari/604.1');
+        showCard();
+        expect(await screen.findByText(card.installFirst)).toBeInTheDocument();
+        expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it('is not there without a server key, or for a person with no farm', async () => {
+        const { container, rerender } = showCard(TWO, null);
+        await act(async () => {});
+        expect(container).toBeEmptyDOMElement();
+        rerender(
+            <NextIntlClientProvider locale="en" messages={en as never}>
+                <PushAlertsCard farms={[]} vapidPublicKey="AAAA" />
+            </NextIntlClientProvider>,
+        );
+        await act(async () => {});
+        expect(container).toBeEmptyDOMElement();
+        expect(calls).toEqual([]);
+    });
 });
 
 describe('PushSessionSync', () => {
