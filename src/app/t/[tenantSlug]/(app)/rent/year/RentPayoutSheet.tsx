@@ -29,7 +29,7 @@ import { farmToday } from '@/lib/calendar-day-key';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
-import { refusalMessage } from '../refusal-message';
+import { refusalMessage } from '@/lib/errors/refusal-message';
 import { moneyAndKg, num, type OwnerRentRollData, type OwnerRentRow } from './rent-roll-data';
 
 export interface RentPayoutRow {

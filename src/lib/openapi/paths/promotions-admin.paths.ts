@@ -87,6 +87,9 @@ export function registerPromotionsAdminPaths(registry: OpenAPIRegistry): void {
             + 'number would silently reclassify a pesticide as a fertiliser.\n\n'
             + '`multipart/form-data` with one `file` field. Two gates: `admin.manage` AND the '
             + 'platform-support tenant, so this 404s everywhere else.\n\n'
+            + 'Scanned before it is read. A leaflet the malware scanner refused is '
+            + '`UPLOAD_INFECTED`, and one it could not check on a deployment that fails closed is '
+            + '`UPLOAD_SCANNER_UNAVAILABLE` (both 400). Neither is stored or sent to the model.\n\n'
             + 'Node runtime, 60s budget — a whole PDF goes to the model.',
         tags: ['Promotions'],
         // `bodyContentType`, not a hand-built `request.content`: the helper

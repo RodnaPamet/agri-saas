@@ -12,6 +12,8 @@ import {
 import { FileRepository } from '../repositories/FileRepository';
 import { assertNotPastDueRestricted, assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { recordHarvestLot } from './inventory';
+import { lockEntryRows, undoEntryEffects } from './stock-consumption';
+import { lockStockLedger } from '@/lib/inventory/stock-ledger';
 import { recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
 import { advancePlantingStatusForLinks } from './crop-planning';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
@@ -34,6 +36,7 @@ import {
     FILE_MAX_SIZE_BYTES,
 } from '@/lib/storage';
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
+import { assertNotInfected } from '@/lib/upload/scan-verdict';
 import { env } from '@/env';
 import { traceAgUsecase, logger } from '@/lib/observability';
 import { trace } from '@opentelemetry/api';
@@ -330,6 +333,11 @@ async function createLogEntryImpl(
             }
         }
 
+        // The harvest below appends to the ledger, and the entry's audit row
+        // comes first: the stock lock has to be taken before it. See the lock
+        // order on `lockStockLedger`.
+        if (data.type === 'HARVEST' && data.harvest) await lockStockLedger(db, ctx);
+
         const entry = await createLogEntryWithAudit(db, ctx, input, 'manual');
 
         // Plan-vs-actual — a DONE entry that realises a planting milestone
@@ -560,8 +568,13 @@ export async function updateLogEntry(
     });
 }
 
-// ─── Delete (soft) ──────────────────────────────────────────────────
+// ─── Delete ─────────────────────────────────────────────────────────
 
+/**
+ * Delete an entry for good, and undo what it did outside the diary: the stock
+ * it consumed comes back, the stock it produced goes, and so does the yield it
+ * minted. See `undoEntryEffects`.
+ */
 export async function deleteLogEntry(ctx: RequestContext, id: string) {
     assertCanWrite(ctx);
 
@@ -570,6 +583,14 @@ export async function deleteLogEntry(ctx: RequestContext, id: string) {
         if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
         await assertMayChangeTreatmentRow(db, ctx, existing.treatmentGroupId, assertCanDeleteTreatment);
 
+        if (!(await lockEntryRows(db, ctx, existing))) {
+            throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+        }
+        await undoEntryEffects(db, ctx, {
+            logEntryIds: [id],
+            reason: 'DIARY_RECORD_DELETED',
+            subject: { entityType: 'LogEntry', entityId: id },
+        });
         await JournalRepository.hardDelete(db, ctx, id);
 
         await logEvent(db, ctx, {
@@ -689,6 +710,10 @@ export async function uploadLogEntryPhoto(
     // Ahead of the write since #1812, because the strip below decodes the
     // caller's bytes and that decode wants scanned input.
     const scanStatus = await scanUploadedBuffer(buffer);
+    // Refused here, with nothing decoded and nothing written: no mode would
+    // ever serve it back. A PENDING file is kept, and the download gate holds
+    // it — the split `ingestUploadedFile` calls `storeUnverified`.
+    assertNotInfected(scanStatus, { component: 'journal', subjectId: ctx.tenantId });
 
     // EXIF/GPS stripped before the bytes land — #1812. A journal attachment
     // is a photo taken at the operation it records, so its GPS tag is the

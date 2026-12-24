@@ -45,6 +45,8 @@ import { REPO_ROOT } from '../helpers/collect-files';
 const POLLED_SOURCES = [
     'src/app-layer/jobs/spatial-import.ts',
     'src/app-layer/jobs/cadastre-import.ts',
+    // Throws for the boundary job, before it reads a byte.
+    'src/app-layer/jobs/staged-file-gate.ts',
     'src/lib/spatial/limits.ts',
     'src/lib/spatial/parse.ts',
 ] as const;
@@ -133,10 +135,10 @@ describe('an import job failure carries a code, not just English (#1447)', () =>
         // nothing to translate by. Throw a `SpatialLimitError` (for a refusal
         // the uploader can act on) or a `CodedFailureError`.
         expect(offenders).toEqual([]);
-        // Control: the files DO construct errors in a throw. Fifteen today,
+        // Control: the files DO construct errors in a throw. Seventeen today,
         // measured, every one coded. So the empty list above means the
         // exclusion let them through, not that there was nothing to look at.
-        expect(coded).toBeGreaterThanOrEqual(15);
+        expect(coded).toBeGreaterThanOrEqual(17);
     });
 
     it('control: the scan DETECTS a bare Error when it is there', () => {
@@ -185,14 +187,15 @@ describe('an import job failure carries a code, not just English (#1447)', () =>
         for (const rel of POLLED_SOURCES) {
             for (const m of codeOf(rel).matchAll(CODED_THROW)) codes.add(m[1]);
         }
-        // Nineteen today, measured: five from the upload job, five from
+        // Twenty-one today, measured: five from the upload job, two from the
+        // scan gate it asks before reading (`FILE_SCAN_*`), five from
         // cadastre, four from `limits.ts`, and five from `parse.ts` (#3309) —
         // the four the phone switches on plus `UNSUPPORTED_FILE_TYPE`, the
         // route's own code for a refusal the route makes unreachable. (This
         // said "twelve" while the first three files held fourteen.) A floor
         // rather than an equality so adding a refusal does not fail this
         // line — the documentation requirement below is what must hold.
-        expect(codes.size).toBeGreaterThanOrEqual(19);
+        expect(codes.size).toBeGreaterThanOrEqual(21);
         // `\b…\b` and NOT `spec.includes(c)`. This is #1632's defect and it
         // bit here first: a mutation that renamed `SPATIAL_PARCEL_TOO_COMPLEX`
         // to `…COMPLEXX` in the spec SURVIVED, because the longer string

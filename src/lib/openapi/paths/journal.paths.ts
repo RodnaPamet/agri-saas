@@ -1322,7 +1322,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + '`treatedAreaHa` inside `parcels`.\n\n'
             + 'The last five and the treated area all feed the quantity each journal entry '
             + 'records, so a correction **recomputes that entry** through '
-            + '`computeAppliedQuantity` \u2014 the same function `recordInputApplication` used to '
+            + '`recordedAppliedQuantity` \u2014 the same function `recordInputApplication` used to '
             + 'write it (#2289). Without that, the \u0414\u043d\u0435\u0432\u043d\u0438\u043a would print the quantity of the dose '
             + 'that was replaced, beside the corrected dose, in the same record. A corrected '
             + 'PRODUCT also recomposes the entry\u2019s title \u2014 but only where the title is still '
@@ -1699,8 +1699,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + '- `FILE_TOO_LARGE` — over the shared maximum. The limit is on the wire as `maxBytes` rather than only in the sentence, so a translated message can still name the figure.\n'
             + '- `INVALID_FILE` — the `multipart/form-data` body carried no usable file part.\n'
             + '- `PDF_UNREADABLE` — the bytes sniffed as a PDF and could not be parsed, rewritten or re-serialised, so its document metadata (`/Author`, `/Producer`, `/CreationDate` and the XMP packet) could not be removed (#2035). Refused rather than stored unstripped, for the same reason as `IMAGE_UNREADABLE` above: a privacy property that degrades silently to no privacy is not one. Raised on every surface that stores an uploaded PDF — this route, the evidence upload, and the cost-entry invoice through `ingestUploadedFile`.\n'
-            + '- `PDF_TOO_COMPLEX` — the PDF needs more memory or time to rewrite than one upload may use. It may be perfectly valid, which is why it is not `PDF_UNREADABLE`: the remedy is to print or export it to a new PDF. Raised on the same surfaces.\n\n'
-            + 'Note what this route does NOT raise: `UPLOAD_INFECTED` and `UPLOAD_SCANNER_UNAVAILABLE` are thrown by `scanOrRefuse`, and this path uses `scanUploadedBuffer`, which RETURNS a verdict instead. An infected attachment is therefore stored with `scanStatus: INFECTED` and refused by the download gate rather than refused at upload.',
+            + '- `PDF_TOO_COMPLEX` — the PDF needs more memory or time to rewrite than one upload may use. It may be perfectly valid, which is why it is not `PDF_UNREADABLE`: the remedy is to print or export it to a new PDF. Raised on the same surfaces.\n'
+            + '- `UPLOAD_INFECTED` — the malware scanner identified something. Nothing is stored. A file the scanner could not check is still stored, and the download route holds it back (`UPLOAD_SCANNER_UNAVAILABLE` is not raised here).',
         tags: ['Journal'],
         params: EntryParams,
         bodyContentType: 'multipart/form-data',

@@ -502,7 +502,11 @@ const ROOT = path.resolve(__dirname, '../..');
 // and Apple; `relay-account-notice` — who is told they may have an account.
 // 328 → 329 (#3741): `passkey-list-refusals` — what the passkey list says when
 // the server asks for a new sign-in, or keeps the last way in.
-const RENDERED_TEST_FLOOR = 329;
+// 329 → 330: `upload-refusal-sentence` — a refused upload shows the server's
+// sentence on every form that sends a file, at both viewports.
+// 330 → 331: `ledger-integrity-client` — lots below zero read as missing
+// deliveries, never as a balance somebody changed; a real drift stays an alarm.
+const RENDERED_TEST_FLOOR = 331;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
@@ -597,7 +601,10 @@ const RENDERED_TEST_FLOOR = 329;
 //
 // 65 → 66 (A3): `ag-inventory-trace-evidence.spec.ts` — opens a lot's trace
 // page from the modal and checks its evidence labels in a real browser.
-const E2E_SPEC_FLOOR = 66;
+//
+// 66 → 67: `ag-inventory-delivery.spec.ts` — «Нова доставка» from a phone, from
+// a product the farm did not have to the stock and the purchase it records.
+const E2E_SPEC_FLOOR = 67;
 const REGISTRY_FLOOR = 5;
 
 /** Max a live count may exceed its floor before the floor must rise. */

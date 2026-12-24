@@ -97,8 +97,8 @@ const BATCH_2: ReadonlyArray<[code: string, english: string]> = [
     ['TREATMENT_DELETE_NOT_PERMITTED', 'Only the person who recorded this treatment, or a farm administrator, can remove it.'],
     ['TREATMENT_MIXED_AUTHORSHIP', "This treatment was recorded by more than one person, so it cannot be corrected or withdrawn as a whole. The restriction applies to administrators too."],
     ['TREATMENT_NO_PARCELS', 'Select at least one parcel that was treated.'],
-    ['UPLOAD_INFECTED', 'This image was rejected by the malware scanner.'],
-    ['UPLOAD_SCANNER_UNAVAILABLE', 'The malware scanner is unavailable, so the image was not stored.'],
+    ['UPLOAD_INFECTED', 'This file was rejected by the malware scanner.'],
+    ['UPLOAD_SCANNER_UNAVAILABLE', 'The malware scanner is unavailable, so the file was not stored.'],
     ['UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE', 'This image cannot be published.'],
 ];
 
@@ -1697,6 +1697,36 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
         expect(`${code}: ${p.error.message}`).toMatch(/[А-Яа-я]/);
         expect(p.error.message).not.toBe(english);
         expect(p.error.message).not.toBe(code);
+    });
+
+    // «Нова доставка» and the lot it writes.
+    const BATCH_DELIVERY: ReadonlyArray<[code: string, english: string]> = [
+        ['LOT_CODE_ALREADY_EXISTS', 'This product already has a lot with that code.'],
+        ['STORAGE_LOCATION_NOT_FOUND', 'Location not found'],
+        ['STORAGE_LOCATION_REQUIRED', 'A lot can only be stored in a storage location.'],
+        ['DELIVERY_UNIT_NOT_CONVERTIBLE', 'That unit cannot be converted to the unit the product is kept in.'],
+        ['DELIVERY_QUANTITY_OUT_OF_RANGE', 'That quantity is too small or too large for the unit the product is kept in.'],
+        ['DELIVERY_COST_OUT_OF_RANGE', 'That price is too small or too large for the unit the product is kept in.'],
+        ['PURCHASE_NEEDS_PRICE', 'A purchase needs a price above zero.'],
+        ['PRODUCT_UNIT_NOT_FOUND', 'That unit was not found.'],
+        ['IDEMPOTENCY_KEY_REUSED', 'That key was already used for a different request.'],
+    ];
+
+    it.each(BATCH_DELIVERY.map(([c, e]) => [c, e] as const))('delivery: %s is replaced with Bulgarian', async (code, english) => {
+        getRequestContext.mockReturnValue({ requestId: 'r1', startTime: 0, uiLanguage: 'bg' });
+        const p = payload(code, english);
+        await localizeErrorPayload(p);
+        expect(`${code}: ${p.error.message}`).toMatch(/[А-Яа-я]/);
+        expect(p.error.message).not.toBe(english);
+        expect(p.error.message).not.toBe(code);
+    });
+
+    it('PRODUCT_UNIT_FIXED_BY_STOCK is replaced with Bulgarian, with what to do instead', async () => {
+        getRequestContext.mockReturnValue({ requestId: 'r1', startTime: 0, uiLanguage: 'bg' });
+        const p = payload('PRODUCT_UNIT_FIXED_BY_STOCK', 'This product already has lots in stock.');
+        await localizeErrorPayload(p);
+        expect(p.error.message).toMatch(/склад/);
+        expect(p.error.message).toMatch(/нов продукт/);
     });
 
     it('ACCOUNT_ALREADY_ERASED no longer passes its own code as the message', () => {

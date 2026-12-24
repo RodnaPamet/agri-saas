@@ -8,7 +8,6 @@ import {
     citedNumbers,
     citesLabelled,
     gradeFigures,
-    isNoSourcesAnswer,
     parsePrefixes,
     referencesReviewed,
     runAnswerGrading,
@@ -21,7 +20,7 @@ import {
     type RetrievalDataset,
 } from '../../scripts/ai/eval/retrieval-recall';
 import { GLOBAL_CORPUS } from '../../scripts/rag/corpus';
-import { NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
+import { isNoSourcesAnswer, NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
 import { makeRequestContext } from '../helpers/make-context';
 import type { AiProvider } from '@/app-layer/ai/provider';
 

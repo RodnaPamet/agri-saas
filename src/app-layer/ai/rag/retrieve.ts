@@ -93,6 +93,15 @@ export interface RetrieveOptions {
      * only the shared catalogue is searched.
      */
     includeOwn?: boolean;
+    /**
+     * Only passages about this crop, by any of its names (case-insensitive):
+     * a chunk TAGGED with one of them, or one of the farm's own articles that
+     * carries no crop tag and names the crop in its text or title. Applied in
+     * both branches BEFORE the cut to `topK`: the vector branch always finds
+     * something, so cutting first can fill every slot with another crop.
+     * Absent, every passage is searched, as before.
+     */
+    cropNames?: readonly string[];
     /** Max chunks to return after merge + rank. Default 6. */
     topK?: number;
     /**
@@ -220,6 +229,35 @@ function noteKeywordOnlyFlag(): void {
     });
 }
 
+/** The crop condition, as an `AND …` clause; empty when no crop was named. */
+function cropFilter(cropNames: readonly string[] | undefined, tenantId: string): Prisma.Sql {
+    // Each name as given AND lower-cased: whether `ILIKE` folds Cyrillic case
+    // depends on the database's locale.
+    const names = [
+        ...new Set((cropNames ?? []).map((n) => n.trim()).filter(Boolean).flatMap((n) => [n, n.toLowerCase()])),
+    ];
+    if (names.length === 0) return Prisma.empty;
+    return Prisma.sql`AND (
+              EXISTS (
+                  SELECT 1 FROM unnest("cropTags") AS "tag"
+                  WHERE ${Prisma.join(names.map((n) => Prisma.sql`btrim("tag") ILIKE ${likeLiteral(n)}`), ' OR ')}
+              )
+              OR (
+                  "tenantId" = ${tenantId}
+                  AND COALESCE(cardinality("cropTags"), 0) = 0
+                  AND (${Prisma.join(
+                      names.map((n) => Prisma.sql`("text" ILIKE ${`%${likeLiteral(n)}%`} OR "source" ILIKE ${`%${likeLiteral(n)}%`})`),
+                      ' OR ',
+                  )})
+              )
+          )`;
+}
+
+/** A crop name is free text (an imported parcel's own spelling), so `%` and `_` are literal. */
+function likeLiteral(value: string): string {
+    return value.replace(/[\\%_]/g, '\\$&');
+}
+
 /**
  * Hybrid retrieve. Returns the top-K merged chunks, ranked by score
  * (vector similarity, with keyword-only hits floored). Bounded `take`
@@ -329,6 +367,7 @@ export async function retrieve(
             : includeGlobal
               ? Prisma.sql`("tenantId" = ${ctx.tenantId} OR "tenantId" IS NULL)`
               : Prisma.sql`"tenantId" = ${ctx.tenantId}`;
+        const cropSql = cropFilter(opts.cropNames, ctx.tenantId);
 
         // ── (a) Keyword branch ──
         // One ILIKE per term, at most MAX_TERMS of them; no terms (a
@@ -362,6 +401,7 @@ export async function retrieve(
                    )})::int AS "hits"
             FROM "KnowledgeChunk"
             WHERE ${tenantSql}
+              ${cropSql}
               AND (${Prisma.join(
                   terms.map((t) => Prisma.sql`"text" ILIKE ${`%${t}%`}`),
                   ' OR ',
@@ -390,6 +430,7 @@ export async function retrieve(
                    (1 - ("embedding" <=> ${queryLiteral}::vector)) AS "similarity"
             FROM "KnowledgeChunk"
             WHERE ${tenantSql}
+              ${cropSql}
               AND "embedding" IS NOT NULL
             ORDER BY "embedding" <=> ${queryLiteral}::vector ASC
             LIMIT ${branchTake}

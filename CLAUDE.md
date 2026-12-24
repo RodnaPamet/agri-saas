@@ -1561,6 +1561,23 @@ on the `agrent` VM via `docker compose exec app node dist/seed.mjs
 <subcommand>`. **See the "Knowledge-base seeding (production)" section
 of `docs/deployment.md`** for the full operator runbook.
 
+**Every knowledge answer goes through the safety guard, and no flag turns it
+off** (owner decision 2026-12-24; `ai.advisor-routing` is retired, and a row
+left for it is read by nothing). `/knowledge/ask` calls `askAdvisor`, never
+`askKnowledgeBase` directly. The vector branch has no similarity floor, so
+"sources came back" never means "this was answered": the model's own refusal is
+returned with NO sources, a dose, mixing or regulatory answer must cite one, and
+any amount or waiting period an answer states must be in a passage it cites
+(`ai/safety/answer-support.ts`), or the farmer gets the safe fallback and an
+`AI_ADVISORY_REFUSED` row naming why. For the same reason a caller that wants
+passages ABOUT something says so in the query's `where` (`retrieve()`'s
+`cropNames`), never by trusting the top results. A new question pattern in
+`classify-intent.ts` adds a row to BOTH tables in its test: what must match and
+what must not. These patterns run synchronously in the web process on text a
+model wrote, so none may read one character two ways (a class that is both a
+separator and part of a word): one that did froze the process for forty seconds
+on forty colons. `answer-support.test.ts` times them; a new one joins it.
+
 ### Billing & entitlements (GAP-18)
 
 The codebase has two billing modes, decided by a single env var:
@@ -6352,10 +6369,16 @@ mechanism.
   `@/lib/upload/ingest`, and which one you need is decided by whether the
   bytes get a `FileRecord`:
     - **Record-backed** (evidence, journal, invoices, importers) →
-      `ingestUploadedFile(tenantId, file, opts)`. Allowlist → write →
-      MIME-reconcile → scan, then the caller mints its `FileRecord` inside
+      `ingestUploadedFile(tenantId, file, opts)`. Allowlist → MIME-reconcile
+      → scan → write, then the caller mints its `FileRecord` inside
       the same transaction as the entity write and passes the returned
-      `scanStatus` to `FileRepository.markStored`. Writing before scanning is
+      `scanStatus` to `FileRepository.markStored`. INFECTED is refused for
+      every caller, and a file the scanner could not check under `strict` is
+      refused unless the caller passes `storeUnverified: true`, which returns
+      NO `buffer`: such a file is kept, never parsed or sent to a model
+      (`refused-upload-never-reaches-a-reader.test.ts`). A file stored earlier
+      goes through `assertStoredFileMayOpen` / `assertStagedFileMayOpen`
+      before anything opens it. Keeping an unchecked file is
       safe *here* because the download route asks `isDownloadAllowed` on the
       way back out — a claim that was false for four of five byte-serving
       routes until `tests/guards/download-route-gate-reachability.test.ts`
