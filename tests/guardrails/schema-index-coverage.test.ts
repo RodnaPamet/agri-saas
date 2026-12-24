@@ -545,6 +545,8 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
     // ─── Knowledge Base ───
     KnowledgeArticle:
         'list filters by tenantId (+ optional status / category), searches title/summary, orders updatedAt DESC — covered by @@index([tenantId, status]) / @@index([tenantId, category]) / @@index([tenantId, updatedAt]); listCategories is a distinct tenantId scan; the unified search matches title/summary (take:dbLimit, mirrors policy search). All take-bounded.',
+    KnowledgeChunk:
+        'the reindex job reads one article\'s chunks — tenantId + articleId, covered by @@index([tenantId, articleId]); take-bounded by the article\'s paragraph count. Retrieval reads chunks in raw SQL.',
     KnowledgeArticleVersion:
         'listByArticle filters by tenantId + articleId ordered by versionNumber DESC — covered by @@index([tenantId, articleId]); take:100-bounded.',
     KnowledgeAcknowledgement:

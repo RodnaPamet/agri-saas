@@ -30569,6 +30569,35 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
           ],
           "description": "AI tokens used by every farm together this UTC month, against the deployment ceiling. \`near_limit\` from 80%; at \`reached\` farm AI answers 503 \`AI_DEPLOYMENT_LIMIT_REACHED\`. \`unknown\` is a read that could not run. No figures, because this endpoint is anonymous."
         },
+        "embeddings": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "unreachable",
+                "keyword_only",
+                "unconfigured",
+                "unknown"
+              ]
+            },
+            "missingVectors": {
+              "type": "string",
+              "enum": [
+                "none",
+                "some",
+                "many",
+                "unknown"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "missingVectors"
+          ],
+          "description": "Vector search in the knowledge base. \`unreachable\`: the embedding server did not answer within a second, so each question waits up to 3 s and is answered by keyword search; a long indexing run can cause it too. \`keyword_only\`: the rollback flag or the global kill switch is on. \`unknown\`: a backend this endpoint does not call. \`missingVectors\` is a band of chunks that have had no vector for over an hour. Never part of readiness."
+        },
         "cardHealth": {
           "type": "object",
           "properties": {
@@ -30888,11 +30917,12 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
         "worker",
         "documentStorage",
         "aiDeploymentBudget",
+        "embeddings",
         "cardHealth",
         "marketFeeds",
         "socialSlo"
       ],
-      "description": "TWELVE degradable features, reported for observability and outside \`checks\`/\`failed\` so none of them can ever 503 this probe."
+      "description": "FOURTEEN degradable features, reported for observability and outside \`checks\`/\`failed\` so none of them can ever 503 this probe."
     },
     "latencyMs": {
       "type": "number",

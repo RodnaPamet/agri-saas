@@ -307,7 +307,7 @@ full note.
 Retrieval is hybrid since 2026-12-21: the `tei` service runs
 `intfloat/multilingual-e5-base` on the internal network, pinned by image
 digest and model revision in `deploy/docker-compose.vm.yml`, with the weights
-in the `agrent-tei-data` volume. The app and worker carry the six `AI_EMBED_*`
+in the `agrent-tei-data` volume. The app and worker carry the seven `AI_EMBED_*`
 keys in their `environment:` blocks, not in `.env`.
 
 ```bash
@@ -315,28 +315,62 @@ keys in their `environment:` blocks, not in `.env`.
 sudo docker inspect --format '{{.State.Health.Status}}' agrent-tei
 sudo docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' agrent-tei
 
+# From outside: is it answering, and has any chunk lacked its vector for over
+# an hour? (expect state ok, missingVectors none)
+curl -s https://app.agrent.bg/api/readyz | jq .capabilities.embeddings
+
 # How many chunks, and how many still have no vector? (expect 0 once embedded)
 sudo docker exec agrent-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*), count(*) FILTER (WHERE embedding IS NULL) FROM \"KnowledgeChunk\""'
 
-# Embed the GLOBAL corpus chunks that have no vector. Idempotent: it fills
-# NULL vectors only. Tenant chunks are filled by the embed-chunks job.
+# Bring the GLOBAL corpus in line with the image: new passages are added,
+# corrected ones rewritten and embedded again, withdrawn ones deleted, and any
+# missing vector filled. Idempotent. Run it after a release that changes the
+# corpus. Farm chunks are filled by the embed-chunks job, and the hourly
+# embed-chunks-sweep picks up whatever a failed job left behind.
 cd /opt/agrent && sudo docker compose -f docker-compose.vm.yml exec app node dist/seed.mjs corpus
 ```
 
 If TEI is down or slow, a question is answered from the keyword branch after
 at most `QUERY_EMBED_TIMEOUT_MS` (3 s, `src/app-layer/ai/rag/retrieve.ts`),
-with one WARN in the app log. Nothing else depends on it.
+with one WARN in the app log and one count on `ai.embedding.fallback`.
+`capabilities.embeddings.state` reads `unreachable`. Nothing else depends on
+it. Docker does NOT restart an unhealthy container, so a hung TEI stays hung
+until somebody runs `sudo docker restart agrent-tei`. A long indexing run can
+also make it read `unreachable` for a while: it has one CPU, and a question
+waits behind the batch in progress.
 
 **Changing the model, its revision or a prefix puts every stored vector in
 the wrong space.** The seed and `embed-chunks` fill NULL vectors only, so
-clear them first, in the same window as the compose change
-(`UPDATE "KnowledgeChunk" SET "embedding" = NULL;`), then run
-`deploy/apply.sh`, then the seed command above. The query cache is keyed on
-backend, model, width and query prefix, so it needs no clearing.
+clear them, in the same window as the compose change:
 
-**Rollback** to keyword-only: remove the six `AI_EMBED_*` keys from both
-services (or the `tei` service) and run `deploy/apply.sh`. Stored vectors can
-stay; nothing reads them without a query embedding.
+1. In `deploy/docker-compose.vm.yml`, change the model or `--revision` on the
+   `tei` service AND `AI_EMBED_REVISION` (and `AI_EMBED_MODEL` or the prefix)
+   on the app and the worker. `tests/guards/tei-embedding-wiring.test.ts` fails
+   if they differ. The revision is part of the query cache's key, so the cache
+   needs no clearing.
+2. Run `deploy/apply.sh`.
+3. `UPDATE "KnowledgeChunk" SET "embedding" = NULL;`
+4. Run the seed command above for the GLOBAL chunks. The hourly
+   `embed-chunks-sweep` embeds every farm's chunks; a large base takes more
+   than one run. Until a chunk has its vector it is found by keyword only, and
+   `missingVectors` says so. It leaves out deleted farms, which the sweep skips,
+   and still counts a farm whose monthly AI allowance is spent: that farm's
+   chunks wait until the allowance renews, and `refused` in the worker's
+   `embed_chunks_sweep.reading` line counts such farms.
+
+**Rollback** to keyword-only: turn the runtime flag
+`ai.keyword-only-retrieval` on, with no cohorts
+(`deploy/env.prod.example` has the request). It takes effect within 30
+seconds. `FEATURE_FLAGS_FORCE_OFF=1` does the same, because it turns vector
+search off with everything else. Stored vectors can stay; nothing reads them
+without a query embedding.
+
+**One-off clean-up after the release of 2026-12-24.** Query embeddings are
+cached for an hour. Before that release they were kept for 30 days, keyed on a
+hash of the question. The old entries are never read again and expire by
+themselves; to remove them at once, delete the keys matching
+`inflect:cache:v1:ai:emb:*` from `agrent-redis-cache`. Never flush the durable
+`agrent-redis`.
 
 ### 1e. Container privileges and the metadata guard
 

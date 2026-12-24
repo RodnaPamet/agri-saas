@@ -368,6 +368,10 @@ services:
       AI_EMBED_MODEL: intfloat/multilingual-e5-base
       AI_EMBED_QUERY_PREFIX: "query: "
       AI_EMBED_PASSAGE_PREFIX: "passage: "
+      # Equal to the `tei` service's --revision (tei-embedding-wiring.test.ts):
+      # part of the query-vector cache key, because a new revision changes
+      # every vector under the same model name.
+      AI_EMBED_REVISION: d128750597153bb5987e10b1c3493a34e5a4502a
       # P1.8 — the VM's own Redis, so budgets survive a deploy.
       # "memory" kept every counter in-process, and Watchtower
       # recreates this container on each image push.
@@ -501,6 +505,7 @@ services:
       AI_EMBED_MODEL: intfloat/multilingual-e5-base
       AI_EMBED_QUERY_PREFIX: "query: "
       AI_EMBED_PASSAGE_PREFIX: "passage: "
+      AI_EMBED_REVISION: d128750597153bb5987e10b1c3493a34e5a4502a
       # P1.8 — the VM's own Redis, so budgets survive a deploy.
       # "memory" kept every counter in-process, and Watchtower
       # recreates this container on each image push.
