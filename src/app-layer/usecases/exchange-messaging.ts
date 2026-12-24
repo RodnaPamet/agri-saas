@@ -110,6 +110,21 @@ export interface ExchangeThreadView {
 }
 
 /**
+ * Has this farm been deleted (`Tenant.deletedAt`)?
+ *
+ * Nobody can open a deleted farm, so nobody there can answer. Read on the
+ * CALLER'S transaction (#1191), by primary key; `Tenant` carries no RLS. A
+ * missing row reads as NOT deleted, the direction `requireParty` takes for a
+ * missing person. Restoring the farm re-opens its threads on the next read.
+ *
+ * Exported for `createInquiry`, the other way a buyer reaches a seller.
+ */
+export async function isFarmDeleted(db: PrismaTx, tenantId: string): Promise<boolean> {
+    const farm = await db.tenant.findUnique({ where: { id: tenantId }, select: { deletedAt: true } });
+    return Boolean(farm?.deletedAt);
+}
+
+/**
  * Resolve the caller's side of a thread, or refuse.
  *
  * RLS already prevents a third tenant reading the row, so this is not the
@@ -201,7 +216,8 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
      * The flag is one boolean and the copy is «Другата страна не може да
      * отговаря в момента». A pending erasure is the person's own business and
      * they did not consent to its disclosure; naming it would also tell a
-     * third party about a SUSPENSION or a TERMINATION (#1619, #3851). One
+     * third party about a SUSPENSION or a TERMINATION (#1619, #3851), or
+     * that a whole FARM was deleted. One
      * neutral state covering every cause is the privacy
      * property, not a vagueness to tidy up later.
      *
@@ -222,7 +238,8 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
      * not deadlocking, and `User` carries no RLS (no policy, no FORCE) so the
      * row is readable here rather than silently empty.
      *
-     * One extra indexed read per thread read or write, including `markRead`.
+     * Two extra indexed reads per thread read or write, including `markRead`:
+     * the other person, and the other farm.
      * Paid here rather than at the two call sites that need it, because
      * `requireParty` is why the read and the write cannot disagree about who
      * may speak — two spellings of one rule is #1664.
@@ -234,6 +251,10 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
         // either, and lifting it re-opens the thread on the next read.
         select: { deletionRequestedAt: true, suspendedAt: true },
     });
+    // The other FARM, the seller's for a buyer and the buyer's for a seller. The
+    // person may be in good standing while the farm they wrote for is deleted.
+    const counterpartyTenantId = isInquirer ? thread.listing.sellerTenantId : thread.inquirerTenantId;
+    const counterpartyFarmDeleted = await isFarmDeleted(db, counterpartyTenantId);
 
     return {
         thread,
@@ -252,7 +273,7 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
          * fail direction that costs a live negotiation.
          */
         counterpartyUnavailable: Boolean(
-            counterparty?.deletionRequestedAt || counterparty?.suspendedAt,
+            counterparty?.deletionRequestedAt || counterparty?.suspendedAt || counterpartyFarmDeleted,
         ),
     };
 }
@@ -467,6 +488,9 @@ export async function openExchangeThread(ctx: RequestContext, listingId: string)
         if (
             !listing || listing.suppressedForDeletionAt
             || listing.removedByModerationAt || listing.hiddenForSuspensionAt
+            // This path does not ask for an ACTIVE listing, so a deleted farm's
+            // withdrawn one would still open a thread nobody there can read.
+            || await isFarmDeleted(db, listing.sellerTenantId)
         ) {
             throw codedNotFound('LISTING_NOT_FOUND', 'That listing was not found.');
         }

@@ -105,6 +105,12 @@ describe('backfillTenantDeks', () => {
         }
     });
 
+    test('an erased farm is never selected: its key was destroyed on purpose', async () => {
+        const deps = makeDeps({ batches: [[]] });
+        await backfillTenantDeks(deps, DEFAULTS);
+        expect(deps.queryCalls[0].sql).toMatch(/WHERE "encryptedDek" IS NULL\s+AND "erasedAt" IS NULL/);
+    });
+
     test('idempotency: SELECT filter excludes already-populated — subsequent run is a no-op', async () => {
         // Simulate: run 1 returned 3 tenants, run 2 returns none
         // (because those tenants now have DEKs).

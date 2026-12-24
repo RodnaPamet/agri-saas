@@ -573,8 +573,9 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'whose request is then refused. It decides whether to RENDER a control, '
             + 'never whether a write is permitted — the server gate is the authority, and '
             + 'a stale `canWrite: true` is answered by `WRITE_FORBIDDEN_FOR_ROLE`. It is '
-            + '`null` exactly when `role` is, and discloses nothing new: every field is a '
-            + 'pure function of `role`.\n\n'
+            + '`null` exactly when `role` is. Every field but one follows from `role` alone; '
+            + '`canExport` is the caller\'s own `reports.export` switch, custom role '
+            + 'included, which is what every export route asks.\n\n'
             + 'tenants cannot pick between them here. `role` and `tenant` are BOTH `null` ' +
             'when there is no active membership, and they always agree: `role` is never ' +
             'a fallback value, so it is also not proof of access on its own. ' +
@@ -623,8 +624,9 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                         // truth is "no farm", which the sibling `tenant: null`
                         // already says.
                         //
-                        // Discloses nothing new — every field is a pure
-                        // function of `role`, one line up. This is NOT the
+                        // Every field but `canExport` is a pure function of
+                        // `role`, one line up; `canExport` is the resolved
+                        // `reports.export`, custom role included. This is NOT the
                         // fine-grained `PermissionSet`, which `/api/auth/me`
                         // still deliberately does not expose.
                         permissions: z

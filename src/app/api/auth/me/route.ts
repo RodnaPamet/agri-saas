@@ -4,7 +4,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { codedForbidden } from '@/lib/errors/types';
 import { parseBottomTabOrder } from '@/lib/account/bottom-tabs';
-import { appPermissionsFor, computePermissions } from '@/lib/tenant-context';
+import { appPermissionsFor, wirePermissionsFor } from '@/lib/tenant-context';
 import { hasPermission } from '@/lib/security/permission-middleware';
 import { env } from '@/env';
 import { resolveFlags } from '@/lib/feature-flags';
@@ -90,6 +90,8 @@ export const GET = withApiErrorHandling(async () => {
                 take: 1,
                 select: {
                     role: true,
+                    // For `canExport`, which a custom role can switch.
+                    customRole: { select: { baseRole: true, permissionsJson: true } },
                     tenant: { select: { id: true, name: true, slug: true } },
                 },
             },
@@ -309,10 +311,11 @@ export const GET = withApiErrorHandling(async () => {
              * shows a farmer a button whose request is refused after they have
              * typed a treatment into it.
              *
-             * This discloses nothing the caller did not already have: every
-             * value is a pure function of `role`, which this payload returns
-             * one line up. What it removes is the client's need to reimplement
-             * the mapping.
+             * Every value but one is a pure function of `role`, which this
+             * payload returns one line up; what it removes is the client's need
+             * to reimplement the mapping. `canExport` is the exception: it is
+             * the resolved `reports.export`, custom role included, because that
+             * is what the export gate asks. It says only what the caller may do.
              *
              * ## ADVISORY, never the authority
              *
@@ -325,7 +328,7 @@ export const GET = withApiErrorHandling(async () => {
              *
              * ## The WHOLE object, not a curated subset
              *
-             * `computePermissions`' output verbatim. #1768 named four fields;
+             * `wirePermissionsFor`' output verbatim. #1768 named four fields;
              * this returns all five, because a hand-picked subset is a second
              * list to maintain and drifting lists are the defect being fixed.
              * A tier added server-side appears here automatically.
@@ -336,10 +339,10 @@ export const GET = withApiErrorHandling(async () => {
              * no tenant has no referent, so neither does its permission tier;
              * an all-false object would read as "you are permitted nothing"
              * where the truth is "you have no farm" — and the adjacent
-             * `tenant: null` already says which. Costs no query: the values are
-             * computed from the `role` the membership select already returned.
+             * `tenant: null` already says which. Costs no query of its own: the
+             * values are computed from what the membership select returned.
              */
-            permissions: membership ? computePermissions(membership.role) : null,
+            permissions: membership ? wirePermissionsFor(membership) : null,
             // Bottom-row arrangement, returned here so a client can draw its
             // tab bar from the launch request it already makes rather than a
             // second round-trip. `null` means "never chosen, use the default";

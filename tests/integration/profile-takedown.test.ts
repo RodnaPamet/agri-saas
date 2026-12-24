@@ -579,5 +579,57 @@ describeFn('a moderator can take a public farm page down (2026-12-21)', () => {
             expect(await readPublicFarmProfile(farm.handle)).toBeNull();
             expect((await brandState(farm.tenantId)).published).toBe(false);
         }, 60_000);
+
+        it('soft-deleting the farm withdraws its ACTIVE listings, and only those', async () => {
+            const orgId = `org-ptd-${SFX}-${randomUUID().slice(0, 6)}`;
+            await db.organization.create({ data: { id: orgId, name: 'Орг', slug: orgId } });
+            const farm = await aPublishedFarm({ organizationId: orgId });
+            const liveFarm = await aPublishedFarm({ organizationId: orgId });
+            const list = async (
+                sellerTenantId: string,
+                sellerUserId: string,
+                status: 'ACTIVE' | 'FULFILLED' | 'EXPIRED',
+                suppressedForDeletionAt: Date | null = null,
+            ) =>
+                (await db.exchangeListing.create({
+                    data: {
+                        sellerTenantId, sellerUserId, status, suppressedForDeletionAt,
+                        side: 'SELL', kind: 'CULTURE', commodity: 'wheat', quantityTonnes: 10,
+                        regionCode: 'BG-16', regionName: 'Plovdiv', lat: 42.1, lon: 24.7,
+                    },
+                })).id;
+            const ids = {
+                active: await list(farm.tenantId, farm.owners[0], 'ACTIVE'),
+                // Its seller asked to leave as well: cancelling that must not
+                // bring back a listing of a deleted farm.
+                leaving: await list(farm.tenantId, farm.owners[1], 'ACTIVE', new Date()),
+                sold: await list(farm.tenantId, farm.owners[0], 'FULFILLED'),
+                expired: await list(farm.tenantId, farm.owners[0], 'EXPIRED'),
+                live: await list(liveFarm.tenantId, liveFarm.owners[0], 'ACTIVE'),
+            };
+            await deleteTenantUnderOrg(
+                {
+                    requestId: 'req-ptd-listings',
+                    userId: farm.owners[0],
+                    organizationId: orgId,
+                    orgSlug: orgId,
+                } as unknown as Parameters<typeof deleteTenantUnderOrg>[0],
+                farm.tenantId,
+            );
+            const rows = await db.exchangeListing.findMany({
+                where: { id: { in: Object.values(ids) } },
+                select: { id: true, status: true },
+            });
+            const statusOf = Object.fromEntries(rows.map((r) => [r.id, r.status]));
+            expect(Object.fromEntries(Object.entries(ids).map(([k, id]) => [k, statusOf[id]]))).toEqual({
+                active: 'WITHDRAWN',
+                leaving: 'WITHDRAWN',
+                sold: 'FULFILLED',
+                expired: 'EXPIRED',
+                // CONTROL: a live farm of the same organisation keeps its own.
+                live: 'ACTIVE',
+            });
+            await db.exchangeListing.deleteMany({ where: { id: { in: Object.values(ids) } } });
+        }, 60_000);
     });
 });

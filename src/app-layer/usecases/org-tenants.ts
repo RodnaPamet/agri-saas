@@ -22,7 +22,7 @@
  * get fresh AUDITOR rows.
  */
 
-import { Prisma } from '@prisma/client';
+import { ExchangeListingStatus, Prisma } from '@prisma/client';
 
 import prisma from '@/lib/prisma';
 import { createFarmTenant } from '@/lib/security/tenant-key-manager';
@@ -32,6 +32,7 @@ import { withdrawFarmPublicationOnTx } from './public-farm-profile';
 import { ConflictError, notFound } from '@/lib/errors/types';
 import type { OrgContext } from '@/app-layer/types';
 import { logger } from '@/lib/observability/logger';
+import { publishListingChange } from '@/lib/realtime/listing-broadcast';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { getAuditContext, runWithAuditContext } from '@/lib/audit-context';
 
@@ -278,13 +279,25 @@ export async function deleteTenantUnderOrg(
     // stops being public at COMMIT; left alone, its page would outlive it.
     // `unpublish: true`, so a restored farm does not silently reappear — its
     // owner publishes again deliberately.
-    await prisma.$transaction(async (tx) => {
+    //
+    // The farm's ACTIVE listings leave the market the same way and for the same
+    // reason: nobody is left to answer a buyer. WITHDRAWN, as a seller's own
+    // withdrawal writes, and not `suppressedForDeletionAt`: that column belongs
+    // to a PERSON leaving, and cancelling their deletion clears it.
+    const withdrawnListings = await prisma.$transaction(async (tx) => {
         await tx.tenant.update({
             where: { id: tenant.id },
             data: { deletedAt: new Date() },
         });
         await withdrawFarmPublicationOnTx(tx, tenant.id, { unpublish: true });
+        const { count } = await tx.exchangeListing.updateMany({
+            where: { sellerTenantId: tenant.id, status: ExchangeListingStatus.ACTIVE },
+            data: { status: ExchangeListingStatus.WITHDRAWN },
+        });
+        return count;
     });
+    // After the commit, as `withdrawListing` does: browsing clients refetch.
+    if (withdrawnListings > 0) publishListingChange();
 
     logger.info('org-tenants.deleted', {
         component: 'org-tenants',
@@ -292,6 +305,7 @@ export async function deleteTenantUnderOrg(
         tenantId: tenant.id,
         slug: tenant.slug,
         deletedByUserId: ctx.userId,
+        withdrawnListings,
         requestId: ctx.requestId,
     });
 
