@@ -29,6 +29,7 @@ const REAL_SIZES: Record<string, number> = {
     'worker-healthcheck.mjs': 1_734,
     'zarnoborsa-fetch.mjs': 7_490,
     'redact-audit-log.mjs': 315_387,
+    'farm-diary.mjs': 2_531_756,
 };
 
 /**
@@ -121,8 +122,8 @@ describe('verify-image-artefacts.mjs — executed, not read', () => {
         const r = await run(tree());
         expect(r.code).toBe(0);
         // The DENOMINATOR, printed: a green run over three artefacts and one
-        // over seven are the same line without it.
-        expect(r.out).toContain('7 artefact(s) present and above floor');
+        // over eight are the same line without it.
+        expect(r.out).toContain('8 artefact(s) present and above floor');
     });
 
     it.each(Object.keys(REAL_SIZES))('EXIT 1 when %s is ABSENT', async (file) => {
@@ -254,7 +255,7 @@ describe('verify-image-artefacts.mjs — executed, not read', () => {
         // script rather than restating them, so this cannot drift.
         const src = require('fs').readFileSync(SCRIPT, 'utf8') as string;
         const rows = [...src.matchAll(/file: '([^']+)', floor: ([\d_]+), measured: ([\d_]+)/g)];
-        expect(rows).toHaveLength(7);
+        expect(rows).toHaveLength(8);
         for (const [, file, floorRaw, measuredRaw] of rows) {
             const floor = Number(floorRaw.replace(/_/g, ''));
             const measured = Number(measuredRaw.replace(/_/g, ''));

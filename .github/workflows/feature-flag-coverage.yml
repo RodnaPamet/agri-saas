@@ -49,7 +49,7 @@ jobs:
         steps:
             - name: Read capabilities.featureFlags from /api/readyz
               env:
-                  ORIGIN: ${{ vars.HEALTH_ORIGIN || 'https://35-187-80-26.sslip.io' }}
+                  ORIGIN: ${{ vars.HEALTH_ORIGIN || 'https://app.agrent.bg' }}
               run: |
                   set -euo pipefail
 

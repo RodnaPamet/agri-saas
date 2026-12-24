@@ -189,10 +189,10 @@ export const REFERENCED_FLAG_KEYS = [
     'auth.tenant-sso',
     /**
      * Erasing deleted farms for good, 30 days on (owner decision 2026-12-23).
-     * Irreversible, so the daily `farm-erasure-sweep` only logs how many farms
-     * are due until this is on. Resolved with no user: insert it with NO
-     * cohorts. Turning it OFF stops the next run, not one in progress. Listed
-     * in `DELIBERATELY_ROWLESS_FLAG_KEYS` until then.
+     * Irreversible, so without the row the daily `farm-erasure-sweep` only logs
+     * how many farms are due. Resolved with no user, so with NO cohorts.
+     * Turning it OFF stops the next run, not one in progress. The owner turned
+     * it on 2026-12-24.
      */
     'farms.erasure-sweep',
     'integrations.google',
@@ -378,10 +378,6 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     'auth.open-registration',
     'auth.scim',
     'auth.tenant-sso',
-    // Owner decision 2026-12-23: deleted farms are not erased until the owner
-    // has read the dry-run count. Delete this entry in the change that inserts
-    // the row.
-    'farms.erasure-sweep',
     // OD32 (owner ruling 2026-12-21): notice scoring stays off until the
     // legitimate-interest assessment exists. Delete this entry in the change
     // that inserts the row.

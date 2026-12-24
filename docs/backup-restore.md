@@ -20,7 +20,7 @@ disk:
 |---|---|---|
 | Image | `ghcr.io/inflect-compliance/**agri-saas**` | `ghcr.io/inflect-compliance/**inflect-compliance**` |
 | Built by | **this repo** | a different repo |
-| Host | `35-187-80-26.sslip.io` | `inflect.34-140-180-255.sslip.io` |
+| Host | `app.agrent.bg` | `inflect.34-140-180-255.sslip.io` |
 | Stack dir | `/opt/agrent` | `/opt/inflect` |
 | PG volume | `agrent-pgdata` | `inflect_pgdata` |
 | PG image | `agrent-db:local` (postgis+pgvector) | `postgres:16-alpine` |

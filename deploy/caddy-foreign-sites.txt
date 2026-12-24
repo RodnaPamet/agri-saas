@@ -51,6 +51,9 @@
 # it" condition this list exists to raise, and it did raise it. They are added
 # rather than argued with: the file's job is to make the difference
 # unsurprising, not to make it go away.
+#
+# 2026-12-24: six blocks, because the two agrent names now have one each. The
+# playerz addresses below did not change.
 
 # ── playerz (production) ──
 app.playerz.bg
