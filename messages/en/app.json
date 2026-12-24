@@ -6037,15 +6037,15 @@
             "onSome": "On, but not for: {farms}",
             "addMissing": "Add the missing farms",
             "blocked": "This browser blocks notifications from Agrent. Allow them for this site in the browser settings, then reload the page.",
-            "unsupported": "This browser cannot receive notifications. On an iPad, first add Agrent to the home screen and open it from there.",
-            "installFirst": "On iPhone and iPad, notifications work only from the home screen. Tap the Share icon in Safari, then “Add to Home Screen”, and open Agrent from there."
+            "unsupported": "This browser cannot receive notifications. Update it or try another one.",
+            "installFirst": "On iPhone and iPad, notifications work only from the home screen. Open Agrent in Safari, tap the Share icon, then “Add to Home Screen”, and open Agrent from there."
         },
         "notificationPreferences": {
             "title": "When to notify you",
             "description": "Choose for each farm. It covers notifications in the browser and on the phone.",
             "choiceFor": "When to notify you about {farm}",
             "immediate": "Immediately",
-            "immediateHelp": "As soon as you get a task, an alert about the field, a direct message, a mention or a reply in a channel. We do not disturb you from 22:00 to 06:00: whatever came in arrives as one notification at 06:00.",
+            "immediateHelp": "As soon as you get a task, an alert about the field, a direct message, a mention or a reply in a channel. We do not disturb you from 22:00 to 06:00. What came in overnight is gathered and arrives at 06:00: one notification for each farm, and one for messages and channels.",
             "daily": "Once a day",
             "dailyHelp": "No separate notifications. At 07:15 you get one with the mentions and replies in your channels. Tasks, alerts and direct messages are not in it, so look for them in Agrent.",
             "off": "Off",
@@ -6056,7 +6056,7 @@
         },
         "channelDigest": {
             "title": "Daily channel digest",
-            "description": "One message each morning at 07:15 with what happened in your channels. It does not replace the individual notifications — those carry on as before.",
+            "description": "One message each morning at 07:15 with what happened in your channels. It does not replace the individual notifications: your choice under “When to notify you” decides about those. If that is “Off” for any of your farms, the digest does not come. If none is, and any is “Once a day”, it comes even with this switch off.",
             "label": "Send a daily digest",
             "labelAria": "Send a daily digest of channel activity each morning at 07:15",
             "saveFailed": "That setting was not saved. Please try again."

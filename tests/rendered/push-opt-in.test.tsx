@@ -10,7 +10,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { readCatalogue } from '../helpers/catalogue';
 
 jest.mock('@/lib/tenant-context-provider', () => ({
-    useTenantContext: () => ({ tenantId: 'farm-1' }),
+    useTenantContext: () => ({ tenantId: 'farm-1', tenantSlug: 'north' }),
 }));
 let pathname = '/a';
 jest.mock('next/navigation', () => ({ usePathname: () => pathname }));
@@ -27,13 +27,18 @@ const en = readCatalogue('en') as unknown as {
 const copy = en.pushOptIn;
 const card = en.account.pushAlerts;
 const DEVICE = '/api/account/push-device';
+const FARM_ROUTE = '/api/t/north/push-subscriptions';
 const USER_AGENT = navigator.userAgent;
 const userAgent = (value: string) =>
     Object.defineProperty(navigator, 'userAgent', { configurable: true, value });
+const touchPoints = (value: number) =>
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value });
 
 let subscription: object | null;
 let farms: string[];
 let fails: Set<string>;
+/** A code owed to another farm: every person route refuses, a farm's own does not. */
+let owesElsewhere: boolean;
 let calls: { method: string; url: string; body: unknown }[];
 
 const answer = (body: unknown, status = 200) =>
@@ -43,6 +48,7 @@ beforeEach(() => {
     subscription = { endpoint: ENDPOINT, toJSON: () => ({ endpoint: ENDPOINT, keys: { p256dh: 'k', auth: 'a' } }) };
     farms = [];
     fails = new Set();
+    owesElsewhere = false;
     calls = [];
     pathname = '/a';
     const reg = {
@@ -63,6 +69,8 @@ beforeEach(() => {
         const method = init.method ?? 'GET';
         calls.push({ method, url, body: JSON.parse(String(init.body)) });
         if (fails.has(method + url)) return answer({ error: { code: 'X', message: 'x' } }, 500);
+        if (owesElsewhere && url === DEVICE) return answer({ error: { code: 'MFA_REQUIRED', message: 'x' } }, 403);
+        if (url === FARM_ROUTE) return answer({ ok: true });
         const { farmId } = JSON.parse(String(init.body)) as { farmId?: string };
         const named = farmId ? [farmId] : ['farm-1', 'farm-2'];
         if (method === 'PUT') farms = [...new Set([...farms, ...named])];
@@ -73,6 +81,7 @@ beforeEach(() => {
 
 afterEach(() => {
     userAgent(USER_AGENT);
+    touchPoints(0);
     delete (navigator as unknown as { serviceWorker?: unknown }).serviceWorker;
     delete (window as unknown as { PushManager?: unknown }).PushManager;
     delete (window as unknown as { Notification?: unknown }).Notification;
@@ -125,6 +134,33 @@ it('switches on, and says so when that fails', async () => {
     fails.clear();
     fireEvent.click(screen.getByRole('button', { name: copy.enableAlerts }));
     expect(await screen.findByText(copy.alertsOn)).toBeInTheDocument();
+});
+
+it('works in this farm while another farm still wants a code from this session', async () => {
+    owesElsewhere = true;
+    // Nothing in this browser yet, so nothing is asked on the way in.
+    const made = subscription;
+    subscription = null;
+    show();
+    const enable = await screen.findByRole('button', { name: copy.enableAlerts });
+    subscription = made;
+    fireEvent.click(enable);
+    expect(await screen.findByText(copy.alertsOn)).toBeInTheDocument();
+    expect(calls.at(-1)).toEqual({
+        method: 'POST', url: FARM_ROUTE, body: { endpoint: ENDPOINT, keys: { p256dh: 'k', auth: 'a' } },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: copy.turnOff }));
+    expect(await screen.findByRole('button', { name: copy.enableAlerts })).toBeEnabled();
+    expect(calls.at(-1)).toEqual({ method: 'DELETE', url: FARM_ROUTE, body: { endpoint: ENDPOINT } });
+});
+
+it('does not turn to the farm’s route for any other refusal', async () => {
+    fails.add(`PUT${DEVICE}`);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: copy.enableAlerts }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(copy.turnOnFailed);
+    expect(calls.map((c) => c.url)).not.toContain(FARM_ROUTE);
 });
 
 it('claims neither on nor off when the server cannot be asked, and asks again online', async () => {
@@ -193,13 +229,32 @@ describe('the same switch on the profile, for every farm', () => {
         expect(calls).toEqual([]);
     });
 
-    it('says so where push is unsupported, and how to get it on an iPhone', async () => {
-        delete (window as unknown as { PushManager?: unknown }).PushManager;
-        const { unmount } = showCard();
-        expect(await screen.findByText(card.unsupported)).toBeInTheDocument();
-        unmount();
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)';
+    const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/17.5 Safari/605.1.15';
 
-        userAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Version/17.5 Mobile Safari/604.1');
+    it.each([
+        ['an old desktop browser', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 0],
+        ['a Mac', MAC, 0],
+        ['Android', 'Mozilla/5.0 (Linux; Android 14) Mobile', 5],
+    ])('says push is unsupported on %s, without advice for another device', async (_name, agent, touch) => {
+        delete (window as unknown as { PushManager?: unknown }).PushManager;
+        userAgent(agent);
+        touchPoints(touch);
+        showCard();
+        expect(await screen.findByText(card.unsupported)).toBeInTheDocument();
+        expect(card.unsupported).not.toMatch(/iPad|iPhone/);
+    });
+
+    it.each([
+        ['Safari on an iPhone', `${IPHONE} Version/17.5 Mobile Safari/604.1`],
+        ['Chrome on an iPhone', `${IPHONE} CriOS/126.0 Mobile Safari/604.1`],
+        ['Firefox on an iPhone', `${IPHONE} FxiOS/127.0 Mobile Safari/605.1.15`],
+        // An iPad says it is a Mac; only the touch screen tells them apart.
+        ['an iPad', MAC],
+    ])('says how to get it on %s', async (_name, agent) => {
+        delete (window as unknown as { PushManager?: unknown }).PushManager;
+        userAgent(agent);
+        touchPoints(5);
         showCard();
         expect(await screen.findByText(card.installFirst)).toBeInTheDocument();
         expect(screen.queryByRole('button')).toBeNull();

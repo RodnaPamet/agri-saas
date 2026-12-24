@@ -83,3 +83,21 @@ it('explains the rule for messages only when several farms can disagree', () => 
 it('is not there for a person with no farm', () => {
     expect(show([]).container).toBeEmptyDOMElement();
 });
+
+describe.each(['en', 'bg'] as const)('the texts beside it, %s', (locale) => {
+    const account = (readCatalogue(locale) as unknown as { account: Record<string, Record<string, string>> }).account;
+    const prefs = account.notificationPreferences;
+
+    // `resolveDelivery` and `channel-digest`: «off» stops the digest, and
+    // «once a day» sends it whatever the digest switch says.
+    it('the digest card says what each choice does to the digest', () => {
+        for (const name of [prefs.title, prefs.daily, prefs.off]) {
+            expect(account.channelDigest.description).toContain(name);
+        }
+    });
+
+    // One job per farm and one for messages and channels.
+    it('the night is not promised as a single notification', () => {
+        expect(prefs.immediateHelp).toMatch(/one notification for each farm, and one for|по едно за всяко стопанство и едно за/);
+    });
+});

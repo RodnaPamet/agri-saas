@@ -917,6 +917,12 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         },
     });
 
+    // The two sessions are held differently: the cookie's `mfaPending` covers
+    // every person route, a bearer's list is asked about the named farm.
+    const OWED_FACTOR =
+        '`MFA_REQUIRED`: a browser session that owes ANY of the caller’s farms a second factor, '
+        + 'or a bearer session that owes `farmId` its own.';
+
     const WebPushFarmsSchema = z.object({
         farms: z.array(z.string()).openapi({
             description: 'Farm ids. Empty when alerts are off in this browser.',
@@ -940,7 +946,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         extraResponses: {
             ...codedErrorResponses({
                 400: '`PUSH_ENDPOINT_REQUIRED`: the payload carried no valid push subscription.',
-                403: '`MFA_REQUIRED`: this session still owes `farmId` its second factor.',
+                403: OWED_FACTOR,
                 404: '`TENANT_NOT_FOUND`: `farmId` is no such farm, or not one of the caller’s.',
             }),
             503: { description: '`push_not_configured`: this server sends no web push.' },
@@ -1214,7 +1220,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
     const NotificationDeliverySchema = SetNotificationPreferenceSchema.shape.delivery.openapi({
         description:
             '`IMMEDIATE`: a push for each task, alert, direct message, mention and reply; from '
-            + '22:00 to 06:00 (Europe/Sofia) they are held and arrive as one at 06:00. '
+            + '22:00 to 06:00 (Europe/Sofia) they are held and arrive at 06:00 as one push per '
+            + 'farm, and one more for direct messages, mentions and replies together. '
             + '`DAILY_DIGEST`: no separate pushes; one push at 07:15 with the channel mentions '
             + 'and replies only, so tasks, alerts and direct messages are not pushed at all. '
             + '`DISABLED`: no pushes.',
@@ -1261,7 +1268,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             .openapi('SetNotificationPreferenceRequest'),
         extraResponses: codedErrorResponses({
             400: '`INVALID_NOTIFICATION_PREFERENCE`: `farmId` is missing, or `delivery` is not one of the three values.',
-            403: '`MFA_REQUIRED`: this session still owes that farm its second factor.',
+            403: OWED_FACTOR,
             404: '`TENANT_NOT_FOUND`: no such farm, or not one of the caller’s.',
         }),
         success: { status: 200, description: 'The choice as stored.', schema: FarmNotificationPreferenceSchema },

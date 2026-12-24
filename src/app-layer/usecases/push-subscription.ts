@@ -97,7 +97,8 @@ async function webPushFarms(userId: string, endpoint: string): Promise<{ farms: 
  * "All" is the farms the caller has NOW. Nothing records that they meant every
  * farm, so one they join later is not registered until they press again; the
  * profile card says which are missing. A farm this session still owes a second
- * factor is left out, as the farm's own route would have refused it.
+ * factor is left out, as the farm's own route would have refused it. Only a
+ * bearer gets that far: `getUserCtx` refuses a cookie that owes any farm.
  */
 export async function registerWebPushDevice(
     ctx: UserContext,

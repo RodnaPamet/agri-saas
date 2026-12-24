@@ -11,6 +11,8 @@ import { randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 
 const reached: string[] = [];
+/** What each push is filed under: the same tag replaces on the screen. */
+const tags: string[] = [];
 jest.mock('@/lib/security/safe-fetch', () => ({
     ...jest.requireActual('@/lib/security/safe-fetch'),
     fetchPublicUrl: async (url: string) => {
@@ -24,12 +26,10 @@ jest.mock('node:dns/promises', () => ({
 jest.mock('web-push', () => ({
     __esModule: true,
     setVapidDetails: () => undefined,
-    generateRequestDetails: (sub: { endpoint: string }, payload: string) => ({
-        method: 'POST',
-        headers: {},
-        body: Buffer.from(payload),
-        endpoint: sub.endpoint,
-    }),
+    generateRequestDetails: (sub: { endpoint: string }, payload: string) => {
+        tags.push((JSON.parse(payload) as { tag: string }).tag);
+        return { method: 'POST', headers: {}, body: Buffer.from(payload), endpoint: sub.endpoint };
+    },
 }));
 jest.mock('@/env', () => {
     const { env } = jest.requireActual('@/env') as { env: Record<string, unknown> };
@@ -331,6 +331,36 @@ describeFn('notification settings (#3860)', () => {
                 await choose(A, choice);
                 expect([choice, await summary()]).toEqual([choice, []]);
             }
+        });
+    });
+
+    describe('the night, at 06:00', () => {
+        it('two farms are two notifications, neither replacing the other', async () => {
+            const mine = browser();
+            await on(mine);
+            const nightKey = quietNightKey(NIGHT)!;
+            await prisma.notification.createMany({
+                data: [A, B].map((tenantId) => ({
+                    tenantId, userId: me, type: 'TASK_ASSIGNED' as const, title: 'т', message: 'с', createdAt: NIGHT,
+                })),
+            });
+            at(SIX);
+            tags.length = 0;
+            const run = (tenantId: string) => runPushSummary({ tenantId, recipientUserId: me, nightKey });
+            expect(await sent(async () => void (await run(A), await run(B)))).toEqual([mine, mine]);
+            expect(new Set(tags).size).toBe(2);
+            // The same farm again still replaces its own.
+            await run(A);
+            expect(new Set(tags).size).toBe(2);
+        });
+
+        // The settings text promises this split.
+        it('a task and a message are held for two separate summaries', async () => {
+            await on(browser());
+            at(NIGHT);
+            expect(await farmPush(A)).toEqual([]);
+            expect(await personPush()).toEqual([]);
+            expect(enqueued.map((e) => e.name).sort()).toEqual(['person-push-summary', 'push-summary']);
         });
     });
 

@@ -12962,7 +12962,7 @@
               "DAILY_DIGEST",
               "DISABLED"
             ],
-            "description": "`IMMEDIATE`: a push for each task, alert, direct message, mention and reply; from 22:00 to 06:00 (Europe/Sofia) they are held and arrive as one at 06:00. `DAILY_DIGEST`: no separate pushes; one push at 07:15 with the channel mentions and replies only, so tasks, alerts and direct messages are not pushed at all. `DISABLED`: no pushes."
+            "description": "`IMMEDIATE`: a push for each task, alert, direct message, mention and reply; from 22:00 to 06:00 (Europe/Sofia) they are held and arrive at 06:00 as one push per farm, and one more for direct messages, mentions and replies together. `DAILY_DIGEST`: no separate pushes; one push at 07:15 with the channel mentions and replies only, so tasks, alerts and direct messages are not pushed at all. `DISABLED`: no pushes."
           }
         },
         "required": [
@@ -30439,7 +30439,7 @@
               "DAILY_DIGEST",
               "DISABLED"
             ],
-            "description": "`IMMEDIATE`: a push for each task, alert, direct message, mention and reply; from 22:00 to 06:00 (Europe/Sofia) they are held and arrive as one at 06:00. `DAILY_DIGEST`: no separate pushes; one push at 07:15 with the channel mentions and replies only, so tasks, alerts and direct messages are not pushed at all. `DISABLED`: no pushes."
+            "description": "`IMMEDIATE`: a push for each task, alert, direct message, mention and reply; from 22:00 to 06:00 (Europe/Sofia) they are held and arrive at 06:00 as one push per farm, and one more for direct messages, mentions and replies together. `DAILY_DIGEST`: no separate pushes; one push at 07:15 with the channel mentions and replies only, so tasks, alerts and direct messages are not pushed at all. `DISABLED`: no pushes."
           }
         },
         "required": [
@@ -57377,7 +57377,7 @@
             }
           },
           "403": {
-            "description": "`MFA_REQUIRED`: this session still owes `farmId` its second factor.",
+            "description": "`MFA_REQUIRED`: a browser session that owes ANY of the caller’s farms a second factor, or a bearer session that owes `farmId` its own.",
             "content": {
               "application/json": {
                 "schema": {
@@ -58992,7 +58992,7 @@
             }
           },
           "403": {
-            "description": "`MFA_REQUIRED`: this session still owes that farm its second factor.",
+            "description": "`MFA_REQUIRED`: a browser session that owes ANY of the caller’s farms a second factor, or a bearer session that owes `farmId` its own.",
             "content": {
               "application/json": {
                 "schema": {

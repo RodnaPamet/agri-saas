@@ -50,8 +50,11 @@ export function PushOptIn({
     vapidPublicKey: string | null;
 }) {
     const t = useTranslations('pushOptIn');
-    const { tenantId } = useTenantContext();
-    const { support, registered, busy, failed, enable, disable } = usePushAlerts(vapidPublicKey, tenantId);
+    const { tenantId, tenantSlug } = useTenantContext();
+    const { support, registered, busy, failed, enable, disable } = usePushAlerts(vapidPublicKey, {
+        id: tenantId,
+        slug: tenantSlug,
+    });
 
     if (support !== 'ready' && support !== 'denied') return null;
 

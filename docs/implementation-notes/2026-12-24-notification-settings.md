@@ -38,6 +38,11 @@ person's CURRENT farms applies.
 - **Only current farms count**, in `resolvePersonDelivery` and the digest's
   population. A farm switched off and then left would otherwise have silenced
   a person's messages with nowhere to undo it.
+- **The 06:00 summary is filed per farm.** One browser now holds every farm's
+  row, and a tag of the night alone let the second farm's summary replace the
+  first on the screen. Messages and channels have a third summary of their own.
+- **The field page falls back to the farm's own route** on `MFA_REQUIRED`: a code
+  owed to another farm holds every person route, and this switch is about one.
 - **A farm joined later is not registered by itself.** Nothing stores "every
   farm", so it cannot be told apart from a farm switched off on the field page.
   The card names the missing farms and adds them on a press. Doing it

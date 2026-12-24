@@ -11,13 +11,32 @@
  * asks the server which farms of the caller it is registered in, and an answer
  * that does not arrive is reported as unknown rather than as on or off.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { apiDelete, apiPut } from '@/lib/api-client';
-import { isIos, isStandalone } from '@/lib/pwa/display-mode';
+import { ApiClientError, apiDelete, apiPost, apiPut } from '@/lib/api-client';
+import { isAppleMobile, isStandalone } from '@/lib/pwa/display-mode';
 import { currentPushEndpoint, syncWebPushDevice } from '@/lib/pwa/web-push-device';
 
 const DEVICE_URL = '/api/account/push-device';
+
+/**
+ * A code owed to ANY farm holds every person route, so in one farm's switch
+ * `MFA_REQUIRED` may be about a different farm. That farm's own route asks only
+ * about itself, so it gets the last word. Not asked first: it refuses the
+ * machine operator, who uses this switch most.
+ */
+async function orFarmRoute<T>(
+    farm: PushFarm | undefined,
+    person: () => Promise<T>,
+    own: (url: string, farm: PushFarm) => Promise<T>,
+): Promise<T> {
+    try {
+        return await person();
+    } catch (err) {
+        if (!farm || !(err instanceof ApiClientError) || err.code !== 'MFA_REQUIRED') throw err;
+        return own(`/api/t/${farm.slug}/push-subscriptions`, farm);
+    }
+}
 
 /** VAPID public key (base64url) → Uint8Array for `applicationServerKey`. */
 function urlBase64ToUint8Array(base64: string): Uint8Array {
@@ -37,8 +56,8 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
  *
  * - `checking`: not known yet.
  * - `not-configured`: this server has no key, so there is nothing to offer.
- * - `install-first`: Safari on an iPhone, where push exists only for the app
- *   on the home screen.
+ * - `install-first`: an iPhone or iPad, in any browser. Push exists there only
+ *   for the app on the home screen.
  * - `denied`: the person or a policy blocked notifications for the site.
  */
 export type PushSupport =
@@ -47,9 +66,14 @@ export type PushSupport =
 function readSupport(vapidPublicKey: string | null): PushSupport {
     if (!vapidPublicKey) return 'not-configured';
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || typeof Notification === 'undefined') {
-        return isIos() && !isStandalone() ? 'install-first' : 'unsupported';
+        return isAppleMobile() && !isStandalone() ? 'install-first' : 'unsupported';
     }
     return Notification.permission === 'denied' ? 'denied' : 'ready';
+}
+
+export interface PushFarm {
+    id: string;
+    slug: string;
 }
 
 export interface PushAlerts {
@@ -62,8 +86,10 @@ export interface PushAlerts {
     disable: () => Promise<void>;
 }
 
-/** `farmId` limits both actions to that farm; without it they mean every farm. */
-export function usePushAlerts(vapidPublicKey: string | null, farmId?: string): PushAlerts {
+/** `farm` limits both actions to that farm; without it they mean every farm. */
+export function usePushAlerts(vapidPublicKey: string | null, farm?: PushFarm): PushAlerts {
+    const farmId = farm?.id;
+    const farmSlug = farm?.slug;
     const [support, setSupport] = useState<PushSupport>('checking');
     const [registered, setRegistered] = useState<string[] | null>(null);
     const [busy, setBusy] = useState<PushAlerts['busy']>(null);
@@ -94,6 +120,12 @@ export function usePushAlerts(vapidPublicKey: string | null, farmId?: string): P
         };
     }, [vapidPublicKey]);
 
+    // By value, so a caller may pass a fresh object on every render.
+    const one = useMemo(
+        () => (farmId !== undefined && farmSlug !== undefined ? { id: farmId, slug: farmSlug } : undefined),
+        [farmId, farmSlug],
+    );
+
     const act = useCallback(async (what: 'enabling' | 'disabling', run: () => Promise<string[] | null>) => {
         turn.current += 1;
         setFailed(null);
@@ -122,9 +154,16 @@ export function usePushAlerts(vapidPublicKey: string | null, farmId?: string): P
                     applicationServerKey: urlBase64ToUint8Array(vapidPublicKey ?? '') as BufferSource,
                 });
                 const { endpoint, keys } = sub.toJSON();
-                return (await apiPut<{ farms: string[] }>(DEVICE_URL, { endpoint, keys, farmId })).farms;
+                return orFarmRoute(
+                    one,
+                    async () => (await apiPut<{ farms: string[] }>(DEVICE_URL, { endpoint, keys, farmId: one?.id })).farms,
+                    async (url, { id }) => {
+                        await apiPost(url, { endpoint, keys });
+                        return [...(registered ?? []), id];
+                    },
+                );
             }),
-        [act, vapidPublicKey, farmId],
+        [act, vapidPublicKey, one, registered],
     );
 
     // Removes registrations only. The browser keeps its subscription, because
@@ -134,13 +173,19 @@ export function usePushAlerts(vapidPublicKey: string | null, farmId?: string): P
             act('disabling', async () => {
                 const endpoint = await currentPushEndpoint();
                 if (!endpoint) return [];
-                await apiDelete(DEVICE_URL, {
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ endpoint, farmId }),
-                });
-                return farmId ? (registered ?? []).filter((f) => f !== farmId) : [];
+                const remove = (url: string, body: object) =>
+                    apiDelete(url, {
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                    });
+                await orFarmRoute(
+                    one,
+                    () => remove(DEVICE_URL, { endpoint, farmId: one?.id }),
+                    (url) => remove(url, { endpoint }),
+                );
+                return one ? (registered ?? []).filter((f) => f !== one.id) : [];
             }),
-        [act, farmId, registered],
+        [act, one, registered],
     );
 
     return { support, registered, busy, failed, enable, disable };
