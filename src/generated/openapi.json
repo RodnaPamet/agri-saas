@@ -150545,6 +150545,17 @@
             "description": "The `proposal.kind` values this app has a form for, comma-separated in any order. The assistant offers to prepare only these, so an `answer` never carries a proposal the app cannot open. A name this server does not know is ignored. Without the header the server assumes the kinds that shipped before it: `treatment, activity, cost`.",
             "name": "X-Agrent-Proposals",
             "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Says that this app opens a screen the assistant names: `web` for the web app, and no other value yet. An `answer` may then carry `open` (`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of the same, when several records match. `mode: \"now\"` opens as the answer arrives, `\"tap\"` is a button. `web` is relative to the farm's own pages unless `outsideFarm` is true. Without the header neither is ever sent.",
+              "example": "web"
+            },
+            "required": false,
+            "description": "Says that this app opens a screen the assistant names: `web` for the web app, and no other value yet. An `answer` may then carry `open` (`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of the same, when several records match. `mode: \"now\"` opens as the answer arrives, `\"tap\"` is a button. `web` is relative to the farm's own pages unless `outsideFarm` is true. Without the header neither is ever sent.",
+            "name": "X-Agrent-Actions",
+            "in": "header"
           }
         ],
         "requestBody": {
