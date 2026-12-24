@@ -174,6 +174,8 @@ let reconciled = false;
 let persistenceRequested = false;
 /** Shared across every hook instance — two surfaces must not double-drain. */
 let flushing = false;
+/** Settles when the flush holding that lock ends. */
+let flushEnded: Promise<void> = Promise.resolve();
 
 function emit(next: OutboxSnapshot): void {
     snapshot = next;
@@ -318,11 +320,23 @@ export async function noteWorkQueued(): Promise<void> {
 export async function runExclusiveFlush<T>(run: () => Promise<T>): Promise<T | null> {
     if (flushing) return null;
     flushing = true;
+    let end!: () => void;
+    flushEnded = new Promise((resolve) => (end = resolve));
     try {
         return await run();
     } finally {
         flushing = false;
+        end();
     }
+}
+
+/**
+ * Resolves once no flush holds the shared lock. For a caller that has to
+ * report how the queue ended up: its own `flush()` returns at once, having
+ * sent nothing, when another surface is already draining.
+ */
+export function whenFlushEnds(): Promise<void> {
+    return flushEnded;
 }
 
 /**
@@ -392,4 +406,5 @@ export function __resetOutboxStateForTests(): void {
     reconciled = false;
     persistenceRequested = false;
     flushing = false;
+    flushEnded = Promise.resolve();
 }

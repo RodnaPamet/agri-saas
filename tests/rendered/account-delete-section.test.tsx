@@ -53,7 +53,10 @@ import { DeletionRequestedNotice, parseErasesAt } from '@/app/login/DeletionRequ
 import { DeletionPendingBanner } from '@/components/account/DeletionPendingBanner';
 import { setCurrentUserId } from '@/lib/offline/current-user';
 import { enqueue, getOutboxStore } from '@/lib/offline/outbox';
+import { recordLostWork } from '@/lib/offline/durability';
 import { __resetOutboxStateForTests } from '@/lib/offline/outbox-state';
+import bgMessages from '../../messages/bg/app.json';
+import enMessages from '../../messages/en/app.json';
 import { mobileOnly, restoreViewport } from './viewport';
 
 const D = 'account.security.deletion';
@@ -1169,8 +1172,100 @@ describe('DeleteAccountSection — unsent work on this device', () => {
         await user.click(await screen.findByRole('button', { name: `${U}.sync` }));
 
         expect(await screen.findByText(`${U}.notAllSent`)).toBeInTheDocument();
+        expect(screen.getByText(`${U}.notAllSent`).closest('[role="status"]')).toHaveFocus();
         expect(screen.getByText(`${U}.waitingSomeStuck:2|2`)).toBeInTheDocument();
         expect(screen.queryByText(`${U}.allSent`)).toBeNull();
         expect(continueButton()).toBeEnabled();
+    });
+
+    /** One waiting write whose PATCH stays open until the test answers it. */
+    async function holdOne() {
+        await queue(['izgrev']);
+        let answer!: (r: Response) => void;
+        const held = new Promise<Response>((resolve) => (answer = resolve));
+        serve([], { 'PATCH /api/t/izgrev/journal/0': () => held });
+        const sent = () => calls('PATCH', '/api/t/izgrev/journal/0');
+        return { sent, answer: async (status: number) => answer(await respond(status)) };
+    }
+    const syncButton = () => screen.findByRole('button', { name: `${U}.sync` });
+
+    it('a sync that ends late does not take the cursor out of the confirmation word', async () => {
+        const user = userEvent.setup();
+        const { answer } = await holdOne();
+        await start(user);
+        await user.click(await syncButton());
+        await waitFor(() => expect(continueButton()).toBeEnabled());
+        await user.click(continueButton());
+        await user.type(screen.getByRole('textbox'), WORD.slice(0, 6));
+
+        await answer(200);
+        expect(await screen.findByText(`${U}.allSent`)).toBeInTheDocument();
+        expect(screen.getByRole('textbox')).toHaveFocus();
+        await user.keyboard(WORD.slice(6));
+        expect(screen.getByRole('button', { name: `${D}.confirmAction` })).toBeEnabled();
+    });
+
+    it('takes the reader to the answer when the button they pressed is gone', async () => {
+        const user = userEvent.setup();
+        const { answer } = await holdOne();
+        await start(user);
+        await user.click(await syncButton());
+        await answer(200);
+        const said = await screen.findByText(`${U}.allSent`);
+        await waitFor(() => expect(said.closest('[role="status"]')).toHaveFocus());
+    });
+
+    it('waits for a sync that is already running instead of calling it failed', async () => {
+        const user = userEvent.setup();
+        const { sent, answer } = await holdOne();
+        await start(user);
+        const button = await syncButton();
+        // Coming back to the app starts a flush of its own.
+        window.dispatchEvent(new Event('pageshow'));
+        await waitFor(() => expect(sent()).toHaveLength(1));
+
+        await user.click(button);
+        // Long enough for a flush that returned at once to have been believed.
+        await new Promise((r) => setTimeout(r, 50));
+        expect(screen.queryByText(`${U}.notAllSent`)).toBeNull();
+        expect(button).toBeDisabled();
+
+        await answer(200);
+        expect(await screen.findByText(`${U}.allSent`)).toBeInTheDocument();
+        expect(sent()).toHaveLength(1);
+    });
+
+    it('answers a sync that sent everything, whatever was lost here before it', async () => {
+        const user = userEvent.setup();
+        recordLostWork([{ id: 'old', label: 'Запис', createdAt: 1 }], 'storage-evicted');
+        const { answer } = await holdOne();
+        await start(user);
+        await user.click(await syncButton());
+        await answer(200);
+        expect(await screen.findByText(`${U}.allSent`)).toBeInTheDocument();
+    });
+
+    it('does not call work the phone lost DURING the sync sent', async () => {
+        const user = userEvent.setup();
+        const { answer } = await holdOne();
+        await start(user);
+        await user.click(await syncButton());
+        recordLostWork([{ id: 'new', label: 'Запис', createdAt: 1 }], 'storage-evicted');
+        await answer(200);
+        await waitFor(() => expect(screen.queryByRole('button', { name: `${U}.sync` })).toBeNull());
+        expect(screen.queryByText(`${U}.allSent`)).toBeNull();
+    });
+
+    it('claims only the person’s own work, since somebody else’s may still wait here', async () => {
+        const user = userEvent.setup();
+        await queue(['zalez'], 'somebody-else');
+        const { answer } = await holdOne();
+        await start(user);
+        await user.click(await syncButton());
+        await answer(200);
+        expect(await screen.findByText(`${U}.allSent`)).toBeInTheDocument();
+        expect(await getOutboxStore().all()).toHaveLength(1);
+        expect(bgMessages.account.security.deletion.unsent.allSent).toMatch(/^Вашата работа/);
+        expect(enMessages.account.security.deletion.unsent.allSent).toMatch(/^Your work/);
     });
 });
