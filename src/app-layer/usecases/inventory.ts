@@ -1,25 +1,37 @@
 import { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
-import { badRequest, codedNotFound } from '@/lib/errors/types';
+import { badRequest, codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
+import { isUniqueViolation, uniqueViolationTargets } from '@/lib/errors/prisma';
+import { isStoredAsEuro } from '@/lib/grain/currencies';
+import { requestDigest } from '@/lib/http/request-digest';
 import { runInTenantContext } from '@/lib/db-context';
 import { lockReplayKey } from '@/lib/db/replay-lock';
 import type { PrismaTx } from '@/lib/db-context';
 import { sanitizePlainText } from '@/lib/security/sanitize';
+import type { Prisma } from '@prisma/client';
 import { InventoryRepository } from '../repositories/InventoryRepository';
 import { LocationRepository } from '../repositories/LocationRepository';
 import { composeInputApplicationTitle } from '@/lib/journal/auto-title';
 import { createLogEntryWithAudit } from './journal-write';
+import { isConsumptionReversed } from './stock-consumption';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { AuditLogRepository } from '../repositories/AuditLogRepository';
 import { resolveEnabledModules } from '@/lib/modules';
-import { computeAppliedQuantity } from '@/lib/units/applied-quantity';
+import {
+    appliedQuantityInUnit,
+    computeAppliedQuantity,
+    recordedAppliedQuantity,
+} from '@/lib/units/applied-quantity';
+import { RATE_NUMERATOR_KEYS } from '@/lib/units/unit-conversion';
+import { storedUnitCost } from '@/lib/inventory/stored-unit-cost';
 import { walkBounded, type TraceDirectionCompleteness } from '@/lib/inventory/trace-walk';
 import {
     appendStockTransaction,
     appendLotLink,
     verifyStockChain,
     verifyLotBalances,
+    type StockAppendInput,
     type StockLedgerReconciliation,
 } from '@/lib/inventory/stock-ledger';
 import { traceAgUsecase, traceUsecase, recordAgOperationMetrics, recordTraceTruncated } from '@/lib/observability';
@@ -47,6 +59,25 @@ function toNum(d: unknown): number {
     return typeof d === 'number' ? d : Number(d as { toString(): string });
 }
 
+/**
+ * A lot's price per unit, in euro — null when it has none.
+ *
+ * Also null when it was priced in another currency. Nothing here converts
+ * money, and answering 10 leva as `10` in a field every client labels «€» would
+ * be a wrong price rather than a missing one.
+ */
+function lotPriceInEuro(lot: { unitCostAmount: unknown; unitCostCurrency: string | null }): number | null {
+    if (lot.unitCostAmount === null || lot.unitCostAmount === undefined) return null;
+    return isStoredAsEuro(lot.unitCostCurrency) ? toNum(lot.unitCostAmount) : null;
+}
+
+/** Who a delivery came from, as `createLotOn` stored it. */
+function lotSupplier(attributesJson: unknown): string | null {
+    if (!attributesJson || typeof attributesJson !== 'object' || Array.isArray(attributesJson)) return null;
+    const supplier = (attributesJson as { supplier?: unknown }).supplier;
+    return typeof supplier === 'string' ? supplier : null;
+}
+
 // ─── Reads ─────────────────────────────────────────────────────────
 
 /**
@@ -64,6 +95,8 @@ function mapLotRow(l: {
     quantityOnHand: unknown;
     expiresAt: Date | null;
     receivedAt: Date | null;
+    unitCostAmount: unknown;
+    unitCostCurrency: string | null;
 }) {
     const onHand = toNum(l.quantityOnHand);
     const reorder = l.item.reorderLevel !== null ? toNum(l.item.reorderLevel) : null;
@@ -76,6 +109,7 @@ function mapLotRow(l: {
         quantityOnHand: onHand,
         expiresAt: l.expiresAt,
         receivedAt: l.receivedAt,
+        unitCostAmount: lotPriceInEuro(l),
         lowStock: reorder !== null ? onHand < reorder : false,
     };
 }
@@ -122,6 +156,8 @@ export async function getLot(ctx: RequestContext, id: string) {
             quantityOnHand: toNum(lot.quantityOnHand),
             expiresAt: lot.expiresAt,
             receivedAt: lot.receivedAt,
+            unitCostAmount: lotPriceInEuro(lot),
+            supplier: lotSupplier(lot.attributesJson),
             ledger: ledger.map((t) => ({
                 id: t.id,
                 type: t.type,
@@ -199,70 +235,148 @@ export async function createLot(
     idempotencyKey?: string | null,
 ) {
     assertCanWrite(ctx);
+    const digest = idempotencyKey ? requestDigest('lot', { ...input }) : null;
     return runInTenantContext(ctx, async (db) => {
         if (idempotencyKey) {
             await lockReplayKey(db, ctx.tenantId, idempotencyKey);
             const recorded = await db.inventoryLot.findFirst({
                 where: { tenantId: ctx.tenantId, clientMutationId: idempotencyKey },
-                select: { id: true, lotCode: true },
+                select: { id: true, lotCode: true, requestDigest: true },
             });
-            if (recorded) return recorded;
+            if (recorded) {
+                // No digest = recorded before the column, or by a blend. Those
+                // are answered as they always were: refusing would fail a
+                // client that is only repeating itself.
+                if (recorded.requestDigest && recorded.requestDigest !== digest) throw keyReused();
+                return { id: recorded.id, lotCode: recorded.lotCode };
+            }
         }
         const item = await InventoryRepository.getItem(db, ctx, input.itemId);
         if (!item) throw badRequest('Item not found.');
 
-        const lotCode = sanitizePlainText(input.lotCode.trim());
-        if (!lotCode) throw badRequest('Lot code is required.');
-
-        const lot = await InventoryRepository.createLot(db, ctx, {
-            itemId: item.id,
-            lotCode,
-            unitId: item.defaultUnitId,
+        const lot = await createLotOn(db, ctx, item, {
+            lotCode: input.lotCode,
             locationId: input.locationId ?? null,
             expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
             receivedAt: input.receivedAt ? new Date(input.receivedAt) : null,
             unitCostAmount: input.unitCostAmount ?? null,
             unitCostCurrency: input.unitCostCurrency ?? null,
-            clientMutationId: idempotencyKey ?? null,
-        });
-
-        if (input.initialQuantity && input.initialQuantity > 0) {
+            initialQuantity: input.initialQuantity ?? 0,
             // `costAmount` on a StockTransaction is the MOVEMENT total, not a
             // rate. Posting the per-unit price here booked 1000 L of product
             // at 5/L as a receipt worth 5 — a figure three orders of
             // magnitude light, which then flowed into the org dashboard's
             // activity cost. Multiply by the quantity received.
-            const receiptCost =
+            receiptCost:
                 input.unitCostAmount == null
                     ? null
                     // Decimal(14,2) — round where it is stored.
-                    : Math.round(input.initialQuantity * input.unitCostAmount * 100) / 100;
-            await appendStockTransaction(db, ctx, {
-                lotId: lot.id,
-                type: 'RECEIPT',
-                quantityDelta: input.initialQuantity,
-                unitId: lot.unitId,
-                costAmount: receiptCost,
-                costCurrency: input.unitCostCurrency ?? null,
-            });
-        }
-
-        await logEvent(db, ctx, {
-            action: 'INVENTORY_LOT_CREATED',
-            entityType: 'InventoryLot',
-            entityId: lot.id,
-            details: `Created lot ${lot.lotCode} for item ${item.name}`,
-            detailsJson: {
-                category: 'entity_lifecycle',
-                entityName: 'InventoryLot',
-                operation: 'created',
-                after: { itemId: item.id, lotCode: lot.lotCode, initialQuantity: input.initialQuantity ?? 0 },
-                summary: `Created inventory lot ${lot.lotCode}`,
-            },
+                    : Math.round((input.initialQuantity ?? 0) * input.unitCostAmount * 100) / 100,
+            clientMutationId: idempotencyKey ?? null,
+            requestDigest: digest,
         });
-
         return { id: lot.id, lotCode: lot.lotCode };
     });
+}
+
+/** The key names a record made from a DIFFERENT body, so there is no answer to repeat. */
+export function keyReused() {
+    return codedConflict(
+        'IDEMPOTENCY_KEY_REUSED',
+        'That key was already used for a different request. Send the new one with a new key.',
+    );
+}
+
+export interface LotWrite {
+    lotCode: string;
+    locationId: string | null;
+    expiresAt: Date | null;
+    receivedAt: Date | null;
+    /** Per unit of the lot. */
+    unitCostAmount: number | null;
+    unitCostCurrency: string | null;
+    /** Posted as a RECEIPT ledger entry when above zero. */
+    initialQuantity: number;
+    /** What the whole receipt cost — the movement's total, never the rate. */
+    receiptCost: number | null;
+    /** When the stock arrived. Omitted = the moment it is recorded. */
+    occurredAt?: Date;
+    /** Who it came from. Kept on the lot whether or not a purchase is written. */
+    supplier?: string | null;
+    clientMutationId: string | null;
+    requestDigest: string | null;
+}
+
+/**
+ * The write itself — the lot row, its opening RECEIPT and the audit entry — on
+ * a transaction the CALLER owns. `createLot` and `receiveDelivery` both come
+ * through here, so a lot is the same thing whichever form recorded it.
+ */
+export async function createLotOn(
+    db: PrismaTx,
+    ctx: RequestContext,
+    item: { id: string; name: string; defaultUnitId: string },
+    write: LotWrite,
+): Promise<{ id: string; lotCode: string; unitId: string }> {
+    const lotCode = sanitizePlainText(write.lotCode.trim());
+    if (!lotCode) throw badRequest('Lot code is required.');
+
+    let lot;
+    try {
+        lot = await InventoryRepository.createLot(db, ctx, {
+            itemId: item.id,
+            lotCode,
+            unitId: item.defaultUnitId,
+            locationId: write.locationId,
+            expiresAt: write.expiresAt,
+            receivedAt: write.receivedAt,
+            unitCostAmount: write.unitCostAmount,
+            unitCostCurrency: write.unitCostCurrency,
+            ...(write.supplier
+                ? { attributesJson: { supplier: write.supplier } satisfies Prisma.InputJsonValue }
+                : {}),
+            clientMutationId: write.clientMutationId,
+            requestDigest: write.requestDigest,
+        });
+    } catch (err) {
+        // `@@unique([tenantId, itemId, lotCode])`. The raw P2002 is a 409 too,
+        // with a body that names an index to somebody who typed a batch number.
+        if (isUniqueViolation(err) && uniqueViolationTargets(err).some((t) => t.includes('lotCode'))) {
+            throw codedConflict(
+                'LOT_CODE_ALREADY_EXISTS',
+                'That batch number is already recorded for this product.',
+            );
+        }
+        throw err;
+    }
+
+    if (write.initialQuantity > 0) {
+        await appendStockTransaction(db, ctx, {
+            lotId: lot.id,
+            type: 'RECEIPT',
+            quantityDelta: write.initialQuantity,
+            unitId: lot.unitId,
+            occurredAt: write.occurredAt,
+            costAmount: write.receiptCost,
+            costCurrency: write.unitCostCurrency,
+        });
+    }
+
+    await logEvent(db, ctx, {
+        action: 'INVENTORY_LOT_CREATED',
+        entityType: 'InventoryLot',
+        entityId: lot.id,
+        details: `Created lot ${lot.lotCode} for item ${item.name}`,
+        detailsJson: {
+            category: 'entity_lifecycle',
+            entityName: 'InventoryLot',
+            operation: 'created',
+            after: { itemId: item.id, lotCode: lot.lotCode, initialQuantity: write.initialQuantity },
+            summary: `Created inventory lot ${lot.lotCode}`,
+        },
+    });
+
+    return lot;
 }
 
 /** Locations a lot may be stored in. A FIELD is a growing area, not a shelf. */
@@ -272,50 +386,92 @@ export async function createLot(
 const STORAGE_LOCATION_KINDS = ['BIN', 'STORAGE'] as const;
 
 /**
- * Move a lot into a storage location, or unassign it (`locationId: null`).
- *
- * `InventoryLot.locationId` is what ties stock to a grain bin, and until now
- * nothing but the demo seeder ever set it — bins could only read as empty.
- *
- * This is a POSITION change, so it is a lot-row update rather than ledger
- * activity: no quantity is created, consumed, or moved between items. The
- * module's single-writer rule still holds — `quantityOnHand` is a
- * denormalised ledger sum and this path does not touch it (enforced by
- * `InventoryRepository.updateLotLocation`, which writes `locationId` alone).
- * The move is audited so a lot's whereabouts remain reconstructible.
+ * The place a lot is being put, or a refusal. Shared by a new delivery and a
+ * move, so neither accepts a place the other would not.
  */
-export async function updateLotLocation(
-    ctx: RequestContext,
-    lotId: string,
-    locationId: string | null,
-) {
+export async function requireStorageLocation(db: PrismaTx, ctx: RequestContext, locationId: string) {
+    const location = await LocationRepository.getById(db, ctx, locationId);
+    if (!location) throw codedBadRequest('STORAGE_LOCATION_NOT_FOUND', 'Storage location not found.');
+    if (!STORAGE_LOCATION_KINDS.includes(location.kind as (typeof STORAGE_LOCATION_KINDS)[number])) {
+        // Receipting produce into a FIELD would make it invisible to
+        // every bin view while still counting as stock on hand.
+        throw codedBadRequest(
+            'STORAGE_LOCATION_REQUIRED',
+            'Stock can only be stored in a bin or storage location.',
+        );
+    }
+    return { id: location.id, name: location.name };
+}
+
+export interface UpdateLotInput {
+    /** `null` takes the lot out of its storage place. Omitted = not touched. */
+    locationId?: string | null;
+    /** Euro per unit of the lot. `null` = no price. Omitted = not touched. */
+    unitCostAmount?: number | null;
+}
+
+/**
+ * Correct where a lot sits, what it cost per unit, or both.
+ *
+ * `InventoryLot.locationId` is what ties stock to a grain bin; the price is
+ * what values everything drawn from the lot LATER. What was already posted keeps
+ * the cost it was posted with — the ledger is append-only, and a correction
+ * made in December must not change what a March treatment is recorded to have
+ * cost.
+ *
+ * Neither is ledger activity: no quantity is created, consumed, or moved
+ * between items. The module's single-writer rule still holds — `quantityOnHand`
+ * is a denormalised ledger sum and this path does not touch it (enforced by the
+ * type `InventoryRepository.updateLot` accepts). The change is audited with
+ * what it was before, so a lot's whereabouts and price remain reconstructible.
+ */
+export async function updateLot(ctx: RequestContext, lotId: string, input: UpdateLotInput) {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
         const lot = await InventoryRepository.getLot(db, ctx, lotId);
         if (!lot) throw codedNotFound('LOT_NOT_FOUND', 'That lot was not found.');
 
-        let target: { id: string; name: string; kind: string } | null = null;
-        if (locationId) {
-            const location = await LocationRepository.getById(db, ctx, locationId);
-            if (!location) throw badRequest('Storage location not found.');
-            if (!STORAGE_LOCATION_KINDS.includes(location.kind as (typeof STORAGE_LOCATION_KINDS)[number])) {
-                // Receipting produce into a FIELD would make it invisible to
-                // every bin view while still counting as stock on hand.
-                throw badRequest('Stock can only be stored in a bin or storage location.');
-            }
-            target = { id: location.id, name: location.name, kind: location.kind };
-        }
-
+        const target = input.locationId ? await requireStorageLocation(db, ctx, input.locationId) : null;
         const previousLocationId = lot.locationId ?? null;
-        if (previousLocationId === (target?.id ?? null)) {
-            // No-op moves are legal (an edit form may resubmit the same value)
-            // but must not write an audit row claiming a move happened.
-            return { id: lot.id, locationId: previousLocationId, moved: false };
-        }
+        const moved = input.locationId !== undefined && previousLocationId !== (target?.id ?? null);
 
-        const updated = await InventoryRepository.updateLotLocation(db, ctx, lot.id, target?.id ?? null);
+        const previousPrice = lot.unitCostAmount == null ? null : toNum(lot.unitCostAmount);
+        const previousCurrency = lot.unitCostCurrency ?? null;
+        // The same number in another currency IS a change: what is typed here
+        // is euro, and the row must stop saying otherwise.
+        // Rounded before it is compared, so the same typed price twice is one change.
+        const price = input.unitCostAmount == null ? input.unitCostAmount : storedUnitCost(input.unitCostAmount);
+        const repriced =
+            price !== undefined &&
+            (previousPrice !== price ||
+                (previousPrice !== null && !isStoredAsEuro(previousCurrency)));
+
+        const result = {
+            id: lot.id,
+            locationId: moved ? (target?.id ?? null) : previousLocationId,
+            unitCostAmount: repriced ? price : lotPriceInEuro(lot),
+            moved,
+        };
+        // Resubmitting the same values is legal (an edit form does it) but must
+        // not write an audit row claiming a change happened.
+        if (!moved && !repriced) return result;
+
+        const updated = await InventoryRepository.updateLot(db, ctx, lot.id, {
+            ...(moved ? { locationId: target?.id ?? null } : {}),
+            ...(repriced
+                ? {
+                      unitCostAmount: price,
+                      unitCostCurrency: price === null ? null : 'EUR',
+                  }
+                : {}),
+        });
         if (updated === 0) throw codedNotFound('LOT_NOT_FOUND', 'That lot was not found.');
 
+        const moveText = target
+            ? `Moved lot ${lot.lotCode} to ${target.name}`
+            : `Removed lot ${lot.lotCode} from its storage location`;
+        const summary = [...(moved ? [moveText] : []), ...(repriced ? [`Changed the price of lot ${lot.lotCode}`] : [])]
+            .join('; ');
         // `UPDATE` + changedFields, not a bespoke MOVED verb — because changing
         // `locationId` IS a field update, and `changedFields` says which one.
         // The choice is right; the reason this comment used to give was not.
@@ -331,23 +487,27 @@ export async function updateLotLocation(
             action: 'UPDATE',
             entityType: 'InventoryLot',
             entityId: lot.id,
-            details: target
-                ? `Moved lot ${lot.lotCode} to ${target.name}`
-                : `Removed lot ${lot.lotCode} from its storage location`,
+            details: summary,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'InventoryLot',
                 operation: 'updated',
-                changedFields: ['locationId'],
-                before: { locationId: previousLocationId },
-                after: { locationId: target?.id ?? null },
-                summary: target
-                    ? `Moved inventory lot ${lot.lotCode} to ${target.name}`
-                    : `Unassigned inventory lot ${lot.lotCode} from storage`,
+                changedFields: [...(moved ? ['locationId'] : []), ...(repriced ? ['unitCostAmount'] : [])],
+                before: {
+                    ...(moved ? { locationId: previousLocationId } : {}),
+                    ...(repriced ? { unitCostAmount: previousPrice } : {}),
+                    // Only when it was not euro — otherwise the number alone is the fact.
+                    ...(repriced && !isStoredAsEuro(previousCurrency) ? { unitCostCurrency: previousCurrency } : {}),
+                },
+                after: {
+                    ...(moved ? { locationId: result.locationId } : {}),
+                    ...(repriced ? { unitCostAmount: result.unitCostAmount } : {}),
+                },
+                summary,
             },
         });
 
-        return { id: lot.id, locationId: target?.id ?? null, moved: true };
+        return result;
     });
 }
 
@@ -488,6 +648,10 @@ export interface InputApplicationLine {
 
 export interface InputApplicationResult {
     journalEntryId: string | null;
+    /**
+     * How much was USED, whether or not stock moved: in the product's unit, or
+     * (`unit_mismatch`) in the unit of the dose, which the product's cannot hold.
+     */
     consumed: number;
     deductedFromLotId: string | null;
     /**
@@ -507,7 +671,12 @@ export interface InputApplicationResult {
         // Distinct from `inventory_disabled`, which says the MODULE is off —
         // a caller that conflated them could not tell a farm with no stock
         // tracking from a farm whose diary does not touch it.
-        | 'diary_record_only';
+        | 'diary_record_only'
+        // The dose cannot be expressed in the unit the lot is kept in (litres
+        // used, kilograms in the store), so stock was left ALONE: there is no
+        // honest number to take off. The journal entry was still written, in
+        // the unit the farmer used.
+        | 'unit_mismatch';
 }
 
 /**
@@ -516,7 +685,8 @@ export interface InputApplicationResult {
  * non-throwing read of TenantModuleSettings on the same handle (so no
  * nested transaction): JOURNAL drives the LogEntry, INVENTORY drives the
  * CONSUMPTION. Lot selection is FEFO; if the product has no lot with
- * stock the consumption is skipped (the journal record still stands).
+ * stock, or the dose cannot be expressed in the lot's unit, the
+ * consumption is skipped (the journal record still stands).
  */
 export async function recordInputApplication(
     db: PrismaTx,
@@ -587,7 +757,14 @@ async function recordInputApplicationImpl(
     }
 
     const units = await db.unit.findMany({
-        where: { id: { in: [line.doseUnitId, product.defaultUnitId] } },
+        where: {
+            OR: [
+                { id: { in: [line.doseUnitId, product.defaultUnitId] } },
+                // The unit a rate dose is IN once an area is applied to it, for
+                // the record of a dose the product's own unit cannot hold.
+                { key: { in: [...RATE_NUMERATOR_KEYS] } },
+            ],
+        },
         select: { id: true, measure: true, symbol: true, key: true },
     });
     const doseUnit = units.find((u) => u.id === line.doseUnitId);
@@ -598,13 +775,12 @@ async function recordInputApplicationImpl(
     // same way instead of carrying a second copy of the arithmetic. The unit
     // branches, the legacy fallback and the `treatedAreaHa ?? areaHa` coalesce
     // that #2284 was about are all documented on that module.
-    const consumed = computeAppliedQuantity({
+    const doseOverArea = {
         doseValue: toNum(line.doseValue),
-        doseUnit,
-        productUnit,
         treatedAreaHa: lineRow?.treatedAreaHa == null ? null : toNum(lineRow.treatedAreaHa),
         parcelAreaHa: parcel.areaHa === null ? null : toNum(parcel.areaHa),
-    });
+    };
+    const consumed = computeAppliedQuantity({ ...doseOverArea, doseUnit, productUnit });
 
     // 1 — journal record (the compliant spray record).
     let journalEntryId: string | null = null;
@@ -622,6 +798,12 @@ async function recordInputApplicationImpl(
             product: product.name,
             parcel: parcel.name,
         });
+        const applied = recordedAppliedQuantity({
+            ...doseOverArea,
+            doseUnitId: line.doseUnitId,
+            productUnitId: product.defaultUnitId,
+            units,
+        });
         const entry = await createLogEntryWithAudit(db, ctx, {
             type: 'INPUT_APPLICATION',
             recordedInDiary: line.recordedInDiary ?? false,
@@ -634,23 +816,12 @@ async function recordInputApplicationImpl(
             titleKey: composed.titleKey,
             titleParams: composed.titleParams,
             operationParcelId: line.id,
-            quantities:
-                consumed > 0 && productUnit
-                    ? [
-                          {
-                              measure: productUnit.measure,
-                              value: consumed,
-                              unitId: product.defaultUnitId,
-                              // Same class as the title above: server-authored
-                              // English on a row a Bulgarian operator reads.
-                              // It is a QUANTITY label, so the honest fix is
-                              // to omit it — the measure and unit already say
-                              // what the number is, and the entry type says
-                              // what happened to it.
-                              label: undefined,
-                          },
-                      ]
-                    : [],
+            // No `label`. Same class as the title above: it would be
+            // server-authored English on a row a Bulgarian operator reads. It
+            // is a QUANTITY label, so the honest fix is to omit it — the
+            // measure and unit already say what the number is, and the entry
+            // type says what happened to it.
+            quantities: applied ? [{ ...applied, label: undefined }] : [],
         }, 'field_operation');
         journalEntryId = entry.id;
     }
@@ -676,7 +847,29 @@ async function recordInputApplicationImpl(
     if (recordOnly) note = 'diary_record_only';
     if (inventoryOn && consumed > 0 && !recordOnly) {
         const lot = await InventoryRepository.getFefoLot(db, ctx, product.id);
-        if (lot) {
+        // In the unit the LOT is kept in, straight from the dose, or `null`.
+        // `consumed` is in the PRODUCT's unit, and posting it under the lot's
+        // unit id took 20 kilograms off the store for 20 litres used.
+        const drawn = lot
+            ? appliedQuantityInUnit({ ...doseOverArea, doseUnit }, lot.unit.key)
+            : null;
+        if (!lot) {
+            note = 'no_lot_available';
+        } else if (drawn === null) {
+            note = 'unit_mismatch';
+            logger.warn('spray dose cannot be expressed in the lot unit — stock left alone', {
+                component: 'usecase',
+                operation: 'inventory.recordInputApplication',
+                tenantId: ctx.tenantId,
+                lotId: lot.id,
+                operationParcelId: line.id,
+                doseUnitId: line.doseUnitId,
+                lotUnitId: lot.unitId,
+            });
+        } else if (drawn <= 0) {
+            // A few grams against a lot kept in tonnes round to nothing.
+            note = 'zero_quantity';
+        } else {
             // ── Value the draw-down ────────────────────────────────────
             //
             // `unitCostAmount` is the lot's per-unit acquisition cost. It
@@ -685,36 +878,21 @@ async function recordInputApplicationImpl(
             // cost — the dominant variable cost on a real farm — reported
             // as exactly zero everywhere it was summed.
             //
-            // Dimensional care: `consumed` was converted into the PRODUCT's
-            // default unit above, while the price is per unit of the LOT
-            // (units are fixed at lot creation and mixed-unit lots are
-            // forbidden). Those normally coincide, but when they do not the
-            // multiplication would be nonsense — so cost is posted only
-            // when the two units agree, and skipped with a warning
-            // otherwise. A missing cost is recoverable; a wrong one is a
-            // number somebody budgets against.
-            const lotUnitMatchesProduct = lot.unitId === product.defaultUnitId;
+            // Dimensional care: the price is per unit of the LOT, and `drawn`
+            // is in the lot's unit, so the product of the two is money. (It
+            // used to multiply the product-unit quantity, and had to leave the
+            // draw-down unvalued whenever the two units differed.)
             const unitCost = lot.unitCostAmount == null ? null : Number(lot.unitCostAmount);
             const consumptionCost =
-                unitCost != null && lotUnitMatchesProduct
+                unitCost != null
                     ? // StockTransaction.costAmount is Decimal(14,2).
-                      Math.round(consumed * unitCost * 100) / 100
+                      Math.round(drawn * unitCost * 100) / 100
                     : null;
-            if (unitCost != null && !lotUnitMatchesProduct) {
-                logger.warn('lot unit differs from product unit — consumption left unvalued', {
-                    component: 'usecase',
-                    operation: 'inventory.recordInputApplication',
-                    tenantId: ctx.tenantId,
-                    lotId: lot.id,
-                    lotUnitId: lot.unitId,
-                    productUnitId: product.defaultUnitId,
-                });
-            }
 
-            const res = await appendStockTransaction(db, ctx, {
+            const consumption: StockAppendInput = {
                 lotId: lot.id,
                 type: 'CONSUMPTION',
-                quantityDelta: -consumed,
+                quantityDelta: -drawn,
                 unitId: lot.unitId,
                 logEntryId: journalEntryId,
                 actorUserId: ctx.userId ?? null,
@@ -731,7 +909,18 @@ async function recordInputApplicationImpl(
                 // the single-key idempotency this path relies on. An
                 // over-draw surfaces here (note + warn) and is durably
                 // flagged by verifyLotBalances at reconciliation.
-            });
+            };
+            let res = await appendStockTransaction(db, ctx, consumption);
+            // The line's key was spent by an application whose diary entry was
+            // since DELETED, and that movement was given back. This is a new
+            // use of the product, so it takes a new key — one derived from the
+            // returned movement, so that a retry of THIS mark still dedupes.
+            while (res.deduplicated && (await isConsumptionReversed(db, ctx, res.id))) {
+                res = await appendStockTransaction(db, ctx, {
+                    ...consumption,
+                    idempotencyKey: `spray:${line.id}:after:${res.id}`,
+                });
+            }
             deductedFromLotId = lot.id;
             if (Number(res.quantityOnHand) < 0) {
                 note = 'over_consumption';
@@ -741,12 +930,10 @@ async function recordInputApplicationImpl(
                     tenantId: ctx.tenantId,
                     lotId: lot.id,
                     operationParcelId: line.id,
-                    consumed,
+                    drawn,
                     onHand: res.quantityOnHand,
                 });
             }
-        } else {
-            note = 'no_lot_available';
         }
     } else if (consumed <= 0) {
         note = 'zero_quantity';
@@ -777,42 +964,49 @@ async function recordInputApplicationImpl(
  * Observability is deliberately hand-rolled rather than reusing
  * `traceAgUsecase`: a reconciliation that RUNS cleanly but DETECTS drift
  * (no throw) is exactly the event the `AgLedgerReconciliationDrift` SLO
- * alert pages on. So the `ag.operation` metric outcome is keyed on the
- * COMBINED health (chain valid AND balance healthy), not on "did the
- * function throw" — a found break OR a balance drift/negative records
+ * alert pages on. So the `ag.operation` metric outcome is keyed on what was
+ * FOUND (chain valid AND every cache equal to its ledger sum), not on "did
+ * the function throw" — a break or a drifted balance records
  * `ag_outcome="failure"` so the alert fires, while still returning the
- * report to the caller (200, not 500). An actual exception also records
+ * report to the caller (200, not 500). A lot below zero is reported
+ * (`balances.negative`, `healthy: false`) but does NOT fail the metric: the
+ * farm used a product before entering its delivery, and the alert is for a
+ * ledger that was tampered with. An actual exception also records
  * failure via the `finally`. The span (via `traceUsecase`) carries the
  * full trace.
  */
 export async function reconcileStockLedger(ctx: RequestContext): Promise<StockLedgerReconciliation> {
     assertCanAdmin(ctx);
     const startMs = performance.now();
-    let healthy = false;
+    let intact = false;
     try {
         const verification = await traceUsecase('inventory.reconcileStockLedger', ctx, async () => {
             const result = await runInTenantContext(ctx, async (db) => {
                 const chain = await verifyStockChain(db, ctx.tenantId);
                 const balances = await verifyLotBalances(db, ctx.tenantId);
                 const v: StockLedgerReconciliation = { ...chain, balances };
-                const clean = chain.valid && balances.healthy;
+                // "Passed" means the same here as on the metric below: the
+                // chain holds and every cache matches. Lots below zero are
+                // named in the sentence, never called a failure.
+                const clean = chain.valid && balances.balanced;
                 const balanceIssue = balances.drift.length > 0 || balances.negative.length > 0;
+                const belowZero = `${balances.negative.length} lot(s) below zero`;
                 await logEvent(db, ctx, {
                     action: 'LEDGER_RECONCILIATION_RUN',
                     entityType: 'StockTransaction',
                     entityId: ctx.tenantId,
                     details: clean
-                        ? `Stock ledger verified intact: chain OK across ${chain.totalEntries} entries, ${balances.lotsChecked} lot balances reconciled`
+                        ? `Stock ledger verified intact: chain OK across ${chain.totalEntries} entries, ${balances.lotsChecked} lot balances reconciled, ${belowZero}`
                         : !chain.valid
                             ? `Stock ledger DRIFT detected at entry ${chain.firstBreakAt} (${chain.firstBreakId})`
-                            : `Stock ledger balance drift: ${balances.drift.length} cache mismatch(es), ${balances.negative.length} negative on-hand`,
+                            : `Stock ledger balance drift: ${balances.drift.length} cache mismatch(es), ${belowZero}`,
                     detailsJson: {
                         category: 'data_lifecycle',
                         summary: clean
-                            ? `Ledger reconciliation passed (${chain.totalEntries} entries, ${balances.lotsChecked} balances)`
+                            ? `Ledger reconciliation passed (${chain.totalEntries} entries, ${balances.lotsChecked} balances, ${belowZero})`
                             : !chain.valid
                                 ? `Ledger reconciliation FAILED — chain drift at entry ${chain.firstBreakAt}`
-                                : `Ledger reconciliation FAILED — ${balances.drift.length} balance drift, ${balances.negative.length} negative on-hand`,
+                                : `Ledger reconciliation FAILED — ${balances.drift.length} balance drift, ${belowZero}`,
                         data: {
                             valid: chain.valid,
                             totalEntries: chain.totalEntries,
@@ -843,14 +1037,14 @@ export async function reconcileStockLedger(ctx: RequestContext): Promise<StockLe
             });
             return result;
         });
-        healthy = verification.valid && verification.balances.healthy;
+        intact = verification.valid && verification.balances.balanced;
         return verification;
     } finally {
         recordAgOperationMetrics({
             operation: 'inventory.reconcileStockLedger',
-            // Success only when BOTH halves are clean — a drifted/negative
-            // balance fires the same drift alert as a broken chain.
-            success: healthy,
+            // Success only when BOTH halves are intact — a drifted balance
+            // fires the same alert as a broken chain; a negative one does not.
+            success: intact,
             durationMs: Math.round(performance.now() - startMs),
         });
     }
@@ -1266,7 +1460,7 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             fieldsByLot.get(lotId)!.set(id, name);
         };
         for (const c of consumptions) {
-            addField(c.lotId, c.logEntry?.operationParcel?.parcel?.id, c.logEntry?.operationParcel?.parcel?.name);
+            addField(c.lotId, c.parcelId, c.parcelName);
         }
         // Harvest lots record their source field in attributesJson; resolve names in one query.
         const harvestParcelIds = new Map<string, string>(); // lotId → parcelId

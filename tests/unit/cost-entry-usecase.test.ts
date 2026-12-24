@@ -422,6 +422,10 @@ describe('createCostEntry — one domain link only', () => {
     it('is exported as a pure function, so the rule is testable without a DB', () => {
         expect(() => assertSingleDomainLink({ plantingId: 'p-1' })).not.toThrow();
         expect(() => assertSingleDomainLink({ plantingId: 'p-1', parcelId: 'x' })).toThrow();
+        // A season and a product name no place, and that lets them stand beside a
+        // BASIS that chose the land. It does not make them a second link.
+        expect(() => assertSingleDomainLink({ plantingId: 'p-1', seasonId: 's-1' })).toThrow();
+        expect(() => assertSingleDomainLink({ parcelId: 'x', itemId: 'i-1' })).toThrow();
         expect(() => assertSingleDomainLink({})).not.toThrow();
     });
 });
@@ -504,6 +508,17 @@ describe('the currency a cost may be saved in — #2398', () => {
 });
 
 describe('updateCostEntry — validates the RESULTING row', () => {
+    // The payroll rows of August 2026 could carry a planting AND a season, and
+    // were copied here as they were. Leaving the links out of a patch makes such
+    // a row impossible to save, so the cost form always sends all of them.
+    it('REJECTS a patch that leaves two old links standing, and takes one that names a single link', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(row({ plantingId: 'p-1', seasonId: 's-1' }));
+        await expect(updateCostEntry(ctx, 'ce-1', { amount: 5 })).rejects.toThrow(/at most one/);
+        await expect(
+            updateCostEntry(ctx, 'ce-1', { amount: 5, plantingId: 'p-1', seasonId: null }),
+        ).resolves.toBeDefined();
+    });
+
     it('REJECTS a patch that adds a second link to an existing one', async () => {
         // Checking the patch alone would miss this: the patch sets ONE
         // link, but the row already had another.

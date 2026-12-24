@@ -24,6 +24,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
+import { catalogUnitId } from '../helpers/catalog-units';
 import { makeRequestContext } from '../helpers/make-context';
 import { runInTenantContext } from '@/lib/db-context';
 import { appendStockTransaction } from '@/lib/inventory/stock-ledger';
@@ -57,11 +58,11 @@ async function makeFarm(suffix: string): Promise<Farm> {
     await prisma.tenantMembership.create({
         data: { tenantId, userId: u.id, role: Role.OWNER, status: MembershipStatus.ACTIVE },
     });
-    const unitL = await prisma.unit.create({ data: { key: `${slug}-l`, name: 'Litre', symbol: 'L', measure: 'VOLUME' } });
-    const unitRate = await prisma.unit.create({ data: { key: `${slug}-l-ha`, name: 'L/ha', symbol: 'L/ha', measure: 'RATE' } });
-    const unitKg = await prisma.unit.create({ data: { key: `${slug}-kg`, name: 'Kilogram', symbol: 'kg', measure: 'WEIGHT' } });
+    const unitL = await catalogUnitId(prisma, 'l');
+    const unitRate = await catalogUnitId(prisma, 'l-per-ha');
+    const unitKg = await catalogUnitId(prisma, 'kg');
     const produce = await prisma.item.create({
-        data: { tenantId, name: `Wheat ${slug}`, category: 'HARVESTED_PRODUCE', defaultUnitId: unitKg.id },
+        data: { tenantId, name: `Wheat ${slug}`, category: 'HARVESTED_PRODUCE', defaultUnitId: unitKg },
     });
     const location = await prisma.location.create({ data: { tenantId, name: `Block ${slug}` } });
     const farm = {
@@ -69,8 +70,8 @@ async function makeFarm(suffix: string): Promise<Farm> {
         slug,
         ownerId: u.id,
         locationId: location.id,
-        unitLId: unitL.id,
-        unitRateId: unitRate.id,
+        unitLId: unitL,
+        unitRateId: unitRate,
         produceItemId: produce.id,
     };
     farms.push(farm);

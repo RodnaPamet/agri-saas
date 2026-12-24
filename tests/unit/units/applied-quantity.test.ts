@@ -7,7 +7,12 @@
  * branches it must not have disturbed.
  */
 
-import { computeAppliedQuantity, appliedAreaHa } from '@/lib/units/applied-quantity';
+import {
+    appliedAreaHa,
+    appliedQuantityInUnit,
+    computeAppliedQuantity,
+    recordedAppliedQuantity,
+} from '@/lib/units/applied-quantity';
 
 const RATE = { measure: 'RATE', key: 'l-per-ha' };
 const LITRE = { measure: 'VOLUME', key: 'l' };
@@ -156,5 +161,64 @@ describe('appliedAreaHa', () => {
         expect(appliedAreaHa(2, 10)).toBe(2);
         expect(appliedAreaHa(null, 10)).toBe(10);
         expect(appliedAreaHa(2, null)).toBe(2);
+    });
+});
+
+describe('appliedQuantityInUnit — what stock moves by', () => {
+    const over10ha = { doseValue: 2, treatedAreaHa: null, parcelAreaHa: 10 };
+
+    it.each([
+        ['the same unit', RATE, 'l', 20],
+        ['another unit of the same kind', RATE, 'ml', 20_000],
+        ['a per-decare dose', { measure: 'RATE', key: 'g-per-dca' }, 'kg', 0.2],
+        ['a flat dose', MILLILITRE, 'l', 0.002],
+        ['a flat dose in a unit outside the catalogue, against itself', { measure: 'VOLUME', key: 'vedro' }, 'vedro', 2],
+    ])('converts: %s', (_name, doseUnit, target, expected) => {
+        expect(appliedQuantityInUnit({ ...over10ha, doseUnit }, target)).toBe(expected);
+    });
+
+    it.each([
+        ['litres into kilograms', RATE, 'kg'],
+        ['kilograms into litres', { measure: 'RATE', key: 'kg-per-dca' }, 'l'],
+        ['a flat dose of another kind', LITRE, 'kg'],
+        ['a rate the catalogue does not know', { measure: 'RATE', key: 'vedro-per-ha' }, 'l'],
+        ['a target the catalogue does not know', RATE, 'vedro'],
+        ['a dose unit that was not found', undefined, 'l'],
+        ['a target that was not found', RATE, null],
+    ])('answers null, never a guess: %s', (_name, doseUnit, target) => {
+        expect(appliedQuantityInUnit({ ...over10ha, doseUnit }, target)).toBeNull();
+    });
+});
+
+describe('recordedAppliedQuantity — what the journal entry says', () => {
+    const units = [
+        { id: 'u-rate', measure: 'RATE', key: 'l-per-ha' },
+        { id: 'u-l', measure: 'VOLUME', key: 'l' },
+        { id: 'u-ml', measure: 'VOLUME', key: 'ml' },
+        { id: 'u-kg', measure: 'WEIGHT', key: 'kg' },
+        { id: 'u-odd', measure: 'VOLUME', key: 'vedro' },
+    ];
+    const base = { doseValue: 2, treatedAreaHa: null, parcelAreaHa: 10, units };
+
+    it('is in the PRODUCT unit whenever that unit can hold the dose', () => {
+        expect(recordedAppliedQuantity({ ...base, doseUnitId: 'u-rate', productUnitId: 'u-ml' }))
+            .toEqual({ measure: 'VOLUME', value: 20_000, unitId: 'u-ml' });
+    });
+
+    it('is in the unit the farmer used when it cannot', () => {
+        expect(recordedAppliedQuantity({ ...base, doseUnitId: 'u-rate', productUnitId: 'u-kg' }))
+            .toEqual({ measure: 'VOLUME', value: 20, unitId: 'u-l' });
+        expect(recordedAppliedQuantity({ ...base, doseUnitId: 'u-ml', productUnitId: 'u-kg' }))
+            .toEqual({ measure: 'VOLUME', value: 2, unitId: 'u-ml' });
+    });
+
+    it('keeps the product unit for one outside the catalogue, where nothing says they differ', () => {
+        expect(recordedAppliedQuantity({ ...base, doseUnitId: 'u-rate', productUnitId: 'u-odd' }))
+            .toEqual({ measure: 'VOLUME', value: 20, unitId: 'u-odd' });
+    });
+
+    it('is nothing for a zero amount', () => {
+        expect(recordedAppliedQuantity({ ...base, parcelAreaHa: null, doseUnitId: 'u-rate', productUnitId: 'u-l' }))
+            .toBeNull();
     });
 });

@@ -66,8 +66,12 @@ import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
  * The movement types that are crop COST. Deliberately a whitelist: a new
  * `StockTransactionType` must be argued into this list rather than silently
  * landing in every farmer's cost total the day it is added.
+ *
+ * Exported because every cost figure that sums movements must use THIS list:
+ * `portfolio-grain.ts` once summed all of them, so a group saw each delivery
+ * and its use added together.
  */
-const COST_BEARING_MOVEMENTS = ['CONSUMPTION'] as const;
+export const COST_BEARING_MOVEMENTS = ['CONSUMPTION'] as const;
 
 /**
  * Cap on the unvalued-consumption read. This query exists to produce a
@@ -429,11 +433,13 @@ async function computePlantingCostRows(
     // ── Consumptions the valuation could not price ──
     //
     // `recordInputApplication` writes `costAmount: null` when it DECLINES
-    // to value a draw-down — the lot carried no `unitCostAmount`, or the
-    // lot's unit differs from the product's default unit (multiplying a
+    // to value a draw-down — the lot carried no `unitCostAmount`. Rows
+    // written before the draw-down was posted in the lot's own unit can also
+    // be null because that unit differed from the product's (multiplying a
     // quantity in one unit by a price in another is nonsense, and "a
     // missing cost is recoverable; a wrong one is a number somebody
-    // budgets against"). It logs a warning nobody reads and moves on.
+    // budgets against"). Those rows are append-only, so the second reason
+    // stays readable here although nothing writes it any more.
     //
     // Neither case is visible in the `_sum` above: null contributes 0, so
     // an input that was genuinely consumed reports as a FREE one. The
@@ -480,9 +486,9 @@ async function computePlantingCostRows(
     const unvaluedTruncated = unvaluedPage.length > UNVALUED_TAKE;
     const unvaluedTx = unvaluedPage.slice(0, UNVALUED_TAKE);
 
-    // Classification mirrors `recordInputApplication` — price first, units
-    // only when a price exists — so the two cannot drift and one
-    // transaction can never land in both buckets.
+    // Classification mirrors how `recordInputApplication` declined — price
+    // first, units only when a price exists — so one transaction can never
+    // land in both buckets.
     //
     // The third arm is load-bearing, not defensive padding. `null` means
     // "a priced lot whose units DO agree", which is not an outcome

@@ -54,6 +54,14 @@ state when the chain is intact but the cache is not. The `ag.operation`
 metric success (which drives the `AgLedgerReconciliationDrift` SLO alert)
 is now keyed on BOTH halves being clean.
 
+> **Changed 2026-12-24.** A lot below zero no longer fails that metric. It is a
+> normal state for a farm that has not entered a delivery, and it was raising a
+> CRITICAL tamper alert. It is still reported (`healthy: false`,
+> `negativeCount`) and is counted by the daily job on its own. The **Ledger
+> Integrity** page follows: such a run has its own neutral hero, toast and
+> badge that ask for the missing delivery, and "Balance drift" is left for
+> balances that disagree with the ledger.
+
 ## 3. Negative / conservation (flag 3)
 
 `verifyLotBalances` gained a conservation check: any lot whose
@@ -83,7 +91,7 @@ so `balanced` alone would silently pass it — `healthy` does not.
 | --- | --- |
 | `src/lib/inventory/stock-ledger.ts` | monotonic post-lock `createdAt`; `disallowNegative` guard; `verifyLotBalances` negative check + `healthy`; `StockLedgerReconciliation` type. |
 | `src/app-layer/usecases/inventory.ts` | `adjustStock` sets `disallowNegative`; spray over-consumption note/warn; `reconcileStockLedger` runs both halves; history DTO carries balance status. |
-| `src/app-layer/jobs/reconcile-inventory-ledgers.ts` | drift keyed on `healthy`; logs negative lots; `negativeCount` per tenant. |
+| `src/app-layer/jobs/reconcile-inventory-ledgers.ts` | drift keyed on the chain and `balanced`; negative lots counted and logged apart (changed 2026-12-24); `negativeCount` per tenant. |
 | `src/app/api/.../admin/ledger-reconciliation/route.ts` | response carries the balance half. |
 | `src/app/.../admin/ledger-integrity/LedgerIntegrityClient.tsx` | Balances column + balance-drift hero + toast. |
 | `messages/{en,bg}.json` | balance-half strings. |
