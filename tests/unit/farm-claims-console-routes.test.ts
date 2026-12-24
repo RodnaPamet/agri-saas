@@ -17,7 +17,7 @@
  *   3. both gates run — `admin.manage` AND `assertPlatformSupport`. The second
  *      is what stops an ADMIN of any farm verifying ANOTHER farm's identity,
  *      because `FarmIdentityClaim` has no `tenantId` to scope by.
- *   4. all seven outcomes keep their own status, and the map matches the keyed
+ *   4. every outcome keeps its own status, and the map matches the keyed
  *      route's. Two doors answering differently for one outcome is how a
  *      client comes to believe two things about one claim.
  */
@@ -52,10 +52,12 @@ jest.mock('@/lib/auth/platform-support', () => ({
 
 const verifyFarmClaim = jest.fn();
 const disputeFarmClaim = jest.fn();
+const reopenFarmClaim = jest.fn();
 const listFarmClaims = jest.fn();
 jest.mock('@/app-layer/usecases/farm-identity-review', () => ({
     verifyFarmClaim: (...a: unknown[]) => verifyFarmClaim(...a),
     disputeFarmClaim: (...a: unknown[]) => disputeFarmClaim(...a),
+    reopenFarmClaim: (...a: unknown[]) => reopenFarmClaim(...a),
     listFarmClaims: (...a: unknown[]) => listFarmClaims(...a),
 }));
 
@@ -96,6 +98,7 @@ beforeEach(() => {
     assertPlatformSupport.mockReset();
     verifyFarmClaim.mockReset();
     disputeFarmClaim.mockReset();
+    reopenFarmClaim.mockReset();
     listFarmClaims.mockReset().mockResolvedValue([]);
 });
 
@@ -155,6 +158,10 @@ describe('POST verify', () => {
         ['ALREADY_VERIFIED', 200],
         ['EIK_MISMATCH', 422],
         ['EIK_INVALID', 400],
+        ['URN_MISMATCH', 422],
+        ['URN_INVALID', 400],
+        ['URN_LOOKS_LIKE_EGN', 400],
+        ['WRONG_NUMBER_KIND', 422],
         ['NOT_FOUND', 404],
         ['DISPUTED_COLLISION', 409],
         ['ALREADY_DISPUTED', 409],
@@ -183,6 +190,35 @@ describe('POST verify', () => {
         // NOT CALLED is the assertion. A route that called the usecase with an
         // empty string would get `EIK_INVALID` back and look like it had
         // validated, while having asked the database about nothing.
+        expect(verifyFarmClaim).not.toHaveBeenCalled();
+    });
+
+    it('passes a УРН with the kind of document that was seen', async () => {
+        const { POST } = await import(
+            '@/app/api/t/[tenantSlug]/admin/farm-claims/[claimId]/verify/route'
+        );
+        verifyFarmClaim.mockResolvedValue({ result: 'VERIFIED' });
+
+        await POST(post({ urn: '70412233', documentSeen: 'REGISTRATION_CARD' }), params);
+
+        expect(verifyFarmClaim).toHaveBeenCalledWith({
+            claimId: 'c-1',
+            urn: '70412233',
+            documentSeen: 'REGISTRATION_CARD',
+            reviewedBy: 'user:u-reviewer',
+        });
+    });
+
+    it.each([
+        ['a УРН with no document', { urn: '70412233' }],
+        ['a kind of document nobody listed', { urn: '70412233', documentSeen: 'A_FRIEND' }],
+        ['both numbers', { eik: '831641791', urn: '70412233', documentSeen: 'DFZ_DOCUMENT' }],
+    ])('refuses %s', async (_what, body) => {
+        const { POST } = await import(
+            '@/app/api/t/[tenantSlug]/admin/farm-claims/[claimId]/verify/route'
+        );
+        const res = await POST(post(body), params);
+        expect(res.status).toBe(400);
         expect(verifyFarmClaim).not.toHaveBeenCalled();
     });
 });
@@ -345,5 +381,44 @@ describe('POST dispute — the refusal path', () => {
         // Still the SESSION's id and not the body's, which is what this case
         // is about — the prefix is the only thing that changed.
         expect(arg.reviewedBy).toContain('u-reviewer');
+    });
+});
+
+describe('POST reopen — a disputed claim back in the queue (OD76)', () => {
+    const reopenPath = '@/app/api/t/[tenantSlug]/admin/farm-claims/[claimId]/reopen/route';
+    const reopenReq = (body: unknown) =>
+        makeReq('/api/t/platform/admin/farm-claims/c-1/reopen', body, 'POST');
+
+    it('runs BOTH gates and attributes it to the SESSION, whatever the body says', async () => {
+        const { POST } = await import(reopenPath);
+        reopenFarmClaim.mockResolvedValue({ result: 'REOPENED' });
+
+        await POST(reopenReq({ reason: 'wrong digit', reviewedBy: 'somebody-else' }), params);
+
+        expect(permissionKeys).toEqual(['admin.manage']);
+        expect(assertPlatformSupport).toHaveBeenCalledTimes(1);
+        expect(reopenFarmClaim).toHaveBeenCalledWith({
+            claimId: 'c-1',
+            reason: 'wrong digit',
+            reviewedBy: 'user:u-reviewer',
+        });
+    });
+
+    it.each([[{}], [{ reason: '   ' }]])('REQUIRES a reason (%j)', async (body) => {
+        const { POST } = await import(reopenPath);
+        const res = await POST(reopenReq(body), params);
+        expect(res.status).toBe(400);
+        expect(reopenFarmClaim).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['REOPENED', 200],
+        ['NOT_FOUND', 404],
+        ['NOT_DISPUTED', 409],
+    ])('maps %s to %i', async (result, status) => {
+        const { POST } = await import(reopenPath);
+        reopenFarmClaim.mockResolvedValue({ result });
+        const res = await POST(reopenReq({ reason: 'why' }), params);
+        expect(res.status).toBe(status);
     });
 });

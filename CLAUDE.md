@@ -4853,8 +4853,8 @@ it.
 Five platform review paths record an attribution — `reviewedBy` — and that
 record is the evidence a human checked something before a farmer acted on it.
 A support-scheme review is the only path that makes an AI-extracted ДФЗ date
-visible to a tenant; a farm-claim verification decides whether a farm's ЕИК is
-confirmed. **Three of the five recorded a value the caller chose** until #3358.
+visible to a tenant; a farm-claim verification decides whether a farm's ЕИК or
+УРН is confirmed. **Three of the five recorded a value the caller chose** until #3358.
 
 | route | it used to come from |
 |---|---|
@@ -6000,6 +6000,19 @@ number. The second takes ONE submission, under a per-farm lock; the profile's
 own save never carries `eik`, and `FarmProfile.eik` is still written only by
 staff verification.
 
+**A claim is about an ЕИК or a УРН, and either verifies the farm (OD76,
+#3862).** `FarmIdentityClaim.kind` says which; the hash column keeps the name
+`eikHash` for both, with a `LookupKind` each, and the «one VERIFIED claim per
+number» index covers both. The УРН doors are farm creation and `POST
+/admin/farm-profile/urn`, where a PENDING number may be corrected. Every reader
+of «verified» goes by the claim's STATUS alone, so do not filter one by kind;
+text that names the number does need it (`eikVerification` /
+`urnVerification`). There is no register of УРН numbers: the farmer emails a
+document with the ЕГН covered, and only `documentSeen` (which KIND it was) is
+kept. An ЕГН typed as a УРН is refused by `assertNoEgnAsUrn` before anything is
+hashed. `FarmProfile.urn` stays a plain typed field until a claim is verified,
+so a filled `urn` proves nothing.
+
 **A PLATFORM-KEY ROUTE CANNOT BACK A PAGE, and the answer is a second door —
 never a key in the browser.** `route-permissions.ts` says it for the flag
 console: a browser holds no key, and shipping one inlines a platform credential
@@ -6018,19 +6031,21 @@ first one accepts from the caller — #2735 is the general fix.
 
 **A write whose evidence is SUPPLIED cannot have a one-click control.**
 `verifyFarmClaim` takes "the ЕИК the reviewer found in the register. Never read
-from the row" — the claim stores a blind index, so the reviewer looks the farm
-up independently and types what they find. An «Одобри» button would let
-somebody promote a claim without doing the lookup, which is the single thing
-that input shape prevents. Before building a console for a usecase, read its
+from the row" (or the УРН they read on a document) — the claim stores a blind
+index, so the reviewer looks the farm up independently and types what they
+find. An «Одобри» button would let somebody promote a claim without doing the
+lookup, which is the single thing that input shape prevents. Before building a console for a usecase, read its
 INPUT: the shape says whether a one-click action is even coherent.
 
 **And the refusal path must be no harder than the approval path.**
-`disputeFarmClaim` deliberately takes no ЕИК for exactly that reason. A console
+`disputeFarmClaim` deliberately takes no number for exactly that reason. A console
 wiring only `verify` makes approving a field and a button while refusing needs a
 terminal, and that asymmetry nudges a reviewer toward approval. It still
 requires a REASON, because a reviewer's verdict and the automatic
 `DISPUTED_COLLISION` both leave `status = DISPUTED` and the row cannot
-otherwise say which happened.
+otherwise say which happened. DISPUTED is not the end: `reopenFarmClaim` puts
+the claim back to PENDING, with a reason too, at both doors. Each decision tells
+the farm's OWNERS (`farm-claim-notices.ts`); a reopen does not.
 
 **`FarmIdentityClaimStatus.REJECTED` is RESERVED and unimplemented** (#2974,
 owner ruling): nothing writes or reads it, `ClaimStatus` narrows to the three

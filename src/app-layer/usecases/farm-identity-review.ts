@@ -1,7 +1,13 @@
 /**
  * Staff review of farm identity claims (P3.9).
  *
- * ── the reviewer SUPPLIES the ЕИК; it is never disclosed to them ──
+ * A claim is about an ЕИК or, since OD76 (#3862), about a УРН. What follows is
+ * written for the ЕИК and holds for both, with one difference: there is no
+ * public register of УРН numbers, so the reviewer reads the number and the name
+ * off a document the farmer shows, with the ЕГН covered. `documentSeen` records
+ * which kind of document that was, and nothing else about it is kept.
+ *
+ * ── the reviewer SUPPLIES the number; it is never disclosed to them ──
  *
  * This is the design decision the whole file turns on, and it follows from
  * P3.4 rather than fighting it. `FarmIdentityClaim` stores only a blind index,
@@ -35,9 +41,12 @@
  * `tenant-lifecycle.ts` uses for platform-admin work. An `app_user` read here
  * would return the silent zero that P3.4's integration test pins.
  */
-import { Prisma } from '@prisma/client';
+import { Prisma, type FarmIdentityDocumentKind, type FarmIdentityNumberKind } from '@prisma/client';
 
 import prisma from '@/lib/prisma';
+import { lockFarmUrn } from '@/app-layer/usecases/farm-identity-claim';
+import { tellOwnersClaimDecided } from '@/app-layer/usecases/farm-claim-notices';
+import { carriesEgn, isUrnShaped, normaliseUrn } from '@/lib/farm-identity/urn-input';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import { isValidEik } from '@/lib/bg-identifiers';
 import { sanitizePlainText } from '@/lib/security/sanitize';
@@ -80,10 +89,23 @@ export interface ClaimForReview {
     tenantName: string | null;
     tenantSlug: string | null;
     status: ClaimStatus;
+    /** Which number the reviewer has to supply. */
+    kind: FarmIdentityNumberKind;
+    /** What was shown for a VERIFIED УРН; null for every other claim. */
+    documentSeen: FarmIdentityDocumentKind | null;
     claimedByUserId: string;
+    /** Who submitted it, to write to about it. Null once that account is erased. */
+    claimant: ClaimContact | null;
+    /** The farm's ACTIVE OWNERs, who may be somebody else. */
+    owners: ClaimContact[];
     createdAt: Date;
     verifiedAt: Date | null;
     disputedAt: Date | null;
+}
+
+export interface ClaimContact {
+    name: string | null;
+    email: string;
 }
 
 export interface ListClaimsOptions {
@@ -110,6 +132,8 @@ export async function listFarmClaims(
             id: true,
             tenantId: true,
             status: true,
+            kind: true,
+            documentSeen: true,
             claimedByUserId: true,
             createdAt: true,
             verifiedAt: true,
@@ -134,6 +158,29 @@ export async function listFarmClaims(
         : [];
     const byId = new Map(tenants.map((t) => [t.id, t]));
 
+    // How to reach the farm, the same way: one `IN` each. An erased account
+    // keeps its row with an unroutable address, so it is left out.
+    const [claimants, owners] = rows.length
+        ? await Promise.all([
+              prisma.user.findMany({
+                  where: { id: { in: [...new Set(rows.map((r) => r.claimedByUserId))] }, pseudonymisedAt: null },
+                  select: { id: true, name: true, email: true },
+              }),
+              prisma.tenantMembership.findMany({
+                  where: {
+                      tenantId: { in: tenantIds },
+                      role: 'OWNER',
+                      status: 'ACTIVE',
+                      user: { pseudonymisedAt: null },
+                  },
+                  select: { tenantId: true, user: { select: { name: true, email: true } } },
+                  orderBy: { createdAt: 'asc' },
+              }),
+          ])
+        : [[], []];
+    const claimantById = new Map(claimants.map(({ id, name, email }) => [id, { name, email }]));
+    const ownersOf = (tenantId: string) => owners.filter((o) => o.tenantId === tenantId).map((o) => o.user);
+
     return rows.map((r) => {
         const t = byId.get(r.tenantId);
         return {
@@ -149,7 +196,11 @@ export async function listFarmClaims(
             tenantName: t?.name ?? null,
             tenantSlug: t?.slug ?? null,
             status: r.status as ClaimStatus,
+            kind: r.kind,
+            documentSeen: r.documentSeen,
             claimedByUserId: r.claimedByUserId,
+            claimant: claimantById.get(r.claimedByUserId) ?? null,
+            owners: ownersOf(r.tenantId),
             createdAt: r.createdAt,
             verifiedAt: r.verifiedAt,
             disputedAt: r.disputedAt,
@@ -158,131 +209,193 @@ export async function listFarmClaims(
 }
 
 export type VerifyOutcome =
-    /** Promoted. `FarmProfile.eik` now holds the number the reviewer supplied. */
+    /** Promoted. The farm profile now holds the number the reviewer supplied. */
     | { result: 'VERIFIED' }
     /** Already VERIFIED — a double submit. Idempotent, nothing changed. */
     | { result: 'ALREADY_VERIFIED' }
-    /** The ЕИК the reviewer typed does not match what this farm claimed. */
-    | { result: 'EIK_MISMATCH' }
-    /** Not a structurally valid ЕИК — rejected before any lookup. */
-    | { result: 'EIK_INVALID' }
+    /** The number the reviewer typed does not match what this farm claimed. */
+    | { result: 'EIK_MISMATCH' | 'URN_MISMATCH' }
+    /** Not a number of that kind — rejected before any lookup. */
+    | { result: 'EIK_INVALID' | 'URN_INVALID' }
+    /** An ЕГН was typed for a УРН — rejected before it is hashed. */
+    | { result: 'URN_LOOKS_LIKE_EGN' }
+    /** An ЕИК was supplied for a УРН claim, or the other way round. */
+    | { result: 'WRONG_NUMBER_KIND' }
     /** No claim with that id. */
     | { result: 'NOT_FOUND' }
-    /** Another farm already holds a VERIFIED claim on this ЕИК. Now DISPUTED. */
+    /** Another farm already holds a VERIFIED claim on this number. Now DISPUTED. */
     | { result: 'DISPUTED_COLLISION' }
     /** The claim is DISPUTED; promoting it needs that resolved first. */
     | { result: 'ALREADY_DISPUTED' };
 
-export interface VerifyFarmClaimInput {
+export type VerifyFarmClaimInput = {
     claimId: string;
-    /** The ЕИК the reviewer found in the register. Never read from the row. */
-    eik: string;
     /** Platform operator identifier, for the audit trail. */
     reviewedBy: string;
-}
+} & SuppliedNumber;
+
+/** What the reviewer found. Never read from the row. */
+export type SuppliedNumber =
+    /** The ЕИК, from the register. */
+    | { eik: string }
+    /** The УРН, from a document, and what kind of document it was. */
+    | { urn: string; documentSeen: FarmIdentityDocumentKind };
 
 /**
- * Promote a claim to VERIFIED, if the supplied ЕИК matches it.
+ * Promote a claim to VERIFIED, if the supplied number matches it.
  *
  * The matching read uses the FULL candidate set (`hashForLookupCandidates`),
  * so a row hashed under the previous `LOOKUP_HMAC_KEY` still matches during a
  * rotation window — and the promotion REHASHES it under the current key.
  * Without the rehash the partial unique index would be split across two key
- * generations and would stop enforcing "one VERIFIED claim per ЕИК", which is
- * the gap P3.4's implementation note explicitly left to this path.
+ * generations and would stop enforcing "one VERIFIED claim per number", which
+ * is the gap P3.4's implementation note explicitly left to this path.
  */
 export async function verifyFarmClaim(input: VerifyFarmClaimInput): Promise<VerifyOutcome> {
-    const eik = input.eik.trim();
-
-    // Checksum first, before any query. A number that cannot exist cannot
-    // match a claim, so refusing here keeps malformed input away from the
-    // lookup entirely — the same ordering `/api/public/eik-check` uses.
-    if (!isValidEik(eik)) return { result: 'EIK_INVALID' };
+    const supplied = readSupplied(input);
+    if ('result' in supplied) return supplied;
+    const { kind, value, documentSeen } = supplied;
 
     const claim = await prisma.farmIdentityClaim.findUnique({
         where: { id: input.claimId },
-        select: { id: true, tenantId: true, status: true, eikHash: true },
+        select: { id: true, tenantId: true, status: true, kind: true, eikHash: true },
     });
     if (!claim) return { result: 'NOT_FOUND' };
-    if (claim.status === 'VERIFIED') return { result: 'ALREADY_VERIFIED' };
-    if (claim.status === 'DISPUTED') return { result: 'ALREADY_DISPUTED' };
+    if (claim.status !== 'PENDING') return alreadyDecided(claim.status);
+    if (claim.kind !== kind) return { result: 'WRONG_NUMBER_KIND' };
+
+    const lookupKind = kind === 'URN' ? 'urn' : 'eik';
+    const mismatch = { result: `${kind}_MISMATCH` } as const;
 
     // The prove-you-know-it check. The reviewer's number is hashed and
-    // compared; a mismatch means they are looking at a different company than
-    // the farm claimed, which is exactly the case review exists to catch.
-    if (!hashForLookupCandidates(eik, 'eik').includes(claim.eikHash)) {
-        logger.info('farm-identity-review.eik_mismatch', {
+    // compared; a mismatch means they are looking at a different farm than
+    // the one claimed, which is exactly the case review exists to catch.
+    if (!hashForLookupCandidates(value, lookupKind).includes(claim.eikHash)) {
+        logger.info(`farm-identity-review.${lookupKind}_mismatch`, {
             component: 'farm-identity-review',
-            event: 'claim_verify_eik_mismatch',
+            event: `claim_verify_${lookupKind}_mismatch`,
             claimId: claim.id,
-            // The number is NOT logged. A mismatch log carrying the ЕИК the
+            // The number is NOT logged. A mismatch log carrying what the
             // reviewer typed would reintroduce the plaintext the claim table
             // deliberately avoids, in a place that is kept for longer.
         });
-        return { result: 'EIK_MISMATCH' };
+        return mismatch;
     }
 
-    const currentHash = hashForLookup(eik, 'eik');
+    const at = new Date();
+    const currentHash = hashForLookup(value, lookupKind);
+    // What this review read, so two reviewers at once, or a farm correcting its
+    // УРН meanwhile, cannot both have their way: the second one changes nothing.
+    const asRead = { id: claim.id, tenantId: claim.tenantId, status: 'PENDING', eikHash: claim.eikHash } as const;
 
+    let promoted = false;
     try {
         // One transaction: promote the claim and write the profile together.
         // A VERIFIED claim whose profile never got the number would leave the
         // ДНЕВНИК export blank for a farm the register says is verified.
         await prisma.$transaction(async (tx) => {
-            await tx.farmIdentityClaim.update({
-                where: { id: claim.id },
-                data: { status: 'VERIFIED', verifiedAt: new Date(), eikHash: currentHash },
+            if (kind === 'URN') await lockFarmUrn(tx, claim.tenantId);
+            const { count } = await tx.farmIdentityClaim.updateMany({
+                where: asRead,
+                data: { status: 'VERIFIED', verifiedAt: at, eikHash: currentHash, documentSeen },
             });
+            if (count === 0) return;
+            promoted = true;
 
-            // The ONLY write path to this field — see #1352 and the removal of
-            // `eik` from the free-edit profile list in this PR.
-            // `sanitizePlainText` on a checksum-validated digit string is a
-            // no-op, and it is here anyway for the reason
-            // `sanitize-rich-text-coverage` gives: encryption protects the
-            // value at rest and does nothing for the ДНЕВНИК PDF, the
-            // audit-pack share link or the SDK consumer that decrypts and
-            // RENDERS it. The sanitiser belongs at the usecase, before the
-            // repository write, regardless of how narrow the input already is.
-            const safeEik = sanitizePlainText(eik);
+            // The ONLY write path to `eik` — see #1352 and the removal of
+            // `eik` from the free-edit profile list — and, from here on, to
+            // `urn` too: `upsertFarmProfile` refuses to change a verified one.
+            // `sanitizePlainText` on a validated digit string is a no-op, and
+            // it is here anyway for the reason `sanitize-rich-text-coverage`
+            // gives: encryption protects the value at rest and does nothing
+            // for the ДНЕВНИК PDF, the audit-pack share link or the SDK
+            // consumer that decrypts and RENDERS it. The sanitiser belongs at
+            // the usecase, before the repository write, regardless of how
+            // narrow the input already is.
+            const safeNumber = sanitizePlainText(value);
             await tx.farmProfile.upsert({
                 where: { tenantId: claim.tenantId },
-                update: { eik: safeEik },
-                create: { tenantId: claim.tenantId, eik: safeEik },
+                // The УРН was a field the farm could edit until now, so an
+                // editor still open must learn that the row has moved on.
+                update: kind === 'URN'
+                    ? { urn: safeNumber, version: { increment: 1 } }
+                    : { eik: safeNumber },
+                create: { tenantId: claim.tenantId, ...(kind === 'URN' ? { urn: safeNumber } : { eik: safeNumber }) },
             });
         });
     } catch (err) {
         // P2002 on the partial unique index: another farm already holds a
-        // VERIFIED claim on this ЕИК. Per #1194, collisions go to DISPUTED.
+        // VERIFIED claim on this number. Per #1194, collisions go to DISPUTED.
+        // `promoted` is false exactly when it was that index: a P2002 from the
+        // profile write after it is not a collision and must not become one.
         //
         // In a SEPARATE transaction, necessarily — a constraint violation
         // aborts the one it occurred in, so the DISPUTED write cannot be a
         // catch inside the same block. Getting that wrong would leave the
         // claim PENDING while the response said DISPUTED.
-        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-            await prisma.farmIdentityClaim.update({
-                where: { id: claim.id },
-                data: { status: 'DISPUTED', disputedAt: new Date() },
+        if (!promoted && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+            const { count } = await prisma.farmIdentityClaim.updateMany({
+                where: asRead,
+                data: { status: 'DISPUTED', disputedAt: at },
             });
+            if (count === 0) return decidedMeanwhile(claim.id, mismatch);
             logger.warn('farm-identity-review.collision', {
                 component: 'farm-identity-review',
                 event: 'claim_verify_collision',
                 claimId: claim.id,
                 tenantId: claim.tenantId,
             });
-            await auditClaimReview(claim.tenantId, input.reviewedBy, claim.id, 'DISPUTED_COLLISION');
+            await auditClaimReview(claim, input.reviewedBy, 'DISPUTED_COLLISION');
+            await tellOwnersClaimDecided({ tenantId: claim.tenantId, claimId: claim.id, kind, outcome: 'DISPUTED', at });
             return { result: 'DISPUTED_COLLISION' };
         }
         throw err;
     }
+    if (!promoted) return decidedMeanwhile(claim.id, mismatch);
 
-    await auditClaimReview(claim.tenantId, input.reviewedBy, claim.id, 'VERIFIED');
+    await auditClaimReview(claim, input.reviewedBy, 'VERIFIED', documentSeen ? { documentSeen } : {});
     logger.info('farm-identity-review.verified', {
         component: 'farm-identity-review',
         event: 'claim_verified',
         claimId: claim.id,
         tenantId: claim.tenantId,
     });
+    await tellOwnersClaimDecided({ tenantId: claim.tenantId, claimId: claim.id, kind, outcome: 'VERIFIED', at });
     return { result: 'VERIFIED' };
+}
+
+/**
+ * The supplied number, ready to compare, or why it cannot be one.
+ *
+ * Before any query. A number that cannot exist cannot match a claim, so
+ * refusing here keeps malformed input, and an ЕГН, away from the hash and the
+ * lookup entirely — the same ordering `/api/public/eik-check` uses.
+ */
+function readSupplied(input: SuppliedNumber):
+    | { kind: FarmIdentityNumberKind; value: string; documentSeen: FarmIdentityDocumentKind | null }
+    | { result: 'EIK_INVALID' | 'URN_INVALID' | 'URN_LOOKS_LIKE_EGN' } {
+    if ('eik' in input) {
+        const eik = input.eik.trim();
+        return isValidEik(eik) ? { kind: 'EIK', value: eik, documentSeen: null } : { result: 'EIK_INVALID' };
+    }
+    if (carriesEgn(input.urn)) return { result: 'URN_LOOKS_LIKE_EGN' };
+    const urn = normaliseUrn(input.urn);
+    return isUrnShaped(urn)
+        ? { kind: 'URN', value: urn, documentSeen: input.documentSeen }
+        : { result: 'URN_INVALID' };
+}
+
+function alreadyDecided(status: string): VerifyOutcome {
+    return { result: status === 'VERIFIED' ? 'ALREADY_VERIFIED' : 'ALREADY_DISPUTED' };
+}
+
+/** The claim changed after it was read: answer for what it is now. */
+async function decidedMeanwhile(claimId: string, stillPending: VerifyOutcome): Promise<VerifyOutcome> {
+    const now = await prisma.farmIdentityClaim.findUnique({ where: { id: claimId }, select: { status: true } });
+    if (!now) return { result: 'NOT_FOUND' };
+    // Still waiting means the farm corrected its number a moment ago, so the
+    // one this reviewer has in hand is no longer the one claimed.
+    return now.status === 'PENDING' ? stillPending : alreadyDecided(now.status);
 }
 
 export interface DisputeFarmClaimInput {
@@ -296,29 +409,65 @@ export interface DisputeFarmClaimInput {
  * Mark a claim DISPUTED without promoting it — the reviewer's "this is not
  * your farm" verdict, as distinct from the automatic collision case.
  *
- * Deliberately does NOT require the ЕИК. A reviewer who has established that
+ * Deliberately does NOT require the number. A reviewer who has established that
  * the claim is wrong may not have a correct number to supply, and demanding
  * one would make the refusal path harder than the approval path.
+ *
+ * The farm's owners are told that the number could not be confirmed, and what
+ * to do next. They are not told the reason, which is a note between reviewers.
  */
 export async function disputeFarmClaim(
     input: DisputeFarmClaimInput,
 ): Promise<{ result: 'DISPUTED' | 'NOT_FOUND' | 'ALREADY_VERIFIED' }> {
-    const claim = await prisma.farmIdentityClaim.findUnique({
-        where: { id: input.claimId },
-        select: { id: true, tenantId: true, status: true },
-    });
-    if (!claim) return { result: 'NOT_FOUND' };
+    const at = new Date();
+    const moved = await moveClaim(input.claimId, 'PENDING', { status: 'DISPUTED', disputedAt: at });
+    if (!moved.claim) return { result: 'NOT_FOUND' };
     // A VERIFIED claim is not disputable here: unwinding one has to also
-    // unwind `FarmProfile.eik` and whatever has been filed from it, which is
-    // a deliberate operator action and not a queue button.
-    if (claim.status === 'VERIFIED') return { result: 'ALREADY_VERIFIED' };
+    // unwind the number on `FarmProfile` and whatever has been filed from it,
+    // which is a deliberate operator action and not a queue button.
+    if (!moved.done && moved.claim.status === 'VERIFIED') return { result: 'ALREADY_VERIFIED' };
 
-    await prisma.farmIdentityClaim.update({
-        where: { id: claim.id },
-        data: { status: 'DISPUTED', disputedAt: new Date() },
-    });
-    await auditClaimReview(claim.tenantId, input.reviewedBy, claim.id, 'DISPUTED', input.reason);
+    await auditClaimReview(moved.claim, input.reviewedBy, 'DISPUTED', { reason: input.reason });
+    // Disputed already: a second reason for the trail, and no second email.
+    if (moved.done) {
+        const { id: claimId, tenantId, kind } = moved.claim;
+        await tellOwnersClaimDecided({ tenantId, claimId, kind, outcome: 'DISPUTED', at });
+    }
     return { result: 'DISPUTED' };
+}
+
+/**
+ * Take a DISPUTED claim back to PENDING (OD76), so that a mistake, by the farm
+ * or by a reviewer, is not the end of it. For a УРН it also lets the farm
+ * correct the number, which only a waiting claim allows.
+ *
+ * It promotes nothing: the claim goes back in the queue and is verified, or
+ * disputed again, like any other.
+ */
+export async function reopenFarmClaim(
+    input: DisputeFarmClaimInput,
+): Promise<{ result: 'REOPENED' | 'NOT_FOUND' | 'NOT_DISPUTED' }> {
+    const moved = await moveClaim(input.claimId, 'DISPUTED', { status: 'PENDING', disputedAt: null });
+    if (!moved.claim) return { result: 'NOT_FOUND' };
+    if (!moved.done) return { result: 'NOT_DISPUTED' };
+    await auditClaimReview(moved.claim, input.reviewedBy, 'REOPENED', { reason: input.reason });
+    return { result: 'REOPENED' };
+}
+
+type ReviewedClaim = { id: string; tenantId: string; kind: FarmIdentityNumberKind; status: string };
+
+/** Moves a claim only if it is still in `from`, so of two reviewers one does it. */
+async function moveClaim(
+    claimId: string,
+    from: ClaimStatus,
+    data: Prisma.FarmIdentityClaimUpdateManyMutationInput,
+): Promise<{ claim: ReviewedClaim | null; done: boolean }> {
+    const { count } = await prisma.farmIdentityClaim.updateMany({ where: { id: claimId, status: from }, data });
+    const claim = await prisma.farmIdentityClaim.findUnique({
+        where: { id: claimId },
+        select: { id: true, tenantId: true, kind: true, status: true },
+    });
+    return { claim, done: count > 0 };
 }
 
 /**
@@ -331,15 +480,14 @@ export async function disputeFarmClaim(
  * the provenance story for a farm's verified identity.
  */
 async function auditClaimReview(
-    tenantId: string,
+    claim: Pick<ReviewedClaim, 'id' | 'tenantId' | 'kind'>,
     reviewedBy: string,
-    claimId: string,
     outcome: string,
-    reason?: string,
+    extra: { reason?: string; documentSeen?: FarmIdentityDocumentKind } = {},
 ): Promise<void> {
     try {
         await appendAuditEntry({
-            tenantId,
+            tenantId: claim.tenantId,
             userId: null,
             // PLATFORM_ADMIN, not USER: conflating a staff verification with a
             // farmer's own action would corrupt the provenance story for every
@@ -347,14 +495,14 @@ async function auditClaimReview(
             actorType: 'PLATFORM_ADMIN',
             action: 'UPDATE',
             entity: 'FarmIdentityClaim',
-            entityId: claimId,
-            detailsJson: { outcome, reviewedBy, ...(reason ? { reason } : {}) },
+            entityId: claim.id,
+            detailsJson: { outcome, kind: claim.kind, reviewedBy, ...extra },
         });
     } catch (err) {
         logger.error('farm-identity-review.audit_failed', {
             component: 'farm-identity-review',
             event: 'claim_review_audit_failed',
-            claimId,
+            claimId: claim.id,
             outcome,
             error: err instanceof Error ? err.message : String(err),
         });

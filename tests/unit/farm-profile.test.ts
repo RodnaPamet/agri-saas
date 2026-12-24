@@ -55,7 +55,9 @@ describe('farm-profile usecase', () => {
         // own claims (P3.9). Default: no claims, so 'NONE'. Set here rather
         // than per-case so a new case cannot forget it and fail for a reason
         // unrelated to what it is testing.
-        mockDb.farmIdentityClaim = { findMany: jest.fn().mockResolvedValue([]) };
+        mockDb.farmIdentityClaim = { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) };
+        // The per-farm УРН lock a save that names `urn` takes (OD76).
+        mockDb.$executeRaw = jest.fn().mockResolvedValue(1);
     });
 
     test('getFarmProfile returns an all-null shape when the row is unset', async () => {
@@ -221,7 +223,7 @@ describe('farm-profile usecase', () => {
 
     test('УРН is trimmed and sanitised like the other identifiers', async () => {
         const upsert = jest.fn().mockResolvedValue({ id: 'fp-1' });
-        mockDb.farmProfile = { upsert };
+        mockDb.farmProfile = { upsert, findUnique: jest.fn().mockResolvedValue(null) };
         await upsertFarmProfile(makeCtx(), {
             urn: ' <i>1234567890</i> ',
             // The holding's LOCATION is this field — «Място на регистриране» on
@@ -241,7 +243,7 @@ describe('eikVerification', () => {
     /** Point the farm's claim rows at a set of statuses. */
     function claims(...statuses: string[]) {
         mockDb.farmIdentityClaim = {
-            findMany: jest.fn().mockResolvedValue(statuses.map((status) => ({ status }))),
+            findMany: jest.fn().mockResolvedValue(statuses.map((status) => ({ kind: 'EIK', status }))),
         };
     }
 
@@ -277,13 +279,13 @@ describe('eikVerification', () => {
         expect((await getFarmProfile(makeCtx())).eikVerification).toBe('PENDING');
     });
 
-    it('reads only `status` — never the ЕИК hash', async () => {
+    it('reads only `kind` and `status` — never the ЕИК hash', async () => {
         claims('PENDING');
         await getFarmProfile(makeCtx());
         const args = (mockDb.farmIdentityClaim as { findMany: jest.Mock }).findMany.mock.calls[0][0];
         // A farm learning the blind index of its own number gains nothing, and
         // the hash is a stable per-identity token.
-        expect(args.select).toEqual({ status: true });
+        expect(args.select).toEqual({ kind: true, status: true });
         expect(args.where).toEqual({ tenantId: makeCtx().tenantId });
     });
 

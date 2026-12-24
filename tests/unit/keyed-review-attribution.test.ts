@@ -26,16 +26,19 @@ jest.mock('@/lib/auth/platform-key-gate', () => ({
 
 const verifyFarmClaimMock = jest.fn();
 const disputeFarmClaimMock = jest.fn();
+const reopenFarmClaimMock = jest.fn();
 jest.mock('@/app-layer/usecases/farm-identity-review', () => ({
     __esModule: true,
     verifyFarmClaim: (...a: unknown[]) => verifyFarmClaimMock(...a),
     disputeFarmClaim: (...a: unknown[]) => disputeFarmClaimMock(...a),
+    reopenFarmClaim: (...a: unknown[]) => reopenFarmClaimMock(...a),
 }));
 jest.mock('@/lib/prisma', () => ({ prisma: {} }));
 
 import { NextRequest } from 'next/server';
 import { POST as VERIFY } from '@/app/api/admin/farm-claims/[claimId]/verify/route';
 import { POST as DISPUTE } from '@/app/api/admin/farm-claims/[claimId]/dispute/route';
+import { POST as REOPEN } from '@/app/api/admin/farm-claims/[claimId]/reopen/route';
 
 const VALID_EIK = '831391124';
 /** What the column must hold: which KEY GENERATION authorised the review. */
@@ -57,6 +60,7 @@ beforeEach(() => {
     });
     verifyFarmClaimMock.mockResolvedValue({ result: 'VERIFIED' });
     disputeFarmClaimMock.mockResolvedValue({ result: 'DISPUTED' });
+    reopenFarmClaimMock.mockResolvedValue({ result: 'REOPENED' });
 });
 
 describe('POST /api/admin/farm-claims/{claimId}/verify', () => {
@@ -139,5 +143,32 @@ describe('POST /api/admin/farm-claims/{claimId}/dispute', () => {
         const res = await DISPUTE(req(url, {}), params as never);
         expect(res.status).toBe(400);
         expect(disputeFarmClaimMock).not.toHaveBeenCalled();
+    });
+});
+
+describe('POST /api/admin/farm-claims/{claimId}/reopen', () => {
+    const url = 'http://localhost/api/admin/farm-claims/c-1/reopen';
+    const params = { params: Promise.resolve({ claimId: 'c-1' }) };
+
+    it('attributes it to the key generation, whatever the body says, keeping the reason', async () => {
+        const res = await REOPEN(req(url, { reason: 'сгрешена цифра', reviewedBy: 'the-ministry' }), params as never);
+        expect(res.status).toBe(200);
+        expect(reopenFarmClaimMock).toHaveBeenCalledWith({
+            claimId: 'c-1',
+            reason: 'сгрешена цифра',
+            reviewedBy: EXPECTED,
+        });
+    });
+
+    it('requires the reason, and the key', async () => {
+        expect((await REOPEN(req(url, {}), params as never)).status).toBe(400);
+        platformKeyGateMock.mockReturnValue({ ok: false, response: new Response('{}', { status: 401 }) });
+        expect((await REOPEN(req(url, { reason: 'x' }), params as never)).status).toBe(401);
+        expect(reopenFarmClaimMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 for a claim that is not disputed', async () => {
+        reopenFarmClaimMock.mockResolvedValue({ result: 'NOT_DISPUTED' });
+        expect((await REOPEN(req(url, { reason: 'x' }), params as never)).status).toBe(409);
     });
 });

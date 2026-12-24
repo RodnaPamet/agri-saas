@@ -102,6 +102,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
         {
             name: parsed.data.name,
             eik: parsed.data.eik ?? null,
+            urn: parsed.data.urn ?? null,
             idempotencyKey: req.headers.get('Idempotency-Key'),
         },
     );

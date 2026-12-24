@@ -7735,6 +7735,37 @@
             "failed": "That could not be changed. Please try again."
         }
     },
+    "farmClaimNotice": {
+        "urnReceived": {
+            "subject": "Checking the farm “{farm}” by its registration number (УРН)",
+            "intro": "We have received a УРН for the farm “{farm}”. To confirm it we need to see a document that shows the УРН and the name of the farmer: a document from State Fund Agriculture, a farmer’s registration card, or another official document.",
+            "howToReply": "Reply to this email and attach a photo or a scan of the document.",
+            "howNoContact": "Please have the document ready. The Agrent team will contact you.",
+            "coverEgn": "Cover the ЕГН before you show the document. We do not need it."
+        },
+        "VERIFIED": {
+            "EIK": {
+                "title": "The farm “{farm}” is confirmed by its ЕИК",
+                "message": "We checked the ЕИК you submitted and the farm “{farm}” is now confirmed. The number is saved in the farm profile."
+            },
+            "URN": {
+                "title": "The farm “{farm}” is confirmed by its УРН",
+                "message": "We checked the УРН you submitted and the farm “{farm}” is now confirmed. The number is saved in the farm profile."
+            }
+        },
+        "DISPUTED": {
+            "EIK": {
+                "title": "We could not confirm the ЕИК of the farm “{farm}”",
+                "message": "We could not confirm the ЕИК submitted for the farm “{farm}”. Often the reason is a wrong digit."
+            },
+            "URN": {
+                "title": "We could not confirm the УРН of the farm “{farm}”",
+                "message": "We could not confirm the УРН submitted for the farm “{farm}”. Often the reason is a wrong digit."
+            }
+        },
+        "nextStep": "Check the number in your documents and write to us at {address}.",
+        "nextStepNoContact": "Check the number in your documents and contact the Agrent team."
+    },
     "referralLeadAlert": {
         "subject": "Agrent — call-back requests: {total}",
         "intro": "New requests from invited farmers who would like a call: {total}.",
@@ -8266,6 +8297,8 @@
         "DUPLICATE_COMMODITY": "The commodity \"{commodity}\" appears twice in one day.",
         "EIK_INVALID": "That is not a valid ЕИК — the checksum does not match.",
         "EIK_LOOKS_LIKE_EGN": "That looks like a personal identity number (ЕГН) rather than a company number (ЕИК).",
+        "URN_INVALID": "That is not a valid УРН. Enter the number in digits only.",
+        "URN_LOOKS_LIKE_EGN": "That looks like a personal identity number (ЕГН), not a УРН. We do not store an ЕГН. Enter the УРН of the farm.",
         "ENTRA_GROUP_MAPPING_EXISTS": "A mapping for this Entra group already exists.",
         "EVIDENCE_DELETED": "That evidence has been deleted.",
         "EVIDENCE_FILE_DELETED": "That evidence file has been deleted.",
@@ -8294,10 +8327,12 @@
         "FARM_LIMIT_REACHED": "You already own the maximum number of farms ({max}). If you need another, contact us.",
         "FARM_NAME_NOT_SLUGGABLE": "That farm name cannot be turned into a web address. Try one with Latin or Cyrillic letters in it.",
         "FARM_EIK_ALREADY_SUBMITTED": "This farm has already submitted its ЕИК. If something is wrong, write to the Agrent team.",
+        "FARM_URN_ALREADY_SUBMITTED": "The УРН of this farm has already been submitted and checked. If something is wrong, write to the Agrent team.",
         "PASSWORD_ACCOUNTS_CLOSED": "You sign in with Google or Apple. We do not use passwords here.",
         "FARM_NAME_REQUIRED": "A farm name is required.",
         "FARM_NAME_TOO_LONG": "That farm name is too long — at most {max} characters.",
         "FARM_PROFILE_EGN_NOT_COLLECTED": "ЕГН is no longer collected or stored. The ДНЕВНИК prints ЕИК and УРН instead.",
+        "FARM_PROFILE_URN_NOT_EDITABLE": "The УРН of this farm is confirmed and is not changed here. If something is wrong, write to the Agrent team.",
         "FARM_PROFILE_EIK_NOT_EDITABLE": "The ЕИК is not changed on this form.",
         "FARM_SLUG_UNAVAILABLE": "A web address could not be allocated for that farm. Try a slightly different name.",
         "FERTILIZER_DOSE_REQUIRED": "A fertiliser dose and unit are required.",
