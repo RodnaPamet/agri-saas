@@ -30,6 +30,7 @@ import { JournalPhotosTab } from './JournalPhotosTab';
 import { LOG_ENTRY_TYPE_LABELS } from '../filter-defs';
 import { useTranslations } from 'next-intl';
 import type { RecordStock } from '@/lib/inventory/record-stock';
+import { RecordStockLines } from './RecordStockLines';
 
 const STATUS_BADGE: Record<string, StatusBadgeVariant> = {
     PLANNED: 'info',
@@ -338,8 +339,6 @@ export default function JournalDetailPage() {
     // `!== false`, so a payload cached before the field existed keeps today's
     // rule instead of taking the control from its own author.
     const mayEdit = permissions.canWrite && entry.mayEdit !== false;
-    // A farm that does not deduct has nothing to read here.
-    const stock = entry.stock?.status === 'DIARY_OFF' || entry.stock?.status === 'MODULE_OFF' ? null : entry.stock;
     const mayDelete = permissions.canWrite && entry.mayDelete !== false;
 
     const tabs: ReadonlyArray<{ key: Tab; label: string; count?: number }> = [
@@ -533,24 +532,7 @@ export default function JournalDetailPage() {
                         </div>
                     </div>
 
-                    {stock && (
-                        <div data-testid="journal-stock">
-                            <Eyebrow>{t('stock')}</Eyebrow>
-                            {stock.lots.map((lot) => (
-                                <p key={lot.lotId} className="text-sm tabular-nums">
-                                    {t('stockUsed', { quantity: lot.quantity, unit: lot.unit.symbol, lot: lot.lotCode })}
-                                </p>
-                            ))}
-                            {stock.status !== 'DEDUCTED' && (
-                                <p className="text-sm text-content-muted">
-                                    {t(`stockStatus.${stock.status}`, {
-                                        quantity: stock.shortBy ?? 0,
-                                        unit: stock.used?.unit.symbol ?? '',
-                                    })}
-                                </p>
-                            )}
-                        </div>
-                    )}
+                    <RecordStockLines stock={entry.stock} />
 
                     <div>
                         <Eyebrow>{t('notes')}</Eyebrow>

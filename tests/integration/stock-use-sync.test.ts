@@ -235,6 +235,10 @@ describeFn('a diary treatment and the store (DB-backed)', () => {
 
         expect(await onHand(lot)).toBe(100);
         expect(await notes(handle)).toEqual(['DIARY_OFF']);
+
+        await correct(handle, { doseValue: 10 });
+        expect(await onHand(lot)).toBe(100);
+        expect(await notes(handle)).toEqual(['DIARY_OFF']);
     });
 
     it.each<[string, CorrectDiaryTreatmentInput, number]>([

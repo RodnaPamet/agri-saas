@@ -183,6 +183,11 @@ export const useKey = (lineId: string, earlier: number) =>
  * A line's uses are found by their key as well as by its entry: a movement keeps
  * the id of the entry it was posted for, also after that entry is deleted and
  * the line has a new one.
+ *
+ * What was taken back is a second read by key. As an `EXISTS` beside each row
+ * it depended on the planner's statistics: right after a treatment of 5,000
+ * parcels was written, it compared every movement with every other one and took
+ * 20 seconds.
  */
 export async function useMovements(
     db: PrismaTx,
@@ -190,14 +195,11 @@ export async function useMovements(
     of: { logEntryIds: string[]; lineIds: string[] },
 ): Promise<UseMovement[]> {
     if (of.logEntryIds.length === 0 && of.lineIds.length === 0) return [];
-    return db.$queryRaw<UseMovement[]>`
+    const uses = await db.$queryRaw<Array<Omit<UseMovement, 'reversed'>>>`
         SELECT t."id", t."lotId", t."quantityDelta", t."unitId", t."occurredAt", t."logEntryId",
                t."costAmount", t."costCurrency",
                CASE WHEN t."idempotencyKey" LIKE 'spray:%'
-                    THEN split_part(t."idempotencyKey", ':', 2) END AS "lineId",
-               EXISTS (SELECT 1 FROM "StockTransaction" r
-                        WHERE r."tenantId" = t."tenantId"
-                          AND r."idempotencyKey" = ${CONSUMPTION_REVERSAL_PREFIX} || t."id") AS "reversed"
+                    THEN split_part(t."idempotencyKey", ':', 2) END AS "lineId"
           FROM "StockTransaction" t
          WHERE t."tenantId" = ${ctx.tenantId}
            AND t."type" = 'CONSUMPTION'
@@ -206,6 +208,13 @@ export async function useMovements(
                 OR (t."idempotencyKey" LIKE 'spray:%'
                     AND split_part(t."idempotencyKey", ':', 2) = ANY(${of.lineIds}::text[])))
          ORDER BY t."createdAt", t."id"`;
+    if (uses.length === 0) return [];
+    const keys = uses.map((u) => `${CONSUMPTION_REVERSAL_PREFIX}${u.id}`);
+    const back = await db.$queryRaw<Array<{ key: string }>>`
+        SELECT "idempotencyKey" AS "key" FROM "StockTransaction"
+         WHERE "tenantId" = ${ctx.tenantId} AND "idempotencyKey" = ANY(${keys}::text[])`;
+    const reversed = new Set(back.map((r) => r.key));
+    return uses.map((u) => ({ ...u, reversed: reversed.has(`${CONSUMPTION_REVERSAL_PREFIX}${u.id}`) }));
 }
 
 /** The entries' harvest movements that were not taken back yet, oldest first. */
