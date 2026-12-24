@@ -1,30 +1,36 @@
 /**
- * The safety guard over a knowledge-base answer (#3505).
+ * The safety guard over a knowledge-base answer (#3505; hardened 2026-12-24).
  *
  * `askKnowledgeBase` (`usecases/rag.ts`) answers a question from retrieved
- * sources. Behind the `ai.advisor-routing` flag, `/knowledge/ask` runs that
- * SAME retrieval and answer and then passes the result through this guard,
- * which adds what the knowledge base never had:
+ * sources. `/knowledge/ask` runs that and then passes the result through this
+ * guard, always, which adds:
  *
- *   1. the question's advisory INTENT (`classifyAdvisoryIntent`, which reads
- *      Bulgarian since #3505);
- *   2. for a high-stakes intent (dosage / chemical-mixing / regulatory) with
- *      NO sources, the safe-fallback answer — "follow the label, ask a
- *      licensed agronomist or БАБХ" — in place of the bare "not in my
- *      sources", which tells a farmer asking about a dose nothing about where
- *      the authoritative answer is;
- *   3. the disclaimer, on EVERY result, in the question's language.
+ *   1. the question's advisory INTENT (`classifyAdvisoryIntent`);
+ *   2. for a high-stakes intent (dosage / chemical-mixing / regulatory), the
+ *      safe fallback — "follow the label, ask a licensed agronomist or БАБХ" —
+ *      whenever the answer is not safely grounded. That is: no sources, the
+ *      model said its sources do not hold the answer, the answer cites none
+ *      of them, or it states an amount or a waiting period that is in no
+ *      passage it cites (`answer-support.ts`);
+ *   3. the last two checks for ANY answer that states a dose or a waiting
+ *      period, whatever was asked;
+ *   4. the disclaimer, on EVERY result, in the question's language.
+ *
+ * ## Why "no sources" is not enough of a test
+ *
+ * With vectors on, retrieval has no similarity floor: it returns the nearest
+ * passages for any question, so `sources` is never empty. The shared corpus
+ * holds no dose by design, so the ordinary dose question ends in the model's
+ * own "not in my sources". Until 2026-12-24 that sentence reached the farmer
+ * above a list of unrelated citations, and the fallback could not fire.
  *
  * ## What it deliberately does NOT do
  *
- * It does not change retrieval, the prompt, the model tier or the answer
- * text of a grounded reply. The owner's instruction was that the live route
- * keeps the knowledge base's answer and gains intent handling; the full
- * structured advisor (`askAgronomyAdvisor`, which refuses every dosage
- * question that names no product and re-asks the strongest tier) stays
- * unrouted, because this route carries no product reference and would refuse
- * every dosage question it receives. Escalating the tier is a separate
- * decision, recorded in `docs/implementation-notes/2026-12-13-advisor-routing.md`.
+ * It does not change retrieval, the prompt or the model tier, and it never
+ * rewrites an answer: a reply is shown as the model wrote it or replaced
+ * whole. The full structured advisor (`askAgronomyAdvisor`, which refuses
+ * every dosage question that names no product and re-asks the strongest tier)
+ * stays unrouted, because this route carries no product reference.
  *
  * Pure and synchronous: no model call, no database, no audit. The usecase
  * audits a refusal.
@@ -37,6 +43,8 @@
  */
 import type { Locale } from '@/lib/i18n/locales';
 import type { RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
+import { isNoSourcesAnswer } from '@/app-layer/ai/rag/build-context';
+import { checkAnswerSupport, statedFigures, type SupportFailure } from './answer-support';
 import { classifyAdvisoryIntent, isHighStakes, type AdvisoryIntent } from './classify-intent';
 import { advisoryDisclaimer, advisoryLocale, safeFallbackAnswer } from './disclaimer';
 
@@ -44,17 +52,30 @@ import { advisoryDisclaimer, advisoryLocale, safeFallbackAnswer } from './discla
 export interface KnowledgeAnswer {
     answer: string;
     sources: RetrievedChunk[];
+    /** Set when passages were found and the model found no answer in them. */
+    notInSources?: true;
 }
 
-export interface GuardedKnowledgeAnswer extends KnowledgeAnswer {
+/** Why the safe fallback was shown instead of an answer. */
+export type RefusalReason = 'no-sources' | 'not-in-sources' | SupportFailure;
+
+export interface GuardedKnowledgeAnswer {
+    answer: string;
+    sources: RetrievedChunk[];
+    /**
+     * The question's intent. When a GENERAL question's answer is refused for a
+     * dose or a waiting period of its own, this is `dosage` or `regulatory`:
+     * a client shows the fallback by the intent, and must here too.
+     */
     intent: AdvisoryIntent;
     /**
      * True when the guard REPLACED the knowledge base's answer with the safe
-     * fallback (a high-stakes question with no sources). False whenever the
-     * knowledge base's own answer is returned, including its "not in my
-     * sources" answer to a general question.
+     * fallback. False whenever the knowledge base's own answer is returned,
+     * including its "not in my sources" answer to a general question.
      */
     refused: boolean;
+    /** Set exactly when `refused`. */
+    refusalReason?: RefusalReason;
     disclaimer: string;
     /** The language the disclaimer and any fallback are written in. */
     locale: Locale;
@@ -67,20 +88,29 @@ function makeGuardedResult(
     return { ...partial, locale, disclaimer: advisoryDisclaimer(locale) };
 }
 
-/** Apply intent handling and the disclaimer to a knowledge-base answer. */
+/** Apply intent handling, the support check and the disclaimer to a knowledge-base answer. */
 export function guardKnowledgeAnswer(query: string, kb: KnowledgeAnswer): GuardedKnowledgeAnswer {
     const intent = classifyAdvisoryIntent(query);
     const locale = advisoryLocale(query);
-
-    if (isHighStakes(intent) && kb.sources.length === 0) {
-        return makeGuardedResult(
-            { answer: safeFallbackAnswer(locale), sources: [], intent, refused: true },
+    const highStakes = isHighStakes(intent);
+    const refuse = (refusalReason: RefusalReason, as: AdvisoryIntent = intent) =>
+        makeGuardedResult(
+            { answer: safeFallbackAnswer(locale), sources: [], intent: as, refused: true, refusalReason },
             locale,
         );
+
+    const declined = kb.notInSources === true || (kb.sources.length > 0 && isNoSourcesAnswer(kb.answer));
+    if (declined || kb.sources.length === 0) {
+        if (highStakes) return refuse(declined ? 'not-in-sources' : 'no-sources');
+        // Passages the model rejected are not sources of anything.
+        return makeGuardedResult({ answer: kb.answer, sources: [], intent, refused: false }, locale);
     }
 
-    return makeGuardedResult(
-        { answer: kb.answer, sources: kb.sources, intent, refused: false },
-        locale,
-    );
+    const stated = statedFigures(kb.answer);
+    if (highStakes || stated.doses > 0 || stated.waitingPeriods > 0) {
+        const failure = checkAnswerSupport(kb.answer, kb.sources);
+        if (failure) return refuse(failure, highStakes ? intent : stated.doses > 0 ? 'dosage' : 'regulatory');
+    }
+
+    return makeGuardedResult({ answer: kb.answer, sources: kb.sources, intent, refused: false }, locale);
 }

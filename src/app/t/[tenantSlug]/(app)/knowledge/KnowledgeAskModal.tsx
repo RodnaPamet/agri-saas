@@ -12,11 +12,10 @@
  *      validation) → the `error` banner. This is the ONLY state that
  *      means "something went wrong".
  *   2. A successful response with zero sources → the `no-results` empty
- *      state. `askKnowledgeBase` already returns the fixed "not in my
- *      sources" answer WITHOUT calling the model when retrieval finds
- *      nothing (`ai/rag/build-context.ts::NO_SOURCES_ANSWER`) — this is
- *      an HONEST negative result, not a failure, so it must never share
- *      styling or copy with state 1.
+ *      state. The server answers so when retrieval finds nothing, and when
+ *      the model finds no answer in what was retrieved (with vectors on, the
+ *      usual case) — an HONEST negative result, not a failure, so it must
+ *      never share styling or copy with state 1.
  *   3. A successful response with sources → the answer + its citation
  *      list (every source traceable back to its provenance label).
  *
@@ -54,17 +53,18 @@ interface AskResponse {
     answer: string;
     sources: AskSource[];
     /**
-     * Present only while the safety advisor is on for this caller (#3505,
-     * the `ai.advisor-routing` flag). `disclaimer` is already in the
-     * question's language, so it is rendered as given.
+     * From the safety advisor (#3505), always present since 2026-12-24.
+     * Optional here only for an answer from an older server mid-deploy.
+     * `disclaimer` is already in the question's language, so it is rendered
+     * as given.
      */
     intent?: 'dosage' | 'chemical-mixing' | 'regulatory' | 'general';
     disclaimer?: string;
 }
 
 /**
- * A high-stakes question with no sources gets the advisor's SAFE FALLBACK as
- * its answer — where the authoritative answer is (label, agronomist, БАБХ).
+ * A dose, mixing or regulatory question that could not be safely answered gets
+ * the advisor's SAFE FALLBACK as its answer, with no sources — where the authoritative answer is (label, agronomist, БАБХ).
  * That is guidance, not "nothing found", so it is shown beside the empty
  * state rather than hidden by it.
  */
