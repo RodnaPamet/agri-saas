@@ -150288,6 +150288,17 @@
             "description": "The farm.",
             "name": "tenantSlug",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The `proposal.kind` values this app has a form for, comma-separated in any order. The assistant offers to prepare only these, so an `answer` never carries a proposal the app cannot open. A name this server does not know is ignored. Without the header the server assumes the kinds that shipped before it: `treatment, activity, cost`.",
+              "example": "treatment, activity, cost"
+            },
+            "required": false,
+            "description": "The `proposal.kind` values this app has a form for, comma-separated in any order. The assistant offers to prepare only these, so an `answer` never carries a proposal the app cannot open. A name this server does not know is ignored. Without the header the server assumes the kinds that shipped before it: `treatment, activity, cost`.",
+            "name": "X-Agrent-Proposals",
+            "in": "header"
           }
         ],
         "requestBody": {

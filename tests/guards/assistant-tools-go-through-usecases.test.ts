@@ -23,6 +23,7 @@ import path from 'node:path';
 
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
+import { PROPOSAL_KIND_ROUTE } from '../helpers/proposal-kind-routes';
 
 const TOOLS = 'src/app-layer/ai/assistant/tools.ts';
 
@@ -200,6 +201,19 @@ describe('assistant tools go through usecases (#2578)', () => {
             for (const m of code.matchAll(/assertModuleEnabled\(\s*ctx\s*,\s*'([A-Z_]+)'\s*\)/g)) {
                 required.add(m[1]);
             }
+        }
+        // A tool that only PREPARES a form may import no usecase at all, so the
+        // read above says nothing about it. Its module is the one the route its
+        // form posts to asks for: the draft must not open on a farm where
+        // saving it is refused.
+        for (const kind of [...CODE.matchAll(/\bproposes:\s*'([a-z_]+)'/g)].map((m) => m[1])) {
+            const route = path.join(
+                REPO_ROOT, 'src/app/api/t/[tenantSlug]', PROPOSAL_KIND_ROUTE[kind] ?? `no-route-for-${kind}`, 'route.ts',
+            );
+            const gates = [...readFileSync(route, 'utf8').matchAll(/assertModuleEnabled\(\s*ctx\s*,\s*'([A-Z_]+)'\s*\)/g)];
+            // None would let the kind through unread.
+            if (gates.length === 0) required.add(`no module gate on ${PROPOSAL_KIND_ROUTE[kind]}`);
+            for (const m of gates) required.add(m[1]);
         }
         const declared = new Set(
             [...CODE.matchAll(/\bmodule:\s*'([A-Z_]+)'/g)].map((m) => m[1]),
