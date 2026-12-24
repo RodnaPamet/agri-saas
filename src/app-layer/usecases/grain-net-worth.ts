@@ -82,7 +82,8 @@ import {
  *          rent-basis.ts), so money rent's currency is genuinely unknown —
  *          it is reported separately and never assumed to match the cost
  *          currency (see the currency section below).
- *        - `payrollCost` — `CostEntry` rows in the PAYROLL category.
+ *        - `payrollCost` — `CostEntry` rows in the PAYROLL category, except
+ *          the CROP-basis ones, which are `typedCropCost` and counted there.
  *          WHERE a row spreads is the farmer's choice, held in
  *          `CostEntry.allocationBasis` (see `CostAllocationBasis`):
  *            · TARGET (the default, and every row written before the
@@ -1375,6 +1376,11 @@ function spreadAcrossLand(
  * and 1 Planting, all sample data, against 4 live parcels holding 1386.8 дка
  * of crop. Without it every spread on a real farm was 100% unattributable.
  *
+ * A CROP-basis row is skipped: `computeTypedCropCost` already put the whole
+ * amount on the crop the farmer named (#1530). The basis names a crop and no
+ * land, so it used to fall through to the unlinked TARGET arm here and one
+ * salary typed for wheat was counted in both slices.
+ *
  * `payrollAllocated` marks any commodity that received an allocated (not
  * directly linked) share, whichever basis produced it — the calculator
  * reads it through the shared uncertainty vocabulary, so a spread cost
@@ -1391,6 +1397,9 @@ function computePayroll(
     unallocated: UnallocatedAcc,
 ): void {
     for (const row of rows) {
+        // Owned by `computeTypedCropCost`, whose check is the exact complement.
+        if (row.allocationBasis === 'CROP') continue;
+
         const amount = dec(row.amount);
 
         if (row.allocationBasis === 'HOLDING' || row.allocationBasis === 'PARCEL_SUBSET') {
@@ -2022,6 +2031,8 @@ async function loadTenantRows(db: PrismaTx, ctx: RequestContext, seasonId: strin
     //   • PAYROLL rows feed the COST side, through the same
     //     `computePayroll` allocation they always did (a CostEntry row has
     //     the identical shape, so the allocator is untouched).
+    //   • CROP-basis rows of ANY category, PAYROLL included, feed it through
+    //     `computeTypedCropCost` instead — each row reaches exactly one.
     //   • EVERY row feeds CASH-OUT, reported per currency beside the cost
     //     side and never inside it — see COST_METRICS.GRAIN_CASH_OUT for
     //     why folding purchases into consumption-based crop cost would

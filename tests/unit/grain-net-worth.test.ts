@@ -1334,6 +1334,43 @@ describe('getGrainNetWorth — the farmer\'s own per-crop cost (#1530)', () => {
         expect(result.unallocatedToCrop.amount).toBe(0);
         expect(result.rows.find((r) => r.commodity === 'wheat')!.typedCropCost).toBe(48_000);
     });
+
+    it('counts a PAYROLL entry typed for a crop ONCE, on that crop', async () => {
+        // `computePayroll` is handed every PAYROLL row and `computeTypedCropCost`
+        // every CROP row, and a salary typed for wheat is both. It used to reach
+        // `typedCropCost` in full AND be spread by area across every planting,
+        // so 48 000 typed for wheat became 96 000 of farm cost, part of it on maize.
+        mockDb.planting.findMany.mockResolvedValue([
+            planting({ id: 'p-1' }),
+            planting({
+                id: 'p-2',
+                cropPlan: { seasonId: 's-1', cropType: { commodityCanonical: 'maize' } },
+            }),
+        ]);
+        mockDb.costEntry.findMany.mockResolvedValue([typedCropCost({ category: 'PAYROLL' })]);
+
+        const result = await netWorthResult(ctx);
+
+        const wheat = result.rows.find((r) => r.commodity === 'wheat')!;
+        const maize = result.rows.find((r) => r.commodity === 'maize')!;
+        expect(wheat.typedCropCost).toBe(48_000);
+        expect(wheat.payrollCost).toBe(0);
+        expect(wheat.cashCostTotal).toBe(48_000);
+        expect(maize.cashCostTotal).toBe(0);
+        expect(result.exclusions.payrollUnattributable).toEqual([]);
+    });
+
+    it('does not spread a crop-typed PAYROLL entry over parcels either', async () => {
+        // The other road out of `computePayroll`: a farm with no plantings
+        // falls back to the crops its parcels name.
+        mockDb.parcel.findMany.mockResolvedValue([{ id: 'pa-1', areaHa: 10, cropType: 'maize' }]);
+        mockDb.costEntry.findMany.mockResolvedValue([typedCropCost({ category: 'PAYROLL' })]);
+
+        const result = await netWorthResult(ctx);
+
+        expect(result.rows.reduce((sum, r) => sum + r.cashCostTotal, 0)).toBe(48_000);
+        expect(result.rows.reduce((sum, r) => sum + r.payrollCost, 0)).toBe(0);
+    });
 });
 
 describe('getGrainNetWorth — purchases never enter crop cost', () => {
