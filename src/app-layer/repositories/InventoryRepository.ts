@@ -196,6 +196,27 @@ export class InventoryRepository {
     }
 
     /**
+     * Archive a lot that came into being only through a harvest entry that is
+     * being deleted, once its stock has been taken back.
+     *
+     * The code is RELEASED with it. `(tenantId, itemId, lotCode)` is unique
+     * over archived rows too, so otherwise the farmer who deletes a harvest
+     * typed wrong and records it again under the same code would be refused.
+     * The lot id in the archived code keeps it unique and says what it was.
+     */
+    static async archiveWithdrawnLot(db: PrismaTx, ctx: RequestContext, lot: { id: string; lotCode: string }) {
+        const res = await db.inventoryLot.updateMany({
+            where: { id: lot.id, tenantId: ctx.tenantId, deletedAt: null },
+            data: {
+                deletedAt: new Date(),
+                deletedByUserId: ctx.userId ?? null,
+                lotCode: `${lot.lotCode}#${lot.id}`,
+            },
+        });
+        return res.count;
+    }
+
+    /**
      * First-Expiry-First-Out lot selection for an item: the non-deleted
      * lot with stock on hand whose contents expire soonest. Used by the
      * spray-completion CONSUMPTION path to pick which lot to draw from.
@@ -339,28 +360,41 @@ export class InventoryRepository {
     }
 
     /**
-     * The fields (parcels) a set of lots was CONSUMED on — walks the
-     * ledger's `logEntry → operationParcel → parcel` chain. One query for
-     * all lots; the caller groups by `lotId` in memory.
+     * The fields (parcels) a set of lots was CONSUMED on — walks the ledger's
+     * entry → operation line → parcel chain. One query for all lots; the
+     * caller groups by `lotId` in memory.
+     *
+     * One row per (lot, entry), NETTED: a consumption that was taken back in
+     * full left nothing on the field, so it is not a field the lot touched.
+     * The joins are inner on purpose. An entry that no longer exists names no
+     * parcel, and what it consumed has been returned
+     * (`usecases/stock-consumption.ts`).
+     *
+     * Raw SQL because `StockTransaction.logEntryId` is a plain column with no
+     * relation to walk — see its comment in inventory.prisma.
      */
-    static async findConsumptionParcels(db: PrismaTx, ctx: RequestContext, lotIds: string[]) {
+    static async findConsumptionParcels(
+        db: PrismaTx,
+        ctx: RequestContext,
+        lotIds: string[],
+    ): Promise<Array<{ lotId: string; parcelId: string; parcelName: string }>> {
         if (lotIds.length === 0) return [];
-        return db.stockTransaction.findMany({
-            where: { tenantId: ctx.tenantId, type: 'CONSUMPTION', lotId: { in: lotIds } },
-            select: {
-                lotId: true,
-                occurredAt: true,
-                logEntry: {
-                    select: {
-                        operationParcel: {
-                            select: { parcel: { select: { id: true, name: true } } },
-                        },
-                    },
-                },
-            },
-            orderBy: [{ occurredAt: 'desc' }],
-            take: 500,
-        });
+        return db.$queryRaw<Array<{ lotId: string; parcelId: string; parcelName: string }>>(Prisma.sql`
+            SELECT st."lotId"   AS "lotId",
+                   p."id"       AS "parcelId",
+                   p."name"     AS "parcelName"
+              FROM "StockTransaction" st
+              JOIN "LogEntry" le ON le."id" = st."logEntryId" AND le."tenantId" = st."tenantId"
+              JOIN "OperationParcel" op ON op."id" = le."operationParcelId" AND op."tenantId" = st."tenantId"
+              JOIN "Parcel" p ON p."id" = op."parcelId" AND p."tenantId" = st."tenantId"
+             WHERE st."tenantId" = ${ctx.tenantId}
+               AND st."type" = 'CONSUMPTION'
+               AND st."lotId" IN (${Prisma.join(lotIds)})
+             GROUP BY st."lotId", le."id", p."id"
+            HAVING SUM(st."quantityDelta") < 0
+             ORDER BY MAX(st."occurredAt") DESC, le."id" DESC
+             LIMIT 500
+        `);
     }
 
     /**
@@ -376,9 +410,13 @@ export class InventoryRepository {
      * harvest HAPPENED, which is what a season is. `StockTransaction.occurredAt`
      * is the moment the movement was POSTED (neither the spray path nor the
      * harvest path passes one), so a harvest typed in December for an August
-     * cut would otherwise claim October's sprays for the next crop. Every row
-     * this reads has an entry by construction: a consumption is matched to the
-     * field THROUGH its entry, and a harvest's `logEntryId` is required.
+     * cut would otherwise claim October's sprays for the next crop. The entry
+     * is joined, so a movement whose entry was DELETED is not read at all.
+     *
+     * Movements are NETTED per entry on both sides. A consumption taken back
+     * in full is no input of this harvest, and a harvest taken back in full is
+     * no season boundary: a LotLink is append-only, so a parent linked from a
+     * withdrawn spray could never be unlinked again.
      *
      * Boundary, with H this harvest's instant and P the previous one's:
      *   · previous harvest = the newest HARVEST_IN from this field whose entry
@@ -403,9 +441,8 @@ export class InventoryRepository {
      *
      * Two queries for the whole harvest, never one per lot. Bounded at
      * `HARVEST_DERIVATION_PARENT_CAP` distinct lots, read one past it so a cut
-     * is a fact (`truncated`) rather than a silence. Prisma applies `take`
-     * after `distinct` in memory, so the `+ 1` counts distinct LOTS. The
-     * order keeps the lots consumed closest to the harvest.
+     * is a fact (`truncated`) rather than a silence. The order keeps the lots
+     * consumed closest to the harvest.
      */
     static async findInputLotsConsumedOnParcel(
         db: PrismaTx,
@@ -414,41 +451,52 @@ export class InventoryRepository {
     ): Promise<{ lotIds: string[]; truncated: boolean; previousHarvestAt: Date | null }> {
         const { parcelId, harvestedAt, logEntryId } = input;
 
-        const previous = await db.stockTransaction.findFirst({
-            where: {
-                tenantId: ctx.tenantId,
-                type: 'HARVEST_IN',
-                logEntryId: { not: logEntryId },
-                logEntry: { is: { occurredAt: { lt: harvestedAt } } },
-                OR: [
-                    { lot: { is: { attributesJson: { path: ['harvestedFromParcelId'], equals: parcelId } } } },
-                    { logEntry: { is: { operationParcel: { is: { parcelId } } } } },
-                ],
-            },
-            orderBy: [{ logEntry: { occurredAt: 'desc' } }, { id: 'desc' }],
-            select: { logEntry: { select: { occurredAt: true } } },
-        });
-        const previousHarvestAt = previous?.logEntry?.occurredAt ?? null;
+        // Instants go in as text and are read as `timestamp`: the columns hold
+        // UTC with no zone, and a bound Date would be compared in the
+        // session's zone.
+        const until = harvestedAt.toISOString();
 
-        const rows = await db.stockTransaction.findMany({
-            where: {
-                tenantId: ctx.tenantId,
-                type: 'CONSUMPTION',
-                logEntry: {
-                    is: {
-                        operationParcel: { is: { parcelId } },
-                        occurredAt: {
-                            lte: harvestedAt,
-                            ...(previousHarvestAt ? { gt: previousHarvestAt } : {}),
-                        },
-                    },
-                },
-            },
-            select: { lotId: true },
-            distinct: ['lotId'],
-            orderBy: [{ logEntry: { occurredAt: 'desc' } }, { id: 'desc' }],
-            take: HARVEST_DERIVATION_PARENT_CAP + 1,
-        });
+        const [previous] = await db.$queryRaw<Array<{ occurredAt: Date }>>(Prisma.sql`
+            SELECT le."occurredAt" AS "occurredAt"
+              FROM "StockTransaction" st
+              JOIN "LogEntry" le ON le."id" = st."logEntryId" AND le."tenantId" = st."tenantId"
+              JOIN "InventoryLot" l ON l."id" = st."lotId" AND l."tenantId" = st."tenantId"
+              LEFT JOIN "OperationParcel" op
+                     ON op."id" = le."operationParcelId" AND op."tenantId" = st."tenantId"
+             WHERE st."tenantId" = ${ctx.tenantId}
+               AND st."type" = 'HARVEST_IN'
+               AND le."id" <> ${logEntryId}
+               AND le."occurredAt" < ${until}::timestamp
+               AND (l."attributesJson"->>'harvestedFromParcelId' = ${parcelId} OR op."parcelId" = ${parcelId})
+             GROUP BY le."id"
+            HAVING SUM(st."quantityDelta") > 0
+             ORDER BY le."occurredAt" DESC, le."id" DESC
+             LIMIT 1
+        `);
+        const previousHarvestAt = previous?.occurredAt ?? null;
+
+        const rows = await db.$queryRaw<Array<{ lotId: string }>>(Prisma.sql`
+            SELECT used."lotId" AS "lotId"
+              FROM (
+                    SELECT st."lotId" AS "lotId", le."occurredAt" AS "occurredAt"
+                      FROM "StockTransaction" st
+                      JOIN "LogEntry" le ON le."id" = st."logEntryId" AND le."tenantId" = st."tenantId"
+                      JOIN "OperationParcel" op
+                        ON op."id" = le."operationParcelId" AND op."tenantId" = st."tenantId"
+                     WHERE st."tenantId" = ${ctx.tenantId}
+                       AND st."type" = 'CONSUMPTION'
+                       AND op."parcelId" = ${parcelId}
+                       AND le."occurredAt" <= ${until}::timestamp
+                       ${previousHarvestAt
+                           ? Prisma.sql`AND le."occurredAt" > ${previousHarvestAt.toISOString()}::timestamp`
+                           : Prisma.empty}
+                     GROUP BY st."lotId", le."id"
+                    HAVING SUM(st."quantityDelta") < 0
+                   ) used
+             GROUP BY used."lotId"
+             ORDER BY MAX(used."occurredAt") DESC, used."lotId" DESC
+             LIMIT ${HARVEST_DERIVATION_PARENT_CAP + 1}
+        `);
         return {
             lotIds: rows.slice(0, HARVEST_DERIVATION_PARENT_CAP).map((r) => r.lotId),
             truncated: rows.length > HARVEST_DERIVATION_PARENT_CAP,

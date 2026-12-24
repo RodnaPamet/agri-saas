@@ -10,6 +10,7 @@ import { InventoryRepository } from '../repositories/InventoryRepository';
 import { LocationRepository } from '../repositories/LocationRepository';
 import { composeInputApplicationTitle } from '@/lib/journal/auto-title';
 import { createLogEntryWithAudit } from './journal-write';
+import { isConsumptionReversed } from './stock-consumption';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { AuditLogRepository } from '../repositories/AuditLogRepository';
 import { resolveEnabledModules } from '@/lib/modules';
@@ -20,6 +21,7 @@ import {
     appendLotLink,
     verifyStockChain,
     verifyLotBalances,
+    type StockAppendInput,
     type StockLedgerReconciliation,
 } from '@/lib/inventory/stock-ledger';
 import { traceAgUsecase, traceUsecase, recordAgOperationMetrics, recordTraceTruncated } from '@/lib/observability';
@@ -711,7 +713,7 @@ async function recordInputApplicationImpl(
                 });
             }
 
-            const res = await appendStockTransaction(db, ctx, {
+            const consumption: StockAppendInput = {
                 lotId: lot.id,
                 type: 'CONSUMPTION',
                 quantityDelta: -consumed,
@@ -731,7 +733,18 @@ async function recordInputApplicationImpl(
                 // the single-key idempotency this path relies on. An
                 // over-draw surfaces here (note + warn) and is durably
                 // flagged by verifyLotBalances at reconciliation.
-            });
+            };
+            let res = await appendStockTransaction(db, ctx, consumption);
+            // The line's key was spent by an application whose diary entry was
+            // since DELETED, and that movement was given back. This is a new
+            // use of the product, so it takes a new key — one derived from the
+            // returned movement, so that a retry of THIS mark still dedupes.
+            while (res.deduplicated && (await isConsumptionReversed(db, ctx, res.id))) {
+                res = await appendStockTransaction(db, ctx, {
+                    ...consumption,
+                    idempotencyKey: `spray:${line.id}:after:${res.id}`,
+                });
+            }
             deductedFromLotId = lot.id;
             if (Number(res.quantityOnHand) < 0) {
                 note = 'over_consumption';
@@ -1266,7 +1279,7 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             fieldsByLot.get(lotId)!.set(id, name);
         };
         for (const c of consumptions) {
-            addField(c.lotId, c.logEntry?.operationParcel?.parcel?.id, c.logEntry?.operationParcel?.parcel?.name);
+            addField(c.lotId, c.parcelId, c.parcelName);
         }
         // Harvest lots record their source field in attributesJson; resolve names in one query.
         const harvestParcelIds = new Map<string, string>(); // lotId → parcelId

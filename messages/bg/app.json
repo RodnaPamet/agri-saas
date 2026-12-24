@@ -5250,6 +5250,10 @@
             "SALE_OUT": "Продажба",
             "DISPOSAL": "Бракуване"
         },
+        "stockReason": {
+            "DIARY_RECORD_DELETED": "изтрит запис в дневника",
+            "DIARY_PARCEL_REMOVED": "парцел, махнат от запис в дневника"
+        },
         "itemCategory": {
             "SEED": "Семена",
             "PESTICIDE": "Пестицид",

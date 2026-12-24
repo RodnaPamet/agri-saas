@@ -372,6 +372,15 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         }),
         [t],
     );
+    // The reasons the app itself writes on a movement are codes
+    // (`StockReversalReason`). Anything else is what the farmer typed.
+    const stockReasonLabels = useMemo<Record<string, string>>(
+        () => ({
+            DIARY_RECORD_DELETED: t('stockReason.DIARY_RECORD_DELETED'),
+            DIARY_PARCEL_REMOVED: t('stockReason.DIARY_PARCEL_REMOVED'),
+        }),
+        [t],
+    );
     const categoryLabels = useMemo<Record<string, string>>(
         () => ({
             SEED: t('itemCategory.SEED'),
@@ -926,7 +935,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                                         <span className="flex items-center gap-compact">
                                             <StatusBadge variant={entry.quantityDelta < 0 ? 'error' : 'success'}>{humanizeStockType(entry.type)}</StatusBadge>
                                             <span className="text-content-muted">{formatDate(entry.occurredAt)}</span>
-                                            {entry.reason && <span className="text-content-subtle">· {entry.reason}</span>}
+                                            {entry.reason && <span className="text-content-subtle">· {stockReasonLabels[entry.reason] ?? entry.reason}</span>}
                                         </span>
                                         <span className={entry.quantityDelta < 0 ? 'text-content-error' : 'text-content-success'}>
                                             {entry.quantityDelta > 0 ? '+' : ''}

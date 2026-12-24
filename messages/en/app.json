@@ -5250,6 +5250,10 @@
             "SALE_OUT": "Sale out",
             "DISPOSAL": "Disposal"
         },
+        "stockReason": {
+            "DIARY_RECORD_DELETED": "diary record deleted",
+            "DIARY_PARCEL_REMOVED": "parcel removed from a diary record"
+        },
         "itemCategory": {
             "SEED": "Seed",
             "PESTICIDE": "Pesticide",

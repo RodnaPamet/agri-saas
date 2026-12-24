@@ -38,6 +38,14 @@ jest.mock('@/lib/db-context', () => ({
     runInTenantContext: jest.fn(async (_ctx: any, fn: (db: any) => any) => fn(mockDb)),
 }));
 
+// What the entry did to the stock is the ledger's business, and it is proved
+// against a real database in `stock-returns-on-delete.test.ts`. Here only the
+// call matters, and that it comes before the row it reads is gone.
+const undoEntryEffects = jest.fn();
+jest.mock('@/app-layer/usecases/stock-consumption', () => ({
+    undoEntryEffects: (...args: unknown[]) => undoEntryEffects(...args),
+}));
+
 jest.mock('@/app-layer/repositories/JournalRepository', () => ({
     JournalRepository: {
         list: jest.fn(),
@@ -322,6 +330,12 @@ describe('deleteLogEntry', () => {
         const out = await deleteLogEntry(editorCtx, 'log-1');
         expect(out).toEqual({ success: true });
         expect(JournalRepository.hardDelete).toHaveBeenCalledWith(mockDb, editorCtx, 'log-1');
+        expect(undoEntryEffects).toHaveBeenCalledWith(
+            mockDb, editorCtx, expect.objectContaining({ logEntryIds: ['log-1'] }),
+        );
+        expect(undoEntryEffects.mock.invocationCallOrder[0]).toBeLessThan(
+            (JournalRepository.hardDelete as jest.Mock).mock.invocationCallOrder[0],
+        );
         expect(logEvent).toHaveBeenCalledWith(
             mockDb, editorCtx,
             expect.objectContaining({ action: 'ENTITY_DELETED', entityType: 'LogEntry' }),

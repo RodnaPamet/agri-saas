@@ -12,6 +12,7 @@ import {
 import { FileRepository } from '../repositories/FileRepository';
 import { assertNotPastDueRestricted, assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { recordHarvestLot } from './inventory';
+import { undoEntryEffects } from './stock-consumption';
 import { recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
 import { advancePlantingStatusForLinks } from './crop-planning';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
@@ -556,8 +557,13 @@ export async function updateLogEntry(
     });
 }
 
-// ─── Delete (soft) ──────────────────────────────────────────────────
+// ─── Delete ─────────────────────────────────────────────────────────
 
+/**
+ * Delete an entry for good, and undo what it did outside the diary: the stock
+ * it consumed comes back, the stock it produced goes, and so does the yield it
+ * minted. See `undoEntryEffects`.
+ */
 export async function deleteLogEntry(ctx: RequestContext, id: string) {
     assertCanWrite(ctx);
 
@@ -566,6 +572,11 @@ export async function deleteLogEntry(ctx: RequestContext, id: string) {
         if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
         await assertMayChangeTreatmentRow(db, ctx, existing.treatmentGroupId, assertCanDeleteTreatment);
 
+        await undoEntryEffects(db, ctx, {
+            logEntryIds: [id],
+            reason: 'DIARY_RECORD_DELETED',
+            subject: { entityType: 'LogEntry', entityId: id },
+        });
         await JournalRepository.hardDelete(db, ctx, id);
 
         await logEvent(db, ctx, {

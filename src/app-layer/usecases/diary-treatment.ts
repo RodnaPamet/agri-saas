@@ -43,6 +43,7 @@ import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { withDeleted } from '@/lib/soft-delete';
 import { createFieldOperation, markOperationParcel, resolveOperationType } from './field-operation';
 import type { CreateFieldOperationInput } from './field-operation';
+import { STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
 
 /**
  * Record a treatment a farmer already carried out, across parcels in any
@@ -925,6 +926,22 @@ export async function deleteDiaryTreatment(
         // No `deletedAt: null` filter: rows soft-deleted before this shipped
         // are taken too. There is no state left in which a withdrawn
         // treatment half-exists.
+        //
+        // What they consumed comes back first, while there is still an entry
+        // to find it by. Read AFTER the lines were deleted: a line being marked
+        // at this moment holds its row, so that delete waited for the mark and
+        // this read sees the movement it posted.
+        const entryRows = await db.logEntry.findMany({
+            where: { tenantId: ctx.tenantId, treatmentGroupId },
+            select: { id: true },
+            // guardrail-allow: unbounded — the lines of ONE treatment, the same
+            // set the deleteMany below takes.
+        });
+        await undoEntryEffects(db, ctx, {
+            logEntryIds: entryRows.map((e) => e.id),
+            reason: 'DIARY_RECORD_DELETED',
+            subject: { entityType: 'TreatmentGroup', entityId: treatmentGroupId },
+        });
         const entries = await db.logEntry.deleteMany({
             where: { tenantId: ctx.tenantId, treatmentGroupId },
         });
@@ -1007,7 +1024,7 @@ export async function deleteDiaryTreatment(
             entries: entries.count,
             lines: lineCount,
         };
-    });
+    }, STOCK_REVERSAL_TX);
 }
 
 
@@ -1530,13 +1547,19 @@ function changedTreatedAreas(
  * record was corrected. The trail is a legal-ish artefact: a row in it asserts
  * that a farmer changed a recorded treatment.
  *
- * ## No stock moves, and that is a ruling not an omission
+ * ## No stock moves on a corrected value, and that is a ruling not an omission
  *
  * A diary treatment never deducted stock (owner ruling 2026-10-13, carried by
  * `recordedInDiary` suppressing the CONSUMPTION in `recordInputApplication`), so
- * a correction has no inventory consequence to reverse. That is the property
- * that makes a correction a column update at all; were there a ledger entry per
- * line, this would have to be a reversal and a re-application.
+ * correcting a dose or a product has no inventory consequence to reverse. That
+ * is the property that makes it a column update at all; were there a ledger
+ * entry per line, it would have to be a reversal and a re-application.
+ *
+ * A DROPPED PARCEL is the exception, because it deletes journal entries. A line
+ * of this treatment can carry a movement all the same — one marked through
+ * Задачи rather than the diary — and an entry must not go and leave its stock
+ * deducted. `undoEntryEffects` gives it back; for the ordinary diary line it
+ * finds nothing and writes nothing.
  */
 export async function correctDiaryTreatment(
     ctx: RequestContext,
@@ -1830,8 +1853,19 @@ export async function correctDiaryTreatment(
             const droppedLineIds = lines.filter((l) => dropped.has(l.parcelId)).map((l) => l.id);
             remainingLineIds = lineIds.filter((id) => !droppedLineIds.includes(id));
 
-            await db.logEntry.deleteMany({
+            const droppedEntries = await db.logEntry.findMany({
                 where: { tenantId: ctx.tenantId, operationParcelId: { in: droppedLineIds } },
+                select: { id: true },
+                // guardrail-allow: unbounded — the dropped lines of ONE treatment.
+            });
+            const droppedEntryIds = droppedEntries.map((e) => e.id);
+            await undoEntryEffects(db, ctx, {
+                logEntryIds: droppedEntryIds,
+                reason: 'DIARY_PARCEL_REMOVED',
+                subject: { entityType: 'TreatmentGroup', entityId: handle },
+            });
+            await db.logEntry.deleteMany({
+                where: { tenantId: ctx.tenantId, id: { in: droppedEntryIds } },
             });
             await db.operationParcel.deleteMany({
                 where: { tenantId: ctx.tenantId, id: { in: droppedLineIds } },
@@ -2262,7 +2296,7 @@ export async function correctDiaryTreatment(
                   }
                 : {}),
         };
-    });
+    }, STOCK_REVERSAL_TX);
 }
 
 /**

@@ -65,6 +65,7 @@ import { assertCanEditTreatment } from '../policies/task.policies';
 import { logEvent } from '../events/audit';
 import { resolveHarvestTarget } from './farm-activity';
 import { createFieldOperation, markOperationParcel } from './field-operation';
+import { STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
 import { ACTIVITY_LABELS_BG } from '@/lib/operations/activity-labels';
 
 /** One recorded parcel line of an activity, for the prefill. */
@@ -672,8 +673,20 @@ export async function correctFarmActivity(
                 // deleting the line would leave its entry live, listed and
                 // printed, with a null link and its `treatmentGroupId` intact.
                 // The treatment withdrawal documents the same trap.
-                await db.logEntry.deleteMany({
+                const droppedEntries = await db.logEntry.findMany({
                     where: { tenantId: ctx.tenantId, operationParcelId: { in: ids } },
+                    select: { id: true },
+                    // guardrail-allow: unbounded — the dropped lines of ONE activity.
+                });
+                const entryIds = droppedEntries.map((e) => e.id);
+                // Whatever stock those entries moved goes back before they do.
+                await undoEntryEffects(db, ctx, {
+                    logEntryIds: entryIds,
+                    reason: 'DIARY_PARCEL_REMOVED',
+                    subject: { entityType: 'TreatmentGroup', entityId: handle },
+                });
+                await db.logEntry.deleteMany({
+                    where: { tenantId: ctx.tenantId, id: { in: entryIds } },
                 });
                 // PHYSICAL: `OperationParcel` has no `deletedAt` column at all,
                 // so there is no soft-delete to prefer here.
@@ -910,5 +923,5 @@ export async function correctFarmActivity(
             ...(day ? { occurredOn: input.occurredOn ?? previous.occurredOn } : {}),
             harvestKg,
         };
-    });
+    }, STOCK_REVERSAL_TX);
 }

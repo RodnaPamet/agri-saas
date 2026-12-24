@@ -13,7 +13,10 @@
  * handle) so the append is atomic with whatever drove it — a lot
  * receipt, an adjustment, or the spray-completion CONSUMPTION. The
  * StockTransaction table is append-only (DB trigger blocks UPDATE/DELETE);
- * corrections are posted as ADJUSTMENT entries, never edits.
+ * nothing is ever edited. A count correction is an ADJUSTMENT; the movement
+ * of a diary record that was deleted is taken back by a row of the SAME type
+ * with the opposite sign (`usecases/stock-consumption.ts`), because the cost
+ * rollups sum by type and must net to zero.
  *
  * Direct `db.stockTransaction.create/update/delete` from usecases is
  * banned by `tests/guardrails/no-direct-stock-writes.test.ts`.
@@ -86,6 +89,22 @@ export interface StockAppendResult {
 }
 
 /**
+ * Serialise this transaction against every other writer of the farm's ledger,
+ * until it commits. A distinct lock namespace from the audit chain's
+ * `hashtext(tenantId)`.
+ *
+ * `appendStockTransaction` takes it itself. A caller needs it only when the
+ * QUANTITY it is about to append depends on a balance it reads first; taking
+ * it twice in one transaction is free.
+ */
+export async function lockStockLedger(db: PrismaTx, ctx: RequestContext): Promise<void> {
+    await db.$executeRawUnsafe(
+        'SELECT pg_advisory_xact_lock(hashtext($1))',
+        `stock:${ctx.tenantId}`,
+    );
+}
+
+/**
  * Append one row to the tenant's stock ledger and refresh the lot cache.
  * MUST be called inside a `runInTenantContext` transaction.
  */
@@ -94,12 +113,8 @@ export async function appendStockTransaction(
     ctx: RequestContext,
     input: StockAppendInput,
 ): Promise<StockAppendResult> {
-    // 1 — serialise appends for this tenant's chain (distinct lock
-    //     namespace from the audit chain's `hashtext(tenantId)`).
-    await db.$executeRawUnsafe(
-        'SELECT pg_advisory_xact_lock(hashtext($1))',
-        `stock:${ctx.tenantId}`,
-    );
+    // 1 — serialise appends for this tenant's chain.
+    await lockStockLedger(db, ctx);
 
     // 1b — idempotency: a retried emit carrying the same dedup key is a
     //      no-op. The check-then-insert is race-free because we already

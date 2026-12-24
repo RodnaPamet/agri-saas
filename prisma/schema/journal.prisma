@@ -20,7 +20,10 @@
 //    • auth.prisma        User:     LogEntryCreator
 //    • agriculture.prisma OperationParcel: logEntries LogEntry[]
 //    • agriculture.prisma Unit:     logQuantities LogQuantity[]
-//    • inventory.prisma   StockTransaction.logEntry → LogEntry
+//
+//  NOT a relation: `StockTransaction.logEntryId` and `LotLink.logEntryId`.
+//  Both tables are append-only and outlive the entry, so they name it
+//  without a foreign key — see the column's comment in inventory.prisma.
 // ═══════════════════════════════════════════════════════════════════
 
 /// A field event — the durable record of work done (or planned) on the
@@ -167,14 +170,11 @@ model LogEntry {
   operationParcel OperationParcel?   @relation(fields: [operationParcelId], references: [id])
   createdBy       User?              @relation("LogEntryCreator", fields: [createdByUserId], references: [id])
   quantities      LogQuantity[]
-  stockTx         StockTransaction[]
   locations       LogLocation[]
   equipment       LogEquipment[]
   files           LogEntryFile[]
   /// Plan-vs-actual links — this entry realises a planting milestone.
   plantings       LogPlanting[]
-  /// Lot-genealogy edges recorded by a HARVEST entry (provenance link).
-  lotLinks        LotLink[]
   /// The yield record a HARVEST entry minted, when the farmer asked for the
   /// harvest to count as production as well as stock. At most one — see
   /// YieldRecord.logEntryId.
