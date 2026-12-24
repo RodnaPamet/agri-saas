@@ -54,11 +54,13 @@ import {
     LotQuerySchema,
     CreateLotSchema,
     UpdateLotSchema,
+    ReceiveDeliverySchema,
     ReceiveSchema,
     AdjustSchema,
     LedgerQuerySchema,
 } from '@/app-layer/schemas/inventory.schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { ApiErrorResponseSchema } from '@/lib/dto/common';
 import { op } from './helpers';
 
 const TenantParams = z.object({
@@ -79,6 +81,9 @@ const PageInfoSchema = z
             'The `{ items, pageInfo }` convention — used by inventory, NOT by grain (`{rows, totalCount, truncated}`) or exchange (`{rows, nextCursor}`). One pager cannot serve all three.',
     });
 
+const LOT_PRICE =
+    'Euro per unit of the lot. `null` = no price is recorded (also for an old lot priced in another currency: nothing is converted). `0` = it was free. Show the two differently.';
+
 const LotRowSchema = z
     .object({
         id: z.string(),
@@ -90,6 +95,7 @@ const LotRowSchema = z
         quantityOnHand: z.number(),
         expiresAt: z.string().datetime().nullable(),
         receivedAt: z.string().datetime().nullable(),
+        unitCostAmount: z.number().nullable().openapi({ description: LOT_PRICE }),
         /**
          * COMPUTED, and it conflates two states: `false` means either "above
          * the reorder level" or "no reorder level is set". An item without one
@@ -136,12 +142,41 @@ const LotDetailSchema = z
         quantityOnHand: z.number(),
         expiresAt: z.string().datetime().nullable(),
         receivedAt: z.string().datetime().nullable(),
+        unitCostAmount: z.number().nullable().openapi({ description: LOT_PRICE }),
+        supplier: z.string().nullable().openapi({
+            description: 'Who the delivery came from, as typed. Null when nobody said.',
+        }),
         /** The RECENT page, inline. Deep history is the /ledger route. */
         ledger: z.array(LedgerEntrySchema),
     })
     .openapi('InventoryLotDetail', {
         description:
             'A lot with its recent ledger embedded. NOT the same shape as a list row: this has `ledger` and no `lowStock`. For deep history use GET /lots/{lotId}/ledger, which is cursor-paginated.',
+    });
+
+const DeliveryReceiptSchema = z
+    .object({
+        item: z.object({
+            id: z.string(),
+            name: z.string(),
+            category: z.string(),
+            /** The unit the product is KEPT in — every figure below is in it. */
+            unit: z.object({ id: z.string(), key: z.string(), symbol: z.string() }),
+            created: z.boolean().openapi({ description: 'True when this delivery put the product in the catalogue.' }),
+        }),
+        lot: z.object({
+            id: z.string(),
+            lotCode: z.string(),
+            quantity: z.number(),
+            unitCostAmount: z.number().nullable().openapi({ description: LOT_PRICE }),
+        }),
+        onHandBefore: z.number().openapi({ description: 'Of the product, over all its lots, before this delivery.' }),
+        onHandAfter: z.number(),
+        costEntryId: z.string().nullable().openapi({ description: 'The purchase in the costs. Null when none was recorded.' }),
+    })
+    .openapi('InventoryDeliveryReceipt', {
+        description:
+            'What a delivery recorded. Quantities and the price per unit are in the PRODUCT’s unit, not the one the delivery was typed in. The on-hand pair is of the whole product, for a line like «120 → 220 kg».',
     });
 
 const MovementAckSchema = z
@@ -253,11 +288,46 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         summary: 'Create a stock lot',
         description:
             'Requires the INVENTORY module. `initialQuantity` opens the lot with a receipt — omit it for a lot that exists before anything arrives.' +
-            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
+            '\n\nFor a delivery, prefer `POST /inventory/receipts`: it converts units, numbers the lot, and can create the product and record the purchase in the same call.' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing. The key is bound to the body: with a different one it answers 409 `IDEMPOTENCY_KEY_REUSED`.',
         tags: ['Inventory'],
         params: TenantParams,
         body: CreateLotSchema,
         success: { status: 201, description: 'The created lot.', schema: LotRowSchema },
+        extraResponses: {
+            409: {
+                description:
+                    '`LOT_CODE_ALREADY_EXISTS` — this product already has a lot with that code; ask for another. `IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body; mint a new one. Re-reading helps with neither.',
+                content: { 'application/json': { schema: ApiErrorResponseSchema } },
+            },
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/inventory/receipts',
+        operationId: 'receiveDelivery',
+        summary: 'Record a delivery',
+        description:
+            'A product arrived. One call records it all in ONE transaction: the product when it is new (`newItem`), its lot, the RECEIPT on the ledger, and — with `recordPurchase` — the purchase in the costs. Either everything is recorded or nothing is.' +
+            '\n\nRequires the INVENTORY module; with `recordPurchase` also the GRAIN module, as `POST /grain/costs` does.' +
+            '\n\n**Units.** `quantity` and `unitCostAmount` are in `unitId` and are converted to the unit the product is kept in: 100 kg at 0.80 €/kg of a product kept in tonnes is 0.1 t at 800 €/t. Without `unitId` they are in the product’s own unit. A unit of another measure is 400 `DELIVERY_UNIT_NOT_CONVERTIBLE`. Everything in the answer is in the product’s unit.' +
+            '\n\n**Money** is euro. Send `unitCostAmount` OR `totalCostAmount`, or neither for a delivery without a price; `0` means it was free. The receipt and the purchase carry the exact total; the price per unit on the lot is rounded to 4 decimals, and refused with `DELIVERY_COST_OUT_OF_RANGE` when that would change it by more than 1%.' +
+            '\n\n**Lot code.** Without `lotCode` the lot is named after the day it arrived in Bulgaria and the next free number of that day, `2026-05-04 · 1`.' +
+            '\n\n`locationId` must be a storage location (`BIN` or `STORAGE`).' +
+            '\n\nRefusal codes: `PRODUCT_NOT_FOUND` (404); `DELIVERY_UNIT_NOT_CONVERTIBLE`, `DELIVERY_QUANTITY_OUT_OF_RANGE`, `DELIVERY_COST_OUT_OF_RANGE`, `PURCHASE_NEEDS_PRICE`, `STORAGE_LOCATION_NOT_FOUND`, `STORAGE_LOCATION_REQUIRED` (400); for `newItem` also `PRODUCT_NAME_REQUIRED`, `PRODUCT_UNIT_NOT_FOUND`, `PESTICIDE_REGULATORY_FIELDS_REQUIRED` (400).' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the FIRST result, whatever has moved since, and records nothing. The key is bound to the body: with a different one it answers 409 `IDEMPOTENCY_KEY_REUSED`.',
+        tags: ['Inventory'],
+        params: TenantParams,
+        body: ReceiveDeliverySchema,
+        success: { status: 201, description: 'What was recorded, and the product’s stock before and after.', schema: DeliveryReceiptSchema },
+        extraResponses: {
+            409: {
+                description:
+                    '`LOT_CODE_ALREADY_EXISTS` — this product already has a lot with the `lotCode` sent; ask for another. `ITEM_NAME_ALREADY_EXISTS` — `newItem` is already in the catalogue; send its `itemId` instead. `IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body; mint a new one. Re-reading helps with none of them.',
+                content: { 'application/json': { schema: ApiErrorResponseSchema } },
+            },
+        },
     });
 
     op(registry, {
@@ -277,33 +347,34 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         method: 'patch',
         path: '/api/t/{tenantSlug}/inventory/lots/{lotId}',
         operationId: 'updateInventoryLot',
-        summary: 'Move a lot to another location',
+        summary: 'Move a lot, or correct its price',
         description:
-            'ONE field is updatable: `locationId`. Quantity is never edited — it only ever moves through the ledger, via receive and adjust.' +
-            '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
+            'Two fields are updatable, `locationId` and `unitCostAmount`; send one or both. Quantity is never edited — it only ever moves through the ledger, via receive and adjust.' +
+            '\n\nA price is euro per unit of the lot, `null` to say there is none. It applies to what is read from the lot from now on: movements already on the ledger keep the cost they were posted with. It is rounded to 4 decimals, and the answer carries the rounded price; one that rounding would change by more than 1% is refused.' +
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404); `STORAGE_LOCATION_NOT_FOUND`, `STORAGE_LOCATION_REQUIRED`, `DELIVERY_COST_OUT_OF_RANGE` (400).',
         tags: ['Inventory'],
         params: LotParams,
         body: UpdateLotSchema,
         success: {
             status: 200,
             description:
-                'The id, the resulting location, and whether anything actually moved.',
+                'The id, the resulting location and price, and whether the lot actually moved.',
             schema: z
                 .object({
                     id: z.string(),
                     /** Where the lot is NOW. Null when it has no location. */
                     locationId: z.string().nullable(),
+                    unitCostAmount: z.number().nullable().openapi({ description: LOT_PRICE }),
                     /**
-                     * FALSE when the requested location was the one it already
-                     * had — the call succeeded and no ledger entry was written.
-                     * A client refreshing on every 200 refreshes for nothing;
-                     * this is how to tell.
+                     * About the LOCATION only: FALSE when it was not sent, or
+                     * was the one the lot already had — the call succeeded and
+                     * the lot stayed where it was.
                      */
                     moved: z.boolean(),
                 })
                 .openapi('InventoryLotMoveAck', {
                     description:
-                        'A move acknowledgement. `moved: false` means the lot was already there — the request succeeded and changed nothing, which is different from a failure and different from a move.',
+                        'What the lot looks like after the change. `moved` is about the location only: `false` means the lot was already there or no location was sent. A price-only change answers `moved: false` and the new `unitCostAmount`.',
                 }),
         },
     });

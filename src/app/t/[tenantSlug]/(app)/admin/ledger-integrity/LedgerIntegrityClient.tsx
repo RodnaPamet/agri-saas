@@ -30,10 +30,25 @@ interface LedgerReconciliationRun {
 }
 
 /**
+ * Lots below zero and nothing else wrong: every balance matches the ledger, and
+ * a product was used before its delivery was entered. `balanceHealthy` is false
+ * for that too, so on its own it cannot tell a farm that is behind on its
+ * paperwork from a balance somebody changed. Counts that are missing count as a
+ * drift: the milder answer has to be earned.
+ */
+function onlyBelowZero(run: {
+    balanceHealthy?: boolean | null;
+    driftCount?: number | null;
+    negativeCount?: number | null;
+}): boolean {
+    return run.balanceHealthy === false && run.driftCount === 0 && (run.negativeCount ?? 0) > 0;
+}
+
+/**
  * Interactive island for the Stock Ledger Integrity admin page.
  *
  *   • Hero card — the latest reconciliation verdict (intact / drift /
- *     never-run), entry count, and when + who last ran it.
+ *     lots below zero / never-run), entry count, and when + who last ran it.
  *   • "Run reconciliation" — POSTs the admin route; on success a toast
  *     fires and `router.refresh()` re-fetches the server-rendered
  *     history so the hero + timeline reflect the new run.
@@ -121,9 +136,14 @@ export function LedgerIntegrityClient({ history }: { history: LedgerReconciliati
                 valid: boolean;
                 totalEntries: number;
                 balanceHealthy?: boolean;
+                driftCount?: number;
+                negativeCount?: number;
             };
             if (!report.valid) {
                 toast.error(t('foundBreak'));
+            } else if (onlyBelowZero(report)) {
+                // The run passed: the metric and the audit row say so too.
+                toast.info(t('toastBelowZero', { count: report.negativeCount ?? 0 }));
             } else if (report.balanceHealthy === false) {
                 // Chain intact but the lot balances drifted — surface the
                 // balance half so "verified intact" can't mislead.
@@ -205,9 +225,18 @@ function StatusHero({ latest }: { latest: LedgerReconciliationRun | null }) {
             />
         );
     }
+    if (latest.valid === true && onlyBelowZero(latest)) {
+        return (
+            <HeroLayout
+                icon={<ShieldCheck className="w-8 h-8 text-content-info" />}
+                title={t('belowZeroTitle')}
+                subtitle={t('belowZeroSubtitle', { count: latest.negativeCount ?? 0, when })}
+            />
+        );
+    }
     if (latest.valid === true && latest.balanceHealthy === false) {
-        // Chain intact, but the lot on-hand cache drifted or went
-        // negative — a "verified" chain must not mask this.
+        // Chain intact, but the lot on-hand cache drifted — a "verified"
+        // chain must not mask this.
         return (
             <HeroLayout
                 icon={<ShieldAlert className="w-8 h-8 text-content-warning" />}
@@ -279,15 +308,18 @@ function ResultBadge({ valid }: { valid: boolean | null }) {
     return <StatusBadge variant="neutral" size="sm">{t('unknown')}</StatusBadge>;
 }
 
-/** The balance-half verdict per run: healthy / drift-or-negative / unknown. */
+/** The balance-half verdict per run: healthy / below zero / drift / unknown. */
 function BalanceBadge({ run }: { run: LedgerReconciliationRun }) {
     const t = useTranslations('admin.ledgerIntegrity');
     if (run.balanceHealthy === null) return <span className="text-content-subtle">—</span>;
     if (run.balanceHealthy) return <StatusBadge variant="success" size="sm">{t('balanceOk')}</StatusBadge>;
-    // Unhealthy: prefer the sharper "negative on-hand" signal, else cache drift.
-    const label =
-        (run.negativeCount ?? 0) > 0
-            ? t('balanceNegativeN', { count: run.negativeCount ?? 0 })
-            : t('balanceDriftN', { count: run.driftCount ?? 0 });
-    return <StatusBadge variant="error" size="sm">{label}</StatusBadge>;
+    // A drift is named even when lots are below zero too: it is the alarm.
+    const belowZero = onlyBelowZero(run);
+    return (
+        <StatusBadge variant={belowZero ? 'info' : 'error'} size="sm">
+            {belowZero
+                ? t('balanceNegativeN', { count: run.negativeCount ?? 0 })
+                : t('balanceDriftN', { count: run.driftCount ?? 0 })}
+        </StatusBadge>
+    );
 }

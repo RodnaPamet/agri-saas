@@ -19,6 +19,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
+import { catalogUnitId } from '../helpers/catalog-units';
 import { makeRequestContext } from '../helpers/make-context';
 import { runInTenantContext } from '@/lib/db-context';
 import { appendStockTransaction, verifyStockChain, verifyLotBalances } from '@/lib/inventory/stock-ledger';
@@ -55,10 +56,10 @@ beforeAll(async () => {
         data: { tenantId: TENANT_ID, userId: ownerId, role: Role.OWNER, status: MembershipStatus.ACTIVE },
     });
 
-    const unitL = await prisma.unit.create({ data: { key: `${TAG}-l`, name: 'Litre', symbol: 'L', measure: 'VOLUME' } });
-    const unitRate = await prisma.unit.create({ data: { key: `${TAG}-l-ha`, name: 'L/ha', symbol: 'L/ha', measure: 'RATE' } });
-    unitLId = unitL.id;
-    unitRateId = unitRate.id;
+    const unitL = await catalogUnitId(prisma, 'l');
+    const unitRate = await catalogUnitId(prisma, 'l-per-ha');
+    unitLId = unitL;
+    unitRateId = unitRate;
 
     const item = await prisma.item.create({
         data: { tenantId: TENANT_ID, name: 'ITest Herbicide', category: 'PESTICIDE', defaultUnitId: unitLId },
@@ -199,6 +200,46 @@ describeFn('inventory ledger (DB)', () => {
             (await prisma.inventoryLot.findUnique({ where: { id: lotId }, select: { quantityOnHand: true } }))!.quantityOnHand,
         );
         expect(onHandAfter).toBe(onHandBefore - 20);
+    });
+
+    test('a dose the lot\'s unit cannot hold moves no stock, and the record keeps the farmer\'s unit', async () => {
+        const ctx = ownerCtx();
+        const kgId = await catalogUnitId(prisma, 'kg');
+        const item = await prisma.item.create({
+            data: { tenantId: TENANT_ID, name: `Kg product ${TAG}`, category: 'FERTILIZER', defaultUnitId: kgId },
+        });
+        const lot = await prisma.inventoryLot.create({
+            data: { tenantId: TENANT_ID, itemId: item.id, lotCode: `KG-${TAG}`, unitId: kgId, quantityOnHand: 0 },
+        });
+        await runInTenantContext(ctx, (db) =>
+            appendStockTransaction(db, ctx, { lotId: lot.id, type: 'RECEIPT', quantityDelta: 100, unitId: kgId }),
+        );
+        const location = await prisma.location.create({ data: { tenantId: TENANT_ID, name: `Kg block ${TAG}` } });
+        const parcel = await prisma.parcel.create({
+            data: { tenantId: TENANT_ID, locationId: location.id, name: 'P-kg', areaHa: 10 },
+        });
+        const job = await createFieldOperation(ctx, location.id, {
+            assigneeUserId: ownerId,
+            parcelIds: [parcel.id],
+            productItemId: item.id,
+            doseValue: 2, // litres per hectare, of a product kept in kilograms
+            doseUnitId: unitRateId,
+        });
+        const line = await prisma.operationParcel.findFirst({ where: { taskId: job.taskId }, select: { id: true } });
+
+        const res = await markOperationParcel(ctx, job.taskId, line!.id, 'DONE');
+
+        expect(res.application?.note).toBe('unit_mismatch');
+        expect(res.application?.deductedFromLotId).toBeNull();
+        const after = await prisma.inventoryLot.findUnique({ where: { id: lot.id }, select: { quantityOnHand: true } });
+        expect(Number(after!.quantityOnHand)).toBe(100);
+        expect(await prisma.stockTransaction.count({ where: { lotId: lot.id, type: 'CONSUMPTION' } })).toBe(0);
+
+        const entry = await prisma.logEntry.findFirst({
+            where: { tenantId: TENANT_ID, type: 'INPUT_APPLICATION', operationParcelId: line!.id },
+            include: { quantities: true },
+        });
+        expect(entry!.quantities.map((q) => [Number(q.value), q.unitId])).toEqual([[20, unitLId]]);
     });
 
     // ── Flag 1: chain ordering under concurrency ────────────────────

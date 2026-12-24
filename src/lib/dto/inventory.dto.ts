@@ -34,6 +34,8 @@ export const InventoryLotDTOSchema = z
         quantityOnHand: z.number(),
         expiresAt: z.string().datetime().nullable().optional(),
         receivedAt: z.string().datetime().nullable().optional(),
+        /** Euro per unit; null = no price recorded, which is not 0 (free). */
+        unitCostAmount: z.number().nullable().optional(),
         /** True when on-hand has dropped below the item's reorderLevel. */
         lowStock: z.boolean(),
     })

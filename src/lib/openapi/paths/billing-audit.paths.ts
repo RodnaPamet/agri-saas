@@ -386,6 +386,8 @@ export function registerBillingAuditPaths(registry: OpenAPIRegistry): void {
             + 'cached on-hand figures that have drifted from the ledger, and lots whose '
             + 'on-hand went negative. A caller reading only `valid` sees an intact chain '
             + 'over wrong numbers.\n\n'
+            + 'A negative lot does NOT fail the metric or raise the alert: the farm used a '
+            + 'product before entering its delivery. A broken chain or a drifted figure does.\n\n'
             + 'Rate-limited tighter than the default mutation tier, because a '
             + 'reconciliation walks the whole chain and should not be hammered. '
             + '`admin.manage` — the same tier as key rotation, because it is an '
@@ -429,7 +431,8 @@ export function registerBillingAuditPaths(registry: OpenAPIRegistry): void {
                         description: 'Lots whose cached on-hand disagrees with the ledger.',
                     }),
                     negativeCount: z.number().int().openapi({
-                        description: 'Lots whose on-hand went negative — never legitimate.',
+                        description: 'Lots whose on-hand went negative: more was used than was received, usually '
+                            + 'a delivery that has not been entered. Reported, never paged.',
                     }),
                 })
                 .openapi('LedgerReconciliationReport'),

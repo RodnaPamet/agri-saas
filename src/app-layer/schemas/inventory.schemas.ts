@@ -1,7 +1,7 @@
 /**
  * Inventory lots — the write schemas the routes and the spec share.
  *
- * Lifted VERBATIM out of six route files, for the reason `catalog.schemas.ts`
+ * Lifted out of six route files, for the reason `catalog.schemas.ts`
  * and `planning.schemas.ts` were: the spec must describe the same body the
  * handler validates, and a paths module cannot import a route file without
  * pulling the handler's import graph into the generator.
@@ -15,8 +15,10 @@
  */
 import { z } from 'zod';
 
-import { MAX_STOCK_QUANTITY, MAX_UNIT_COST } from '@/lib/schemas/column-limits';
+import { MAX_MONEY, MAX_STOCK_QUANTITY, MAX_UNIT_COST } from '@/lib/schemas/column-limits';
 import { requestTimestamp } from '@/lib/schemas/timestamp';
+
+import { CreateItemSchema } from './catalog.schemas';
 
 export const LotQuerySchema = z
     .object({
@@ -54,11 +56,65 @@ export const CreateLotSchema = z
     })
     .strip();
 
-export const UpdateLotSchema = z
+export const UpdateLotFields = z
     .object({
-        locationId: z.string().min(1).nullable(),
+        /** `null` takes the lot out of its storage place. */
+        locationId: z.string().min(1).nullable().optional(),
+        /** Euro per unit of the lot. `null` = no price; `0` = it was free. */
+        unitCostAmount: z.number().nonnegative().max(MAX_UNIT_COST).nullable().optional(),
     })
     .strip();
+
+/** At least one, so a PATCH cannot silently mean "nothing". */
+export const UpdateLotSchema = UpdateLotFields.refine(
+    (body) => body.locationId !== undefined || body.unitCostAmount !== undefined,
+    'Send locationId, unitCostAmount or both.',
+);
+
+/**
+ * «Нова доставка»: a product, how much of it, and optionally what it cost — one
+ * call that records the product, the lot, the stock and the purchase together.
+ *
+ * The field names are shared by the web form, the phone and the assistant's
+ * proposal. The object is separate from its rules because a ZodEffects cannot
+ * be extended, and a caller that only wants the shape should not retype it.
+ */
+export const ReceiveDeliveryFields = z
+    .object({
+        /** An existing product… */
+        itemId: z.string().min(1).nullable().optional(),
+        /** …or a new one, with the bounds of the product form. Exactly one of the two. */
+        newItem: CreateItemSchema.omit({ sku: true }).nullable().optional(),
+        quantity: z.number().positive().max(MAX_STOCK_QUANTITY),
+        /** What the quantity AND the unit price were typed in. Omitted = the product's own unit. */
+        unitId: z.string().min(1).nullable().optional(),
+        /** Euro. At most one of the two; neither = the delivery has no price. */
+        unitCostAmount: z.number().nonnegative().max(MAX_UNIT_COST).nullable().optional(),
+        totalCostAmount: z.number().nonnegative().max(MAX_MONEY).nullable().optional(),
+        /** Omitted = now. */
+        receivedAt: requestTimestamp().nullable().optional(),
+        expiresAt: requestTimestamp().nullable().optional(),
+        /** Omitted = the day and the next free number of that day. */
+        lotCode: z.string().min(1).max(120).nullable().optional(),
+        locationId: z.string().min(1).nullable().optional(),
+        supplier: z.string().max(200).nullable().optional(),
+        /** Also write the purchase to «Разходи». Needs a price above zero. */
+        recordPurchase: z.boolean().optional(),
+    })
+    .strip();
+
+export const ReceiveDeliverySchema = ReceiveDeliveryFields.superRefine((body, issue) => {
+    if ((body.itemId == null) === (body.newItem == null)) {
+        issue.addIssue({ code: 'custom', path: ['itemId'], message: 'Send itemId or newItem, exactly one of the two.' });
+    }
+    if (body.unitCostAmount != null && body.totalCostAmount != null) {
+        issue.addIssue({
+            code: 'custom',
+            path: ['totalCostAmount'],
+            message: 'Send unitCostAmount or totalCostAmount, not both.',
+        });
+    }
+});
 
 export const ReceiveSchema = z.object({ quantity: z.number().positive().max(MAX_STOCK_QUANTITY) }).strip();
 
