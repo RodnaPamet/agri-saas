@@ -125,7 +125,8 @@ function generateCuid(): string {
  *
  * Flow:
  *   1. Open transaction
- *   2. Acquire per-tenant advisory lock (blocks other appends for same tenant)
+ *   2. Lock the actor's `User` row, then the per-tenant advisory lock (blocks
+ *      other appends for same tenant)
  *   3. Fetch the last entry for this tenant, and a timestamp after it
  *   4. Compute entryHash = SHA-256(canonical(fields + previousHash))
  *   5. INSERT the row with previousHash + entryHash
@@ -169,8 +170,15 @@ export async function appendAuditEntry(
         metadataJson: redactProtectedValues(rawInput.entity, rawInput.metadataJson),
         diffJson: redactProtectedValues(rawInput.entity, rawInput.diffJson),
     };
+    // A job runs as `system` or `system:<job>`, which names no `User` row, and
+    // `AuditLog.userId` is a foreign key: stored as it is, the insert fails and
+    // the row is lost (#3880). Rewritten HERE so every path is covered. The
+    // job's name moves to `detailsJson`, which is hashed. A real id is a cuid
+    // and cannot start this way.
+    const systemActor = input.userId?.startsWith('system') ? input.userId : null;
+    if (systemActor) input.userId = null;
     const id = generateCuid();
-    const actorType = input.actorType || 'USER';
+    const actorType = systemActor ? 'SYSTEM' : input.actorType || 'USER';
     const version = input.version ?? 1;
     // Capture the wall-clock timestamp here for the streamer payload.
     // The actual hash-chain `occurredAt` is recomputed inside the
@@ -182,10 +190,11 @@ export async function appendAuditEntry(
     // Build the structured detailsJson for hashing.
     // If caller provides detailsJson, use it directly.
     // If only legacy details text is provided, wrap it in a custom payload.
-    const detailsForHash: unknown = input.detailsJson ?? {
+    const details: unknown = input.detailsJson ?? {
         category: 'custom',
         legacyText: input.details || null,
     };
+    const detailsForHash: unknown = systemActor ? { ...(details as object), systemActor } : details;
 
     const db = client || getDefaultPrisma();
 
@@ -197,6 +206,17 @@ export async function appendAuditEntry(
     // inferring the mode from a missing property would silently pick the wrong
     // branch the day Prisma changes that shape.
     const appendChainEntry = async (tx: AuditWriterClient) => {
+        // 0. The actor's `User` row, before the chain lock: the order the
+        //    account erasure takes the two in (#3836). The INSERT's foreign key
+        //    takes this same lock anyway, only later, so nothing waits here
+        //    that did not wait there. See `db/user-row-lock.ts`.
+        if (input.userId) {
+            await tx.$executeRawUnsafe(
+                `SELECT 1 FROM "User" WHERE "id" = $1 FOR KEY SHARE`,
+                input.userId,
+            );
+        }
+
         // 1. Acquire per-tenant advisory lock
         //    hashtext() returns a 32-bit int from a string — perfect for advisory locks
         await tx.$executeRawUnsafe(
@@ -347,7 +367,7 @@ export async function appendAuditEntry(
             action: input.action,
             // `details` is intentionally NOT forwarded — it can carry
             // human-readable PII. SIEMs consume `detailsJson`.
-            detailsJson: input.detailsJson ?? null,
+            detailsJson: input.detailsJson ? detailsForHash : null,
             metadataJson: input.metadataJson ?? null,
             requestId: input.requestId ?? null,
             occurredAt: streamOccurredAt,

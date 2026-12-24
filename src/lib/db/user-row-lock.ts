@@ -12,6 +12,12 @@
  * blocks. That is why the sole-owner handover locks the caller's row up front
  * as well as the candidate's.
  *
+ * The farm's audit-chain lock comes after `User` too (#3836): `appendAuditEntry`
+ * takes the actor's row, then the chain. So a `FOR UPDATE` below must come
+ * before the first audited write of its transaction. After one, it would hold
+ * the chain and wait for the person, while that person's own write holds their
+ * row and waits for the chain.
+ *
  * Waiting is half of it. The erasure may be what was waited for, so the locks a
  * membership-granting verb takes return the row AS LOCKED, and the verb calls
  * {@link refuseErasedAccount}: an erased person's memberships have been ended
