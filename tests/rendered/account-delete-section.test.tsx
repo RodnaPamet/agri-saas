@@ -51,6 +51,9 @@ import { DeleteAccountSection } from '@/app/account/security/DeleteAccountSectio
 import { CancelErasure } from '@/app/suspended/CancelErasure';
 import { DeletionRequestedNotice, parseErasesAt } from '@/app/login/DeletionRequestedNotice';
 import { DeletionPendingBanner } from '@/components/account/DeletionPendingBanner';
+import { setCurrentUserId } from '@/lib/offline/current-user';
+import { enqueue, getOutboxStore } from '@/lib/offline/outbox';
+import { __resetOutboxStateForTests } from '@/lib/offline/outbox-state';
 import { mobileOnly, restoreViewport } from './viewport';
 
 const D = 'account.security.deletion';
@@ -1051,5 +1054,123 @@ describe('after the request: the login notice and the pending banner', () => {
     it('the banner links to the cancel', () => {
         render(<DeletionPendingBanner message="m" linkLabel="cancel it" />);
         expect(screen.getByRole('link', { name: 'cancel it' })).toHaveAttribute('href', '/account/security#delete-account');
+    });
+});
+
+/**
+ * The deletion request ends every session, so work queued on this device can
+ * no longer be sent from it (#3796). A courtesy, never a gate: a store the
+ * phone emptied reads as an empty one.
+ *
+ * The queue is the REAL one; only the network is faked.
+ */
+describe('DeleteAccountSection — unsent work on this device', () => {
+    const U = `${D}.unsent`;
+    const write = (farm: string, n: number) => ({ url: `/api/t/${farm}/journal/${n}`, method: 'PATCH' as const, body: { n }, label: `Запис ${n}` });
+    /** Queue writes for the given farms, as `userId`. */
+    async function queue(farms: string[], userId = 'me') {
+        setCurrentUserId(userId);
+        const items = [];
+        for (const [n, farm] of farms.entries()) items.push(await enqueue(getOutboxStore(), write(farm, n)));
+        setCurrentUserId('me');
+        return items;
+    }
+
+    beforeEach(async () => {
+        __resetOutboxStateForTests();
+        // The queue, its manifest and any lost-work record of an earlier test.
+        localStorage.clear();
+        setCurrentUserId('me');
+    });
+    afterEach(() => setCurrentUserId(null));
+
+    const start = async (user: ReturnType<typeof userEvent.setup>) => {
+        renderIdle();
+        await user.click(screen.getByRole('button', { name: `${D}.start` }));
+        await screen.findByRole('button', { name: `${D}.continue` });
+    };
+    const continueButton = () => screen.getByRole('button', { name: `${D}.continue` });
+
+    it('says nothing when nothing is waiting', async () => {
+        const user = userEvent.setup();
+        serve([]);
+        await start(user);
+        await waitFor(() => expect(continueButton()).toBeEnabled());
+        expect(screen.queryByText(new RegExp(`^${U}`))).toBeNull();
+        expect(screen.queryByRole('button', { name: `${U}.sync` })).toBeNull();
+    });
+
+    it('counts what waits for EVERY farm before the confirm step, and does not hold the deletion', async () => {
+        const user = userEvent.setup();
+        await queue(['izgrev', 'zalez', 'zalez']);
+        serve([]);
+        renderIdle();
+        // Not before the person starts: the screen is for other things too.
+        expect(screen.queryByText(`${U}.waiting:3`)).toBeNull();
+        await user.click(screen.getByRole('button', { name: `${D}.start` }));
+
+        expect(await screen.findByText(`${U}.waiting:3`)).toBeInTheDocument();
+        await user.click(continueButton());
+        // Still in view beside the word.
+        expect(screen.getByText(`${U}.waiting:3`)).toBeInTheDocument();
+        await user.type(screen.getByRole('textbox'), WORD);
+        await user.click(screen.getByRole('button', { name: `${D}.confirmAction` }));
+        await waitFor(() => expect(calls('POST', '/api/account/deletion')).toHaveLength(1));
+        // Nothing was sent, or thrown away, without being asked for.
+        expect(await getOutboxStore().all()).toHaveLength(3);
+    });
+
+    it('says how many of them cannot be sent, a parked conflict included', async () => {
+        const user = userEvent.setup();
+        const [refused, conflicted] = await queue(['izgrev', 'izgrev', 'izgrev']);
+        await getOutboxStore().update({ ...refused, blocked: 'refused', refusedStatus: 400 });
+        await getOutboxStore().update({ ...conflicted, conflict: { status: 409 } });
+        serve([]);
+        await start(user);
+        expect(await screen.findByText(`${U}.waitingSomeStuck:3|2`)).toBeInTheDocument();
+        await waitFor(() => expect(continueButton()).toBeEnabled());
+    });
+
+    it('does not call another person’s queued work yours', async () => {
+        const user = userEvent.setup();
+        const [, theirs] = await queue(['izgrev', 'izgrev'], 'somebody-else');
+        await getOutboxStore().update({ ...theirs, conflict: { status: 409 } });
+        await queue(['izgrev']);
+        serve([]);
+        await start(user);
+        expect(await screen.findByText(`${U}.waiting:1`)).toBeInTheDocument();
+    });
+
+    it('syncs first when asked, and says everything was sent', async () => {
+        const user = userEvent.setup();
+        await queue(['izgrev', 'zalez']);
+        serve([], {
+            'PATCH /api/t/izgrev/journal/0': () => respond(200),
+            'PATCH /api/t/zalez/journal/1': () => respond(200),
+        });
+        await start(user);
+        await user.click(await screen.findByRole('button', { name: `${U}.sync` }));
+
+        expect(await screen.findByText(`${U}.allSent`)).toBeInTheDocument();
+        expect(screen.queryByText(new RegExp(`^${U}.waiting`))).toBeNull();
+        expect(calls('PATCH', '/api/t/izgrev/journal/0')).toHaveLength(1);
+        expect(calls('PATCH', '/api/t/zalez/journal/1')).toHaveLength(1);
+        expect(await getOutboxStore().all()).toHaveLength(0);
+    });
+
+    it('never says everything was sent when the sync left a conflict or a refusal behind', async () => {
+        const user = userEvent.setup();
+        await queue(['izgrev', 'zalez']);
+        serve([], {
+            'PATCH /api/t/izgrev/journal/0': () => respond(409, { error: { code: 'STALE_DATA' } }),
+            'PATCH /api/t/zalez/journal/1': () => respond(400, { error: { code: 'BAD_REQUEST' } }),
+        });
+        await start(user);
+        await user.click(await screen.findByRole('button', { name: `${U}.sync` }));
+
+        expect(await screen.findByText(`${U}.notAllSent`)).toBeInTheDocument();
+        expect(screen.getByText(`${U}.waitingSomeStuck:2|2`)).toBeInTheDocument();
+        expect(screen.queryByText(`${U}.allSent`)).toBeNull();
+        expect(continueButton()).toBeEnabled();
     });
 });

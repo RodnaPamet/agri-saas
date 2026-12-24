@@ -203,6 +203,12 @@ function toManifestEntry(item: OutboxItem): ManifestEntry {
     return { id: item.id, label: item.label, createdAt: item.createdAt };
 }
 
+/** Queued on this device by somebody other than the signed-in person. */
+export function isForeign(item: OutboxItem): boolean {
+    const owner = getCurrentUserId();
+    return Boolean(owner && item.queuedByUserId && item.queuedByUserId !== owner);
+}
+
 /**
  * Re-read the queue and republish the snapshot.
  *
@@ -263,9 +269,6 @@ export async function refreshOutboxState(
     // it in the same pass and only an unexplained disappearance is left over.
     writeManifest(all.map(toManifestEntry));
 
-    const owner = getCurrentUserId();
-    const isForeign = (i: OutboxItem) =>
-        Boolean(owner && i.queuedByUserId && i.queuedByUserId !== owner);
     const live = all.filter((i) => !i.conflict && !isForeign(i));
     // Counted over `live`, so `blocked` is a strict subset of `pending` and the
     // two can be shown as "N waiting, of which M cannot move" rather than as
