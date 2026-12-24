@@ -77,6 +77,8 @@ export async function keepFarmDiary(tenantId: string, now: Date): Promise<boolea
     // A record older than this on the day of the deletion has already been kept
     // for as long as it has to be.
     const periodFrom = shiftYears(farmDeletedAt, -FARM_DIARY_RETENTION_YEARS);
+    // The whole first day: a treatment entered for a past date is stamped at its midnight.
+    periodFrom.setUTCHours(0, 0, 0, 0);
     const diary = await generateWholeFarmDiaryPdf(readerContext(tenantId), {
         from: periodFrom, to: now, farmName: farm.name,
     });
@@ -104,13 +106,13 @@ export async function keepFarmDiary(tenantId: string, now: Date): Promise<boolea
     return true;
 }
 
-async function readFarmDiary(id: string): Promise<{ pdf: Buffer; farmName: string }> {
+async function readFarmDiary(id: string): Promise<{ pdf: Buffer; farmName: string; erasedFarmId: string }> {
     const row = await prisma.farmDiaryArchive.findUniqueOrThrow({
-        where: { id }, select: { pdfBase64: true, pdfSha256: true, farmName: true },
+        where: { id }, select: { pdfBase64: true, pdfSha256: true, farmName: true, erasedFarmId: true },
     });
     const pdf = Buffer.from(row.pdfBase64, 'base64');
     if (sha256(pdf) !== row.pdfSha256) throw new FarmDiaryUnreadable('the saved diary does not match its checksum');
-    return { pdf, farmName: row.farmName };
+    return { pdf, farmName: row.farmName, erasedFarmId: row.erasedFarmId };
 }
 
 /** Deletes the diaries whose years are over. */
@@ -121,6 +123,7 @@ export async function deleteExpiredFarmDiaries(now: Date): Promise<number> {
 
 export interface KeptFarmDiary {
     readonly id: string;
+    readonly erasedFarmId: string;
     readonly farmName: string;
     readonly farmDeletedAt: Date;
     readonly keepUntil: Date;
@@ -134,7 +137,7 @@ export async function listFarmDiaries(): Promise<KeptFarmDiary[]> {
     return prisma.farmDiaryArchive.findMany({
         orderBy: { farmDeletedAt: 'desc' },
         select: {
-            id: true, farmName: true, farmDeletedAt: true, keepUntil: true,
+            id: true, erasedFarmId: true, farmName: true, farmDeletedAt: true, keepUntil: true,
             treatmentCount: true, fertilizingCount: true, observationCount: true,
         },
     });
@@ -150,7 +153,9 @@ export async function openFarmDiary(id: string): Promise<{ pdf: Buffer; farmName
         scope: 'farm-erasure',
         action: 'FARM_DIARY_OPENED',
         actorType: 'OPERATOR',
-        detailsJson: { archiveId: id },
+        // The farm's id outlives the archive row, so the entry still says whose
+        // diary it was once the three years are over.
+        detailsJson: { archiveId: id, tenantId: diary.erasedFarmId },
     });
-    return diary;
+    return { pdf: diary.pdf, farmName: diary.farmName };
 }

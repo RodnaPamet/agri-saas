@@ -2,10 +2,10 @@
 
 A deleted farm is kept for **30 days** (`FARM_RETENTION_DAYS`) and is then
 erased for good by the daily job `farm-erasure-sweep` (04:50 UTC), once the
-flag `farms.erasure-sweep` is on. One thing outlives it: the plant-protection
-diary, kept as one encrypted document for **3 years** from the deletion
-(`FARM_DIARY_RETENTION_YEARS`). Until then nothing is erased, and the job
-only counts.
+flag `farms.erasure-sweep` is on. Until then nothing is erased, and the job
+only counts. One thing outlives the erasure: the plant-protection diary, kept as
+one encrypted document for **3 years** from the deletion
+(`FARM_DIARY_RETENTION_YEARS`).
 
 ## Restore a farm deleted by mistake
 
@@ -92,7 +92,9 @@ operator can take it out.
 **First be sure who is asking.** The people who belonged to the farm can no
 longer be looked up. Give it only to the person or company printed on its first
 page, after checking an identity document or the company registration, or to an
-authority that asks in writing. It names other people and their certificate
+authority that asks in writing. Where the farm never filled in its producer
+details, the first page carries the farm's name alone: ask for papers that tie
+the person to that farm, and if there are none, do not hand it over. It names other people and their certificate
 numbers.
 
 ```bash
@@ -103,8 +105,8 @@ sudo docker compose -f docker-compose.vm.yml cp app:/tmp/diary.pdf ./diary.pdf
 sudo docker compose -f docker-compose.vm.yml exec -T app rm /tmp/diary.pdf
 ```
 
-The first command lists the saved diaries, and `--write` records
-`FARM_DIARY_OPENED` in the platform audit chain. Send the file over something
+The first command lists the saved diaries, each with the id the farm had, and
+`--write` records `FARM_DIARY_OPENED` in the platform audit chain. Send the file over something
 private, then delete `./diary.pdf` from the server. Write down who asked and how
 you checked.
 
@@ -125,7 +127,7 @@ SELECT "id", "erasureAttempts", "erasureLastAttemptAt", "erasureBlockedReason"
 | reason | what to do |
 |---|---|
 | `ACTIVE_SUBSCRIPTION` | Cancel the subscription at Stripe. Its webhook updates the farm's billing row. Nothing has been erased yet |
-| `DIARY_NOT_SAVED` | The diary could not be printed or read back, so nothing was deleted. The error's kind is in the worker log. An encrypted value that no key opens is one cause |
+| `DIARY_NOT_SAVED` | The diary could not be printed or read back, so nothing was deleted. The cause is in the worker log, in `farm-erasure-sweep.blocked`. An encrypted value that no key opens stops the farm every night until somebody acts, and the log names it: `cannot decrypt LogEntry.notes: <ids>`, or `FarmProfile.eik` / `.urn`. First look for the missing key. If it is truly lost, the owner decides: set only the named values to NULL, write down which ones and why, and the next night's run continues |
 | `STORAGE_DELETE_FAILED` | A stored file could not be deleted. Its row is kept so that it is found again. Check the storage volume |
 | `ROWS_REMAIN` | Something was still writing for this farm. It usually passes by the next night |
 | `UNEXPECTED_ERROR` | See `farm-erasure-sweep.blocked` in the worker log for the error's kind and code |

@@ -3613,14 +3613,15 @@ a row that is also another farm's (strip) or a person's (clear), with a reason.
 Never DELETE a `UserSession` there: a missing row reads as not revoked, and a
 phone's refresh tokens cascade away with it.
 
-- **The plant-protection diary is the one record kept** (owner decision
+- **The plant-protection diary is the one record of the farm's own kept** (owner decision
   2026-12-24), `FARM_DIARY_RETENTION_YEARS` (3) from the deletion, as ONE printed
   PDF in `FarmDiaryArchive`: global KEK, bypass-only, read by the operator command
   `dist/farm-diary.mjs`. `keepFarmDiary` runs before the first delete, and a
   diary it cannot save blocks the farm (`DIARY_NOT_SAVED`). Never move it later
   or let its failure pass: the farm's key goes at the end. It reads the `farm`
-  scope of `gatherFarmRecord`, which has no row limit on purpose. Expired copies
-  go in the same job whatever the flag says.
+  scope of `gatherFarmRecord`, which has no row limit on purpose, and names the
+  block and field on every row, because no other record is left to say where a
+  treatment was. Expired copies go in the same job whatever the flag says.
 - **It is many short transactions and must stay resumable.** `erasedAt`, written
   last after re-checking every table, is the only claim that a farm is gone.
 - **A stored object goes before its `FileRecord`.** The row is the list of what

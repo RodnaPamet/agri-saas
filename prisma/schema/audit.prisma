@@ -152,7 +152,7 @@ enum PlatformAuditAction {
   // the farm's id and row counts, never a name.
   FARM_ERASED
   // An operator took out the diary kept from an erased farm. Appended BEFORE
-  // the document is handed over: it names people. The archive id only.
+  // the document is handed over: it names people. The archive's id and the erased farm's.
   FARM_DIARY_OPENED
 }
 
