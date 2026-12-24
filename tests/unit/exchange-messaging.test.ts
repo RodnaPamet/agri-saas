@@ -49,6 +49,9 @@ const mockPrisma = {
     // case here, and the delegate must exist or the whole suite throws
     // `db.user.findUnique is not a function`.
     user: { findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
+    // A deleted farm: `requireParty` reads the other farm's `deletedAt`. null (no
+    // row) means NOT deleted.
+    tenant: { findUnique: jest.fn().mockResolvedValue(null) },
 };
 jest.mock('@/lib/prisma', () => ({ __esModule: true, prisma: mockPrisma, default: mockPrisma }));
 jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn() }));
@@ -212,6 +215,8 @@ beforeEach(() => {
     mockPrisma.userBlock.findFirst.mockResolvedValue(null);
     mockPrisma.userBlock.findMany.mockReset();
     mockPrisma.userBlock.findMany.mockResolvedValue([]);
+    mockPrisma.tenant.findUnique.mockReset();
+    mockPrisma.tenant.findUnique.mockResolvedValue(null);
     mockPrisma.exchangeBlock.create.mockResolvedValue({ id: 'blk1' });
     mockPrisma.exchangeBlock.deleteMany.mockResolvedValue({ count: 1 });
     translateFor.mockClear();
@@ -259,6 +264,41 @@ describe('opening a thread', () => {
     it('refuses a seller opening a thread on their OWN listing', async () => {
         // There would be no second party. Sellers reply; they do not initiate.
         await expect(openExchangeThread(sellerCtx, 'lst1')).rejects.toThrow(/own listing/i);
+    });
+});
+
+describe('a deleted farm cannot answer', () => {
+    /** Answers "deleted" for ONE farm only, so asking about the wrong one fails. */
+    const farmDeleted = (tenantId: string) =>
+        mockPrisma.tenant.findUnique.mockImplementation(
+            async ({ where }: { where: { id: string } }) => ({
+                deletedAt: where.id === tenantId ? new Date('2026-12-01T00:00:00Z') : null,
+            }),
+        );
+
+    it.each([
+        ['the buyer, when the SELLER farm is deleted', () => buyerCtx, SELLER],
+        ['the seller, when the BUYER farm is deleted', () => sellerCtx, BUYER],
+    ])('tells %s, and refuses the message', async (_who, ctx, deleted) => {
+        farmDeleted(deleted);
+        const view = await getExchangeThread(ctx(), 'th1', {});
+        expect(view.counterpartyUnavailable).toBe(true);
+
+        await expect(sendExchangeMessage(ctx(), 'th1', 'Здравейте'))
+            .rejects.toMatchObject({ code: 'THREAD_COUNTERPARTY_UNAVAILABLE' });
+        expect(mockPrisma.exchangeMessage.create).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL: both farms live, so the message is taken', async () => {
+        farmDeleted('some-other-farm');
+        expect((await getExchangeThread(buyerCtx, 'th1', {})).counterpartyUnavailable).toBe(false);
+        await expect(sendExchangeMessage(buyerCtx, 'th1', 'Здравейте')).resolves.toMatchObject({ id: 'msg_new' });
+    });
+
+    it('opening a thread answers the ordinary not-found', async () => {
+        farmDeleted(SELLER);
+        await expect(openExchangeThread(buyerCtx, 'lst1')).rejects.toMatchObject({ code: 'LISTING_NOT_FOUND' });
+        expect(mockPrisma.exchangeThread.createMany).not.toHaveBeenCalled();
     });
 });
 

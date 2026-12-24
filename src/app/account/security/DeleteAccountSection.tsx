@@ -338,6 +338,10 @@ export function DeleteAccountSection({
                             </p>
                         ),
                     )}
+                    {/* To everybody, not only to a linked account: the link at
+                        Apple can outlive the one we hold, and only the person
+                        can remove it. The phone shows the same sentence. */}
+                    <p className="text-xs text-content-muted">{t('appleRemoval')}</p>
 
                     {stage === 'idle' ? (
                         <Button

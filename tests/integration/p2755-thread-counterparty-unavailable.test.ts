@@ -35,7 +35,13 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 
 import { DB_URL, DB_AVAILABLE } from './db-helper';
-import { getExchangeThread, sendExchangeMessage } from '@/app-layer/usecases/exchange-messaging';
+import {
+    closeExchangeThread,
+    getExchangeThread,
+    openExchangeThread,
+    sendExchangeMessage,
+} from '@/app-layer/usecases/exchange-messaging';
+import { createInquiry } from '@/app-layer/usecases/exchange';
 import { prisma } from '@/lib/prisma';
 import { hashForLookup } from '@/lib/security/encryption';
 import { makeRequestContext } from '../helpers/make-context';
@@ -69,6 +75,11 @@ const ctxFor = (tenantId: string, userId: string) =>
  */
 async function setDeletionPending(userId: string, at: Date | null): Promise<void> {
     await prisma.user.update({ where: { id: userId }, data: { deletionRequestedAt: at } });
+}
+
+/** Delete or restore one farm, as `deleteTenantUnderOrg` and the runbook write it. */
+async function setFarmDeleted(tenantId: string, at: Date | null): Promise<void> {
+    await raw.tenant.update({ where: { id: tenantId }, data: { deletedAt: at } });
 }
 
 async function makeListingAndThread(
@@ -160,7 +171,52 @@ describeFn('#2755 — a counterparty who cannot answer', () => {
         // from a previous test cannot make a later one pass.
         await setDeletionPending(BUYER_USER, null);
         await setDeletionPending(SELLER_USER, null);
+        await setFarmDeleted(sellerTenant, null);
+        await setFarmDeleted(buyerTenant, null);
     });
+
+    it('a deleted FARM cannot answer either, whichever side it is on', async () => {
+        for (const [deleted, me, myTenant] of [
+            [sellerTenant, BUYER_USER, buyerTenant],
+            [buyerTenant, SELLER_USER, sellerTenant],
+        ]) {
+            const ctx = ctxFor(myTenant, me);
+            // CONTROL: with both farms live the same person is heard.
+            expect((await getExchangeThread(ctx, threadId, {})).counterpartyUnavailable).toBe(false);
+            await expect(sendExchangeMessage(ctx, threadId, 'Здравейте', randomUUID()))
+                .resolves.toMatchObject({ id: expect.any(String) });
+
+            // Closed, because sending used to reopen it and report success.
+            await closeExchangeThread(ctx, threadId);
+            await setFarmDeleted(deleted, new Date());
+            expect((await getExchangeThread(ctx, threadId, {})).counterpartyUnavailable).toBe(true);
+            await expect(sendExchangeMessage(ctx, threadId, 'Още сте ли там?', randomUUID()))
+                .rejects.toMatchObject({ code: 'THREAD_COUNTERPARTY_UNAVAILABLE' });
+            const row = await raw.exchangeThread.findUniqueOrThrow({
+                where: { id: threadId }, select: { closedAt: true },
+            });
+            expect(row.closedAt).not.toBeNull();
+
+            // Restored: heard again, with nothing to put back.
+            await setFarmDeleted(deleted, null);
+            await expect(sendExchangeMessage(ctx, threadId, 'Продължаваме.', randomUUID()))
+                .resolves.toMatchObject({ id: expect.any(String) });
+        }
+    }, 120_000);
+
+    it('a deleted seller farm\'s listing starts nothing new, with the ordinary not-found', async () => {
+        const buyer = ctxFor(buyerTenant, BUYER_USER);
+        await setFarmDeleted(sellerTenant, new Date());
+        await expect(openExchangeThread(buyer, listingId)).rejects.toMatchObject({ code: 'LISTING_NOT_FOUND' });
+        await expect(createInquiry(buyer, { listingId, message: 'Интересувам се' }))
+            .rejects.toMatchObject({ code: 'LISTING_NOT_FOUND' });
+
+        // CONTROL: the same calls once the farm is back.
+        await setFarmDeleted(sellerTenant, null);
+        await expect(openExchangeThread(buyer, listingId)).resolves.toMatchObject({ id: threadId });
+        await expect(createInquiry(buyer, { listingId, message: 'Интересувам се' }))
+            .resolves.toMatchObject({ status: 'PENDING' });
+    }, 120_000);
 
     it('CONTROL — reports AVAILABLE and accepts a message when nobody is leaving', async () => {
         const view = await getExchangeThread(ctxFor(buyerTenant, BUYER_USER), threadId, {});

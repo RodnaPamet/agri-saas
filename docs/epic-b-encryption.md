@@ -202,8 +202,9 @@ npx tsx scripts/generate-tenant-deks.ts --execute        # write
 Verify:
 
 ```sql
-SELECT COUNT(*) FROM "Tenant" WHERE "encryptedDek" IS NULL;
--- Expected: 0 after the run.
+SELECT COUNT(*) FROM "Tenant" WHERE "encryptedDek" IS NULL AND "erasedAt" IS NULL;
+-- Expected: 0 after the run. An erased farm has no key on purpose, and the
+-- script skips it.
 ```
 
 ### Rotating keys safely

@@ -82,6 +82,22 @@ export function appPermissionsFor(membership: {
         : getPermissionsForRole(membership.role);
 }
 
+/**
+ * The coarse tier a CLIENT is sent for one membership (`/api/auth/me`, the
+ * farm list): `computePermissions`, except `canExport`.
+ *
+ * Every export is decided by `reports.export` of the resolved set
+ * (`assertCanExport`), and a custom role can turn that switch on or off. Read
+ * from the role alone, `canExport` offered an export that is then refused, or
+ * hid one that is allowed.
+ */
+export function wirePermissionsFor(membership: Parameters<typeof appPermissionsFor>[0]): Permissions {
+    return {
+        ...computePermissions(membership.role),
+        canExport: appPermissionsFor(membership).reports.export,
+    };
+}
+
 export async function resolveTenantContext(
     params: { tenantSlug?: string; tenantId?: string },
     userId: string
