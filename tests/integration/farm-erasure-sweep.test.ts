@@ -432,7 +432,7 @@ describeFn('erasing a deleted farm', () => {
         expect(await eraseFarm(GONE)).toEqual({ applied: false, deleted: {}, objects: 0 });
         await sweep();
         expect(await farm(GONE)).toEqual(before);
-        expect(await db.platformAuditLog.count({ where: { scope: 'farm-erasure', detailsJson: { path: ['tenantId'], equals: GONE } } }))
+        expect(await db.platformAuditLog.count({ where: { scope: 'farm-erasure', action: 'FARM_ERASED', detailsJson: { path: ['tenantId'], equals: GONE } } }))
             .toBe(1);
     });
 
