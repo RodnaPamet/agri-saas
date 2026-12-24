@@ -60,6 +60,7 @@ import type {
     CalculatorRowSchema,
     CalculatorExclusionsSchema,
     CalculatorCashOutLineSchema,
+    CalculatorStockUseSchema,
     CalculatorDataSchema,
 } from '@/lib/dto/grain-calculator.dto';
 import { UNKNOWN_RENT_CURRENCY } from './cost-metrics';
@@ -83,6 +84,7 @@ export type CalculatorCostSlice = z.infer<typeof CalculatorCostSliceSchema>;
 export type CalculatorRow = z.infer<typeof CalculatorRowSchema>;
 export type CalculatorExclusions = z.infer<typeof CalculatorExclusionsSchema>;
 export type CalculatorCashOutLine = z.infer<typeof CalculatorCashOutLineSchema>;
+export type CalculatorStockUse = z.infer<typeof CalculatorStockUseSchema>;
 export type CalculatorData = z.infer<typeof CalculatorDataSchema>;
 
 export function toCalculatorRow(row: CommodityNetWorthRow): CalculatorRow {
@@ -169,6 +171,9 @@ export function toCalculatorRow(row: CommodityNetWorthRow): CalculatorRow {
                   ]
                 : []),
         ],
+        // Already inside the `field` slice. Beside the slices and not one of
+        // them, or they would stop summing to the printed total.
+        stockUseByCategory: row.stockUseByCategory,
     };
 }
 
@@ -183,6 +188,7 @@ export function buildCalculatorPayload(result: GrainNetWorthResult): CalculatorD
         exclusions: result.exclusions,
         unvalued: result.unvalued,
         cashOut: result.cashOut,
+        stockUse: result.stockUse,
         // Both BESIDE the cost side, both for the same reason: neither is money
         // attributable to a crop. A spread that is conserved but not PRINTED
         // reads as a cost that shrank.

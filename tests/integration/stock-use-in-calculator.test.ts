@@ -342,7 +342,7 @@ describeFn('stock used on a parcel is a cost of its crop', () => {
         expect(before.stockUse.unpriced).toEqual({
             count: 1,
             products: [p.name],
-            items: [{ itemId: p.itemId, name: p.name }],
+            lots: [{ lotId: p.lotId, lotCode: p.lotCode, productName: p.name }],
         });
         expect(before.stockUse.total).toBe(0);
         expect(before.stockUse.byCrop).toEqual([]);

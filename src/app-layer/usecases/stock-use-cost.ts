@@ -131,6 +131,7 @@ export async function loadStockUses(
         where: { tenantId, id: { in: [...new Set(groups.map((g) => g.lotId))] } },
         select: {
             id: true,
+            lotCode: true,
             unitId: true,
             unitCostAmount: true,
             unitCostCurrency: true,
@@ -175,6 +176,7 @@ export async function loadStockUses(
         const base = {
             logEntryId: first.logEntryId,
             lotId: lot.id,
+            lotCode: lot.lotCode,
             itemId: lot.item.id,
             productName: lot.item.name,
             category: costCategoryForItem(lot.item.category),

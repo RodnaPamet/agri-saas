@@ -20,6 +20,7 @@ export type UnpricedReason = 'noUnitCost' | 'unitMismatch';
 export interface StockUse {
     logEntryId: string | null;
     lotId: string;
+    lotCode: string;
     itemId: string;
     productName: string;
     category: CostCategory;
@@ -67,8 +68,8 @@ export interface StockUseSummary {
     unpriced: {
         count: number;
         products: string[];
-        /** The same products with their id, so a client can open the lots. */
-        items: { itemId: string; name: string }[];
+        /** The lots they came from: a price is typed on a lot, not a product. */
+        lots: { lotId: string; lotCode: string; productName: string }[];
     };
     /** Used with no parcel recorded, so no crop can carry it. */
     withoutParcel: number;
@@ -124,16 +125,22 @@ export function summariseStockUse(
         else add(byCrop, s.commodity, s.amount);
     }
 
-    const items = new Map([...unpriced].map((u) => [u.itemId, u.productName]));
-    const named = [...items]
-        .map(([itemId, name]) => ({ itemId, name }))
-        .sort((a, b) => a.name.localeCompare(b.name) || a.itemId.localeCompare(b.itemId));
+    const lots = [
+        ...new Map(
+            [...unpriced].map(({ lotId, lotCode, productName }) => [lotId, { lotId, lotCode, productName }]),
+        ).values(),
+    ].sort(
+        (a, b) =>
+            a.productName.localeCompare(b.productName) ||
+            a.lotCode.localeCompare(b.lotCode) ||
+            a.lotId.localeCompare(b.lotId),
+    );
     return {
         total: total / 100,
         currency: EXCHANGE_CURRENCY,
         byCategory: ranked(byCategory).map(([category, amount]) => ({ category, amount })),
         byCrop: ranked(byCrop).map(([commodity, amount]) => ({ commodity, amount })),
-        unpriced: { count: unpriced.size, products: [...new Set(named.map((i) => i.name))], items: named },
+        unpriced: { count: unpriced.size, products: [...new Set(lots.map((l) => l.productName))], lots },
         withoutParcel: withoutParcel / 100,
         replacedByTyped: [...replacedByTyped],
         otherCurrencies: [...other].sort(),

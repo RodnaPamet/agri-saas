@@ -105,6 +105,7 @@ function stockShare(over: Partial<Record<string, any>> = {}) {
         use: use ?? {
             logEntryId: 'e-1',
             lotId: 'lot-1',
+            lotCode: 'L-1',
             itemId: 'item-1',
             productName: 'Product',
             category,
