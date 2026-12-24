@@ -4316,6 +4316,16 @@
         }
     },
     "exchange": {
+        "farms": {
+            "heading": "Farms",
+            "loading": "Searching for farms…",
+            "loadError": "The farms could not be loaded.",
+            "retry": "Try again",
+            "empty": "No farms found. A farm appears here once it publishes its page.",
+            "publishLink": "Your farm's public page",
+            "showAll": "Show all ({count})",
+            "partial": "There may be more farms. Narrow the search."
+        },
         "email": {
             "intro": "Another farm expressed interest in your {side} listing for {commodity}.",
             "messageLabel": "Message:",
@@ -4343,6 +4353,7 @@
             "newOffer": "Offer",
             "fabLabel": "New offer",
             "searchPlaceholder": "Search offers…",
+            "searchPlaceholderWithFarms": "Search offers and farms…",
             "couldntLoad": "Couldn't load offers",
             "loadingOffers": "Loading offers…",
             "offerCount": "{count, plural, one {# offer} other {# offers}}",

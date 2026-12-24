@@ -17,6 +17,8 @@
  *     reseeds the accumulator via `reload`.
  *   - Market pulse: the ticker aggregates the LOADED rows and says so — see
  *     the currency + sample notes on `ticker` below.
+ *   - Farms: the same search also asks the public farm directory, above the
+ *     offers — see `FarmSearchResults` (#3861).
  *   - Map ↔ list sync: an oblast click toggles the region filter; hovering a
  *     list row highlights its marker; clicking a row (or a marker popup's
  *     "View details") opens the detail Sheet.
@@ -53,6 +55,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useRealtime } from '@/lib/realtime/use-realtime';
+import { boardFarmSearch } from '@/lib/exchange/farm-search';
 import { localizedRegionName } from '@/lib/geo/bulgaria-regions';
 import {
     EXCHANGE_CURRENCY,
@@ -66,6 +69,7 @@ import { commodityLabel } from '@/lib/market/commodity-label';
 import { CreateOfferModal } from './CreateOfferModal';
 import { InquiryModal } from './InquiryModal';
 import { ExchangeNav } from './ExchangeNav';
+import { FarmSearchResults } from './FarmSearchResults';
 
 // The map uses browser-only APIs (a 2D <canvas> — NOT maplibre; see
 // ExchangeMap's docblock) — keep it off the SSR graph.
@@ -91,13 +95,23 @@ export function ExchangeClient({
      * one place that can answer it is the one place that does.
      */
     publicProfileEnabled,
+    farmDirectoryEnabled = false,
+    canPublishFarmPage = false,
 }: {
     publicProfileEnabled: boolean;
+    /** Whether the public farm directory answers at all (#3861), from the server. */
+    farmDirectoryEnabled?: boolean;
+    /** Whether this person may use the farm's own publishing screen. */
+    canPublishFarmPage?: boolean;
 }) {
     const filterCtx = useFilterContext([], EXCHANGE_FILTER_KEYS, {});
     return (
         <FilterProvider value={filterCtx}>
-            <ExchangeInner publicProfileEnabled={publicProfileEnabled} />
+            <ExchangeInner
+                publicProfileEnabled={publicProfileEnabled}
+                farmDirectoryEnabled={farmDirectoryEnabled}
+                canPublishFarmPage={canPublishFarmPage}
+            />
         </FilterProvider>
     );
 }
@@ -134,7 +148,15 @@ function SideDot({ side }: { side: 'SELL' | 'BUY' }) {
     );
 }
 
-function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean }) {
+function ExchangeInner({
+    publicProfileEnabled,
+    farmDirectoryEnabled,
+    canPublishFarmPage,
+}: {
+    publicProfileEnabled: boolean;
+    farmDirectoryEnabled: boolean;
+    canPublishFarmPage: boolean;
+}) {
     const { formatDate } = useDateFormat();
     const { formatDecimal, formatTonnes } = useNumberFormat();
     const t = useTranslations('exchange.client');
@@ -252,6 +274,18 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
     }, [pageSignature, reload]);
 
     const selectedRegionCodes = state.region ?? [];
+
+    const farmSearch = useMemo(
+        () =>
+            farmDirectoryEnabled
+                ? boardFarmSearch({
+                      text: search,
+                      regionCodes: state.region ?? [],
+                      commodities: state.commodity ?? [],
+                  })
+                : null,
+        [farmDirectoryEnabled, search, state.region, state.commodity],
+    );
 
     // ── Commodity facet options ─────────────────────────────────────────
     // Read from an UNFILTERED page, not from `offers`.
@@ -383,6 +417,14 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
         // clearing the spinner first would flash the idle button mid-exit.
     }, [buildApiUrl, router, tenantHref]);
 
+    const offerCount = error
+        ? t('couldntLoad')
+        : isLoading
+          ? t('loadingOffers')
+          : hasMore
+            ? t('offerCountPartial', { count: offers.length })
+            : t('offerCount', { count: offers.length });
+
     return (
         <ListPageShell>
             <ListPageShell.Header>
@@ -422,7 +464,9 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
                 <FilterToolbar
                     filters={liveFilters}
                     searchId="exchange-search"
-                    searchPlaceholder={t('searchPlaceholder')}
+                    searchPlaceholder={
+                        farmDirectoryEnabled ? t('searchPlaceholderWithFarms') : t('searchPlaceholder')
+                    }
                 />
             </ListPageShell.Filters>
 
@@ -484,16 +528,22 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
 
                     {/* Synced offer list — scrolls. */}
                     <div className="flex min-h-0 w-full flex-col md:w-[380px]">
-                        <p className="mb-default flex-shrink-0 text-xs text-content-muted">
-                            {error
-                                ? t('couldntLoad')
-                                : isLoading
-                                  ? t('loadingOffers')
-                                  : hasMore
-                                    ? t('offerCountPartial', { count: offers.length })
-                                    : t('offerCount', { count: offers.length })}
-                        </p>
+                        {!farmSearch && (
+                            <p className="mb-default flex-shrink-0 text-xs text-content-muted">{offerCount}</p>
+                        )}
                         <div className="min-h-0 flex-1 space-y-default overflow-y-auto pr-1">
+                            {farmSearch && (
+                                <>
+                                    <FarmSearchResults
+                                        search={farmSearch}
+                                        publishHref={
+                                            canPublishFarmPage ? tenantHref('/admin/public-profile') : null
+                                        }
+                                    />
+                                    {/* Under the farms, so it counts what follows it. */}
+                                    <p className="text-xs text-content-muted">{offerCount}</p>
+                                </>
+                            )}
                             {error && offers.length === 0 ? (
                                 <ErrorState
                                     description={t('loadError')}

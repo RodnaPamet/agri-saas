@@ -108,12 +108,12 @@ const OFFERS = [
     offer({ id: 'o3', commodity: 'Barley', regionCode: 'BG-16', regionName: 'Plovdiv', isOwn: true, sellerDisplayName: null }),
 ];
 
-function renderClient() {
+function renderClient(props: Partial<React.ComponentProps<typeof ExchangeClient>> = {}) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
         <QueryClientProvider client={client}>
             <TooltipProvider>
-                <main><ExchangeClient publicProfileEnabled /></main>
+                <main><ExchangeClient publicProfileEnabled {...props} /></main>
             </TooltipProvider>
         </QueryClientProvider>,
     );
@@ -294,4 +294,42 @@ it('averages prices in ONE currency and discloses the ones it left out', async (
     expect(screen.getByText(/1 priced in another currency, not averaged/)).toBeInTheDocument();
     // The USD offer still shows its OWN price on its own card.
     expect(screen.getByText(/900 \$\/t/)).toBeInTheDocument();
+});
+
+// ── farms, in the same search (#3861) ──
+describe('the farm directory', () => {
+    const fetchMock = jest.fn(async () => ({ ok: true, status: 200, json: async () => [] }));
+    const realFetch = global.fetch;
+    beforeEach(() => {
+        fetchMock.mockClear();
+        global.fetch = fetchMock as unknown as typeof fetch;
+    });
+    afterEach(() => {
+        global.fetch = realFetch;
+    });
+    const asked = () =>
+        fetchMock.mock.calls.map((c) => String((c as unknown[])[0])).filter((u) => u.startsWith('/api/public/farms'));
+
+    it('is asked once somebody searches, not when the board opens', async () => {
+        renderClient({ farmDirectoryEnabled: true, canPublishFarmPage: true });
+        await screen.findByTestId('exchange-map');
+        expect(screen.queryByRole('heading', { name: 'Farms' })).toBeNull();
+        expect(asked()).toEqual([]);
+
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'region-BG-16' })); });
+        expect(await screen.findByText(/A farm appears here once it publishes its page/)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /public page/ })).toHaveAttribute('href', '/t/acme/admin/public-profile');
+        expect(asked()).toHaveLength(1);
+        // The offers are still there, under the farms.
+        expect(screen.getByRole('button', { name: /Wheat/i })).toBeInTheDocument();
+    });
+
+    it('is not asked, or mentioned, while it is off', async () => {
+        renderClient({ farmDirectoryEnabled: false, canPublishFarmPage: true });
+        await screen.findByTestId('exchange-map');
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'region-BG-16' })); });
+        await waitFor(() => expect(screen.queryByRole('button', { name: /Maize/i })).not.toBeInTheDocument());
+        expect(screen.queryByRole('heading', { name: 'Farms' })).toBeNull();
+        expect(asked()).toEqual([]);
+    });
 });
