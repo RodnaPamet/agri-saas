@@ -130,6 +130,17 @@ export interface MessageBubbleProps {
         | { readonly kind: 'image' | 'audio'; readonly src: string; readonly label: string }
         | { readonly kind: 'withheld'; readonly label: string }
         | null;
+    /**
+     * The preview of a link sent with a direct message (#3857): the page's own
+     * title and description as stored when it was sent. No picture, because the
+     * API stores none, and loading one from the other site would tell it who
+     * is reading. NOT rendered on a deleted message, like `action`.
+     */
+    readonly linkCard?: {
+        readonly url: string;
+        readonly title: string | null;
+        readonly description: string | null;
+    } | null;
     readonly createdAt: Date;
     readonly editedAt?: Date | null;
     readonly deletedAt?: Date | null;
@@ -226,6 +237,7 @@ export function MessageBubble({
     body,
     action,
     attachment,
+    linkCard,
     createdAt,
     editedAt,
     deletedAt,
@@ -322,6 +334,8 @@ export function MessageBubble({
                   */}
                 {replyTo ? (
                     <div
+                        role="group"
+                        aria-label={t('replyingTo')}
                         className={cn(
                             // `border-l` rather than a full box: a quote is a
                             // fragment of the conversation, not a second
@@ -338,7 +352,8 @@ export function MessageBubble({
                         {replyTo.deleted ? (
                             <span className="italic">{t('messageDeleted')}</span>
                         ) : (
-                            replyTo.body
+                            // No words and not deleted: it was a photograph.
+                            replyTo.body || t('photoAttachment')
                         )}
                     </div>
                 ) : null}
@@ -382,6 +397,9 @@ export function MessageBubble({
                         <BubbleAttachment attachment={attachment} hasBody={Boolean(body)} />
                     ) : null}
                     {isDeleted ? t('messageDeleted') : body}
+                    {!isDeleted && linkCard ? (
+                        <BubbleLinkCard card={linkCard} spaced={Boolean(body || attachment)} />
+                    ) : null}
                     {/*
                       * The action, INSIDE the bubble and under the body.
                       *
@@ -544,8 +562,9 @@ export function MessageBubble({
  * `next/image` with `unoptimized`, not a bare `<img>`: the egress route
  * answers `no-store` and authorises per request, so the optimizer must not
  * fetch and cache it server-side — `unoptimized` makes the browser request the
- * route itself, with the reader's own session. The intrinsic size is a
- * reservation only; CSS sizes the photograph to the bubble.
+ * route itself, with the reader's own session. The box is one fixed size,
+ * whatever the photograph's shape: the API sends no dimensions, and a box that
+ * grew as each photo landed would move the conversation under the reader.
  *
  * `preload="none"` on the recording: a busy channel would otherwise download
  * every voice note on paint, on rural LTE, for recordings nobody pressed.
@@ -557,6 +576,8 @@ function BubbleAttachment({
     attachment: NonNullable<MessageBubbleProps['attachment']>;
     hasBody: boolean;
 }) {
+    const t = useTranslations('chat');
+    const [failed, setFailed] = React.useState(false);
     const spacing = hasBody ? 'mb-tight' : undefined;
     if (attachment.kind === 'withheld') {
         return (
@@ -576,6 +597,13 @@ function BubbleAttachment({
             />
         );
     }
+    if (failed) {
+        return (
+            <p className={cn('text-xs italic text-content-muted', spacing)}>
+                {t('photoLoadFailed')}
+            </p>
+        );
+    }
     return (
         <Image
             src={attachment.src}
@@ -583,7 +611,61 @@ function BubbleAttachment({
             width={320}
             height={240}
             unoptimized
-            className={cn('block h-auto max-h-80 w-auto max-w-full rounded-md', spacing)}
+            // `Capture`: given a plain `onError`, next/image sets the `src` a
+            // second time, which can ask an uncached route for the photo twice.
+            onErrorCapture={() => setFailed(true)}
+            className={cn('block aspect-[4/3] h-auto w-80 max-w-full rounded-md object-contain', spacing)}
         />
     );
+}
+
+/**
+ * The link card inside a bubble. One link over the whole card, so it has one
+ * name and one tap target. Only an `https:` address becomes a link: the server
+ * stores no other, and this is the last place that could be wrong about it.
+ *
+ * `nofollow` as well as `noopener noreferrer`: the address is one person's
+ * words to another, not a page this product recommends.
+ */
+function BubbleLinkCard({
+    card,
+    spaced,
+}: {
+    card: NonNullable<MessageBubbleProps['linkCard']>;
+    spaced: boolean;
+}) {
+    const url = httpsUrlOf(card.url);
+    if (!url) return null;
+    return (
+        <a
+            href={card.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className={cn(
+                'block min-w-0 rounded-md border border-border-subtle px-2 py-tight',
+                'pointer-coarse:min-h-11',
+                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+                spaced && 'mt-tight',
+            )}
+        >
+            {card.title ? (
+                <span className="line-clamp-2 break-words font-[560]">{card.title}</span>
+            ) : null}
+            {card.description ? (
+                <span className="line-clamp-2 break-words text-xs text-content-muted">
+                    {card.description}
+                </span>
+            ) : null}
+            <span className="block truncate text-xs text-content-link underline">{url.host}</span>
+        </a>
+    );
+}
+
+function httpsUrlOf(raw: string): URL | null {
+    try {
+        const url = new URL(raw);
+        return url.protocol === 'https:' ? url : null;
+    } catch {
+        return null;
+    }
 }
