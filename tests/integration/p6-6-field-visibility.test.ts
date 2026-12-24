@@ -29,6 +29,7 @@ import {
     readPublicFarmProfile,
     readFarmBrandDraft,
 } from '@/app-layer/usecases/public-farm-profile';
+import { giveFarmAnOwner } from '../helpers/farm-owner';
 import { makeRequestContext } from '../helpers/make-context';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -57,6 +58,7 @@ describeIfDb('per-field visibility, end to end', () => {
         const tenantId = `vis-${randomUUID().slice(0, 8)}`;
         tenants.push(tenantId);
         await prisma.tenant.create({ data: { id: tenantId, name: 'Видимост', slug: tenantId } });
+        await giveFarmAnOwner(prisma, tenantId);
         const ctx = makeRequestContext('ADMIN', { tenantId, userId: `u-${randomUUID()}` });
 
         const handle = `v${randomUUID().slice(0, 8).replace(/-/g, '')}`;

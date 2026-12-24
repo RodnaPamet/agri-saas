@@ -16,6 +16,7 @@ import {
     setFarmBrandPublication,
 } from '@/app-layer/usecases/public-farm-profile';
 import { publicMediaUrl } from '@/app-layer/usecases/public-farm-media';
+import { giveFarmAnOwner } from '../helpers/farm-owner';
 import { makeRequestContext } from '../helpers/make-context';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -59,6 +60,7 @@ describeFn('readPublicFarmProfile', () => {
         await globalPrisma.tenant.create({
             data: { id: tenantId, name: 'Публично', slug: tenantId },
         });
+        await giveFarmAnOwner(globalPrisma, tenantId);
         const raw = handleText ?? `farm-${randomUUID().slice(0, 12)}`;
         createdHandles.push(raw, raw.trim().toLowerCase());
         await globalPrisma.farmBrand.create({
