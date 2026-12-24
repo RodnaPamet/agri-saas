@@ -32,13 +32,18 @@ question ─ classifyAdvisoryIntent (Bulgarian, English, Bulgarian in Latin lett
 **The support check** (`answer-support.ts`) reads amounts (number, range or
 words, with a volume or mass unit and what it is per), solution strengths and
 lengths of time from the answer and from the passages it cites, and compares
-VALUES: 0,3 л/дка, 300 мл/дка and 3 l/ha are one rate, while 3 л/ха does not
-support 3 л/дка. Growth stages, temperatures, moisture and dates are not looked
-at. A figure it cannot read is supported only by the same words in a passage.
+VALUES: 0,3 л/дка, 300 мл/дка and 3 l/ha are one rate, as are 30 г/м² and 30
+кг/дка, while 3 л/ха does not support 3 л/дка. Spoons, drops, tablets, cups and
+sachets count as amounts. Growth stages, temperatures, moisture and dates are not
+looked at. A figure it cannot read is supported only by the same words in a
+passage, and so is a unit with an unknown word before it («триесе дни») in a
+sentence about a rate or a waiting period. A citation may be a range, `[1-3]`.
 
 **The classifier** now lets the product stand between the words («Колко глифозат
 да сложа на декар?»), and stops reading yield, seed, rain, price, fuel and lease
-questions as doses or rules. Both directions are tables in its test.
+questions as doses or rules. A rate in millilitres or litres per area is a dose
+whatever else is in the text, and «преди сеитба», «след дъжд» or "for a high yield"
+say when or why, so they cancel nothing. Both directions are tables in its test.
 
 **The briefing** asks `retrieve()` for passages about its crop (`cropNames`,
 applied in SQL in both branches before the cut to three), and its text is filtered
@@ -81,6 +86,17 @@ headline or the whole summary prescribes. The farm's own yield may stay.
   accepts a tenfold overdose.
 - **A yield is recognised by the words beside it**, and only when nothing in the
   sentence is applied to a field: «За по-висок добив са нужни 20 кг/дка» is a dose.
+- **Rain is litres per square metre and nothing else.** The first version let any
+  amount per m² through as rain, so «30 г/м² амониева селитра» and a tenfold
+  «90 г/м²» were never checked. Grams, kilograms and millilitres per m² are doses.
+- **Registered, legal and banned are asked OF a thing whose name is on no list.** So
+  the classifier lists what else a farm registers or asks the law about (land,
+  varieties, machines, animals, people, stubble burning) instead of listing brands.
+  A question it does not foresee gets the label advice, the cheaper mistake.
+- **No pattern may read one character two ways.** The yield pattern counted «:» and
+  «,» both as a gap and as part of a word, and forty colons after «Добив» held the
+  web process for forty seconds. Words are now split on spaces alone, the product
+  name pattern is bounded, and a test times every check on long runs of separators.
 - **The crop filter is SQL, not a filter over the results.** Three barley passages
   can win a wheat query; dropping them afterwards would leave a wheat farm with none.
 - **A farm's own article with no crop tag counts when it names the crop** in its
@@ -89,8 +105,10 @@ headline or the whole summary prescribes. The farm's own yield may stay.
 ## What it does not do
 
 - It does not check that a passage's figure is for the product or crop asked about.
-- A ban question that names only a brand («Забранен ли е Фалкон?») is still
-  `general`: there is no list of brands. Its answer goes through the same check.
+- A dose in a unit that is not listed («две кофи») is not seen.
+- A quantity question about a brand with no unit, in a sentence that is otherwise
+  about price or seed («Цената е висока, колко Фалкон на декар?»), is still
+  `general`. Its answer goes through the same check.
 - A ratio of tank mixes in unusual wording can still be missed. The disclaimer is on
   every answer either way.
 

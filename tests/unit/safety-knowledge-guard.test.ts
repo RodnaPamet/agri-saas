@@ -96,9 +96,20 @@ describe('guardKnowledgeAnswer', () => {
         const period = guardKnowledgeAnswer(q, { answer: 'Карантинният срок е 3 дни [1].', sources: [CHUNK] });
         expect(period).toMatchObject({ intent: 'regulatory', refused: true, refusalReason: 'unsupported-figure' });
 
+        const garden = guardKnowledgeAnswer(q, { answer: 'Преди цъфтеж внесете 30 г/м² амониева селитра [1].', sources: [CHUNK] });
+        expect(garden).toMatchObject({ intent: 'dosage', refused: true, refusalReason: 'unsupported-figure' });
+
         const kept = guardKnowledgeAnswer(q, { answer: 'Обхождайте на 7 дни.', sources: [CHUNK] });
         expect(kept).toMatchObject({ answer: 'Обхождайте на 7 дни.', intent: 'general', refused: false });
     });
+
+    it.each(['Фалкон 60 мл/дка след дъжд ще действа ли?', 'Законен ли е Дурсбан'])(
+        'nothing found for a brand question still gets the safe fallback: %s',
+        (q) => {
+            const out = guardKnowledgeAnswer(q, { answer: 'x', sources: [], notInSources: true });
+            expect(out).toMatchObject({ answer: SAFE_FALLBACK_ANSWER_BG, refused: true, refusalReason: 'not-in-sources' });
+        },
+    );
 
     it('the model\'s own "not in my sources" is no answer, whatever was retrieved', () => {
         const kb = { answer: "I don't have that in my sources.", sources: [CHUNK] };

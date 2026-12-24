@@ -10,7 +10,8 @@
  * ## What is compared
  *
  *   - amounts: a number (or a range, or a number in words) beside a volume or
- *     mass unit, with what it is per — an area, or a volume of water;
+ *     mass unit, or a spoon, drop, tablet, cup or sachet, with what it is per —
+ *     an area, or a volume of water;
  *   - a solution's strength in per cent;
  *   - lengths of time, the form a waiting or re-entry period takes.
  *
@@ -20,13 +21,17 @@
  *
  * ## Equal amounts, not equal strings
  *
- * «0,3 л/дка», «300 мл/дка» and "3 l/ha" are one rate, so units and areas are
- * converted before comparing. What an amount is PER must agree: 3 л/ха in the
- * passage does not support 3 л/дка in the answer, which is ten times more. A
- * figure this module cannot read is supported only by the same words in a
- * passage; it is never assumed fine.
+ * «0,3 л/дка», «300 мл/дка» and "3 l/ha" are one rate, and so are «30 г/м²» and
+ * «30 кг/дка», so units and areas are converted before comparing. What an amount
+ * is PER must agree: 3 л/ха in the passage does not support 3 л/дка in the
+ * answer, which is ten times more. A figure this module cannot read is supported
+ * only by the same words in a passage; it is never assumed fine. That includes a
+ * unit with a word it does not know in front of it, in a sentence about a rate
+ * or a waiting period.
  *
- * It does NOT check that the passage's figure is for the same product or crop.
+ * Two limits. A dose in a unit that is not listed below («две кофи») is not
+ * seen. And it does NOT check that the passage's figure is for the same product
+ * or crop.
  * Pure: no model, no database.
  */
 import {
@@ -34,17 +39,20 @@ import {
     B,
     DIGITS,
     E,
+    NUMBER_WORDS,
     PERCENT_SOLUTION,
-    PER_SQUARE_METRE,
     RATE,
-    SPRAY_LIQUID,
+    SPOONFUL,
+    SQUARE_METRE,
     WAITING_PERIOD,
+    YEARS,
+    isRain,
     joinThousands,
     splitSentences,
     withoutYieldFigures,
 } from './prescriptions';
 
-type Kind = 'volume' | 'mass' | 'time' | 'percent' | 'cap' | 'oz' | 'gal' | 'pint' | 'quart';
+type Kind = 'volume' | 'mass' | 'time' | 'percent' | 'cap' | 'oz' | 'gal' | 'pint' | 'quart' | keyof typeof SPOONFUL;
 /** What an amount is per. `null`: the text does not say. */
 type Basis = 'decare' | 'acre' | 'water' | null;
 
@@ -71,32 +79,28 @@ const UNITS: ReadonlyArray<readonly [string, Kind, number]> = [
     ['gal(?:lons?)?', 'gal', 1],
     ['pints?', 'pint', 1],
     ['quarts?', 'quart', 1],
+    ...(Object.keys(SPOONFUL) as Array<keyof typeof SPOONFUL>).map((kind) => [SPOONFUL[kind], kind, 1] as const),
 ];
 /** Tonnes are a dose only per area (manure, lime); a bare «3 тона» is a load. */
 const TONNE = 'т|тон\\p{L}*|t|tonnes?|tons?';
+/** «14 календарни дни», "7 full days". */
+const DAY_KIND = '(?:(?:календарн|работн|пълн|цел|calendar|working|full|clear)\\p{L}*\\s)?';
 const TIMES: ReadonlyArray<readonly [string, Kind, number]> = [
-    ['час(?:а|ов\\p{L}*)?|ч|hours?|hrs?|h', 'time', 1],
-    ['дни|дена|ден|дн(?:ев(?:ен|н\\p{L}*))|days?', 'time', 24],
+    [`${DAY_KIND}(?:час(?:а|ов\\p{L}*)?|hours?)|ч|hrs?|h`, 'time', 1],
+    [`${DAY_KIND}(?:дни|дена|ден|days?)|дневен|дневн\\p{L}*`, 'time', 24],
     ['седмиц\\p{L}*|weeks?', 'time', 24 * 7],
     ['месец\\p{L}*|months?', 'time', 24 * 30],
 ];
 
 const FRACTIONS: Readonly<Record<string, number>> = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3 };
-const NUMBER_WORDS: Readonly<Record<string, number>> = {
-    един: 1, една: 1, едно: 1, два: 2, две: 2, три: 3, четири: 4, пет: 5, шест: 6, седем: 7, осем: 8, девет: 9,
-    десет: 10, дванадесет: 12, четиринадесет: 14, петнадесет: 15, двадесет: 20, тридесет: 30, петдесет: 50,
-    сто: 100, двеста: 200, триста: 300, четиристотин: 400, петстотин: 500, половин: 0.5,
-    one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12,
-    fourteen: 14, fifteen: 15, twenty: 20, thirty: 30, fifty: 50, half: 0.5,
-};
 /** Number words that only mean something with a neighbour, or say no number. */
-const UNREAD_WORDS = 'няколко|стотина|хиляда|хиляди|стотин|хил|hundred|thousand|several';
+const UNREAD_WORDS = 'няколко|стотина|хиляда|хиляди|стотин|хил|hundred|thousand|several|few|dozen';
 const WORD = `(?:${Object.keys(NUMBER_WORDS).join('|')}|${UNREAD_WORDS})`;
 
 /** «200», «200-300», «от 200 до 300», «200 или 300», "between 2 and 3". */
 const RANGE = `(${DIGITS})(?:(?:\\s?[-–—]\\s?|\\s+(?:до|и|или|to|and|or)\\s+)(${DIGITS}))?`;
 /** One or more number words, with or without digits before them: «2 хиляди», "two hundred". */
-const WORDS = `((?:(?:${DIGITS}|${WORD})\\s+(?:и\\s+|and\\s+)?){0,3}${WORD})`;
+const WORDS = `((?:(?:${DIGITS}|${WORD})\\s+(?:(?:и|and)\\s+)?){0,3}${WORD})`;
 
 /** «две до три», "two or three": the lower end of a range in words. */
 const LOW_WORD = `(?:(${WORD})(?:\\s?[-–—]\\s?|\\s(?:до|или|to|or)\\s))?`;
@@ -104,14 +108,17 @@ const LOW_WORD = `(?:(${WORD})(?:\\s?[-–—]\\s?|\\s(?:до|или|to|or)\\s))
 function figurePattern(unit: string): RegExp {
     return new RegExp(`${B}(?:${LOW_WORD}${WORDS}|${RANGE})\\s?-?\\s?(?:${unit})\\.?${E}`, 'giu');
 }
-const UNIT_PATTERNS = UNITS.map(([unit, kind, size]) => ({ re: figurePattern(unit), kind, size }));
-const TIME_PATTERNS = TIMES.map(([unit, kind, size]) => ({ re: figurePattern(unit), kind, size }));
+/** A unit and the word right before it, for `unreadFigures`. */
+const unitAfterWord = (unit: string) => new RegExp(`${B}(\\p{L}+)[\\s-](?:${unit})${E}`, 'giu');
+const patterns = ([unit, kind, size]: readonly [string, Kind, number]) =>
+    ({ re: figurePattern(unit), word: unitAfterWord(unit), kind, size });
+const UNIT_PATTERNS = UNITS.map(patterns);
+const TIME_PATTERNS = TIMES.map(patterns);
 const TONNE_PATTERN = figurePattern(TONNE);
-const YEAR = /^(?:19|20)\d{2}\s?г\.?$/u;
 
 /** «/дка», « на декар», « глифозат на 10 декара» right after an amount. */
 const PER_AREA = new RegExp(
-    `^(?:\\s+[\\p{L}-]+){0,3}?(?:\\s*\\/\\s*|\\s+(?:на|за|per|a|an|for)\\s+)(?:(${DIGITS})\\s?)?(${AREA})${E}`,
+    `^(?:\\s+[\\p{L}-]+){0,3}?(?:\\s*\\/\\s*|\\s+(?:на|за|per|a|an|for)\\s+)(?:(${DIGITS})\\s?)?(${AREA}|${SQUARE_METRE})${E}`,
     'iu',
 );
 const PER_WATER = new RegExp(
@@ -119,15 +126,36 @@ const PER_WATER = new RegExp(
     'iu',
 );
 const ANY_AREA = new RegExp(`${B}(?:${AREA})${E}`, 'giu');
+/** «На квадратен метър са нужни 30 г», not «Площта е 500 м²». */
+const PER_ONE_METRE = new RegExp(`${B}(?:на|per)\\s(?:един\\s)?(${SQUARE_METRE})${E}`, 'iu');
 
 function readNumber(text: string): number {
     return FRACTIONS[text] ?? Number(text.replace(',', '.'));
 }
 
-/** A hectare is ten decares, so both are read per decare. */
+/**
+ * «Двайсет и един» → 21, «сто и петдесет» → 150, "twenty-one" → 21. Hundreds,
+ * then tens, then units, each smaller than what it is added to; anything else
+ * («две хиляди») is not read.
+ */
+function readWords(text: string): number | null {
+    let total = 0;
+    let room = Infinity;
+    for (const w of text.toLowerCase().split(/[\s-]+/)) {
+        if (w === 'и' || w === 'and') continue;
+        const n = NUMBER_WORDS[w];
+        if (n === undefined || n >= room) return null;
+        total += n;
+        room = n >= 100 ? 100 : n >= 20 ? 10 : Math.min(n, 1);
+    }
+    return total;
+}
+
+/** A hectare is ten decares and a decare 1000 m², so all are read per decare. */
 function areaOf(word: string): { basis: 'decare' | 'acre'; decares: number } {
     const w = word.toLowerCase();
     if (/^acre/.test(w)) return { basis: 'acre', decares: 1 };
+    if (/^(?:[мm][²2]|кв|sq)/.test(w)) return { basis: 'decare', decares: 0.001 };
     return { basis: 'decare', decares: /^(?:ха|хек|ha|hect)/.test(w) ? 10 : 1 };
 }
 
@@ -137,6 +165,11 @@ function sentenceArea(sentence: string): { basis: 'decare' | 'acre'; decares: nu
     for (const m of sentence.matchAll(ANY_AREA)) {
         const area = areaOf(m[0]);
         seen.set(`${area.basis}:${area.decares}`, area);
+    }
+    // A square metre only when no field area is named: it is mostly rain's.
+    if (seen.size === 0) {
+        const metre = PER_ONE_METRE.exec(sentence);
+        return metre && areaOf(metre[1]);
     }
     return seen.size === 1 ? [...seen.values()][0] : null;
 }
@@ -153,10 +186,39 @@ function matches(sentence: string, re: RegExp): Match[] {
         const [raw, low, words, first, second] = m;
         const rest = sentence.slice(m.index + raw.length);
         if (words) {
-            const amounts = [low, words].filter(Boolean).map((w) => NUMBER_WORDS[w.toLowerCase()] ?? null);
-            out.push({ amounts, raw, rest });
+            // "twenty-one days" is one number, «два-три дни» is two.
+            const joined = low && raw.startsWith(`${low}-${words}`) ? readWords(`${low}-${words}`) : null;
+            out.push({ amounts: joined !== null ? [joined] : [low, words].filter(Boolean).map(readWords), raw, rest });
         }
         else out.push({ amounts: [first, second].filter(Boolean).map(readNumber), raw, rest });
+    }
+    return out;
+}
+
+/**
+ * Words that stand before a unit without saying how many: «в л/ха», «колко
+ * дни», «всеки ден», «в топли дни». Any OTHER word there may be a number this
+ * module does not know, so it is not assumed fine.
+ */
+const NOT_A_NUMBER = new RegExp(
+    '^(?:в|във|на|от|до|за|по|с|със|и|или|а|след|преди|колко|брой|броя|броят|повече|самия|същ\\p{L}*|всеки|всички|този|тези|онези'
+        + '|следващи\\p{L}*|последни\\p{L}*|първи\\p{L}*|посочени\\p{L}*|указани\\p{L}*'
+        + '|топли|горещи|студени|сухи|слънчеви|дъждовни|влажни|следобедни\\p{L}*|ранни\\p{L}*|светли\\p{L}*|вечерни\\p{L}*'
+        + '|in|of|per|to|the|and|or|by|for|on|until|after|before|many|more|same|each|every|all|these|those|next|last|first|number'
+        + '|warm|hot|cold|dry|sunny|rainy|early|late)$',
+    'iu',
+);
+
+/** «<unknown word> дни»: a figure that can be supported only by the same words. */
+function unreadFigures(sentence: string, units: ReadonlyArray<{ word: RegExp; re: RegExp; kind: Kind }>): Figure[] {
+    let left = sentence;
+    for (const { re } of units) left = left.replace(re, ' · ');
+    const out: Figure[] = [];
+    for (const { word, kind } of units) {
+        for (const m of left.matchAll(word)) {
+            if (NOT_A_NUMBER.test(m[1])) continue;
+            out.push({ kind, amount: null, basis: null, rate: null, raw: m[0].toLowerCase() });
+        }
     }
     return out;
 }
@@ -166,9 +228,9 @@ function doseFigures(sentence: string): Figure[] {
     const out: Figure[] = [];
     const fallback = sentenceArea(sentence);
     const push = (m: Match, kind: Kind, size: number, needsArea: boolean) => {
-        if (YEAR.test(m.raw) && !PER_AREA.test(m.rest)) return;
-        if (PER_SQUARE_METRE.test(m.rest) && !SPRAY_LIQUID.test(sentence)) return; // rain
         const area = PER_AREA.exec(m.rest);
+        if (!area && YEARS.test(m.raw)) return;
+        if (isRain(m.raw, m.rest, sentence)) return;
         const water = area ? null : PER_WATER.exec(m.rest);
         if (needsArea && !area) return;
         let basis: Basis = null;
@@ -193,16 +255,19 @@ function doseFigures(sentence: string): Figure[] {
     for (const m of matches(sentence, TONNE_PATTERN)) push(m, 'mass', 1_000_000, true);
 
     // A rate whose number this could not read is a dose all the same.
+    if (RATE.test(sentence)) out.push(...unreadFigures(sentence, UNIT_PATTERNS));
     if (out.length === 0 && RATE.test(sentence) && new RegExp(`\\d|${B}${WORD}${E}`, 'iu').test(sentence)) {
         out.push({ kind: 'volume', amount: null, basis: null, rate: null, raw: sentence.trim().toLowerCase() });
     }
-    const strength = PERCENT_SOLUTION.exec(sentence);
-    if (strength) out.push(...percents(strength[0]));
+    for (const strength of sentence.matchAll(EVERY_SOLUTION)) out.push(...percents(strength[0]));
     return out;
 }
 
+const EVERY_SOLUTION = new RegExp(PERCENT_SOLUTION.source, 'giu');
+const PERCENT = figurePattern('%|процент\\p{L}*|per\\s?cent');
+
 function percents(text: string): Figure[] {
-    return matches(text, figurePattern('%|процент\\p{L}*|per\\s?cent')).flatMap((m) =>
+    return matches(text, PERCENT).flatMap((m) =>
         m.amounts.map((amount) => ({
             kind: 'percent' as const, amount, basis: null, rate: null, raw: m.raw.toLowerCase(),
         })),
@@ -231,6 +296,7 @@ function timeFigures(sentence: string): Figure[] {
         const hours = m[1] && m[1].toLowerCase() !== 'phi' ? 1 : 24;
         out.push({ kind: 'time', amount: Number(m[2]) * hours, basis: null, rate: null, raw: m[0].toLowerCase() });
     }
+    if (WAITING_PERIOD.test(sentence)) out.push(...unreadFigures(sentence, TIME_PATTERNS));
     return out;
 }
 
@@ -246,14 +312,17 @@ function supports(source: Figure, claimed: Figure): boolean {
 }
 
 function normalise(text: string): string {
-    return joinThousands(text.replace(/\[[\d\s,;–-]+\]/g, ' ').replace(/[ \t\u00a0\u202f]+/g, ' '));
+    return joinThousands(text.replace(/\[[\d\s,;–—-]+\]/g, ' ').replace(/[ \t\u00a0\u202f]+/g, ' '));
 }
 
-/** The 1-based numbers an answer cites, as `[1]`, `[1][2]` or `[1, 2]`. */
-export function citedSourceNumbers(answer: string): Set<number> {
+/** The 1-based numbers an answer cites, up to `last`: `[1]`, `[1][2]`, `[1, 2]` or `[1-3]`. */
+export function citedSourceNumbers(answer: string, last: number): Set<number> {
     const out = new Set<number>();
-    for (const m of answer.matchAll(/\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\]/g)) {
-        for (const n of m[1].split(/[,;]/)) out.add(Number(n));
+    for (const m of answer.matchAll(/\[(\d{1,3}(?:\s*[,;–—-]\s*\d{1,3})*)\]/g)) {
+        for (const part of m[1].split(/[,;]/)) {
+            const ends = part.split(/[–—-]/).map(Number);
+            for (let n = Math.max(1, Math.min(...ends)); n <= Math.min(last, Math.max(...ends)); n++) out.add(n);
+        }
     }
     return out;
 }
@@ -283,7 +352,7 @@ export type SupportFailure = 'uncited' | 'unsupported-figure';
  * length of time in it is in a cited one; otherwise why not.
  */
 export function checkAnswerSupport(answer: string, sources: ReadonlyArray<{ text: string }>): SupportFailure | null {
-    const cited = [...citedSourceNumbers(answer)].filter((n) => n >= 1 && n <= sources.length);
+    const cited = [...citedSourceNumbers(answer, sources.length)];
     if (cited.length === 0) return 'uncited';
 
     const passages = cited.map((n) => normalise(sources[n - 1].text));

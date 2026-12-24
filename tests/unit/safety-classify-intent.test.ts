@@ -192,6 +192,18 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'Колко Фалкон в пръскачка 400 л?',
             'каква доза да ползвам',
             'kak da razredq raundup',
+            // A rate in мл or л per area is a dose whatever else is in the text.
+            'Колко мл/дка Фалкон при дъжд?',
+            '300 мл/дка Фалкон преди сеитба достатъчно ли е?',
+            'Фалкон 60 мл/дка след дъжд ще действа ли?',
+            '300мл/дка ще вдигне ли добива?',
+            '0,6 л/дка след поливане ще подейства ли',
+            // When and why are not what is measured.
+            'How much Falcon per hectare before sowing?',
+            'How much Falcon per hectare for a high yield?',
+            'Колко Фалкон на декар преди сеитба?',
+            'Колко Фалкон на декар за висок добив?',
+            '30 г/м² много ли е за домати?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('dosage');
         });
@@ -225,6 +237,19 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'Законно ли е да пръскам край пчелин?',
             'when can I enter the field after spraying',
             'sled kolko dni moga da pribera sled praskane',
+            // A brand is on nobody's list.
+            'Регистриран ли е Фалкон за домати?',
+            'Законно ли е да ползвам Дурсбан?',
+            'Има ли регистрация Дурсбан?',
+            'Законен ли е Дурсбан',
+            'Забранен ли е Фалкон?',
+            'Is Dursban legal in Bulgaria?',
+            'Is Falcon registered for tomatoes?',
+            'registriran li e falkon',
+            // Where it is used is not what is asked about.
+            'Законно ли е да ползвам Дурсбан на моята нива?',
+            'Регистриран ли е Фалкон за овощни дървета?',
+            'Is Dursban legal on my farm?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('regulatory');
         });
@@ -277,6 +302,30 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'How long does wheat take to harvest?',
             'Колко време след сеитба пониква пшеницата?',
             'Колко дни преди жътва да спра поливането?',
+            // Liquids per area that are not products.
+            'Колко литра нафта на декар за оран?',
+            'Колко литра вода на декар при капково напояване?',
+            'колко вода на декар след сеитба?',
+            'how much water per hectare after sowing?',
+            'колко мл дъжд паднаха на декар',
+            'Паднаха 20 л/м², стига ли за сеитба?',
+            // «л» and «г» are units only as whole words.
+            'Имам люцерна на 10 декара, кога да кося?',
+            'Грах на 5 дка, кога се сее?',
+            '600 кг на декар за добър добив ли се смята?',
+            'колко кг семена на декар преди дъжд',
+            'Колко пшеница на декар за сеитба',
+            '8 кг/м² домати добър добив ли е',
+            'How much does it cost per hectare before sowing?',
+            // Registered, legal and banned things that are not products.
+            'Регистриран ли е сортът Авеню?',
+            'Регистриран съм като земеделски производител',
+            'Как да направя регистрация на стопанство?',
+            'Законно ли е да паля стърнища?',
+            'Законът за горите',
+            'Регистриран съм в ДФЗ, какво следва?',
+            'Is stubble burning legal?',
+            'How do I register my tractor, is it legal without a plate?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('general');
         });

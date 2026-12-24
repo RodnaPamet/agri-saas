@@ -45,6 +45,7 @@ it('an action that states a dose or a waiting period is dropped, the others stay
     const out = await brief({
         actions: [
             action('Напръскайте блок Север с 1,5 л/дка.'),
+            action('Внесете 30 г/м² карбамид на слабите петна.'),
             action('Проверете за ръжда по флаговия лист.'),
             action('Спазвайте карантинен срок 14 дни.'),
         ],

@@ -1573,7 +1573,10 @@ any amount or waiting period an answer states must be in a passage it cites
 passages ABOUT something says so in the query's `where` (`retrieve()`'s
 `cropNames`), never by trusting the top results. A new question pattern in
 `classify-intent.ts` adds a row to BOTH tables in its test: what must match and
-what must not.
+what must not. These patterns run synchronously in the web process on text a
+model wrote, so none may read one character two ways (a class that is both a
+separator and part of a word): one that did froze the process for forty seconds
+on forty colons. `answer-support.test.ts` times them; a new one joins it.
 
 ### Billing & entitlements (GAP-18)
 
