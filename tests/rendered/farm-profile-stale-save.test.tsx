@@ -28,12 +28,16 @@ jest.mock('@/lib/tenant-context-provider', () => {
     };
 });
 
+import { mobileOnly } from './viewport';
+
 import AdminFarmProfilePage from '@/app/t/[tenantSlug]/(app)/admin/farm-profile/page';
 
 type Answer = { status: number; body: object };
 const PROFILE = { producerName: 'Синтетично стопанство', address: '', sizeHa: null, grainProduced: [] };
 
 describe('saving the farm profile', () => {
+    mobileOnly('the version sent and the text kept do not depend on the width');
+
     const realFetch = global.fetch;
     let versionsSent: (string | undefined)[];
 
