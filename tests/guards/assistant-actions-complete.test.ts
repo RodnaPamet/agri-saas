@@ -171,6 +171,13 @@ const SCREEN_ONLY: readonly { readonly kind: string; readonly is: (key: string) 
 ];
 
 /**
+ * Downloads that carry everything at once: all of a person's data, or every
+ * farm of a group. They change nothing, but the file leaves the app, so a
+ * misheard sentence must not start one.
+ */
+const WHOLE_EXPORT = /^GET \/api\/(account|org\/\[orgSlug\]\/portfolio)\/export$/;
+
+/**
  * The writes that may happen without the person reading a form first, each
  * with the reason it is harmless. Nothing else may be a card or a command.
  *
@@ -242,13 +249,16 @@ const ALLOWED: Readonly<Record<'CARD' | 'COMMAND', Readonly<Record<string, strin
     },
 };
 
-/** Rule 3. A download is a GET and changes nothing, so only writes are asked. */
+/** Rule 3. A download changes nothing, so only a whole export is held back. */
 function unsafeShortcuts(list: List, handlers: readonly Handler[], allowed: typeof ALLOWED = ALLOWED): string[] {
     const byKey = new Map(handlers.map((h) => [h.key, h]));
     const out: string[] = [];
     for (const a of list.actions) {
         const writes = a.covers.filter((c) => methodOf(c) !== 'GET');
         if (a.way === 'CARD' || a.way === 'COMMAND') {
+            for (const c of a.covers.filter((k) => WHOLE_EXPORT.test(k))) {
+                out.push(`${a.key} is a ${a.way}, but ${c} is a copy of everything.\n  Use way: 'SCREEN': the person asks for the file on its page.`);
+            }
             for (const w of writes) {
                 const kind = SCREEN_ONLY.find((s) => s.is(w))?.kind;
                 if (kind) {
@@ -402,6 +412,14 @@ describe('a mistake is caught', () => {
         expect(message).toContain(EXCLUSIONS);
         expect(message).toContain('npm run assistant-actions:generate');
         expect(message.split('\n')).toHaveLength(2);
+    });
+
+    it.each(['GET /api/account/export', 'GET /api/org/[orgSlug]/portfolio/export'])('%s started from a sentence', (key) => {
+        const as = (way: AssistantAction['way']): string[] => unsafeShortcuts(list([action({ way, covers: [key] })]), [route(key)]);
+        expect(as('COMMAND')).toEqual([expect.stringContaining('a copy of everything')]);
+        expect(as('SCREEN')).toEqual([]);
+        // The pattern is over real paths, so a moved route cannot slip out of it.
+        expect(DOWNLOADS.map((h) => h.key)).toContain(key);
     });
 
     it('a second method on a listed path', () => {

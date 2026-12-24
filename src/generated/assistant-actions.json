@@ -227,7 +227,7 @@
         "свали ми данните",
         "копие от всичко, което пазите за мен"
       ],
-      "way": "COMMAND",
+      "way": "SCREEN",
       "web": "/account/security",
       "covers": [
         "GET /api/account/export"
@@ -3500,7 +3500,7 @@
         "изтегли справка за групата",
         "справка за всички ферми"
       ],
-      "way": "COMMAND",
+      "way": "SCREEN",
       "web": "/org/[orgSlug]",
       "covers": [
         "GET /api/org/[orgSlug]/portfolio/export"

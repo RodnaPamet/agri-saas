@@ -94,10 +94,11 @@ export const ORGANISATION_ACTIONS: readonly AssistantAction[] = [
         covers: [],
     },
     {
+        // Every farm of the group in one file: the person asks for it on the page.
         key: 'organisation.export',
         title: 'Изтегли справка за групата',
         words: ['изтегли справка за групата', 'справка за всички ферми'],
-        way: 'COMMAND',
+        way: 'SCREEN',
         web: '/org/[orgSlug]',
         covers: ['GET /api/org/[orgSlug]/portfolio/export'],
     },

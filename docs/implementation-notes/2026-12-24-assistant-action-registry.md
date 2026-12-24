@@ -59,6 +59,9 @@ is an entry with `way: 'SCREEN'`.
 - **Marking a field as done in an operation is `SCREEN`.** The save also writes
   the diary entry, takes the product out of stock and copies the certificate
   number, which is more than one tap should do unseen.
+- **A copy of everything opens its page.** A person's whole account and the
+  report of a whole group are `SCREEN`, though a download changes nothing: the
+  file leaves the app, and a misheard sentence must not start it.
 - **Exclusions name routes one by one.** Only SCIM is left out by prefix. A
   prefix for `/api/admin/` would also hide the first real button added there.
 - **`pages-are-reachable` does not count this list as a link**, for the reason

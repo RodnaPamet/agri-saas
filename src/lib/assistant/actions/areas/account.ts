@@ -167,10 +167,11 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
         ],
     },
     {
+        // The whole account in one file: the person asks for it on the page.
         key: 'account.export',
         title: 'Изтеглете данните си',
         words: ['свали ми данните', 'копие от всичко, което пазите за мен'],
-        way: 'COMMAND',
+        way: 'SCREEN',
         web: '/account/security',
         covers: ['GET /api/account/export'],
     },
