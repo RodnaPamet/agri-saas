@@ -140,7 +140,7 @@ export async function closeAssetMaintenance(
                 category: 'entity_lifecycle',
                 entityName: 'AssetMaintenance',
                 operation: 'updated',
-                after: { closedAt: record?.closedAt ?? null },
+                after: { closedAt: record?.closedAt?.toISOString() ?? null },
                 summary: `Closed ${existing.kind} record`,
             },
         });
