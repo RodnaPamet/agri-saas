@@ -35,6 +35,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 
+import { FILE_CONTENT_IS_DATA } from './file-content-is-data';
 import { isPlatformAiSpendAllowed, recordPlatformAiUsage } from './platform-budget';
 
 export const MZH_ANALYSIS_MODEL = 'claude-sonnet-4-6';
@@ -73,6 +74,8 @@ const SYSTEM_PROMPT = [
     'The summary is the one part farmers see: the app shows it to them as you write it. So the',
     'summary describes the document only and never mentions Agrent or the app; keep that for the',
     'other two fields.',
+    '',
+    FILE_CONTENT_IS_DATA,
 ].join('\n');
 
 const TOOL_INPUT_SCHEMA = {

@@ -13,16 +13,19 @@ import { InlineNotice } from '@/components/ui/inline-notice';
 import { Heading } from '@/components/ui/typography';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { SkeletonInput } from '@/components/ui/skeleton';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { cn } from '@/lib/cn';
 
 import { FarmEikField, type EikVerification } from './FarmEikField';
 import { FarmLogoField } from './FarmLogoField';
+import { FarmUrnField } from './FarmUrnField';
 
 // БАБХ ДНЕВНИК — the one-per-tenant farm identity block. Every field is
 // optional; the paper form tolerates blanks. eik/urn are encrypted at rest
-// (Epic B manifest) — this page only ever sees plaintext.
+// (Epic B manifest) — this page only ever sees plaintext. `urn` is saved with
+// the form and ALSO sent to staff on its own (`FarmUrnField`).
 //
 // No ЕГН field: the column was dropped in #2257 (owner ruling 2026-10-24).
 // `eik` is not among them: it is submitted once and checked by staff, so
@@ -43,7 +46,7 @@ type ProfileKey = (typeof PROFILE_FIELDS)[number];
 type Profile = Record<ProfileKey, string>;
 
 /**
- * Which text fields render, in order, and which carry an encryption note.
+ * Which plain text fields render, in order.
  *
  * Labels come from `admin.farmProfile.fields.*` rather than being written here.
  * They were hard-coded Bulgarian before; on a product whose users are Bulgarian
@@ -51,17 +54,7 @@ type Profile = Record<ProfileKey, string>;
  * records as the reason a Bulgarian farmer met English dropdowns — a label
  * living in a config module rather than behind a key.
  */
-const TEXT_FIELDS: { key: ProfileKey; encrypted?: boolean }[] = [
-    { key: 'producerName' },
-    { key: 'urn', encrypted: true },
-    { key: 'address' },
-    { key: 'municipality' },
-    { key: 'settlement' },
-    { key: 'agricultureDirectorateCity' },
-    { key: 'registrationPlace' },
-    { key: 'registrationEkatte' },
-    { key: 'odbhCity' },
-];
+const TEXT_FIELDS = PROFILE_FIELDS.filter((key) => key !== 'urn');
 
 const EMPTY_PROFILE: Profile = PROFILE_FIELDS.reduce(
     (acc, k) => ({ ...acc, [k]: '' }),
@@ -78,11 +71,20 @@ export default function AdminFarmProfilePage() {
     // a half-typed "12." is a valid thing to be looking at and not a number.
     const [sizeHa, setSizeHa] = useState('');
     const [eik, setEik] = useState<{ value: string; verification: EikVerification }>({ value: '', verification: 'NONE' });
+    const [urnVerification, setUrnVerification] = useState<EikVerification>('NONE');
+    const [farmVerified, setFarmVerified] = useState(false);
     const [grainProduced, setGrainProduced] = useState('');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
+
+    /** Where the two numbers stand, from any answer that carries the profile. */
+    const showNumbers = useCallback((data: Record<string, unknown> | null) => {
+        setEik({ value: (data?.eik as string) ?? '', verification: (data?.eikVerification as EikVerification) ?? 'NONE' });
+        setUrnVerification((data?.urnVerification as EikVerification) ?? 'NONE');
+        setFarmVerified(data?.farmVerified === true);
+    }, []);
 
     const fetchProfile = useCallback(async () => {
         try {
@@ -96,7 +98,7 @@ export default function AdminFarmProfilePage() {
                         {} as Profile,
                     ),
                 );
-                setEik({ value: data?.eik ?? '', verification: data?.eikVerification ?? 'NONE' });
+                showNumbers(data);
                 setSizeHa(data?.sizeHa == null ? '' : String(data.sizeHa));
                 setGrainProduced((data?.grainProduced ?? []).join(', '));
             }
@@ -111,10 +113,22 @@ export default function AdminFarmProfilePage() {
         // satisfies the rule without making this effect re-run per render —
         // which, via `useEffect(…, [fetchProfile])` below, would refetch the
         // profile on every render.
-    }, [apiUrl, t]);
+    }, [apiUrl, t, showNumbers]);
 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the setState lands after an await, in a later task, so this is not the synchronous render cascade the rule is about; the loader is an async useCallback whose deps cannot change while mounted, so it runs once
     useEffect(() => { fetchProfile(); }, [fetchProfile]);
+
+    /**
+     * Staff settled a number while this page was open. Only the numbers are read
+     * again: the rest of the form holds what the person has typed.
+     */
+    const rereadNumbers = async () => {
+        const res = await fetch(apiUrl('/admin/farm-profile')).catch(() => null);
+        if (!res?.ok) return;
+        const data = await res.json();
+        showNumbers(data);
+        if (data?.urnVerification === 'VERIFIED') setField('urn', data?.urn ?? '');
+    };
 
     const handleSave = async () => {
         setSaving(true);
@@ -145,7 +159,10 @@ export default function AdminFarmProfilePage() {
             if (!res.ok) {
                 // `error` is `{ code, message }`, with the message already in
                 // the reader's language.
-                const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+                const data = (await res.json().catch(() => null)) as {
+                    error?: { code?: string; message?: string };
+                } | null;
+                if (data?.error?.code === 'FARM_PROFILE_URN_NOT_EDITABLE') await rereadNumbers();
                 throw new Error(data?.error?.message ?? t('saveFailed'));
             }
             const updated = await res.json();
@@ -155,6 +172,7 @@ export default function AdminFarmProfilePage() {
                     {} as Profile,
                 ),
             );
+            showNumbers(updated);
             // Re-read from the response rather than keeping what was typed: the
             // server normalises (trims, de-duplicates the grains, refuses a
             // negative size), and showing the typed value would hide that.
@@ -221,8 +239,12 @@ export default function AdminFarmProfilePage() {
 
             <div className={cn(cardVariants(), 'space-y-default')}>
                 <div>
-                    <Heading level={2}>{t('identityHeading')}</Heading>
+                    <div className="flex flex-wrap items-center gap-tight">
+                        <Heading level={2}>{t('identityHeading')}</Heading>
+                        {farmVerified && <StatusBadge variant="success">{t('farmVerified')}</StatusBadge>}
+                    </div>
                     <p className="text-sm text-content-muted mt-1">{t('about')}</p>
+                    {!farmVerified && <p className="text-sm mt-1">{t('howToVerify')}</p>}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-default">
@@ -231,21 +253,22 @@ export default function AdminFarmProfilePage() {
                         verification={eik.verification}
                         onSubmitted={() => setEik({ value: '', verification: 'PENDING' })}
                     />
-                    {TEXT_FIELDS.map((f) => (
+                    <FarmUrnField
+                        urn={profile.urn}
+                        verification={urnVerification}
+                        onChange={(urn) => setField('urn', urn)}
+                        onSubmitted={() => setUrnVerification('PENDING')}
+                        onDecided={() => void rereadNumbers()}
+                    />
+                    {TEXT_FIELDS.map((key) => (
                         <FormField
-                            key={f.key}
-                            label={t(`fields.${f.key}`)}
-                            description={
-                                f.encrypted
-                                    ? t('encryptedNote')
-                                    : t.has(`fieldHints.${f.key}`)
-                                      ? t(`fieldHints.${f.key}`)
-                                      : undefined
-                            }
+                            key={key}
+                            label={t(`fields.${key}`)}
+                            description={t.has(`fieldHints.${key}`) ? t(`fieldHints.${key}`) : undefined}
                         >
                             <Input
-                                value={profile[f.key]}
-                                onChange={(e) => setField(f.key, e.target.value)}
+                                value={profile[key]}
+                                onChange={(e) => setField(key, e.target.value)}
                             />
                         </FormField>
                     ))}

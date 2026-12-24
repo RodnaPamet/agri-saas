@@ -94,6 +94,7 @@ import { AppError } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
 import { mergeRequestContext } from '@/lib/observability/context';
 import { runJob } from '@/lib/observability/job-runner';
+import { assertStagedFileMayOpen } from '@/app-layer/jobs/staged-file-gate';
 import { uploadEvidenceFile } from '@/app-layer/usecases/evidence';
 import { getPermissionsForRole, parsePermissionsJson } from '@/lib/permissions';
 import { computePermissions } from '@/lib/tenant-context';
@@ -345,6 +346,12 @@ export async function runEvidenceImport(
                 `evidence-import: user ${payload.initiatedByUserId} lacks evidence.upload permission on tenant ${payload.tenantId}`,
             );
         }
+
+        // Before a byte is read: the row's scan verdict as it is now.
+        await assertStagedFileMayOpen(payload, {
+            component: 'evidence-import',
+            missing: () => new Error('evidence-import: the staged archive has no file record'),
+        });
 
         const stream = getStorageProvider().readStream(payload.stagingPathKey);
         const archiveBuffer = await streamToBuffer(stream);

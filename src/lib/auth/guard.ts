@@ -188,8 +188,8 @@ export const PUBLIC_PATH_PREFIXES = [
     // runs. Spelled with the trailing slash for children; the path itself is in
     // PUBLIC_PATH_EXACT below.
     '/api/admin/key-rotation/',
-    // The farm-claim review queue's CHILDREN — `/:claimId/verify` and
-    // `/:claimId/dispute` (P3.9). Same gate and same reachability argument as
+    // The farm-claim review queue's CHILDREN — `/:claimId/verify`,
+    // `/:claimId/dispute` (P3.9) and `/:claimId/reopen` (OD76). Same gate and same reachability argument as
     // the two above: `verifyPlatformApiKey` fails closed in every direction,
     // and WITHOUT this entry the Edge 401s an `x-platform-admin-key` request
     // before the handler runs, so staff verification would have been

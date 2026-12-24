@@ -57,6 +57,7 @@ export const PLATFORM_ACTIONS: readonly AssistantAction[] = [
         covers: [
             'POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/verify',
             'POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/dispute',
+            'POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/reopen',
         ],
     },
     {

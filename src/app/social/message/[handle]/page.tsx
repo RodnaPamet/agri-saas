@@ -70,33 +70,26 @@ export default async function MessageFarmPage({ params }: { params: Promise<{ ha
     const own = profile !== null && (await ownFarmHandles(userId)).includes(profile.handle);
 
     const t = await getTranslations('messageFarm');
+    const title = profile === null
+        ? t('failed')
+        : own ? profile.displayName : t('writeTo', { farm: profile.displayName });
     return (
         <main className="flex min-h-screen items-center justify-center bg-bg-default p-4">
             <div className="w-full max-w-lg space-y-section">
-                {profile === null ? (
-                    <>
-                        <Heading level={1}>{t('failed')}</Heading>
-                        {/* No menu here, and the installed app has no browser bar. */}
-                        <a href="/tenants" className={LINK}>
-                            {(await getTranslations('pwa.share'))('back')}
-                        </a>
-                    </>
+                <div className="space-y-tight">
+                    <Heading level={1} className="break-words">{title}</Heading>
+                    {profile && <p className="text-content-muted">{own ? t('ownFarm') : t('explain')}</p>}
+                </div>
+                {profile && !own && <MessageFarmForm handle={profile.handle} farms={farms} />}
+                {profile ? (
+                    <a href={`/f/${encodeURIComponent(profile.handle)}`} className={LINK}>
+                        {t('backToFarm')}
+                    </a>
                 ) : (
-                    <>
-                        <div className="space-y-tight">
-                            <Heading level={1} className="break-words">
-                                {own ? profile.displayName : t('writeTo', { farm: profile.displayName })}
-                            </Heading>
-                            <p className="text-content-muted">{own ? t('ownFarm') : t('explain')}</p>
-                        </div>
-                        {own ? null : <MessageFarmForm handle={profile.handle} farms={farms} />}
-                        <a
-                            href={`/f/${encodeURIComponent(profile.handle)}`}
-                            className={LINK}
-                        >
-                            {t('backToFarm')}
-                        </a>
-                    </>
+                    // No menu here, and the installed app has no browser bar.
+                    <a href="/tenants" className={LINK}>
+                        {(await getTranslations('pwa.share'))('back')}
+                    </a>
                 )}
             </div>
         </main>

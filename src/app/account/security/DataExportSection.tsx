@@ -31,6 +31,7 @@ import { Heading } from '@/components/ui/typography';
 import { SIGN_IN_AGAIN_HREF } from '@/components/account/SoleOwnerFarms';
 import { SecondFactorOwedNotice, secondFactorOwedBy } from '@/components/account/SecondFactorOwed';
 import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
+import { minutesFromRetryAfter } from '@/lib/http/retry-after';
 
 /** The path the export lives at; a person-scoped account route. */
 export const ACCOUNT_EXPORT_PATH = '/api/account/export';
@@ -43,13 +44,6 @@ type Outcome =
     /** A farm's code is owed first (`MFA_REQUIRED`). */
     | { kind: 'secondFactor'; farm: string | null }
     | { kind: 'rateLimited'; minutes: number };
-
-function minutesFrom(retryAfter: string | null): number {
-    const seconds = Number(retryAfter);
-    // An unreadable header still says something true: "later", here an hour.
-    if (!Number.isFinite(seconds) || seconds <= 0) return 60;
-    return Math.max(1, Math.ceil(seconds / 60));
-}
 
 export function DataExportSection() {
     const t = useTranslations('account.security.dataExport');
@@ -68,7 +62,7 @@ export function DataExportSection() {
                 return;
             }
             if (res.status === 429) {
-                setOutcome({ kind: 'rateLimited', minutes: minutesFrom(res.headers.get('Retry-After')) });
+                setOutcome({ kind: 'rateLimited', minutes: minutesFromRetryAfter(res.headers.get('Retry-After')) });
                 return;
             }
             const owedBy = await secondFactorOwedBy(res);

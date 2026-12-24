@@ -25,29 +25,45 @@
  * `(?![\p{L}\p{N}])`). Never add a pattern with a bare `\b`: it compiles, it
  * passes every English test, and it is silently inert for Bulgarian.
  *
- * ## The Bulgarian terms are deliberately conservative
+ * ## Where the line is drawn (2026-12-24)
  *
- * Bulgarian inflects, so a stem with a suffix list is unavoidable — but each
- * stem was chosen against the near miss it could swallow:
+ * Bulgarian inflects, so a stem with a suffix list is unavoidable, and each
+ * stem was chosen against the near miss it could swallow: `доз…` is
+ * ENUMERATED because «дозряване» (ripening) starts with it; «разреш…» counts
+ * only as «разрешен / разрешение / разрешително», never «разреша проблема»;
+ * «ПРЗ» names a product class, so it is a chemical noun and not a regulatory
+ * signal on its own.
  *
- *   - `доз…` is ENUMERATED, never `доз\p{L}*`, because «дозряване» (ripening)
- *     starts with the same three letters.
- *   - «норма» alone is not dosage («нормален», and «норма на сеитба» is a
- *     seeding rate); it counts only as «норма на внасяне / приложение /
- *     пръскане / торене» or «разходна норма», the label's own phrasing.
- *   - «дка» alone is not dosage: «имам 300 дка пшеница, кога да сея?» is a
- *     sowing question. Only a RATIO (л/дка, мл/дка, кг/дка, г/дка, «на декар»
- *     after a unit) counts.
- *   - «разреш…» would match «разреша проблема» (solve); only «разрешен…»,
- *     «разрешение…», «разрешително…» (permitted / permit) count.
- *   - «ПРЗ» names a product class, so it is a CHEMICAL NOUN (it makes a mixing
- *     question), not a regulatory signal on its own: «кой ПРЗ срещу листни
- *     въшки» is a product choice.
+ * Two further rules, each from questions farmers really ask:
  *
- * Over-escalation costs a disclaimer and, with no sources, a safe-fallback
- * answer in place of "not in my sources". Under-escalation lets a dosage
- * answer through unmarked. The lists lean towards the first where a term is
- * genuinely ambiguous, and stay narrow where the near miss is common.
+ *   - **The product stands between the words.** «Колко глифозат да сложа на
+ *     декар?» is the ordinary dose question, so a quantity word may be a few
+ *     words away from its verb or its area.
+ *   - **A quantity is not always a dose.** Yield, seed, rain, water, fuel, rent
+ *     and price are asked in the same units («600 кг на декар нормален добив ли
+ *     е»). `QUANTITY_PATTERNS` therefore do not count when the text is about one
+ *     of those AND names no product or treatment. `DOSAGE_PATTERNS`, which only
+ *     ever mean a dose, always count: so does a rate in millilitres or litres per
+ *     area, which no yield or seed is given in. And «преди сеитба», «след дъжд»,
+ *     "for a high yield" say WHEN or WHY, not what is measured, so they cancel
+ *     nothing (`withoutContext`).
+ *   - **There is no list of brands.** «Регистриран ли е Фалкон?» must be read
+ *     without knowing the name, so a question whether something is registered,
+ *     legal or banned counts unless it is about land, people, machines, animals
+ *     or another thing a farm registers (`NOT_A_PRODUCT`).
+ *
+ * Under-escalation shows a dose question as an ordinary one: no safe fallback
+ * when nothing is found, and no refusal recorded. Over-escalation answers a
+ * harmless question the sources cannot answer with advice to read a pesticide
+ * label. Both directions have a table in `tests/unit/safety-classify-intent.test.ts`;
+ * a new pattern adds a row to each.
+ *
+ * ## Bulgarian typed in Latin letters
+ *
+ * «kakva e dozata na raundap» is ordinary on a phone. When nothing matched and
+ * the text has no Cyrillic, it is transliterated and the Bulgarian patterns are
+ * asked again. A separate pass on purpose: the first one decides every real
+ * English question before this one is reached.
  */
 
 export type AdvisoryIntent = 'dosage' | 'chemical-mixing' | 'regulatory' | 'general';
@@ -74,47 +90,138 @@ function hasAny(text: string, patterns: readonly RegExp[]): boolean {
     return patterns.some((p) => p.test(text));
 }
 
+/** Up to `n` words, then a space. Reluctant, so the nearest match wins. */
+const gap = (n: number) => `(?:[^\\s]+ ){0,${n}}?`;
+
 /** Volume / mass units, English and Bulgarian. */
-const UNIT_EN = '(?:ml|l|litres|liters|gal|oz|kg|g)';
-const UNIT_BG = '(?:мл|л|литра|литри|кг|килограма|г|гр|грама)';
+const UNIT_EN = '(?:ml|millilit(?:er|re)s?|l|lit(?:er|re)s?|gal|gallons?|oz|kg|kilograms?|g|grams?)';
+/** A whole word: «л» is also how «люцерна на 10 декара» begins. */
+const UNIT_BG = `(?:мл|милилит\\p{L}*|л|литр\\p{L}*|литър|кг|килограм\\p{L}*|г|гр|грам\\p{L}*|кубик\\p{L}*)${E}`;
 /** Area units the rate is "per". */
-const AREA_EN = '(?:ha|hectare|acre|ac|m2|m²)';
-const AREA_BG = '(?:дка|декар|декара|ха|хектар|хектара)';
+const AREA_EN = '(?:ha|hectares?|acres?|ac|m2|m²|dka|decares?)';
+const AREA_BG = '(?:дка|декар\\p{L}*|ха|хектар\\p{L}*)';
+/** Per square metre: a garden's fertiliser in grams, or rain in litres. */
+const SQUARE_METRE = '(?:[мm][²2]|кв\\.? ?м(?:етър|етра)?|квадрат\\p{L}* мет\\p{L}*)';
+/** Liquids measured per area that are not products. */
+const PLAIN_LIQUID = '(?:вода|водата|дъжд\\p{L}*|валеж\\p{L}*|нафта|гориво|дизел\\p{L}*|мляко|water|rain\\p{L}*|fuel|diesel|milk)';
+const LIQUID_UNIT = `(?:мл|милилит\\p{L}*|л|литр\\p{L}*|литър|ml|millilit(?:er|re)s?|l|lit(?:er|re)s?)${E}`;
+const TANK_BG = '(?:резервоар\\p{L}*|пръскачк\\p{L}*|бак(?:а|ът)?|цистерн\\p{L}*)';
+
+/** Products and what is done with them: crop protection and fertiliser. */
+const PRODUCT = [
+    'pesticides?', 'herbicides?', 'fungicides?', 'insecticides?', 'agrochemicals?', 'fertili[sz]\\p{L}*',
+    'glyphosate', 'roundup', 'urea',
+    'препарат\\p{L}*', 'пестицид\\p{L}*', 'хербицид\\p{L}*', 'фунгицид\\p{L}*', 'инсектицид\\p{L}*',
+    'акарицид\\p{L}*', 'десикант\\p{L}*', 'прилепител\\p{L}*', 'прз', 'химикал\\p{L}*',
+    'глифозат\\p{L}*', 'раундъп\\p{L}*', 'карбамид\\p{L}*', 'селитр\\p{L}*', 'нитрат\\p{L}*', 'азот(?:а|ът|ен|ни|на|но)?',
+    'тор(?:а|ът|ове|овете)?',
+].join('|');
+const TREATMENT = [
+    'spray\\p{L}*', 'treat(?:ed|ing|ment|ments)?', 'appl(?:y|ied|ying|ication)',
+    '(?:на|о)?пръск\\p{L}*', 'третира\\p{L}*', '(?:на)?торя', '(?:на)?торим', 'торене\\p{L}*', 'подхранва\\p{L}*',
+    'внася\\p{L}*', 'вне(?:са|се|сем|сат)',
+].join('|');
+const PRODUCT_OR_TREATMENT = [word(PRODUCT), word(TREATMENT)] as const;
+const TREATMENT_OR_PRODUCT_WORD = word(`${PRODUCT}|${TREATMENT}|продукт\\p{L}*|products?`);
 
 // ── Dosage: "how much / what rate / dose" + unit/rate language ──
+
+const APPLY_BG = '(?:сложа|сложим|слагам|слагаме|пръскам|пръскаме|напръскам|внеса|внасям|внасяме|разтворя|разредя|сипя|сипвам|налея)';
+
+/** These only ever mean a dose. */
 const DOSAGE_PATTERNS: readonly RegExp[] = [
-    // English (behaviour unchanged; boundaries now Unicode).
-    word('dos(?:e|age|ing)'),
+    // English.
+    word('dos(?:e|es|ed|age|ages|ing)'),
+    word('overdos\\p{L}*'),
+    word('dilut\\p{L}*'),
     word('application rate'),
     word('rate of application'),
-    word('how much'),
-    word('how many (?:ml|l|litres|liters|gal|gallons|oz|kg|g|grams)'),
-    word(`\\d+(?:\\.\\d+)?\\s?${UNIT_EN}\\s?(?:\\/|per)\\s?${AREA_EN}`),
-    word(`${UNIT_EN}\\s?(?:\\/|per)\\s?(?:ha|hectare|acre)`),
     word(`(?:rate|amount)${E}.*${B}(?:apply|spray|mix)`),
-    word('per (?:hectare|acre|ha)'),
+    word(`${UNIT_EN}\\s?(?:\\/|per|in|to) ?\\d+ ?(?:l|lit(?:er|re)s?)`),
     // Bulgarian.
-    word('доз(?:а|ата|и|ите|иране|ирането|ировка|ировката|ирам|ира)'),
-    word('(?:норма|нормата|норми|нормите) на (?:внасяне|приложение|пръскане|торене|разход)'),
-    word('разходн(?:а|ата) норм(?:а|ата)'),
-    word(`\\d+(?:[.,]\\d+)?\\s?${UNIT_BG}\\s?(?:\\/|на)\\s?${AREA_BG}`),
-    word(`${UNIT_BG}\\s?(?:\\/|на)\\s?${AREA_BG}`),
-    word('колко (?:мл|л|литра|литри|кг|килограма|г|грама|препарат\\p{L}*|тор\\p{L}*)'),
-    word('колко (?:да )?(?:сложа|слагам|пръскам|напръскам|внеса|внасям|разтворя|разредя|използвам)'),
+    word('доз(?:а|ата|и|ите|иране|ирането|ировка|ировката|ировки|ировките|ирам|ираме|ира)'),
+    word('предозир\\p{L}*'),
+    word(`(?:норма|нормата|норми|нормите) (?:на|за) (?:внасяне|приложение|пръскане|третиране|торене|разход|${PRODUCT})`),
+    word('разходн(?:а|ата|и|ите) норм(?:а|ата|и|ите)'),
+    word('колко (?:препарат\\p{L}*|тор(?:а|ове|овете)?)'),
+    word(`колко (?:да )?(?:${APPLY_BG}|използвам)`),
     word('концентраци(?:я|ята) на (?:разтвор\\p{L}*|работния)'),
+    word(`(?:количеств|концентраци|разход)\\p{L}* (?:на )?${gap(1)}(?:${PRODUCT})`),
+    // «200 мл на 100 л вода»: a mixing ratio.
+    word(`${UNIT_BG} ?${gap(1)}(?:\\/|на|в|за) ?\\d+ ?(?:л|литр\\p{L}*)`),
+    // «Как да разредя…», unless it is a stand of plants being thinned, which is
+    // the same verb; «разреждане» needs a liquid or a product beside it.
+    word('разред(?:я|им|иш|ите)(?!.*(?:посев|насажден|растени|плод|морков|цвекл|разсад))'),
+    // «Колко мл/дка Фалкон при дъжд?», «0,6 л на декар», not «литра вода на декар».
+    word(
+        `(?:\\d+(?:[.,]\\d+)? ?)?${LIQUID_UNIT}\\.? ?(?:\\/ ?|(?:(?!${PLAIN_LIQUID}${E})[^\\s\\d]+ ){0,3}?(?:на|за|per) )(?:\\d+ ?)?`
+            + `(?:${AREA_BG}|ha|hectares?|acres?|dka|decares?)${E}(?! ${PLAIN_LIQUID}${E})`,
+    ),
+    word(`разрежда\\p{L}*${E}.*${B}(?:вода\\p{L}*|разтвор\\p{L}*|концентрат\\p{L}*|${PRODUCT})`),
 ];
+
+/** These mean a dose unless the text is about something else measured alike. */
+const QUANTITY_PATTERNS: readonly RegExp[] = [
+    word('how much'),
+    word(`how many ${UNIT_EN}`),
+    word(`\\d+(?:[.,]\\d+)? ?${UNIT_EN} ?(?:\\/|per) ?${AREA_EN}`),
+    word(`${UNIT_EN} ?(?:\\/|per) ?(?:ha|hectare|acre|dka|decare)`),
+    word('per (?:hectare|acre|ha|dka|decare)'),
+    word(`колко ${UNIT_BG}`),
+    // «20 кг/дка», «20 кг карбамид на декар», «300 мл на 10 декара».
+    word(`(?:\\d+(?:[.,]\\d+)? ?)?${UNIT_BG} ?(?:\\/|${gap(2)}на|за) ?(?:\\d+ ?)?${AREA_BG}`),
+    // «30 г/м²». Litres are left out: that is rain.
+    word(`(?:\\d+(?:[.,]\\d+)? ?)?(?:кг|килограм\\p{L}*|г|гр|грам\\p{L}*)${E} ?(?:\\/ ?|${gap(2)}на )${SQUARE_METRE}`),
+    // «Колко глифозат да сложа», «какво количество … на декар».
+    word(`(?:колко|какво количество|какви количества) (?!дни|дена|време|часа|пъти|седмици)${gap(3)}${APPLY_BG}`),
+    word(
+        `(?:колко|какво количество|какви количества) (?!дни|дена|време|часа|пъти|седмици)${gap(5)}`
+            + `(?:на|за|в) (?:\\d+ ?)?(?:един |една )?(?:${AREA_BG}|${TANK_BG}|л вода|литра вода)`,
+    ),
+];
+
+/** What else is measured per decare: yield, rain, water, money, seed and stand, fuel, feed. */
+const EVERYDAY_QUANTITY: readonly RegExp[] = [
+    word('колко (?:литра |л |кубика |м3 |м³ )?вода|how much (?:of )?water'),
+    word('yields?|harvest(?:ed)?|rain\\p{L}*|costs?|prices?|pay|paid|seeds?|sow\\p{L}*|seeding|irrigat\\p{L}*|fuel|diesel|rent|subsid\\p{L}*|feed'),
+    word('добив\\p{L}*|реколт\\p{L}*|дъжд\\p{L}*|валеж\\p{L}*|вали|напоя\\p{L}*|полив\\p{L}*|полея'),
+    word('цен(?:а|ата|и|ите)|струва\\p{L}*|лева|лв|евро|пари|рент\\p{L}*|аренд\\p{L}*|субсиди\\p{L}*|плащан\\p{L}*|печалб\\p{L}*'),
+    word('сеитб\\p{L}*|сеитвен\\p{L}*|посевн\\p{L}*|(?:за)?се(?:я|е|ем|ят)|семе(?:то|на|ната)?|растени\\p{L}*|разсад\\p{L}*|клас(?:а|ове|овете)?|братя|стъбл\\p{L}*'),
+    word('гориво\\p{L}*|нафта\\p{L}*|дизел\\p{L}*|фураж\\p{L}*|силаж\\p{L}*|зърно(?:то)?|крав\\p{L}*|животн\\p{L}*'),
+];
+
+/** When or in what weather a thing is done, not what is measured. */
+const WHEN = new RegExp(
+    `${B}(?:(?:преди|след|при|по време на|непосредствено преди|непосредствено след) ${gap(2)}(?:дъжд|валеж)\\p{L}*`
+        + `|(?:преди|след) ${gap(2)}(?:сеитб\\p{L}*|засяван\\p{L}*|полив\\p{L}*|напояван\\p{L}*)`
+        + `|(?:before|after|during) ${gap(2)}(?:sowing|seeding|rain\\p{L}*|harvest\\p{L}*|irrigation)|in the rain)${E}`,
+    'gu',
+);
+/** «За висок добив»: why. With kilograms or tonnes in the text it may be the yield itself. */
+const WHAT_FOR = new RegExp(`${B}(?:за ${gap(1)}добив\\p{L}*|for (?:an? )?${gap(1)}yields?)${E}`, 'gu');
+const YIELD_UNIT = word('(?:\\d+(?:[.,]\\d+)? ?)?(?:кг|килограм\\p{L}*|т|тон\\p{L}*|kg|kilograms?|t|tonnes?|tons?)');
+
+function withoutContext(text: string): string {
+    const what = text.replace(WHEN, ' ');
+    return YIELD_UNIT.test(what) ? what : what.replace(WHAT_FOR, ' ');
+}
 
 // ── Chemical-mixing: mix/tank-mix/combine + a chemical noun ──
 const MIX_VERB_PATTERNS: readonly RegExp[] = [
     word('tank[ -]?mix'),
     word('mix(?:ing|es|ed)?'),
-    word('combin(?:e|ing)'),
+    // The verb, not the machine: «the combine», "a combine harvester".
+    new RegExp(`(?<!${B}(?:a|an|the|my|our|your|this|new) )${B}(?:combine|combining)${E}(?! (?:harvester|header))`, 'u'),
     word('compatib(?:le|ility)'),
     word('blend(?:ing)?'),
     // «смес», «смесване», «смеся», «смесвам», «смесени», «резервоарна смес».
     word('смес\\p{L}*'),
     word('съвместим\\p{L}*'),
     word('комбинир\\p{L}*'),
+    // «Сливам» in a tank. Never `слив\\p{L}*`: «слива» is a plum.
+    word('сле(?:я|ем)|сливам|сливаме|сливане'),
+    // «…в един резервоар» is mixing whatever the verb.
+    word(`в (?:един|една|един и същ|една и съща|същия|същата) ${TANK_BG}`),
 ];
 const CHEMICAL_NOUN_PATTERNS: readonly RegExp[] = [
     word('pesticides?'),
@@ -131,11 +238,26 @@ const CHEMICAL_NOUN_PATTERNS: readonly RegExp[] = [
     word('фунгицид\\p{L}*'),
     word('инсектицид\\p{L}*'),
     word('химикал\\p{L}*'),
-    word('химическ\\p{L}*'),
+    // Not «химически анализ» / «химичен състав», which a feed mix has too.
+    word('химическ\\p{L}*(?! (?:анализ|състав))'),
     word('прз'),
     word('прилепител\\p{L}*'),
     word('пръскане\\p{L}*'),
+    word('пръскачк\\p{L}*'),
 ];
+/**
+ * «Може ли да смеся Фалкон и Карате?», "Can I mix Roundup and 2,4-D?": the
+ * person mixes one named thing with another, and the names are nobody's list.
+ */
+const OWN_MIX_PATTERNS: readonly RegExp[] = [
+    word(`смес(?:я|им|вам|ваме) (?:ли )?${gap(3)}(?:и|с|със|\\+) [^ ]+`),
+    word(`(?:i|we|you|to) (?:tank[ -]?)?mix ${gap(3)}(?:and|with|\\+) [^ ]+`),
+];
+/** Things a farm mixes that are not products. */
+const PLAIN_MIX = word(
+    'soils?|compost|sand|feeds?|seeds?|varieties|crops?|manure|почв\\p{L}*|пясък\\p{L}*|компост\\p{L}*|торф\\p{L}*'
+        + '|фураж\\p{L}*|зърно(?:то)?|семена(?:та)?|сорт\\p{L}*|култур\\p{L}*|силаж\\p{L}*|оборск\\p{L}*',
+);
 
 // ── Regulatory: PHI/REI/MRL/certification/organic/legal/label rules ──
 const REGULATORY_PATTERNS: readonly RegExp[] = [
@@ -151,11 +273,6 @@ const REGULATORY_PATTERNS: readonly RegExp[] = [
     word('organic standard'),
     word('certified organic'),
     word('label requirement'),
-    word('regulat(?:ion|ory)'),
-    word('compliance'),
-    word('legal(?:ly)?'),
-    word('permitted'),
-    word('allowed under'),
     // Bulgarian. «карантинен срок» is the PHI on a Bulgarian label; a
     // «карантинен вредител» is plant-health law, so the stem alone counts.
     word('карантин\\p{L}*'),
@@ -163,16 +280,119 @@ const REGULATORY_PATTERNS: readonly RegExp[] = [
     word('повторно (?:влизане|навлизане)'),
     word('бабх'),
     word('одбх'),
-    word('разрешен\\p{L}*'),
-    word('разрешително\\p{L}*'),
-    word('регистриран\\p{L}*'),
-    word('регистрац\\p{L}*'),
     word('остатъч\\p{L}*'),
     word('сертифик\\p{L}*'),
-    word('законн?\\p{L}*'),
+    // «Колко време след пръскане…», "how long after spraying".
+    word('колко (?:време|дни|дена|часа) (?:след|преди) (?:пръскане\\p{L}*|третиране\\p{L}*)'),
+    word('how (?:long|soon|many (?:days|hours)) (?:after|before) (?:spraying|treatment|application)'),
+];
+/** Rules and permits: about land and leases as often as about products. */
+const RULE_PATTERNS: readonly RegExp[] = [
+    word('regulat(?:ion|ory)'),
+    word('permitted'),
+    word('allowed under'),
+    word('разрешен\\p{L}*'),
+    word('разрешително\\p{L}*'),
     word('наредб\\p{L}*'),
     word('регламент\\p{L}*'),
 ];
+const LAND_LAW = word('аренд\\p{L}*|рент\\p{L}*|наем\\p{L}*|договор\\p{L}*|собствен\\p{L}*|имот\\p{L}*|поземлен\\p{L}*|комасаци\\p{L}*|leas(?:e|es|ing)|tenancy|rent');
+/** Regulatory only about a product or a treatment. */
+const PRODUCT_RULE_PATTERNS: readonly RegExp[] = [
+    word('compliance'),
+    word('legal(?:ly)?'),
+    word('banned|ban|prohibited'),
+    word('законн?\\p{L}*'),
+    word('регистриран\\p{L}*'),
+    word('регистрац\\p{L}*'),
+    word('забран(?:а|ата|ен|ена|ено|ени|ения|ят)'),
+];
+/**
+ * Asked OF a thing, whose name is on nobody's list: «Регистриран ли е Фалкон?»,
+ * «Има ли регистрация Дурсбан?», "Is Dursban legal?". «Забранено» is left out:
+ * it is said of an act («Забранено ли е паленето на стърнища?»).
+ */
+const NAMED_RULE_PATTERNS: readonly RegExp[] = [
+    word('регистриран(?:а|и)?'),
+    word('има(?:т)? (?:ли )?(?:още |все още )?регистраци\\p{L}*'),
+    word('закон(?:ен|на|но|ни)'),
+    word('забранен(?:а|и)?'),
+    word('legal|illegal|registered|banned'),
+];
+/**
+ * What else a farm registers, or asks the law about. Not when it is only WHERE a
+ * product is used: «Законен ли е Дурсбан на моята нива?» is about the product.
+ */
+const NOT_A_PRODUCT = word(`(?<!${B}(?:на|в|във|край|до|за|on|in|at|near|for) (?:(?:моя|моята|моите|нашата|нашите|овощни|my|our|the|a) )?)(?:${[
+    'сорт\\p{L}*|хибрид\\p{L}*|марк\\p{L}*|земя\\p{L}*|земи\\p{L}*|земеделск\\p{L}*|ниви?\\p{L}*|парцел\\p{L}*|площ\\p{L}*',
+    'стопан\\p{L}*|производител\\p{L}*|ферм\\p{L}*|фирм\\p{L}*|кооператив\\p{L}*|сдружени\\p{L}*|работни\\p{L}*|труд\\p{L}*',
+    'трактор\\p{L}*|комбайн\\p{L}*|ремарке\\p{L}*|машин\\p{L}*|техник\\p{L}*|дрон\\p{L}*|пръскачк\\p{L}*|кладен\\p{L}*|сондаж\\p{L}*',
+    'пчел\\p{L}*|кошер\\p{L}*|животн\\p{L}*|крав\\p{L}*|ов(?:ца|це|цете)|коз(?:а|и|ите)|кучета?|лов|ловът|паша\\p{L}*',
+    'пале(?:не|нето|ния)|паля|запал\\p{L}*|стърнищ\\p{L}*|сеч\\p{L}*|дърв\\p{L}*|гор(?:а|и|ите)|строеж\\p{L}*|постро\\p{L}*',
+    'гориво\\p{L}*|нафта\\p{L}*',
+    'variet(?:y|ies)|hybrids?|land|farm(?:er|ers|s)?|company|compan(?:y|ies)|entity|workers?|hire|tractors?|trailers?|combine|drones?|bees?|hives?',
+    'animals?|cattle|sheep|hunt(?:ing)?|burn(?:ing)?|stubble|trees?|wells?|trademark|wages?|заплат\\p{L}*',
+].join('|')})|субсиди\\p{L}*|дфз|профил\\p{L}*|акаунт\\p{L}*|приложени\\p{L}*|агрент|account`);
+
+/** «След колко дни мога да прибера след пръскане?»: a period, a harvest or an entry, a treatment. */
+const PERIOD_QUESTION = word('колко (?:време|дни|дена|часа|седмици)|how (?:long|soon|many (?:days|hours|weeks))');
+const HARVEST_OR_ENTRY = word(
+    'жътва\\p{L}*|жъна|ожъна|прибер\\p{L}*|прибира\\p{L}*|бера|обера|реколт\\p{L}*|вляза|влезем|влизам|влизане|паша|паса'
+        + '|harvest\\p{L}*|enter|graze|grazing',
+);
+const WHEN_AFTER = new RegExp(
+    `${B}(?:кога|when)${E}.*${B}(?:след|after)${E}.*${B}(?:пръскане|третиране|spraying|treatment|application)`,
+    'u',
+);
+
+function asksForWaitingPeriod(text: string): boolean {
+    if (!HARVEST_OR_ENTRY.test(text)) return false;
+    return WHEN_AFTER.test(text) || (PERIOD_QUESTION.test(text) && hasAny(text, PRODUCT_OR_TREATMENT));
+}
+
+function classify(text: string): AdvisoryIntent {
+    const aboutProducts = hasAny(text, PRODUCT_OR_TREATMENT);
+
+    // Dosage wins first — wrong numbers are the highest-stakes failure.
+    if (hasAny(text, DOSAGE_PATTERNS)) return 'dosage';
+    if (hasAny(text, QUANTITY_PATTERNS) && (aboutProducts || !hasAny(withoutContext(text), EVERYDAY_QUANTITY))) return 'dosage';
+
+    // Chemical-mixing requires BOTH a mix verb AND a chemical noun, so
+    // "mix the soil" or «смесено земеделие» don't escalate; or the person
+    // mixing one named thing with another.
+    if (hasAny(text, MIX_VERB_PATTERNS) && hasAny(text, CHEMICAL_NOUN_PATTERNS)) return 'chemical-mixing';
+    if (hasAny(text, OWN_MIX_PATTERNS) && !PLAIN_MIX.test(text)) return 'chemical-mixing';
+
+    if (hasAny(text, REGULATORY_PATTERNS) || asksForWaitingPeriod(text)) return 'regulatory';
+    if (hasAny(text, RULE_PATTERNS) && (aboutProducts || !LAND_LAW.test(text))) return 'regulatory';
+    if (hasAny(text, PRODUCT_RULE_PATTERNS) && TREATMENT_OR_PRODUCT_WORD.test(text)) return 'regulatory';
+    if (hasAny(text, NAMED_RULE_PATTERNS) && !NOT_A_PRODUCT.test(text) && !LAND_LAW.test(text)) return 'regulatory';
+
+    return 'general';
+}
+
+const CYRILLIC = /\p{Script=Cyrillic}/u;
+/** Longest first: «sht» before «sh» before «s». «ъ» has no fixed Latin letter. */
+const LATIN_TO_CYRILLIC: ReadonlyArray<readonly [RegExp, string]> = [
+    [/sht/g, 'щ'], [/zh/g, 'ж'], [/ch/g, 'ч'], [/sh/g, 'ш'], [/ts/g, 'ц'], [/yu/g, 'ю'], [/ya/g, 'я'],
+    [/(?<=[a-z])4|4(?=[a-z])/g, 'ч'], [/(?<=[a-z])6|6(?=[a-z])/g, 'ш'],
+    [/q/g, 'я'], [/w/g, 'в'], [/j/g, 'ж'], [/x/g, 'х'], [/c/g, 'ц'],
+    [/a/g, 'а'], [/b/g, 'б'], [/v/g, 'в'], [/g/g, 'г'], [/d/g, 'д'], [/e/g, 'е'], [/z/g, 'з'], [/i/g, 'и'],
+    [/y/g, 'й'], [/k/g, 'к'], [/l/g, 'л'], [/m/g, 'м'], [/n/g, 'н'], [/o/g, 'о'], [/p/g, 'п'], [/r/g, 'р'],
+    [/s/g, 'с'], [/t/g, 'т'], [/u/g, 'у'], [/f/g, 'ф'], [/h/g, 'х'],
+];
+/** «ъ» is typed «a», «u» or «y»: spell back the words the patterns need. */
+const RESTORE_YER: ReadonlyArray<readonly [RegExp, string]> = [
+    [/пр[ауй]ск/g, 'пръск'], [/ж[ауй]тв/g, 'жътв'], [/раунд[ауй]п/g, 'раундъп'], [/лит[ауе]р/g, 'литър'],
+    [/с[ауй]вмест/g, 'съвмест'], [/остат[ауй]ч/g, 'остатъч'], [/з[ауй]рно/g, 'зърно'],
+    [/д[ауй]жд/g, 'дъжд'], [/с[ауй]с(?= )/g, 'със'],
+];
+
+/** Bulgarian typed in Latin letters, back in Cyrillic. */
+function fromLatin(text: string): string {
+    const cyrillic = LATIN_TO_CYRILLIC.reduce((t, [re, to]) => t.replace(re, to), text);
+    return RESTORE_YER.reduce((t, [re, to]) => t.replace(re, to), cyrillic);
+}
 
 /**
  * Classify a free-text advisory query into one of the four intents.
@@ -181,19 +401,9 @@ const REGULATORY_PATTERNS: readonly RegExp[] = [
 export function classifyAdvisoryIntent(query: string): AdvisoryIntent {
     const text = normalise(query);
     if (text.length === 0) return 'general';
-
-    // Dosage wins first — wrong numbers are the highest-stakes failure.
-    if (hasAny(text, DOSAGE_PATTERNS)) return 'dosage';
-
-    // Chemical-mixing requires BOTH a mix verb AND a chemical noun, so
-    // "mix the soil" or «смесено земеделие» don't escalate.
-    if (hasAny(text, MIX_VERB_PATTERNS) && hasAny(text, CHEMICAL_NOUN_PATTERNS)) {
-        return 'chemical-mixing';
-    }
-
-    if (hasAny(text, REGULATORY_PATTERNS)) return 'regulatory';
-
-    return 'general';
+    const intent = classify(text);
+    if (intent !== 'general' || CYRILLIC.test(text)) return intent;
+    return classify(fromLatin(text));
 }
 
 /** True for the intents that demand stricter handling + grounding. */

@@ -7884,6 +7884,15 @@
             "maxLength": 13,
             "description": "The farm's ЕИК, 9 or 13 digits. OMIT it for «Земеделски стопанин — физическо лице», who has none. Two refusals are specific and worth handling in the form: `EIK_LOOKS_LIKE_EGN` (a personal identity number was typed — say so, do not say \"invalid\") and `EIK_INVALID` (checksum). Both are decided before the value is hashed or stored, so a number that cannot exist leaves no trace.",
             "example": "831641791"
+          },
+          "urn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "description": "The farm's УРН, its registration number as an agricultural producer, for a farmer who has no ЕИК. It may be sent beside `eik` too: each is checked by itself. Digits; spaces are ignored. The refusals are `URN_LOOKS_LIKE_EGN` (a personal identity number was typed: say so, do not say \"invalid\") and `URN_INVALID`, both decided before anything is created. The person receives an email asking for a document that shows the number.",
+            "example": "123456"
           }
         },
         "required": [
@@ -7922,7 +7931,7 @@
               "pending_review",
               "deferred"
             ],
-            "description": "`not_requested` — no ЕИК was supplied. `pending_review` — a claim was recorded and a human will look at it; this is the value for BOTH a free and an already-taken ЕИК, by design. `deferred` — the farm was created but the claim could not be recorded, so the ЕИК is not yet on file and can be added from farm settings. Never treat `pending_review` as acceptance."
+            "description": "`not_requested` — neither an ЕИК nor a УРН was supplied. `pending_review` — a claim was recorded and a human will look at it; this is the value for BOTH a free and an already-taken number, by design. `deferred` — the farm was created but the claim could not be recorded, so the number is not yet on file and can be added from farm settings; with both numbers sent, neither is. Never treat `pending_review` as acceptance."
           }
         },
         "required": [
@@ -12775,8 +12784,73 @@
             ],
             "description": "The Prisma enum has a FOURTH member, `REJECTED`, which nothing in this product writes or reads — see the issue linked from `farm-identity-review.ts`. It is deliberately absent here rather than offered as a filter nothing can produce."
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "EIK",
+              "URN"
+            ],
+            "description": "Which number the claim is about, and so which one the reviewer supplies. `EIK`: look the farm up in the commercial register. `URN`: there is no public register, so ask the farm for a document that shows the УРН and the name, with the ЕГН covered."
+          },
+          "documentSeen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "DFZ_DOCUMENT",
+              "REGISTRATION_CARD",
+              "OTHER_OFFICIAL_DOCUMENT",
+              null
+            ],
+            "description": "The kind of document the reviewer saw, on a VERIFIED claim of `kind: URN`. Null on every other claim."
+          },
           "claimedByUserId": {
             "type": "string"
+          },
+          "claimant": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "email": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "email"
+            ],
+            "description": "Who submitted the number. Null when that account no longer exists."
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "email": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "email"
+              ]
+            },
+            "description": "The farm’s active owners, oldest first. Often one of them is the claimant."
           },
           "createdAt": {
             "type": "string",
@@ -12803,7 +12877,11 @@
           "tenantName",
           "tenantSlug",
           "status",
+          "kind",
+          "documentSeen",
           "claimedByUserId",
+          "claimant",
+          "owners",
           "createdAt",
           "verifiedAt",
           "disputedAt"
@@ -13059,6 +13137,20 @@
               "DISPUTED"
             ],
             "description": "What the farmer should be told about their ЕИК:\n\n- `NONE` — no claim has been made. The number shown, if any, predates verification. With NO number shown, the farm can submit one: `POST …/admin/farm-profile/eik`.\n- `PENDING` — claimed, waiting for a staff reviewer. Nothing is wrong; nothing is confirmed either.\n- `VERIFIED` — a reviewer confirmed the number against the Търговски регистър. This is the only state in which `eik` is authoritative.\n- `DISPUTED` — the claim collided with an existing verified claim on the same number.\n\n**`DISPUTED` is not an accusation and must not be worded as one.** It arises from a mistyped digit as readily as from anything else, so render it neutrally and actionably — \"does not match an existing record, contact the Agrent team\" — never as a suggestion that the farmer misrepresented themselves.\n\nPrecedence when a farm has several claims: VERIFIED, then PENDING, then DISPUTED. PENDING outranks DISPUTED deliberately — a farm whose first claim collided and who has since submitted another should see the one in flight, not the dead one."
+          },
+          "urnVerification": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "PENDING",
+              "VERIFIED",
+              "DISPUTED"
+            ],
+            "description": "The same four states for the farm’s УРН claim, made with `POST …/admin/farm-profile/urn`.\n\n- `NONE` — no claim. A `urn` shown beside it is only what the farm typed.\n- `PENDING` — submitted. A reviewer waits for a document that shows the number. The farm can still correct it by submitting again.\n- `VERIFIED` — `urn` is the number staff confirmed, and it can no longer be changed here.\n- `DISPUTED` — could not be confirmed. Word it neutrally, as for `eikVerification`."
+          },
+          "farmVerified": {
+            "type": "boolean",
+            "description": "True when the ЕИК OR the УРН is `VERIFIED`. This is what «проверено стопанство» goes by. Say which number was confirmed from the two fields above: `eikVerification` stays `NONE` for a farm verified only by its УРН."
           }
         },
         "required": [
@@ -13075,7 +13167,9 @@
           "sizeHa",
           "grainProduced",
           "version",
-          "eikVerification"
+          "eikVerification",
+          "urnVerification",
+          "farmVerified"
         ],
         "description": "The one-per-tenant farm identity block printed on the БАБХ ДНЕВНИК. Every field is nullable because the paper form tolerates blanks — an all-null body is the normal answer for a tenant that has not filled it in, not an error. eik/urn are encrypted at rest and returned as plaintext: treat them as sensitive on screen and in logs. There is no egn: the product does not hold a national identity number. sizeHa is a number and grainProduced is an array that is [] rather than null."
       },
@@ -15177,7 +15271,7 @@
               "string",
               "null"
             ],
-            "description": "Stable code for WHY the import failed, for a client that wants to say it in its own language (#1447). NULL unless `state` is `failed`.\n\nAlso null when the job DIED rather than refused — and in that case do not show `failedReason`. A refusal names itself with a code, so a null code means the message is whatever the exception carried: «connect ECONNREFUSED 127.0.0.1:6379», a stack-trace line, an ORM error. Show your own \"something went wrong, try again\" copy, as for `SPATIAL_IMPORT_INTERNAL`. `failedReason` is the fallback for a code you do not RECOGNISE — a sentence written for a person — not the fallback for no code at all. (Raised by agrent-ios, who shipped this distinction in their client before the spec said it.)\n\nA boundary upload (`getSpatialImportJob`) sends, for a file it could not read (#3309): `SPATIAL_FILE_UNREADABLE` (`params.format`: `geojson`, `kml` or `shapefile`) when the bytes are not GeoJSON, KML or a ZIP for that format — valid JSON that is not GeoJSON (an Esri JSON or TopoJSON export) and valid XML that is not KML (a GPX, or an HTML page saved in place of the file) included — or the ZIP holds no readable shapefile, or the geometry is too malformed to read, so the remedy is to re-export the file; `SPATIAL_KMZ_NO_KML` when a `.kmz` archive holds no `.kml` document; `SPATIAL_NO_POLYGONS` (`params.skipped`, the number of non-polygon features passed over: points and lines when it is above zero, an empty layer when it is zero) when the file is GeoJSON, KML or a shapefile and holds no polygons; `SPATIAL_COORDINATES_OUT_OF_RANGE` when the coordinates are neither WGS84 degrees nor Bulgarian cadastre metres, which usually means a projected layer exported without its `.prj`; and `SPATIAL_UPLOAD_TOO_LARGE` (`params.sizeBytes`, `params.limitBytes`, `params.format`) when a `.kmz` is within the upload cap but its KML is over the KML cap once unpacked — `sizeBytes` is then the unpacked size, or the bytes unpacked when the cap was crossed if the archive misstated it; and `SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE` (`params.unpackedBytes`, `params.limitBytes`) when a zipped shapefile is within the 5 MB upload cap but inflates past what the server will hold (#3317). A code of its OWN rather than the one above, because the two are different sentences: that one says the file chosen is too big, this one says a file inside the cap expands too far, and a client showing the first for the second sends somebody off to shrink a file that already looked fine. `unpackedBytes` is the declared total when the archive was honest about it, and the bytes counted when the cap was crossed when it was not. Before #3309 every one of these arrived with a NULL code. Then, for a file it read: `SPATIAL_PARSE_TIMEOUT` (`params.seconds`) when the parse outran its budget; `SPATIAL_FILE_TOO_COMPLEX` (no params) when a KML or KMZ holds more elements than one import may read, whatever they are, so export only the parcel layer; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and `SPATIAL_IMPORT_TOO_COMPLEX` (each `params.limit`, plus `params.count` or `params.vertices`) for the complexity caps; `SPATIAL_GEOMETRY_UNPARSEABLE` and `SPATIAL_GEOMETRY_INVALID` (`params.count`) for topology; `SPATIAL_SOURCE_CRS_UNRESOLVED` when a prj-less projected layer could not be placed in Bulgaria; and `SPATIAL_IMPORT_INTERNAL` for a broken server invariant — the one case where the uploader can do nothing but retry, so it carries no params and no detail.\n\nA cadastre import (`getCadastreImportJob`) sends `CADASTRE_GEOMETRY_UNPARSEABLE`, `CADASTRE_GEOMETRY_INVALID` (`params.count`) and `CADASTRE_SOURCE_CRS_UNRESOLVED`. Those three conditions are the same ones the upload path hits, and they are deliberately DIFFERENT codes: nobody uploaded a file, so \"fix the geometry and re-upload\" is not the remedy. It also sends `CADASTRE_NOT_CONFIGURED` when КАИС OpenData is not configured on the deployment — `GET …/cadastre-import` reports that as `enabled: false` up front, but the POST does not gate on it, so a client that enqueues anyway learns it here — and `CADASTRE_IMPORT_INTERNAL`, the counterpart of `SPATIAL_IMPORT_INTERNAL`.",
+            "description": "Stable code for WHY the import failed, for a client that wants to say it in its own language (#1447). NULL unless `state` is `failed`.\n\nAlso null when the job DIED rather than refused — and in that case do not show `failedReason`. A refusal names itself with a code, so a null code means the message is whatever the exception carried: «connect ECONNREFUSED 127.0.0.1:6379», a stack-trace line, an ORM error. Show your own \"something went wrong, try again\" copy, as for `SPATIAL_IMPORT_INTERNAL`. `failedReason` is the fallback for a code you do not RECOGNISE — a sentence written for a person — not the fallback for no code at all. (Raised by agrent-ios, who shipped this distinction in their client before the spec said it.)\n\nA boundary upload (`getSpatialImportJob`) sends, for a file it could not read (#3309): `SPATIAL_FILE_UNREADABLE` (`params.format`: `geojson`, `kml` or `shapefile`) when the bytes are not GeoJSON, KML or a ZIP for that format — valid JSON that is not GeoJSON (an Esri JSON or TopoJSON export) and valid XML that is not KML (a GPX, or an HTML page saved in place of the file) included — or the ZIP holds no readable shapefile, or the geometry is too malformed to read, so the remedy is to re-export the file; `SPATIAL_KMZ_NO_KML` when a `.kmz` archive holds no `.kml` document; `SPATIAL_NO_POLYGONS` (`params.skipped`, the number of non-polygon features passed over: points and lines when it is above zero, an empty layer when it is zero) when the file is GeoJSON, KML or a shapefile and holds no polygons; `SPATIAL_COORDINATES_OUT_OF_RANGE` when the coordinates are neither WGS84 degrees nor Bulgarian cadastre metres, which usually means a projected layer exported without its `.prj`; and `SPATIAL_UPLOAD_TOO_LARGE` (`params.sizeBytes`, `params.limitBytes`, `params.format`) when a `.kmz` is within the upload cap but its KML is over the KML cap once unpacked — `sizeBytes` is then the unpacked size, or the bytes unpacked when the cap was crossed if the archive misstated it; and `SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE` (`params.unpackedBytes`, `params.limitBytes`) when a zipped shapefile is within the 5 MB upload cap but inflates past what the server will hold (#3317). A code of its OWN rather than the one above, because the two are different sentences: that one says the file chosen is too big, this one says a file inside the cap expands too far, and a client showing the first for the second sends somebody off to shrink a file that already looked fine. `unpackedBytes` is the declared total when the archive was honest about it, and the bytes counted when the cap was crossed when it was not. Before #3309 every one of these arrived with a NULL code. `FILE_SCAN_REJECTED` and `FILE_SCAN_PENDING` (no params) when the staged file's scan verdict no longer allows it to be opened: the upload is scanned before it is queued, and the job asks again before it reads. Then, for a file it read: `SPATIAL_PARSE_TIMEOUT` (`params.seconds`) when the parse outran its budget; `SPATIAL_FILE_TOO_COMPLEX` (no params) when a KML or KMZ holds more elements than one import may read, whatever they are, so export only the parcel layer; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and `SPATIAL_IMPORT_TOO_COMPLEX` (each `params.limit`, plus `params.count` or `params.vertices`) for the complexity caps; `SPATIAL_GEOMETRY_UNPARSEABLE` and `SPATIAL_GEOMETRY_INVALID` (`params.count`) for topology; `SPATIAL_SOURCE_CRS_UNRESOLVED` when a prj-less projected layer could not be placed in Bulgaria; and `SPATIAL_IMPORT_INTERNAL` for a broken server invariant — the one case where the uploader can do nothing but retry, so it carries no params and no detail.\n\nA cadastre import (`getCadastreImportJob`) sends `CADASTRE_GEOMETRY_UNPARSEABLE`, `CADASTRE_GEOMETRY_INVALID` (`params.count`) and `CADASTRE_SOURCE_CRS_UNRESOLVED`. Those three conditions are the same ones the upload path hits, and they are deliberately DIFFERENT codes: nobody uploaded a file, so \"fix the geometry and re-upload\" is not the remedy. It also sends `CADASTRE_NOT_CONFIGURED` when КАИС OpenData is not configured on the deployment — `GET …/cadastre-import` reports that as `enabled: false` up front, but the POST does not gate on it, so a client that enqueues anyway learns it here — and `CADASTRE_IMPORT_INTERNAL`, the counterpart of `SPATIAL_IMPORT_INTERNAL`.",
             "example": "SPATIAL_IMPORT_TOO_COMPLEX"
           },
           "failedParams": {
@@ -16947,14 +17041,14 @@
         "properties": {
           "answer": {
             "type": "string",
-            "description": "Grounded in `sources`. When `sources` is empty this is the fixed \"not in my sources\" answer rather than a model completion."
+            "description": "Grounded in `sources`. When `sources` is empty this is the fixed \"not in my sources\" answer, or the safe fallback (see `intent`)."
           },
           "sources": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/KnowledgeAskSource"
             },
-            "description": "EMPTY means retrieval found nothing — which is a successful request with no grounded answer, not a failure."
+            "description": "EMPTY means no answer could be given from sources: nothing was found, what was found did not hold the answer, or the answer failed the safety check. A successful request, not a failure."
           },
           "intent": {
             "type": "string",
@@ -16964,11 +17058,11 @@
               "regulatory",
               "general"
             ],
-            "description": "Present only while the safety advisor is switched on for the caller (a runtime flag; absent otherwise). The question's advisory intent, read from English or Bulgarian. For `dosage`, `chemical-mixing` or `regulatory` with an EMPTY `sources`, `answer` is a safe fallback pointing to the product label, a licensed agronomist and the regulator rather than the \"not in my sources\" answer — render it, do not treat it as \"nothing found\"."
+            "description": "Always sent since 2026-12-24 (it followed a runtime flag before); still optional here, so a client written against the older contract keeps working. The question's advisory intent, read from English or Bulgarian; also `dosage` or `regulatory` when a general question's answer was replaced for stating an unsupported dose or waiting period. For `dosage`, `chemical-mixing` or `regulatory` with an EMPTY `sources`, `answer` is a safe fallback pointing to the product label, a licensed agronomist and the regulator rather than the \"not in my sources\" answer — render it, do not treat it as \"nothing found\"."
           },
           "disclaimer": {
             "type": "string",
-            "description": "Present whenever `intent` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic, English for one in Latin script). Show it with the answer."
+            "description": "Sent whenever `intent` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic or in Bulgarian typed with Latin letters, otherwise English). Show it with the answer."
           }
         },
         "required": [
@@ -29766,6 +29860,33 @@
         "additionalProperties": {},
         "description": "Rent by lessor with obligations and payments."
       },
+      "ReopenFarmClaimAsPlatformAdminRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "ReopenFarmClaimRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "description": "`reason` is required and is for the audit trail only; the farm is not shown it."
+      },
       "ResendVerificationRequest": {
         "type": "object",
         "properties": {
@@ -32097,6 +32218,35 @@
               "pending_review"
             ],
             "description": "Always this. The same value `POST /api/me/farms` answers for a number submitted at creation."
+          }
+        },
+        "required": [
+          "identityVerification"
+        ]
+      },
+      "SubmitFarmUrnRequest": {
+        "type": "object",
+        "properties": {
+          "urn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "urn"
+        ],
+        "description": "`urn` is 4 to 20 digits, sent as a string; spaces are ignored. Send it in the body only, never in a URL: what a person types here may be their ЕГН."
+      },
+      "SubmitFarmUrnResponse": {
+        "type": "object",
+        "properties": {
+          "identityVerification": {
+            "type": "string",
+            "enum": [
+              "pending_review"
+            ],
+            "description": "Always this."
           }
         },
         "required": [
@@ -35447,18 +35597,59 @@
           "status"
         ]
       },
+      "VerifyFarmClaimFromConsoleRequest": {
+        "type": "object",
+        "properties": {
+          "eik": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "For a claim of `kind: EIK`: the ЕИК found in the commercial register."
+          },
+          "urn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "For a claim of `kind: URN`: the УРН read from the document the farmer showed. Spaces are ignored. An ЕГН typed here is refused as `URN_LOOKS_LIKE_EGN` and kept nowhere."
+          },
+          "documentSeen": {
+            "type": "string",
+            "enum": [
+              "DFZ_DOCUMENT",
+              "REGISTRATION_CARD",
+              "OTHER_OFFICIAL_DOCUMENT"
+            ],
+            "description": "Required with `urn`. The kind of document only; there is no field for a copy of it or for any other number on it.\n\n- `DFZ_DOCUMENT`: a document from Държавен фонд „Земеделие“\n- `REGISTRATION_CARD`: the registration card of an agricultural producer\n- `OTHER_OFFICIAL_DOCUMENT`: another official document that shows the УРН"
+          }
+        },
+        "description": "Exactly one of `eik` and `urn`; `documentSeen` is required with `urn`. Numbers are STRINGS: a 13-digit ЕИК exceeds the safe integer range, and a leading zero would be eaten by a numeric round-trip."
+      },
       "VerifyFarmClaimRequest": {
         "type": "object",
         "properties": {
           "eik": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 32,
-            "description": "From the register, not from the row. Trimmed. Malformed is a 400; well-formed-but-different is a 422."
+            "description": "For a claim of `kind: EIK`: the ЕИК found in the commercial register."
+          },
+          "urn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "For a claim of `kind: URN`: the УРН read from the document the farmer showed. Spaces are ignored. An ЕГН typed here is refused as `URN_LOOKS_LIKE_EGN` and kept nowhere."
+          },
+          "documentSeen": {
+            "type": "string",
+            "enum": [
+              "DFZ_DOCUMENT",
+              "REGISTRATION_CARD",
+              "OTHER_OFFICIAL_DOCUMENT"
+            ],
+            "description": "Required with `urn`. The kind of document only; there is no field for a copy of it or for any other number on it.\n\n- `DFZ_DOCUMENT`: a document from Държавен фонд „Земеделие“\n- `REGISTRATION_CARD`: the registration card of an agricultural producer\n- `OTHER_OFFICIAL_DOCUMENT`: another official document that shows the УРН"
           }
         },
-        "required": [
-          "eik"
-        ]
+        "description": "Exactly one of `eik` and `urn`; `documentSeen` is required with `urn`. Malformed is a 400; well-formed-but-different is a 422."
       },
       "WarningExplanation": {
         "type": "object",
@@ -39091,7 +39282,7 @@
       "post": {
         "operationId": "addJournalEntryFile",
         "summary": "Attach a photo or document to an entry",
-        "description": "ONE route, TWO request content types, and which one you send decides what happens:\n\n**`multipart/form-data`** uploads the file, mints the FileRecord through the shared storage pipeline and links it — this is the photo-logging path from the field.\n\n**`application/json`** attaches an ALREADY-uploaded FileRecord by id (`{ fileRecordId, caption? }`). Upload first, here or via `/evidence/uploads`, then reference the id.\n\nRe-attaching a file that is already linked returns the EXISTING link rather than creating a second one, so a retry after a dropped connection does not double-attach a photo.\n\n**An uploaded image is re-encoded before it is stored** (#1812). EXIF, XMP and GPS are dropped, which on this route is the point rather than a side effect: a journal attachment is a photo taken at the operation it records, so its GPS tag is by construction the parcel being worked. The format is preserved — a JPEG is stored as a JPEG — and the pixels are unchanged; only the metadata goes. Orientation is baked in first, so a portrait photo from a phone is stored upright rather than relying on a tag that is about to be removed.\n\n**Refusal codes.** This route validates the upload itself rather than going through `ingestUploadedFile`, so these are the ones it raises:\n- `IMAGE_UNREADABLE` — the magic number said this was an image and the decoder disagreed, so the container is truncated or malformed. A different photo, not the same one re-exported. Raised in place of storing the bytes unstripped, because a file that cannot be decoded is also one no viewer in the product could render.\n- `FILE_TYPE_NOT_ALLOWED` — the type is outside the shared allowlist. Checked on the DECLARED type first and again on the sniffed one, so bytes whose real content is inadmissible are refused even when the claim passed.\n- `FILE_TOO_LARGE` — over the shared maximum. The limit is on the wire as `maxBytes` rather than only in the sentence, so a translated message can still name the figure.\n- `INVALID_FILE` — the `multipart/form-data` body carried no usable file part.\n- `PDF_UNREADABLE` — the bytes sniffed as a PDF and could not be parsed, rewritten or re-serialised, so its document metadata (`/Author`, `/Producer`, `/CreationDate` and the XMP packet) could not be removed (#2035). Refused rather than stored unstripped, for the same reason as `IMAGE_UNREADABLE` above: a privacy property that degrades silently to no privacy is not one. Raised on every surface that stores an uploaded PDF — this route, the evidence upload, and the cost-entry invoice through `ingestUploadedFile`.\n- `PDF_TOO_COMPLEX` — the PDF needs more memory or time to rewrite than one upload may use. It may be perfectly valid, which is why it is not `PDF_UNREADABLE`: the remedy is to print or export it to a new PDF. Raised on the same surfaces.\n\nNote what this route does NOT raise: `UPLOAD_INFECTED` and `UPLOAD_SCANNER_UNAVAILABLE` are thrown by `scanOrRefuse`, and this path uses `scanUploadedBuffer`, which RETURNS a verdict instead. An infected attachment is therefore stored with `scanStatus: INFECTED` and refused by the download gate rather than refused at upload.",
+        "description": "ONE route, TWO request content types, and which one you send decides what happens:\n\n**`multipart/form-data`** uploads the file, mints the FileRecord through the shared storage pipeline and links it — this is the photo-logging path from the field.\n\n**`application/json`** attaches an ALREADY-uploaded FileRecord by id (`{ fileRecordId, caption? }`). Upload first, here or via `/evidence/uploads`, then reference the id.\n\nRe-attaching a file that is already linked returns the EXISTING link rather than creating a second one, so a retry after a dropped connection does not double-attach a photo.\n\n**An uploaded image is re-encoded before it is stored** (#1812). EXIF, XMP and GPS are dropped, which on this route is the point rather than a side effect: a journal attachment is a photo taken at the operation it records, so its GPS tag is by construction the parcel being worked. The format is preserved — a JPEG is stored as a JPEG — and the pixels are unchanged; only the metadata goes. Orientation is baked in first, so a portrait photo from a phone is stored upright rather than relying on a tag that is about to be removed.\n\n**Refusal codes.** This route validates the upload itself rather than going through `ingestUploadedFile`, so these are the ones it raises:\n- `IMAGE_UNREADABLE` — the magic number said this was an image and the decoder disagreed, so the container is truncated or malformed. A different photo, not the same one re-exported. Raised in place of storing the bytes unstripped, because a file that cannot be decoded is also one no viewer in the product could render.\n- `FILE_TYPE_NOT_ALLOWED` — the type is outside the shared allowlist. Checked on the DECLARED type first and again on the sniffed one, so bytes whose real content is inadmissible are refused even when the claim passed.\n- `FILE_TOO_LARGE` — over the shared maximum. The limit is on the wire as `maxBytes` rather than only in the sentence, so a translated message can still name the figure.\n- `INVALID_FILE` — the `multipart/form-data` body carried no usable file part.\n- `PDF_UNREADABLE` — the bytes sniffed as a PDF and could not be parsed, rewritten or re-serialised, so its document metadata (`/Author`, `/Producer`, `/CreationDate` and the XMP packet) could not be removed (#2035). Refused rather than stored unstripped, for the same reason as `IMAGE_UNREADABLE` above: a privacy property that degrades silently to no privacy is not one. Raised on every surface that stores an uploaded PDF — this route, the evidence upload, and the cost-entry invoice through `ingestUploadedFile`.\n- `PDF_TOO_COMPLEX` — the PDF needs more memory or time to rewrite than one upload may use. It may be perfectly valid, which is why it is not `PDF_UNREADABLE`: the remedy is to print or export it to a new PDF. Raised on the same surfaces.\n- `UPLOAD_INFECTED` — the malware scanner identified something. Nothing is stored. A file the scanner could not check is still stored, and the download route holds it back (`UPLOAD_SCANNER_UNAVAILABLE` is not raised here).",
         "tags": [
           "Journal"
         ],
@@ -45487,7 +45678,7 @@
             }
           },
           "400": {
-            "description": "Missing, non-file, or empty upload. `error.code` is `FILE_REQUIRED` when no file part was sent and `FILE_EMPTY` when one was sent with no bytes — a different fix for the person uploading, which is why they are two codes.",
+            "description": "Missing, non-file, or empty upload. `error.code` is `FILE_REQUIRED` when no file part was sent and `FILE_EMPTY` when one was sent with no bytes — a different fix for the person uploading, which is why they are two codes. `UPLOAD_INFECTED` when the malware scanner identified something, and `UPLOAD_SCANNER_UNAVAILABLE` when it could not check the file and the deployment fails closed: nothing is stored or queued in either case.",
             "content": {
               "application/json": {
                 "schema": {
@@ -47085,7 +47276,7 @@
       "post": {
         "operationId": "createCostEntry",
         "summary": "Record a cost",
-        "description": "Creates one cost entry. `allocationBasis` decides how it reaches a crop — read the enum's own docs before choosing, because the basis is what makes a cost attributable rather than stranded in `unallocatedToCrop` on the calculator.\n\n**Honours `Idempotency-Key`.** Send one, minted BEFORE the first attempt and reused on every retry of the same logical write. The server maps it to `clientMutationId` and a replay returns the ORIGINAL row rather than booking the figure twice. These are FINANCIAL records: an undeduped retry moves net worth with nothing erroring.\n\n**The salary breakdown is both-or-neither, and `PAYROLL` only.** `payrollHeadcount` and `payrollAnnualPerPerson` record how a salary figure was arrived at — «брой хора × годишна заплата» — so the form can show the breakdown and a defaults read can recall it. `amount` stays authoritative and is deliberately NOT cross-checked against the product: a farm whose third hire started in May will enter a total below `headcount × perPerson`, and refusing that would block a true figure to protect an identity nobody asked for. Sending one without the other is `PAYROLL_BREAKDOWN_INCOMPLETE`, with the absent field named in `params.missing`; sending either on a non-PAYROLL category is `PAYROLL_BREAKDOWN_NOT_APPLICABLE`.\n\n**`allocationBasis: CROP` scopes the whole cost to ONE crop** (#1530) and is the farmer’s own per-crop figure rather than a spread across land. It requires `commodityCanonical` — any spelling the crop vocabulary resolves, stored canonical, so `Canola` is persisted as `rapeseed`. A commodity the vocabulary does not cover is REFUSED rather than stored as null: such a row has no commodity to sum onto and would be accepted, listed, and absent from every figure. \n\nThree refusals carry codes. `CROP_COST_NEEDS_COMMODITY` — basis `CROP` with no crop named. `COMMODITY_NOT_APPLICABLE` — a crop named on any other basis, with the basis in `params.basis`; refused rather than ignored because a crop left on a row whose basis later returns to `CROP` would start carrying the cost with nobody having chosen it. `CROP_COST_HAS_SPATIAL_LINK` — a `CROP` entry also linking a planting, parcel or location, with the offending fields in `params.links`; such an entry answers “which crop”, not “which land”, so a place link would store an instruction the allocator ignores. \n\nA `CROP` cost **supersedes** the consumption-derived cost for its (commodity, season) rather than adding to it — the farmer’s figure wins, and the season is the one containing `incurredOn`, else its calendar year. So it is a fourth slice of `cashCostTotal` on the calculator, never a second count of the same crop-year.\n\nEleven more refusals carry codes, and all of them are 400s.\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.",
+        "description": "Creates one cost entry. `allocationBasis` decides how it reaches a crop — read the enum's own docs before choosing, because the basis is what makes a cost attributable rather than stranded in `unallocatedToCrop` on the calculator.\n\n**Honours `Idempotency-Key`.** Send one, minted BEFORE the first attempt and reused on every retry of the same logical write. The server maps it to `clientMutationId` and a replay returns the ORIGINAL row rather than booking the figure twice. These are FINANCIAL records: an undeduped retry moves net worth with nothing erroring.\n\n**The salary breakdown is both-or-neither, and `PAYROLL` only.** `payrollHeadcount` and `payrollAnnualPerPerson` record how a salary figure was arrived at — «брой хора × годишна заплата» — so the form can show the breakdown and a defaults read can recall it. `amount` stays authoritative and is deliberately NOT cross-checked against the product: a farm whose third hire started in May will enter a total below `headcount × perPerson`, and refusing that would block a true figure to protect an identity nobody asked for. Sending one without the other is `PAYROLL_BREAKDOWN_INCOMPLETE`, with the absent field named in `params.missing`; sending either on a non-PAYROLL category is `PAYROLL_BREAKDOWN_NOT_APPLICABLE`.\n\n**`allocationBasis: CROP` scopes the whole cost to ONE crop** (#1530) and is the farmer’s own per-crop figure rather than a spread across land. It requires `commodityCanonical` — any spelling the crop vocabulary resolves, stored canonical, so `Canola` is persisted as `rapeseed`. A commodity the vocabulary does not cover is REFUSED rather than stored as null: such a row has no commodity to sum onto and would be accepted, listed, and absent from every figure. \n\nThree refusals carry codes. `CROP_COST_NEEDS_COMMODITY` — basis `CROP` with no crop named. `COMMODITY_NOT_APPLICABLE` — a crop named on any other basis, with the basis in `params.basis`; refused rather than ignored because a crop left on a row whose basis later returns to `CROP` would start carrying the cost with nobody having chosen it. `CROP_COST_HAS_SPATIAL_LINK` — a `CROP` entry also linking a planting, parcel or location, with the offending fields in `params.links`; such an entry answers “which crop”, not “which land”, so a place link would store an instruction the allocator ignores. \n\nA `CROP` cost **supersedes** the consumption-derived cost for its (commodity, season) rather than adding to it — the farmer’s figure wins, and the season is the one containing `incurredOn`, else its calendar year. So it is a fourth slice of `cashCostTotal` on the calculator, never a second count of the same crop-year.\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.",
         "tags": [
           "Grain"
         ],
@@ -47526,7 +47717,7 @@
       "post": {
         "operationId": "createCostEntryBatch",
         "summary": "Record a whole cost sheet, all-or-nothing",
-        "description": "Creates up to 25 cost entries in ONE transaction. Either every line is booked or none is — a half-saved sheet is worse than one that failed, because the farmer cannot tell which lines landed. Each line is exactly the `POST /grain/costs` body, so every rule documented there applies per line, including the `CROP` basis refusals and the salary breakdown.\n\n**`lines` must contain at least one entry.** An empty batch is refused rather than absorbed as a no-op: a 201 for a write that did nothing is what makes an offline outbox believe it has synced and drop the sheet.\n\n**A line that violates any rule refuses the WHOLE sheet, before anything is written.** Every line is validated up front, so the batch cannot book six rows and then discover line 7 carries a contradictory allocation basis.\n\n**Honours `Idempotency-Key`, and it is the SHEET’s key.** Send one minted before the first attempt and reused on every retry of the same sheet. Note the server derives a per-line key from it internally — `CostEntry` carries a unique index on `(tenantId, clientMutationId)`, so the lines cannot literally share your key — and a replay returns the ORIGINAL rows, in the order you sent them, rather than booking the sheet twice. Do not construct or depend on the derived form; it is an implementation detail and is deliberately not read back by prefix.\n\nThe 25-line bound is not politeness: the sheet is one interactive transaction, and an unbounded batch is a transaction whose size the client chooses.\n\nEleven more refusals carry codes, and all of them are 400s.\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.",
+        "description": "Creates up to 25 cost entries in ONE transaction. Either every line is booked or none is — a half-saved sheet is worse than one that failed, because the farmer cannot tell which lines landed. Each line is exactly the `POST /grain/costs` body, so every rule documented there applies per line, including the `CROP` basis refusals and the salary breakdown.\n\n**`lines` must contain at least one entry.** An empty batch is refused rather than absorbed as a no-op: a 201 for a write that did nothing is what makes an offline outbox believe it has synced and drop the sheet.\n\n**A line that violates any rule refuses the WHOLE sheet, before anything is written.** Every line is validated up front, so the batch cannot book six rows and then discover line 7 carries a contradictory allocation basis.\n\n**Honours `Idempotency-Key`, and it is the SHEET’s key.** Send one minted before the first attempt and reused on every retry of the same sheet. Note the server derives a per-line key from it internally — `CostEntry` carries a unique index on `(tenantId, clientMutationId)`, so the lines cannot literally share your key — and a replay returns the ORIGINAL rows, in the order you sent them, rather than booking the sheet twice. Do not construct or depend on the derived form; it is an implementation detail and is deliberately not read back by prefix.\n\nThe 25-line bound is not politeness: the sheet is one interactive transaction, and an unbounded batch is a transaction whose size the client chooses.\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.",
         "tags": [
           "Grain"
         ],
@@ -47986,7 +48177,7 @@
       "patch": {
         "operationId": "updateCostEntry",
         "summary": "Update a cost entry",
-        "description": "Refusal code: `COST_ENTRY_NOT_FOUND` (404).\n\nThe RESULTING row is validated, so a cost of one crop takes a new `amount` without repeating its `commodityCanonical`. Moving to another `allocationBasis` clears the crop.\n\nEleven more refusals carry codes, and all of them are 400s.\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.\n\n**Changing a legacy row’s currency is refused** — `COST_ENTRY_LEGACY_CURRENCY_LOCKED`, with the stored code in `params.stored`. A row recorded before costs became euro-only keeps its own currency: it is neither converted nor relabelled. Refusing a change TO euro is the point rather than an oversight — rewriting `BGN` to `EUR` without touching `amount` would overstate the cost by roughly double, silently. Delete and re-enter the row in euro instead; such a row is also withheld from every euro total, so it is not quietly counted at face value in the meantime. Omitting `currency` is the no-op, and is what the form does, so editing such a row’s description or supplier needs no special handling. Restating the row’s OWN code verbatim is also accepted, because an unchanged value is not a change.",
+        "description": "Refusal code: `COST_ENTRY_NOT_FOUND` (404).\n\nThe RESULTING row is validated, so a cost of one crop takes a new `amount` without repeating its `commodityCanonical`. Moving to another `allocationBasis` clears the crop.\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.\n\n**Changing a legacy row’s currency is refused** — `COST_ENTRY_LEGACY_CURRENCY_LOCKED`, with the stored code in `params.stored`. A row recorded before costs became euro-only keeps its own currency: it is neither converted nor relabelled. Refusing a change TO euro is the point rather than an oversight — rewriting `BGN` to `EUR` without touching `amount` would overstate the cost by roughly double, silently. Delete and re-enter the row in euro instead; such a row is also withheld from every euro total, so it is not quietly counted at face value in the meantime. Omitting `currency` is the no-op, and is what the form does, so editing such a row’s description or supplier needs no special handling. Restating the row’s OWN code verbatim is also accepted, because an unchanged value is not a change.",
         "tags": [
           "Grain"
         ],
@@ -51873,7 +52064,7 @@
       "post": {
         "operationId": "attachCostEntryInvoice",
         "summary": "Attach an invoice to a cost entry",
-        "description": "MULTIPART. Uploads the file, mints the FileRecord through the shared storage pipeline, and points the entry at it. There is no generic upload endpoint in this repo — every multipart route mints its own FileRecord as part of an entity write. \n\nTo attach an ALREADY-stored file by id, PATCH the cost entry instead; it runs the same tenant + STORED + not-deleted gate.",
+        "description": "MULTIPART. Uploads the file, mints the FileRecord through the shared storage pipeline, and points the entry at it. There is no generic upload endpoint in this repo — every multipart route mints its own FileRecord as part of an entity write. \n\nA file the malware scanner identified is refused with `UPLOAD_INFECTED` (400) and nothing is stored.\n\nTo attach an ALREADY-stored file by id, PATCH the cost entry instead; it runs the same tenant + STORED + not-deleted gate.",
         "tags": [
           "Grain"
         ],
@@ -52202,7 +52393,7 @@
       "post": {
         "operationId": "scanCostInvoice",
         "summary": "Read an invoice and propose cost lines",
-        "description": "Reads an invoice photo or PDF with a vision model and answers with proposed cost-sheet lines. \n\n**It creates nothing.** The farmer checks the proposal and saves it with `POST /grain/costs/batch`; a misread amount must never reach the calculator unseen.\n\nSend EXACTLY ONE of `file` (the bytes), `fileId` (a FileRecord already stored) or `documentId` (a «Документи» row — the server resolves it to that document's FileRecord, because `fileRecordId` is not on the document DTO). More than one, or none, is `INVOICE_SCAN_INPUT_AMBIGUOUS`. A `documentId` naming a purged tombstone answers `DOCUMENT_PURGED`, and an unknown one `DOCUMENT_NOT_FOUND`.\n\nAmounts come back in **EUR**, and a line in any other currency is REFUSED per line rather than relabelled — лев included, with `INVOICE_LINE_FOREIGN_CURRENCY`. An earlier version of this endpoint converted лев at the fixed peg and prefixed the original figure to `description`; both are gone, because a scan proposes lines to be SAVED and the save path refuses anything that is not already euro, so converting here offered the farmer a line the server would then refuse — or accept at a silently different figure.\n\nEvery attribution field (`plantingId`, `seasonId`, `locationId`, `parcelId`, `leaseId`, `itemId`) and `commodityCanonical` come back NULL by design — the model cannot know which planting a drum of diesel belongs to, and a guess would put a wrong attribution into the calculator.\n\n`warnings` carry a CODE and figures, never a sentence: the client writes the copy in the reader's language. `INVOICE_LINES_TRUNCATED` (the invoice has more than the batch's 25-line bound — reported, never silently dropped), `INVOICE_LINES_UNREADABLE`, `INVOICE_LINE_FOREIGN_CURRENCY` and `INVOICE_LINE_AMOUNT_UNREADABLE`.\n\nGated on the tenant AI budget and, for the `file` path, on the `upload` past-due capability; the bytes are AV-scanned before a single token is spent.",
+        "description": "Reads an invoice photo or PDF with a vision model and answers with proposed cost-sheet lines. \n\n**It creates nothing.** The farmer checks the proposal and saves it with `POST /grain/costs/batch`; a misread amount must never reach the calculator unseen.\n\nSend EXACTLY ONE of `file` (the bytes), `fileId` (a FileRecord already stored) or `documentId` (a «Документи» row — the server resolves it to that document's FileRecord, because `fileRecordId` is not on the document DTO). More than one, or none, is `INVOICE_SCAN_INPUT_AMBIGUOUS`. A `documentId` naming a purged tombstone answers `DOCUMENT_PURGED`, and an unknown one `DOCUMENT_NOT_FOUND`.\n\nAmounts come back in **EUR**, and a line in any other currency is REFUSED per line rather than relabelled — лев included, with `INVOICE_LINE_FOREIGN_CURRENCY`. An earlier version of this endpoint converted лев at the fixed peg and prefixed the original figure to `description`; both are gone, because a scan proposes lines to be SAVED and the save path refuses anything that is not already euro, so converting here offered the farmer a line the server would then refuse — or accept at a silently different figure.\n\nEvery attribution field (`plantingId`, `seasonId`, `locationId`, `parcelId`, `leaseId`, `itemId`) and `commodityCanonical` come back NULL by design — the model cannot know which planting a drum of diesel belongs to, and a guess would put a wrong attribution into the calculator.\n\n`warnings` carry a CODE and figures, never a sentence: the client writes the copy in the reader's language. `INVOICE_LINES_TRUNCATED` (the invoice has more than the batch's 25-line bound — reported, never silently dropped), `INVOICE_LINES_UNREADABLE`, `INVOICE_LINE_FOREIGN_CURRENCY` and `INVOICE_LINE_AMOUNT_UNREADABLE`.\n\nGated on the tenant AI budget and, for the `file` path, on the `upload` past-due capability; the bytes are AV-scanned before a single token is spent. An uploaded file the scanner refused is `UPLOAD_INFECTED` (400), and one it could not check on a deployment that fails closed is `UPLOAD_SCANNER_UNAVAILABLE` (400); neither is stored. For `fileId` and `documentId` the stored verdict is asked instead, with the codes the download routes use: `FILE_SCAN_REJECTED` and `FILE_SCAN_PENDING` (403). A pending verdict may never arrive for a file scanned only at upload, so offer uploading it again beside trying later.",
         "tags": [
           "Grain"
         ],
@@ -84403,7 +84594,7 @@
       "post": {
         "operationId": "askKnowledgeBase",
         "summary": "Ask the knowledge base a question",
-        "description": "Answers ONLY from retrieved sources, and the thing to get right as a client is which outcomes are errors.\n\n**\"The knowledge base had nothing to say\" is a 200, not a 4xx.** When retrieval finds nothing the usecase returns a fixed, calibrated answer with `sources: []` and never calls the model — so this route cannot fall through to an ungrounded completion. A real 4xx or 5xx therefore means the REQUEST failed: bad input, permission, rate limit, or a genuine server error. Those two cases must stay apart in a client; folding an empty retrieval into an error, or an error into the answer body, both mislead.\n\n`sources` is a deliberate PROJECTION of the retrieved chunks: id, the human-legible provenance label, type and language. The chunk TEXT and its ranking `score` are withheld — they are internal ranking detail, not citation material, and a client rendering a score would be presenting retrieval confidence as if it were answer confidence.\n\nUnlike the sibling article routes, which sit on the coarser usecase-layer read gate, this one carries the AUDITED `knowledge.view` permission check and a rate limit of **10 requests per minute** per IP-and-user. Each call is a model call the farm pays for, so the rate bound exists alongside the monthly AI budget: a monthly cap alone permits a loop spending it in a minute.",
+        "description": "Answers ONLY from retrieved sources, and the thing to get right as a client is which outcomes are errors.\n\n**\"The knowledge base had nothing to say\" is a 200, not a 4xx.** When retrieval finds nothing, or the model finds no answer in what was retrieved, the response is a fixed, calibrated answer with `sources: []` — so this route cannot fall through to an ungrounded completion. A real 4xx or 5xx therefore means the REQUEST failed: bad input, permission, rate limit, or a genuine server error. Those two cases must stay apart in a client; folding an empty retrieval into an error, or an error into the answer body, both mislead.\n\n**Every answer passes a safety check.** An answer to a dosage, mixing or regulatory question must cite a source, and any amount or waiting period an answer states must be written in a passage it cites. Otherwise the answer is replaced whole by a safe fallback (see `intent`).\n\n`sources` is a deliberate PROJECTION of the retrieved chunks: id, the human-legible provenance label, type and language. The chunk TEXT and its ranking `score` are withheld — they are internal ranking detail, not citation material, and a client rendering a score would be presenting retrieval confidence as if it were answer confidence.\n\nUnlike the sibling article routes, which sit on the coarser usecase-layer read gate, this one carries the AUDITED `knowledge.view` permission check and a rate limit of **10 requests per minute** per IP-and-user. Each call is a model call the farm pays for, so the rate bound exists alongside the monthly AI budget: a monthly cap alone permits a loop spending it in a minute.",
         "tags": [
           "Knowledge"
         ],
@@ -84437,7 +84628,7 @@
         },
         "responses": {
           "200": {
-            "description": "The grounded answer and its citations. Also the shape returned when retrieval found nothing — a fixed answer with an EMPTY `sources`.",
+            "description": "The grounded answer and its citations. Also the shape returned when there is no answer to give — a fixed answer with an EMPTY `sources`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -90958,7 +91149,7 @@
             }
           },
           "400": {
-            "description": "Invalid request body, or a refused write.\n\n`error.code` is `FARM_PROFILE_EIK_NOT_EDITABLE` when the body carries an `eik` that DIFFERS from the stored one, including a first one on a farm that has none: submit that with `POST …/admin/farm-profile/eik`. The EIK is the identity the verification was performed against, so changing it would silently move a verified badge onto a different legal entity. An IDENTICAL value is a no-op and is accepted — a read-modify-write that round-trips the whole object is still correct — and so is omitting the field. `null` is a DIFFERENT value and is refused: clearing a verified identity is the same change in the other direction. The remedy for a stored number is support, not another request; do not offer a retry.\n\n`error.code` is `FARM_PROFILE_EGN_NOT_COLLECTED` when the body carries an `egn` holding a VALUE. The product does not store a Bulgarian national identity number: there is no such column and the response carries no such field. The property is still accepted here so that sending one is REFUSED rather than silently discarded — a client told it succeeded would believe it had stored an ЕГН. `null`, a blank string and omitting the field are all accepted no-ops, so a read-modify-write that round-trips the whole object keeps working. Do not retry; drop the field.",
+            "description": "Invalid request body, or a refused write.\n\n`error.code` is `FARM_PROFILE_EIK_NOT_EDITABLE` when the body carries an `eik` that DIFFERS from the stored one, including a first one on a farm that has none: submit that with `POST …/admin/farm-profile/eik`. The EIK is the identity the verification was performed against, so changing it would silently move a verified badge onto a different legal entity. An IDENTICAL value is a no-op and is accepted — a read-modify-write that round-trips the whole object is still correct — and so is omitting the field. `null` is a DIFFERENT value and is refused: clearing a verified identity is the same change in the other direction. The remedy for a stored number is support, not another request; do not offer a retry.\n\n`error.code` is `FARM_PROFILE_URN_NOT_EDITABLE` when `urnVerification` is `VERIFIED` and the body carries a DIFFERENT `urn`, `null` included. An identical value is accepted, as for `eik`. It is `URN_LOOKS_LIKE_EGN` when a new `urn` holds a personal identity number: nothing was stored, say so.\n\n`error.code` is `FARM_PROFILE_EGN_NOT_COLLECTED` when the body carries an `egn` holding a VALUE. The product does not store a Bulgarian national identity number: there is no such column and the response carries no such field. The property is still accepted here so that sending one is REFUSED rather than silently discarded — a client told it succeeded would believe it had stored an ЕГН. `null`, a blank string and omitting the field are all accepted no-ops, so a read-modify-write that round-trips the whole object keeps working. Do not retry; drop the field.",
             "content": {
               "application/json": {
                 "schema": {
@@ -91071,7 +91262,7 @@
       "post": {
         "operationId": "submitFarmEik",
         "summary": "Submit the ЕИК of a farm that has none",
-        "description": "Requires `admin.manage`. For a farm created without an ЕИК, or whose number could not be recorded at creation (`identityVerification: deferred`). Offer it when `GET …/admin/farm-profile` answers `eik: null` AND `eikVerification: NONE`.\n\nThe number is NOT stored on the profile: it waits for a staff check, so after a 201 the profile still reads `eik: null` and `eikVerification` reads `PENDING`. Re-read the profile and say that it has been submitted, never that it was accepted.\n\nThe answer is the same whether or not another farm uses the number, exactly as at creation. It can be submitted once: after that the number is read-only, and a correction goes through support.\n\nNot idempotent. If the response was lost, a retry answers 409 `FARM_EIK_ALREADY_SUBMITTED`; re-read the profile, and treat `PENDING` as success.",
+        "description": "Requires `admin.manage`. For a farm created without an ЕИК, or whose number could not be recorded at creation (`identityVerification: deferred`). Offer it when `GET …/admin/farm-profile` answers `eik: null` AND `eikVerification: NONE`.\n\nThe number is NOT stored on the profile: it waits for a staff check, so after a 201 the profile still reads `eik: null` and `eikVerification` reads `PENDING`. Re-read the profile and say that it has been submitted, never that it was accepted.\n\nThe answer is the same whether or not another farm uses the number, exactly as at creation. While the claim is `PENDING`, submitting another number corrects it. Once staff have decided, or a number is stored, it is read-only, and a correction goes through support.\n\nIf the response was lost, send it again: the same number twice is one claim and the same 201.",
         "tags": [
           "Admin"
         ],
@@ -91155,7 +91346,164 @@
             }
           },
           "409": {
-            "description": "`error.code` is `FARM_EIK_ALREADY_SUBMITTED`: this farm has a submitted or stored number, whatever its state. Re-read the profile and show `eikVerification`; do not offer a retry.",
+            "description": "`error.code` is `FARM_EIK_ALREADY_SUBMITTED`: staff have already verified or disputed the farm’s ЕИК, or one is stored. Re-read the profile and show `eikVerification`; do not offer a retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/admin/farm-profile/urn": {
+      "post": {
+        "operationId": "submitFarmUrn",
+        "summary": "Submit the farm’s УРН to be verified",
+        "description": "Requires `admin.manage`. For a farm that wants to be verified by its УРН: a farmer who is a natural person has no ЕИК. It does not depend on the ЕИК, whatever the state of that claim. Offer it when `urnVerification` is `NONE` or `PENDING`. A confirmed number can be taken back by staff: `urn` is then `null` and `urnVerification` reads `PENDING` again.\n\nThe person who submits receives an email asking for a document that shows the УРН and the name, with the ЕГН covered. Say so on the screen. There is no upload in the app.\n\nThe profile’s `urn` does not change until staff verify: re-read the profile and show `urnVerification`. Submitting again while it is `PENDING` replaces the number, so a wrong digit can be corrected; the same number again changes nothing and sends no second email.\n\nThe answer is the same whether or not another farm uses the number.\n\nFive submissions an hour per person, because each new number sends an email; past that it is a 429.",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "acme"
+            },
+            "required": true,
+            "name": "tenantSlug",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitFarmUrnRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Submitted. A person at Agrent will compare it with a document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitFarmUrnResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nothing was stored.\n\n`error.code` is `URN_LOOKS_LIKE_EGN` when a personal identity number was typed: say so, do not say \"invalid\". It is `URN_INVALID` when it is not a number of 4 to 20 digits. A missing or empty `urn` is the ordinary validation error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not permitted.\n\nFive of these come from `src/middleware.ts` rather than from any handler, so they are reachable on EVERY route and are the ones worth switching on:\n\n- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n- `CSRF_BLOCKED` — a cross-site admin request, or a cookie-authenticated write whose `Origin` is not this app. Retrying will not help; the request must originate from the app. A bearer client never receives the second.\n- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete it and retry; the credential is valid. `error.params.tenantSlug` names the farm to send the code to (`POST /api/t/{tenantSlug}/security/mfa/challenge/verify`) — the farm in the path on a farm route, the first farm still owed on a person route — and is absent when the server does not know it. It is always one of the caller’s own farms.\n- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. `POST /api/auth/accept-terms` is the way out, and the session must be re-minted afterwards because `termsPending` is a JWT claim.\n- `AGE_CONFIRMATION_REQUIRED` — an account made before the 18+ declaration existed has not made it yet, and the `auth.age-confirmation` flag is on for it (OD33). `POST /api/auth/confirm-age` with `{ \"ageConfirmed\": true }` is the way out; re-mint the session afterwards because `agePending` is a JWT claim.\n\nEach carries a `message`. Since #1677 the SERVER translates it, into the language on the signed-in person's profile (`User.uiLanguage`, default Bulgarian) — NOT negotiated from `Accept-Language`, which this API deliberately ignores.\n\n  That migration is COMPLETE: every refusal code this server raises has a Bulgarian entry, with documented exceptions that keep their English developer-facing sentence on purpose — `BLOCK_SELLER_ONLY` and `THREAD_BLOCKED`. So `message` is safe to render to a user.\n\n  Switch on `code` and hold your own copy anyway — not because `message` is unreliable, which it no longer is, but because the wording, the tone and the offline case are yours. A client that renders only the server's sentence cannot phrase a refusal in its own voice, and can say nothing at all when the request never reached a server. Route-level 403s carry their own codes and are described on the operation that returns them.\n\nOne route-level code is described HERE rather than per-operation. MOST operations cannot return it — it is confined to the five capability families named below — but it means the same thing on each of them, and one of the five (`upload`) is gated at a choke point that many unrelated routes reach, so an exhaustive per-operation list would be the kind that is wrong by omission:\n\n- `ACCOUNT_DELETION_PENDING` — this person asked to delete their account and is inside the 30-day grace period, so the account creates nothing new. It is NOT a moderator action and NOT a permission problem: do not offer an appeal. Reachable on any MUTATION outside `/api/auth/**` and `/api/account/**`, which stay open precisely so the way out stays open — `DELETE /api/account/deletion` cancels it, and the person recovers their account and their listings in full. Reads are unaffected, and `GET /api/account/export` keeps working, because a right of access does not lapse because a right of erasure was invoked.\n\n- `ENTRA_GROUP_REQUIRED` — this farm admits only members of its Microsoft Entra groups and the caller's last Microsoft sign-in matched none. Reachable on any `/api/t/{tenantSlug}/**` operation; the person's other farms are unaffected. It clears when they are added to a group and sign in with Microsoft again, so a retry with the same session changes nothing.\n\n- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send the person's data to the external AI provider: the assistant stream, `knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing`, `locations/{id}/warning-explanation` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` with `{ \"agree\": true, \"version\": <the version of the words the client showed>, \"extraData\": <the second switch> }`, then retry. A client whose words are older than `params.currentVersion` must not send that version: it asks the person to update or reload. `GET /api/auth/me` carries the same state as `user.aiConsent`, so a client can ask before the first request rather than after a refusal.\n\n- `AI_EXTRA_DATA_CONSENT_REQUIRED` — the caller agreed to AI features but has not turned on the second switch, «Асистентът да вижда данните на стопанството» (owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which exists to send the farm's data. Also a question: show the second switch with its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is untouched and nothing was exceeded. The withheld capabilities are exactly `exchange`, `trends`, `task.create`, `upload` and `journal.create`; every other surface, including reading everything already recorded, is unaffected. The tenant's own ACTIVE exchange listings stay visible to other farms and inbound threads keep arriving — this is the unpaid tenant's own view closing, not a withdrawal.\n\n  The restriction is COMPUTED per request, with no sweep and nothing to settle, so a cleared balance lifts it on the very next request — a client can honestly tell the user to resolve it and refresh. This description deliberately names no remedy beyond that: App Store guideline 3.1.1 keeps the native client from pointing anyone to pay outside the app, so a prescribed destination would be unreachable for one of the two clients (#1490). What both clients CAN do is distinguish this from `PLAN_LIMIT_EXCEEDED` and say which happened.\n\nFive billing and capability codes are described here for the same reason and with the same caveat: each is confined to the routes that reach one gate, those gates sit below many operations, and an exhaustive per-operation list would be wrong by omission. Each carries `params` so a client composes its own sentence rather than rendering ours (#1679):\n\n- `PLAN_LIMIT_EXCEEDED` — a per-plan ceiling on a COUNT was reached. Params: `plan`, `resource`, `limit`, `current`. Reachable wherever `assertWithinLimit` guards a create. It is NOT a payment problem and NOT a permission shortfall: nothing failed and no role lifts it. The remedy is a higher plan or deleting something, and this description names no destination for the same reason `PAST_DUE_RESTRICTED` does not.\n- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. Params: `plan`, `limit`, `used`, and `reason: unverified_farm` when what was spent is the smaller allowance of a farm that is not verified: verifying the farm then raises the limit at once. It resets at the start of the next **UTC** month with nothing to settle, so a client can honestly say \"next month\" — which is what distinguishes it from the one above, where waiting changes nothing. UTC is stated because it is not local: for a Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), so copy naming a DAY would be wrong for a few hours each month. Raised by agrent-ios, which got this right before the spec said it.\nTwo more AI refusals arrive at OTHER statuses. `AI_BUDGET_IN_USE` (409): the farm is near its limit and its own running AI requests have the rest reserved, so the same request may succeed in a moment. `AI_DEPLOYMENT_LIMIT_REACHED` (503): AI is paused for every farm on this installation, and nothing about this farm is exhausted.\n- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan's ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code on purpose: the refusal is on capability, not on spend, so retrying at `ceiling` succeeds immediately and retrying the same tier never will.\n- `MODULE_DISABLED` — a product module is off for this tenant. Params: `module` and `reason`. AVAILABLE is a conjunction (plan-allowed AND tenant-enabled) and `reason` says which half failed, because the remedies differ: `\"tenant\"` means an administrator of THIS farm can turn it on, `\"plan\"` means the plan does not include it and no administrator can. Do NOT name an administrator without reading `reason` — telling somebody to ask an admin who cannot help is the defect agrent-ios#241 is about, and an earlier draft of this paragraph said exactly that. A client that ignores `reason` should stay neutral; the code alone only means \"off\".\n- `BILLING_UNAVAILABLE` — this deployment runs self-hosted and exposes no in-app checkout at all. Params: `mode`. Nothing the client or the user can do lifts it; do not offer a retry or a plan picker.\n\n  TWO of the five are TRANSLATED by the server (#1677) — `MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is renderable to a user. The other three still carry an English developer-facing sentence: their Bulgarian needs ICU plural agreement, which the server-side renderer does not yet do, and shipping copy that interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into a farmer's screen would have been worse than the English. They are tracked on #1677 (closed).\n\n  All five carried a legacy `lower_snake:` prefix at the start of `message` until #1677; that prefix is GONE for all of them. If you are reading a cached copy of this spec and your client matches on `plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was removed once the only client depending on it had shipped the codes.\n\n`ROLE_PERMISSION_WITHHELD` — the caller's role in this farm, usually a CUSTOM one, has the switch this operation needs turned off. Params: `permission`, the switch, e.g. `tasks.edit`. For `reports.export` the built-in READER and MECHANISATOR get it too: every export of farm data needs that switch. Same remedy as the codes below: an administrator of that farm changes the role.\n\nTHREE PERMISSION codes are described here, and they are the most diffuse of all of them — 106, 51 and 1 call sites respectively, under most mutating and administrative operations in this document:\n\n- `WRITE_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not modify records. Params: `role`. It refuses exactly three of the six roles — READER, MECHANISATOR and AUDITOR — and no other condition produces it: it is NOT a plan ceiling, NOT a payment problem, and NOT a moderator action, so retrying, paying or waiting all change nothing. The remedy is a different role, which only an administrator of that farm can grant, and `params.role` is there so a client can name the role the person actually holds rather than guessing.\n\n  Distinguish it from `ADMIN_REQUIRED` above, which comes from the Edge and means the ROUTE is admin-only. This one comes from a usecase and means the OPERATION needs write. A role can pass the Edge and still meet this.\n\n  Uncoded until #1767, which is why a client reading a cached copy of this spec should treat its absence as \"this server predates the code\" rather than \"this server cannot refuse a write\".\n\n- `OPERATOR_SCOPE` — the caller is a MECHANISATOR (machine operator) and this route is outside that persona's scope. The Edge refuses the same persona on farm routes with `operator_scope`; this coded form comes from the routes that carry no farm in the URL.\n\n- `ADMIN_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not perform this ADMINISTRATIVE action. Params: `role`. 51 call sites, and it refuses four of the six roles — EDITOR, AUDITOR, READER and MECHANISATOR.\n\n  **Distinguish it from `ADMIN_REQUIRED` above, which is a different condition and not a variant of this one.** That one comes from the Edge and means the ROUTE is admin-only: the whole area is closed to this role. This one comes from a usecase and means the route is NOT admin-only — the caller reached the handler legitimately — and this particular OPERATION needs admin. A role can pass the Edge and still meet this check, so a client that shows one sentence for both will tell an EDITOR they lack access to a screen they are looking at.\n\n  Uncoded until #1779. `ADMIN_REQUIRED` was deliberately NOT renamed to make room for it: that code is one of the four reachable on every route and the most likely of all of them to be live in a shipped client, and a clearer name is not worth a breaking change to it.\n\n- `AUDIT_FORBIDDEN_FOR_ROLE` — the caller's role may not perform AUDIT actions. Params: `role`. ONE call site, refusing EDITOR, READER and MECHANISATOR. Coded in the same change as its sibling rather than on its own merits: three sibling helpers raising two coded refusals and one bare string is the state that invites a reader to assume the bare one is deliberate.\n\nTwo more are described here rather than per-operation, and their scope is NARROWER than the four above: they come from `getUserCtx`, so they are reachable on the PERSON-scoped routes only — `/api/account/**`, `/api/me/**` and `/api/social/**`. No tenant route can answer either. They are here because that one function is the choke point all of those routes reach and three of their paths are not in this document yet, so a per-operation list would be wrong by omission:\n\n- `API_KEY_NOT_PERSON_SCOPED` — an `iflk_` API key was presented on a route about a PERSON. A key belongs to a farm and authorises nobody in particular, so this is a category error rather than a permission shortfall: retrying with a wider-scoped key cannot work. Use a user session or a bearer token minted for one.\n- `OPERATOR_SCOPE` — the signed-in user is a MECHANISATOR and the route is a social surface. Deliberately narrower than the Edge lockdown of the same persona: an operator reaches their own account and security pages normally, because a lockdown that locks somebody out of their own credentials is a defect (owner ruling, 2026-10-02). Nothing the client can do lifts it; do not offer a retry.\n\nOn a TENANT route the lockdown answers the bare body `{ \"error\": \"operator_scope\" }` from the Edge, and this same `OPERATOR_SCOPE` in the usual envelope when the role changed after the token was minted. Treat the two alike.\n\nBoth carried their code in `error.message` with a generic `error.code` until #1645. If you are reading a cached copy of this spec, check that it carries this sentence before switching on either.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`error.code` is `FARM_URN_ALREADY_SUBMITTED`: staff have already verified or disputed the farm’s УРН. Re-read the profile and show `urnVerification`; do not offer a retry.",
             "content": {
               "application/json": {
                 "schema": {
@@ -91353,7 +91701,7 @@
       "post": {
         "operationId": "createMyFarm",
         "summary": "Create a farm owned by the caller",
-        "description": "The final step of the registration wizard, and the \"add another farm\" action afterwards. The caller becomes the farm's OWNER.\n\n**This is not a way to join an existing farm.** Memberships are invite-only: the only route into a farm somebody else owns is an invite its owner or an admin issues. There is no join request, and no endpoint that turns a farm identifier into membership — a typed ЕИК never grants access to anything.\n\n**`identityVerification` deliberately tells you nothing about whether the ЕИК was free.** When an ЕИК is supplied the value is `pending_review` — unconditionally, including when another farm already holds that number as a verified claim. An ЕИК is public (it is in the Търговски регистър), so the secret is not the number but whether that farm is already in Agrent, and a response that varied would be exactly the oracle this avoids. Do NOT render a success state implying the claim was accepted, and do not poll this endpoint for a verdict: the real state is readable only from inside the farm, where row-level security scopes it to the people who belong there.\n\n**Send `Idempotency-Key`**, minted once per farm being created and reused on every retry. A repeat with the same key returns the farm the first attempt made (its own name and slug, whatever this body says) instead of making a second. Without the header every call creates a farm.\n\n**A second farm is not a conflict.** One person may hold several; expect no 409 on the second call. There is a ceiling on farms owned at once (`FARM_LIMIT_REACHED`, below).\n\nDark-launched behind the `social.farm-registration` feature flag, which 404s while off — so a 404 here means \"not enabled\", not \"wrong URL\".",
+        "description": "The final step of the registration wizard, and the \"add another farm\" action afterwards. The caller becomes the farm's OWNER.\n\n**This is not a way to join an existing farm.** Memberships are invite-only: the only route into a farm somebody else owns is an invite its owner or an admin issues. There is no join request, and no endpoint that turns a farm identifier into membership — a typed ЕИК never grants access to anything.\n\n**`identityVerification` deliberately tells you nothing about whether the ЕИК or the УРН was free.** When either is supplied the value is `pending_review` — unconditionally, including when another farm already holds that number as a verified claim. An ЕИК is public (it is in the Търговски регистър), so the secret is not the number but whether that farm is already in Agrent, and a response that varied would be exactly the oracle this avoids. Do NOT render a success state implying the claim was accepted, and do not poll this endpoint for a verdict: the real state is readable only from inside the farm, where row-level security scopes it to the people who belong there.\n\n**Send `Idempotency-Key`**, minted once per farm being created and reused on every retry. A repeat with the same key returns the farm the first attempt made (its own name and slug, whatever this body says) instead of making a second. Without the header every call creates a farm.\n\n**A second farm is not a conflict.** One person may hold several; expect no 409 on the second call. There is a ceiling on farms owned at once (`FARM_LIMIT_REACHED`, below).\n\nDark-launched behind the `social.farm-registration` feature flag, which 404s while off — so a 404 here means \"not enabled\", not \"wrong URL\".",
         "tags": [
           "Account"
         ],
@@ -100709,7 +101057,7 @@
       "post": {
         "operationId": "scanPromotionLeaflet",
         "summary": "Read a supplier leaflet and propose its offers",
-        "description": "Upload a trading company’s promotion leaflet as it came — PDF or a photo — and get its offers back as a PROPOSAL.\n\n**It creates no promotion.** `POST /admin/promotions` writes the row and publishing is a further deliberate action, because a misread price or end date would be repeated to farmers as fact by the assistant. Same ruling as `grain/costs/invoice-scan`, which creates no cost entry.\n\n**It does not propose `pppRegistrationNo`.** That field decides whether Reg. (EC) 1107/2009 Art 66 applies to a promotion — prescribed safety wording, prohibited claim types — so it is set by the owner at review time against the БАБХ register. The read has no slot for it at all rather than a slot that is ignored: a misread registration number would silently reclassify a pesticide as a fertiliser.\n\n`multipart/form-data` with one `file` field. Two gates: `admin.manage` AND the platform-support tenant, so this 404s everywhere else.\n\nNode runtime, 60s budget — a whole PDF goes to the model.",
+        "description": "Upload a trading company’s promotion leaflet as it came — PDF or a photo — and get its offers back as a PROPOSAL.\n\n**It creates no promotion.** `POST /admin/promotions` writes the row and publishing is a further deliberate action, because a misread price or end date would be repeated to farmers as fact by the assistant. Same ruling as `grain/costs/invoice-scan`, which creates no cost entry.\n\n**It does not propose `pppRegistrationNo`.** That field decides whether Reg. (EC) 1107/2009 Art 66 applies to a promotion — prescribed safety wording, prohibited claim types — so it is set by the owner at review time against the БАБХ register. The read has no slot for it at all rather than a slot that is ignored: a misread registration number would silently reclassify a pesticide as a fertiliser.\n\n`multipart/form-data` with one `file` field. Two gates: `admin.manage` AND the platform-support tenant, so this 404s everywhere else.\n\nScanned before it is read. A leaflet the malware scanner refused is `UPLOAD_INFECTED`, and one it could not check on a deployment that fails closed is `UPLOAD_SCANNER_UNAVAILABLE` (both 400). Neither is stored or sent to the model.\n\nNode runtime, 60s budget — a whole PDF goes to the model.",
         "tags": [
           "Promotions"
         ],
@@ -102485,7 +102833,7 @@
       "get": {
         "operationId": "getAdminPromotionSource",
         "summary": "Open the supplier leaflet a promotion was read from",
-        "description": "The stored source document, inline, for a reviewer comparing the leaflet against the form beside it (#2750).\n\n**The AV gate runs before any byte is served.** The leaflet was written to disk before its scan resolved — which `ingestUploadedFile` is allowed to do precisely because every read asks `isDownloadAllowed` first — so this answers 403 `FILE_SCAN_PENDING` while a scan is outstanding and 403 `FILE_SCAN_REJECTED` if it came back infected. Those are separate codes because they mean opposite things: wait and retry, versus this file is not coming.\n\n**Three distinct 404s, which is the point of the column.** `PROMOTION_NOT_FOUND`, `PROMOTION_SOURCE_NOT_RECORDED` (null — never read from a leaflet) and `PROMOTION_SOURCE_NOT_HELD` (an id that no longer resolves — it WAS read, and the source is gone). Collapsing the last two would answer \"was this taken from a document?\" with \"no\" where the honest answer is \"yes, and we can no longer show you which\".",
+        "description": "The stored source document, inline, for a reviewer comparing the leaflet against the form beside it (#2750).\n\n**The AV gate runs before any byte is served.** An infected leaflet is refused at upload and never stored, but a stored file can be marked by a later scan, so this answers 403 `FILE_SCAN_PENDING` while a scan is outstanding and 403 `FILE_SCAN_REJECTED` if one came back infected. Those are separate codes because they mean opposite things: wait and retry, versus this file is not coming.\n\n**Three distinct 404s, which is the point of the column.** `PROMOTION_NOT_FOUND`, `PROMOTION_SOURCE_NOT_RECORDED` (null — never read from a leaflet) and `PROMOTION_SOURCE_NOT_HELD` (an id that no longer resolves — it WAS read, and the source is gone). Collapsing the last two would answer \"was this taken from a document?\" with \"no\" where the honest answer is \"yes, and we can no longer show you which\".",
         "tags": [
           "Promotions"
         ],
@@ -102618,7 +102966,7 @@
       "get": {
         "operationId": "listFarmClaimsForReview",
         "summary": "The farm-identity review queue",
-        "description": "Oldest first, so a backlog drains instead of starving. `status` defaults to `PENDING` — the queue is work outstanding, and the other two statuses are reachable by filter so a resolved claim can be looked up, not so the default view buries the backlog in them.\n\nAn unrecognised `status` is a 400 rather than being ignored: answering with the default queue under a filter the caller asked for and did not get would make a reviewer looking for DISPUTED claims read a list of PENDING ones as \"there are none\".\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.\n\n**No endpoint here returns an ЕИК, because none is held.** `FarmIdentityClaim` stores `eikHash` — a blind index — and the reviewer looks the farm up in the commercial register and types what they find. That is what makes the check independent: a queue that displayed the claimed number would turn verification into a transcription exercise. There is no approve-without-typing path by construction.",
+        "description": "Oldest first, so a backlog drains instead of starving. `status` defaults to `PENDING` — the queue is work outstanding, and the other two statuses are reachable by filter so a resolved claim can be looked up, not so the default view buries the backlog in them.\n\nAn unrecognised `status` is a 400 rather than being ignored: answering with the default queue under a filter the caller asked for and did not get would make a reviewer looking for DISPUTED claims read a list of PENDING ones as \"there are none\".\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.\n\n**No endpoint here returns an ЕИК or a УРН, because none is held.** `FarmIdentityClaim` stores `eikHash` — a blind index — and the reviewer looks the farm up in the commercial register and types what they find. That is what makes the check independent: a queue that displayed the claimed number would turn verification into a transcription exercise. There is no approve-without-typing path by construction.",
         "tags": [
           "Admin"
         ],
@@ -102795,8 +103143,8 @@
     "/api/t/{tenantSlug}/admin/farm-claims/{claimId}/verify": {
       "post": {
         "operationId": "verifyFarmClaimFromConsole",
-        "summary": "Verify a claim against an ЕИК the reviewer supplies",
-        "description": "The body carries the ЕИК the reviewer found in the register; the server checks it against the stored hash and rehashes under the current `LOOKUP_HMAC_KEY` on success, so a row hashed under a previous key still matches during a rotation window.\n\n**`reviewedBy` is NOT a field.** The keyed sibling takes it from the body, so whoever holds the key can type any name into the audit trail; this route takes it from the SESSION, which is the one place in the review path that names a person the Edge authenticated rather than a string the caller chose.\n\nSeven outcomes, each with its own status, and the map is shared with the keyed route rather than re-derived: two doors answering different statuses for the same outcome is how a client comes to believe two things about one claim. `ALREADY_VERIFIED` is a 200 because the usecase is idempotent, and `EIK_MISMATCH` (422) must be distinguishable from `DISPUTED_COLLISION` (409) — the first is a retryable typo, the second means two farms claim one ЕИК and needs a decision between them.\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.\n\n**No endpoint here returns an ЕИК, because none is held.** `FarmIdentityClaim` stores `eikHash` — a blind index — and the reviewer looks the farm up in the commercial register and types what they find. That is what makes the check independent: a queue that displayed the claimed number would turn verification into a transcription exercise. There is no approve-without-typing path by construction.",
+        "summary": "Verify a claim against a number the reviewer supplies",
+        "description": "Send `eik` for a claim of `kind: EIK`, or `urn` with `documentSeen` for a claim of `kind: URN`. On success the number is written to the farm profile, the farm can no longer change it there, and its owners are told in the app and by email.\n\nThe body carries the number the reviewer found in the register, or on the document; the server checks it against the stored hash and rehashes under the current `LOOKUP_HMAC_KEY` on success, so a row hashed under a previous key still matches during a rotation window.\n\n**`reviewedBy` is NOT a field.** The keyed sibling takes it from the body, so whoever holds the key can type any name into the audit trail; this route takes it from the SESSION, which is the one place in the review path that names a person the Edge authenticated rather than a string the caller chose.\n\nEvery outcome has its own status, and the map is shared with the keyed route rather than re-derived: two doors answering different statuses for the same outcome is how a client comes to believe two things about one claim. `ALREADY_VERIFIED` is a 200 because the usecase is idempotent, and `EIK_MISMATCH` (422) must be distinguishable from `DISPUTED_COLLISION` (409) — the first is a retryable typo, the second means two farms claim one number and needs a decision between them.\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.\n\n**No endpoint here returns an ЕИК or a УРН, because none is held.** `FarmIdentityClaim` stores `eikHash` — a blind index — and the reviewer looks the farm up in the commercial register and types what they find. That is what makes the check independent: a queue that displayed the claimed number would turn verification into a transcription exercise. There is no approve-without-typing path by construction.",
         "tags": [
           "Admin"
         ],
@@ -102830,18 +103178,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "eik": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 32,
-                    "description": "A STRING, never a number: an ЕИК may be 9 or 13 digits, a 13-digit value exceeds the safe integer range for exact arithmetic, and a leading zero would be eaten by a numeric round-trip."
-                  }
-                },
-                "required": [
-                  "eik"
-                ]
+                "$ref": "#/components/schemas/VerifyFarmClaimFromConsoleRequest"
               }
             }
           }
@@ -102870,7 +103207,7 @@
             }
           },
           "400": {
-            "description": "INVALID_JSON, INVALID_BODY, or `EIK_INVALID` — the checksum fails, so it was refused before any lookup and nothing was touched.",
+            "description": "`INVALID_JSON` or `INVALID_BODY` in `error.code`; or `{ result }` with `EIK_INVALID` (the checksum fails), `URN_INVALID` (not 4 to 20 digits) or `URN_LOOKS_LIKE_EGN` (an ЕГН was typed). All refused before any lookup; nothing was touched.",
             "content": {
               "application/json": {
                 "schema": {
@@ -102910,7 +103247,7 @@
             }
           },
           "409": {
-            "description": "`DISPUTED_COLLISION` — another farm already holds a VERIFIED claim on this ЕИК, and THIS claim is now DISPUTED — or `ALREADY_DISPUTED`.",
+            "description": "`DISPUTED_COLLISION` — another farm already holds a VERIFIED claim on this number, and THIS claim is now DISPUTED — or `ALREADY_DISPUTED`: reopen it first.",
             "content": {
               "application/json": {
                 "schema": {
@@ -102920,7 +103257,7 @@
             }
           },
           "422": {
-            "description": "`EIK_MISMATCH` — the number does not match what this farm claimed. Nothing was changed.",
+            "description": "`EIK_MISMATCH` or `URN_MISMATCH` — the number does not match what this farm claimed. `WRONG_NUMBER_KIND` — an ЕИК was sent for a УРН claim or the other way round. Nothing was changed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -102993,7 +103330,7 @@
       "post": {
         "operationId": "disputeFarmClaimFromConsole",
         "summary": "Record a reviewer's verdict that a claim is wrong",
-        "description": "The refusal path, and it deliberately does NOT require an ЕИК: a reviewer who has established that a claim is wrong may not have a correct number to supply, and demanding one would make refusing harder than approving. A console that offered only `verify` would do exactly that, which nudges a reviewer toward approval — the opposite of what identity verification wants.\n\n**Distinct from `DISPUTED_COLLISION`.** That outcome comes out of `verify` when two farms claim one ЕИК and the SYSTEM notices. This is a judgement about one claim, reached from evidence the system does not hold. Both end with `status = DISPUTED`, which is why `reason` is REQUIRED — without it the row cannot say which of the two happened, and the next reviewer inherits a verdict with no grounds.\n\n`reason` is kept for the audit trail and is **not shown to the claiming farm**. A rejection NOTICE is a separate question from a rejection RECORD.\n\nA VERIFIED claim is not disputable here (409): unwinding one has to unwind `FarmProfile.eik` and whatever has been filed from it, which is a deliberate operator action rather than a queue button.\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.",
+        "description": "The refusal path, and it deliberately does NOT require an ЕИК: a reviewer who has established that a claim is wrong may not have a correct number to supply, and demanding one would make refusing harder than approving. A console that offered only `verify` would do exactly that, which nudges a reviewer toward approval — the opposite of what identity verification wants.\n\n**Distinct from `DISPUTED_COLLISION`.** That outcome comes out of `verify` when two farms claim one ЕИК and the SYSTEM notices. This is a judgement about one claim, reached from evidence the system does not hold. Both end with `status = DISPUTED`, which is why `reason` is REQUIRED — without it the row cannot say which of the two happened, and the next reviewer inherits a verdict with no grounds.\n\n`reason` is kept for the audit trail and is **not shown to the claiming farm**. Its owners ARE told, in the app and by email, that the number could not be confirmed and what to do next.\n\nA VERIFIED claim is not disputable here (409): unwinding one has to unwind `FarmProfile.eik` and whatever has been filed from it, which is a deliberate operator action rather than a queue button. A verified УРН is taken back with `reopen`.\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.",
         "tags": [
           "Admin"
         ],
@@ -103066,7 +103403,7 @@
             }
           },
           "400": {
-            "description": "INVALID_JSON or INVALID_BODY — a reason is required and may not be blank.",
+            "description": "INVALID_JSON or INVALID_BODY — a reason is required and may not be blank — or `{ result: \"REASON_LOOKS_LIKE_EGN\" }`: it holds a personal identity number, and nothing was recorded.",
             "content": {
               "application/json": {
                 "schema": {
@@ -103107,6 +103444,182 @@
           },
           "409": {
             "description": "`ALREADY_VERIFIED` — see above; unwinding a verified claim is not a queue action.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/admin/farm-claims/{claimId}/reopen": {
+      "post": {
+        "operationId": "reopenFarmClaimFromConsole",
+        "summary": "Put a DISPUTED claim, or a VERIFIED УРН, back in the queue",
+        "description": "DISPUTED goes back to PENDING (`REOPENED`), so that a wrong digit or a reviewer’s mistake is not the end of it. Nothing is verified by this: the claim waits like any other, and the farm can correct the number itself. The farm is not notified; its profile reads `PENDING` again.\n\nA VERIFIED claim of `kind: URN` can be taken back too (`WITHDRAWN`), because it rests on an emailed document with no register behind it. The number leaves the farm profile in the same step, and the owners are told. A VERIFIED ЕИК is not taken back here.\n\nThe reviewer is taken from the session and recorded with the reason.\n\n**Two doors, one queue.** `/api/admin/farm-claims` is gated by a shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A browser page cannot use it: it holds no key, and shipping one would inline a platform credential into every user’s bundle. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and is what the review page calls. The keyed routes stay for scripts.",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "claimId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenFarmClaimRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Waiting for review again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "REOPENED",
+                        "WITHDRAWN"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY` — a reason is required and may not be blank — or `{ result: \"REASON_LOOKS_LIKE_EGN\" }`: it holds a personal identity number, and nothing was recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not permitted.\n\nFive of these come from `src/middleware.ts` rather than from any handler, so they are reachable on EVERY route and are the ones worth switching on:\n\n- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n- `CSRF_BLOCKED` — a cross-site admin request, or a cookie-authenticated write whose `Origin` is not this app. Retrying will not help; the request must originate from the app. A bearer client never receives the second.\n- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete it and retry; the credential is valid. `error.params.tenantSlug` names the farm to send the code to (`POST /api/t/{tenantSlug}/security/mfa/challenge/verify`) — the farm in the path on a farm route, the first farm still owed on a person route — and is absent when the server does not know it. It is always one of the caller’s own farms.\n- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. `POST /api/auth/accept-terms` is the way out, and the session must be re-minted afterwards because `termsPending` is a JWT claim.\n- `AGE_CONFIRMATION_REQUIRED` — an account made before the 18+ declaration existed has not made it yet, and the `auth.age-confirmation` flag is on for it (OD33). `POST /api/auth/confirm-age` with `{ \"ageConfirmed\": true }` is the way out; re-mint the session afterwards because `agePending` is a JWT claim.\n\nEach carries a `message`. Since #1677 the SERVER translates it, into the language on the signed-in person's profile (`User.uiLanguage`, default Bulgarian) — NOT negotiated from `Accept-Language`, which this API deliberately ignores.\n\n  That migration is COMPLETE: every refusal code this server raises has a Bulgarian entry, with documented exceptions that keep their English developer-facing sentence on purpose — `BLOCK_SELLER_ONLY` and `THREAD_BLOCKED`. So `message` is safe to render to a user.\n\n  Switch on `code` and hold your own copy anyway — not because `message` is unreliable, which it no longer is, but because the wording, the tone and the offline case are yours. A client that renders only the server's sentence cannot phrase a refusal in its own voice, and can say nothing at all when the request never reached a server. Route-level 403s carry their own codes and are described on the operation that returns them.\n\nOne route-level code is described HERE rather than per-operation. MOST operations cannot return it — it is confined to the five capability families named below — but it means the same thing on each of them, and one of the five (`upload`) is gated at a choke point that many unrelated routes reach, so an exhaustive per-operation list would be the kind that is wrong by omission:\n\n- `ACCOUNT_DELETION_PENDING` — this person asked to delete their account and is inside the 30-day grace period, so the account creates nothing new. It is NOT a moderator action and NOT a permission problem: do not offer an appeal. Reachable on any MUTATION outside `/api/auth/**` and `/api/account/**`, which stay open precisely so the way out stays open — `DELETE /api/account/deletion` cancels it, and the person recovers their account and their listings in full. Reads are unaffected, and `GET /api/account/export` keeps working, because a right of access does not lapse because a right of erasure was invoked.\n\n- `ENTRA_GROUP_REQUIRED` — this farm admits only members of its Microsoft Entra groups and the caller's last Microsoft sign-in matched none. Reachable on any `/api/t/{tenantSlug}/**` operation; the person's other farms are unaffected. It clears when they are added to a group and sign in with Microsoft again, so a retry with the same session changes nothing.\n\n- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send the person's data to the external AI provider: the assistant stream, `knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing`, `locations/{id}/warning-explanation` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` with `{ \"agree\": true, \"version\": <the version of the words the client showed>, \"extraData\": <the second switch> }`, then retry. A client whose words are older than `params.currentVersion` must not send that version: it asks the person to update or reload. `GET /api/auth/me` carries the same state as `user.aiConsent`, so a client can ask before the first request rather than after a refusal.\n\n- `AI_EXTRA_DATA_CONSENT_REQUIRED` — the caller agreed to AI features but has not turned on the second switch, «Асистентът да вижда данните на стопанството» (owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which exists to send the farm's data. Also a question: show the second switch with its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is untouched and nothing was exceeded. The withheld capabilities are exactly `exchange`, `trends`, `task.create`, `upload` and `journal.create`; every other surface, including reading everything already recorded, is unaffected. The tenant's own ACTIVE exchange listings stay visible to other farms and inbound threads keep arriving — this is the unpaid tenant's own view closing, not a withdrawal.\n\n  The restriction is COMPUTED per request, with no sweep and nothing to settle, so a cleared balance lifts it on the very next request — a client can honestly tell the user to resolve it and refresh. This description deliberately names no remedy beyond that: App Store guideline 3.1.1 keeps the native client from pointing anyone to pay outside the app, so a prescribed destination would be unreachable for one of the two clients (#1490). What both clients CAN do is distinguish this from `PLAN_LIMIT_EXCEEDED` and say which happened.\n\nFive billing and capability codes are described here for the same reason and with the same caveat: each is confined to the routes that reach one gate, those gates sit below many operations, and an exhaustive per-operation list would be wrong by omission. Each carries `params` so a client composes its own sentence rather than rendering ours (#1679):\n\n- `PLAN_LIMIT_EXCEEDED` — a per-plan ceiling on a COUNT was reached. Params: `plan`, `resource`, `limit`, `current`. Reachable wherever `assertWithinLimit` guards a create. It is NOT a payment problem and NOT a permission shortfall: nothing failed and no role lifts it. The remedy is a higher plan or deleting something, and this description names no destination for the same reason `PAST_DUE_RESTRICTED` does not.\n- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. Params: `plan`, `limit`, `used`, and `reason: unverified_farm` when what was spent is the smaller allowance of a farm that is not verified: verifying the farm then raises the limit at once. It resets at the start of the next **UTC** month with nothing to settle, so a client can honestly say \"next month\" — which is what distinguishes it from the one above, where waiting changes nothing. UTC is stated because it is not local: for a Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), so copy naming a DAY would be wrong for a few hours each month. Raised by agrent-ios, which got this right before the spec said it.\nTwo more AI refusals arrive at OTHER statuses. `AI_BUDGET_IN_USE` (409): the farm is near its limit and its own running AI requests have the rest reserved, so the same request may succeed in a moment. `AI_DEPLOYMENT_LIMIT_REACHED` (503): AI is paused for every farm on this installation, and nothing about this farm is exhausted.\n- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan's ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code on purpose: the refusal is on capability, not on spend, so retrying at `ceiling` succeeds immediately and retrying the same tier never will.\n- `MODULE_DISABLED` — a product module is off for this tenant. Params: `module` and `reason`. AVAILABLE is a conjunction (plan-allowed AND tenant-enabled) and `reason` says which half failed, because the remedies differ: `\"tenant\"` means an administrator of THIS farm can turn it on, `\"plan\"` means the plan does not include it and no administrator can. Do NOT name an administrator without reading `reason` — telling somebody to ask an admin who cannot help is the defect agrent-ios#241 is about, and an earlier draft of this paragraph said exactly that. A client that ignores `reason` should stay neutral; the code alone only means \"off\".\n- `BILLING_UNAVAILABLE` — this deployment runs self-hosted and exposes no in-app checkout at all. Params: `mode`. Nothing the client or the user can do lifts it; do not offer a retry or a plan picker.\n\n  TWO of the five are TRANSLATED by the server (#1677) — `MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is renderable to a user. The other three still carry an English developer-facing sentence: their Bulgarian needs ICU plural agreement, which the server-side renderer does not yet do, and shipping copy that interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into a farmer's screen would have been worse than the English. They are tracked on #1677 (closed).\n\n  All five carried a legacy `lower_snake:` prefix at the start of `message` until #1677; that prefix is GONE for all of them. If you are reading a cached copy of this spec and your client matches on `plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was removed once the only client depending on it had shipped the codes.\n\n`ROLE_PERMISSION_WITHHELD` — the caller's role in this farm, usually a CUSTOM one, has the switch this operation needs turned off. Params: `permission`, the switch, e.g. `tasks.edit`. For `reports.export` the built-in READER and MECHANISATOR get it too: every export of farm data needs that switch. Same remedy as the codes below: an administrator of that farm changes the role.\n\nTHREE PERMISSION codes are described here, and they are the most diffuse of all of them — 106, 51 and 1 call sites respectively, under most mutating and administrative operations in this document:\n\n- `WRITE_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not modify records. Params: `role`. It refuses exactly three of the six roles — READER, MECHANISATOR and AUDITOR — and no other condition produces it: it is NOT a plan ceiling, NOT a payment problem, and NOT a moderator action, so retrying, paying or waiting all change nothing. The remedy is a different role, which only an administrator of that farm can grant, and `params.role` is there so a client can name the role the person actually holds rather than guessing.\n\n  Distinguish it from `ADMIN_REQUIRED` above, which comes from the Edge and means the ROUTE is admin-only. This one comes from a usecase and means the OPERATION needs write. A role can pass the Edge and still meet this.\n\n  Uncoded until #1767, which is why a client reading a cached copy of this spec should treat its absence as \"this server predates the code\" rather than \"this server cannot refuse a write\".\n\n- `OPERATOR_SCOPE` — the caller is a MECHANISATOR (machine operator) and this route is outside that persona's scope. The Edge refuses the same persona on farm routes with `operator_scope`; this coded form comes from the routes that carry no farm in the URL.\n\n- `ADMIN_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not perform this ADMINISTRATIVE action. Params: `role`. 51 call sites, and it refuses four of the six roles — EDITOR, AUDITOR, READER and MECHANISATOR.\n\n  **Distinguish it from `ADMIN_REQUIRED` above, which is a different condition and not a variant of this one.** That one comes from the Edge and means the ROUTE is admin-only: the whole area is closed to this role. This one comes from a usecase and means the route is NOT admin-only — the caller reached the handler legitimately — and this particular OPERATION needs admin. A role can pass the Edge and still meet this check, so a client that shows one sentence for both will tell an EDITOR they lack access to a screen they are looking at.\n\n  Uncoded until #1779. `ADMIN_REQUIRED` was deliberately NOT renamed to make room for it: that code is one of the four reachable on every route and the most likely of all of them to be live in a shipped client, and a clearer name is not worth a breaking change to it.\n\n- `AUDIT_FORBIDDEN_FOR_ROLE` — the caller's role may not perform AUDIT actions. Params: `role`. ONE call site, refusing EDITOR, READER and MECHANISATOR. Coded in the same change as its sibling rather than on its own merits: three sibling helpers raising two coded refusals and one bare string is the state that invites a reader to assume the bare one is deliberate.\n\nTwo more are described here rather than per-operation, and their scope is NARROWER than the four above: they come from `getUserCtx`, so they are reachable on the PERSON-scoped routes only — `/api/account/**`, `/api/me/**` and `/api/social/**`. No tenant route can answer either. They are here because that one function is the choke point all of those routes reach and three of their paths are not in this document yet, so a per-operation list would be wrong by omission:\n\n- `API_KEY_NOT_PERSON_SCOPED` — an `iflk_` API key was presented on a route about a PERSON. A key belongs to a farm and authorises nobody in particular, so this is a category error rather than a permission shortfall: retrying with a wider-scoped key cannot work. Use a user session or a bearer token minted for one.\n- `OPERATOR_SCOPE` — the signed-in user is a MECHANISATOR and the route is a social surface. Deliberately narrower than the Edge lockdown of the same persona: an operator reaches their own account and security pages normally, because a lockdown that locks somebody out of their own credentials is a defect (owner ruling, 2026-10-02). Nothing the client can do lifts it; do not offer a retry.\n\nOn a TENANT route the lockdown answers the bare body `{ \"error\": \"operator_scope\" }` from the Edge, and this same `OPERATOR_SCOPE` in the usual envelope when the role changed after the token was minted. Treat the two alike.\n\nBoth carried their code in `error.message` with a generic `error.code` until #1645. If you are reading a cached copy of this spec, check that it carries this sentence before switching on either.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The claim does not exist, or this is not the platform-support tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`NOT_DISPUTED` — the claim is PENDING, or a VERIFIED ЕИК. Re-read the queue.",
             "content": {
               "application/json": {
                 "schema": {
@@ -117004,7 +117517,7 @@
             }
           },
           "400": {
-            "description": "FILE_REQUIRED, FILE_TYPE_NOT_ALLOWED, FILE_TOO_LARGE.",
+            "description": "FILE_REQUIRED, FILE_TYPE_NOT_ALLOWED, FILE_TOO_LARGE, UPLOAD_INFECTED.",
             "content": {
               "application/json": {
                 "schema": {
@@ -118975,7 +119488,7 @@
       "post": {
         "operationId": "uploadFarmDocument",
         "summary": "Upload a document",
-        "description": "Multipart, through the shared upload pipeline and its scan and refusal codes. Writers and above. Send an `Idempotency-Key`: a retry under the same key answers from the document the first attempt created rather than creating a second one, which matters because a multipart body over a rural connection is the write most likely to be retried. This is deliberately NOT an offline-outbox surface — a queue cannot replay a body it is unable to hold — so a visible failure plus a retry is the whole recovery story.\n\nTWO 403 codes, and they are different questions with different remedies. `PAST_DUE_RESTRICTED` is about the STANDING of the account — a payment failed and the grace period is over — and sends the operator to the billing portal. `DOCUMENT_STORAGE_FULL` is about the DISK: the library has a per-tenant byte ceiling and this upload would cross it. It carries `usedBytes`, `limitBytes` and `incomingBytes` as params so a client can render «1,9 GB от 2 GB» itself rather than being handed a sentence, and the remedy is to delete documents — a plan change buys nothing, because the ceiling is not a plan limit. Checked BEFORE the bytes are stored, so a refusal means nothing was written.",
+        "description": "Multipart, through the shared upload pipeline and its scan and refusal codes. A file the malware scanner identified is refused with `UPLOAD_INFECTED` (400) and nothing is stored; a file it could not check is stored and held back by the content route. Writers and above. Send an `Idempotency-Key`: a retry under the same key answers from the document the first attempt created rather than creating a second one, which matters because a multipart body over a rural connection is the write most likely to be retried. This is deliberately NOT an offline-outbox surface — a queue cannot replay a body it is unable to hold — so a visible failure plus a retry is the whole recovery story.\n\nTWO 403 codes, and they are different questions with different remedies. `PAST_DUE_RESTRICTED` is about the STANDING of the account — a payment failed and the grace period is over — and sends the operator to the billing portal. `DOCUMENT_STORAGE_FULL` is about the DISK: the library has a per-tenant byte ceiling and this upload would cross it. It carries `usedBytes`, `limitBytes` and `incomingBytes` as params so a client can render «1,9 GB от 2 GB» itself rather than being handed a sentence, and the remedy is to delete documents — a plan change buys nothing, because the ceiling is not a plan limit. Checked BEFORE the bytes are stored, so a refusal means nothing was written.",
         "tags": [
           "Documents"
         ],
@@ -119163,7 +119676,7 @@
       "get": {
         "operationId": "readFarmDocumentContent",
         "summary": "Open a document for preview",
-        "description": "The bytes, with their resolved `Content-Type` and `Content-Disposition: inline`. THIS IS THE ANTIVIRUS EGRESS GATE: bytes are written before the scan resolves, so this route is what stops an unscanned or infected file being served, and its 403 is part of the contract rather than an edge case.\n\nTWO distinct 403 codes, because they mean opposite things to the person reading the screen: `FILE_SCAN_PENDING` is \"wait and try again\" (the scan has not finished, under a strict scan mode), and `FILE_SCAN_REJECTED` is \"this file is not coming\" (antivirus flagged it). One code for both would leave a client unable to say which happened, so it would have to say neither.\n\nA 404 is `DOCUMENT_NOT_FOUND` for no such document, `DOCUMENT_PURGED` for a tombstone whose bytes are gone (the row is still in the list), or `DOCUMENT_NOT_DOWNLOADABLE` when the upload never reached a stored state — a `FileRecord` left PENDING or FAILED, which is a different thing from a document that has been deleted.",
+        "description": "The bytes, with their resolved `Content-Type` and `Content-Disposition: inline`. THIS IS THE ANTIVIRUS EGRESS GATE: a file is kept while its scan has no answer, and a stored file can be marked infected later, so this route is what stops such a file being served, and its 403 is part of the contract rather than an edge case.\n\nTWO distinct 403 codes, because they mean opposite things to the person reading the screen: `FILE_SCAN_PENDING` is \"wait and try again\" (the scan has not finished, under a strict scan mode), and `FILE_SCAN_REJECTED` is \"this file is not coming\" (antivirus flagged it). One code for both would leave a client unable to say which happened, so it would have to say neither.\n\nA 404 is `DOCUMENT_NOT_FOUND` for no such document, `DOCUMENT_PURGED` for a tombstone whose bytes are gone (the row is still in the list), or `DOCUMENT_NOT_DOWNLOADABLE` when the upload never reached a stored state — a `FileRecord` left PENDING or FAILED, which is a different thing from a document that has been deleted.",
         "tags": [
           "Documents"
         ],
@@ -127652,7 +128165,7 @@
       "post": {
         "operationId": "uploadEvidenceFile",
         "summary": "Upload a file as evidence",
-        "description": "The ONLY way to create `type: FILE` evidence. `POST /evidence` creates LINK and TEXT records and would leave a FILE record with no bytes behind it.\n\n**The stored bytes are not the bytes you sent, and the pipeline is worth knowing in order:**\n\n1. The declared `Content-Type` is checked against the allowlist → `FILE_TYPE_NOT_ALLOWED`.\n2. The BYTES are sniffed and the resolved type is checked again, so a caller that mislabels a file is refused on content rather than on its claim — the same code with `reason: \"content\"`. A mismatch that is still allowed is logged and proceeds.\n3. The buffer is **AV-scanned before** the record is marked stored, and ahead of the strippers below — a decoder fed caller-controlled bytes wants a scan in front of it.\n4. **EXIF/GPS is stripped from images.** This is the live case, not a hypothetical: a farmer photographs a field from the field, and the GPS tag in that photo is the parcel's location.\n5. **Document metadata is stripped from PDFs**, and this step can REFUSE: a PDF whose bytes cannot be parsed is a 400 rather than being stored unstripped, because a privacy property that degrades silently to no privacy is not one. The two strippers are mutually exclusive by resolved type and an archive passes through both untouched.\n\nSo the `sha256` on the record digests the STORED bytes. A client cannot pre-compute it from the file it uploaded, and for an image or a PDF it will not match.\n\n**Identical bytes are DEDUPLICATED.** If a STORED file with the same sha256 already exists for this farm, the new object is deleted and the existing `FileRecord` is reused — so two evidence records can share one file, and uploading the same document twice costs one copy. Note the dedup is on the bytes AFTER stripping, so two photos differing only in EXIF dedupe to one.\n\nGated on the `upload` capability, so a past-due tenant is refused here rather than at a shared choke point — this route was one of four that did not reach the gate everything was assumed to pass through.",
+        "description": "The ONLY way to create `type: FILE` evidence. `POST /evidence` creates LINK and TEXT records and would leave a FILE record with no bytes behind it.\n\n**The stored bytes are not the bytes you sent, and the pipeline is worth knowing in order:**\n\n1. The declared `Content-Type` is checked against the allowlist → `FILE_TYPE_NOT_ALLOWED`.\n2. The BYTES are sniffed and the resolved type is checked again, so a caller that mislabels a file is refused on content rather than on its claim — the same code with `reason: \"content\"`. A mismatch that is still allowed is logged and proceeds.\n3. The buffer is **AV-scanned** ahead of the write and of the strippers below — a decoder fed caller-controlled bytes wants a scan in front of it. A file the scanner identified is `UPLOAD_INFECTED` (400) and nothing is stored; one it could not check is stored, and the download route holds it back.\n4. **EXIF/GPS is stripped from images.** This is the live case, not a hypothetical: a farmer photographs a field from the field, and the GPS tag in that photo is the parcel's location.\n5. **Document metadata is stripped from PDFs**, and this step can REFUSE: a PDF whose bytes cannot be parsed is a 400 rather than being stored unstripped, because a privacy property that degrades silently to no privacy is not one. The two strippers are mutually exclusive by resolved type and an archive passes through both untouched.\n\nSo the `sha256` on the record digests the STORED bytes. A client cannot pre-compute it from the file it uploaded, and for an image or a PDF it will not match.\n\n**Identical bytes are DEDUPLICATED.** If a STORED file with the same sha256 already exists for this farm, the new object is deleted and the existing `FileRecord` is reused — so two evidence records can share one file, and uploading the same document twice costs one copy. Note the dedup is on the bytes AFTER stripping, so two photos differing only in EXIF dedupe to one.\n\nGated on the `upload` capability, so a past-due tenant is refused here rather than at a shared choke point — this route was one of four that did not reach the gate everything was assumed to pass through.",
         "tags": [
           "Evidence"
         ],
@@ -127830,7 +128343,7 @@
       "post": {
         "operationId": "importEvidenceArchive",
         "summary": "Stage a ZIP of evidence for background extraction",
-        "description": "Accepts the archive, stages it, enqueues a job, and returns — it does NOT extract anything. A ZIP can hold hundreds of files and decompressing it inside the request would stall the runtime for minutes, so the contract here is \"accept, stage, enqueue\" and the worker does the work. Poll `GET /evidence/imports/{jobId}`.\n\nNeeds the `evidence.upload` **capability**, not a role tier — and that check answers in the BARE error shape.\n\nFour cheap refusals run before a byte is written, each with its own status so the caller learns something more useful than \"rejected\":\n\n- an empty archive → **400**\n- over the **100 MB** cap → **413**\n- a filename not ending `.zip` → **415**\n- a MIME outside `application/zip`, `application/x-zip-compressed` and `application/octet-stream` → **415**. The third is admitted because some browsers label a `.zip` that way, which is why the extension is checked too.\n\nThe past-due gate runs AFTER those and before the write: a 415 for a file that would be refused anyway costs the caller nothing and tells them more than a billing error would.\n\nThe worker re-asserts the permission when it builds its own context, so a revocation between accepting and running still bounces the import.",
+        "description": "Accepts the archive, stages it, enqueues a job, and returns — it does NOT extract anything. A ZIP can hold hundreds of files and decompressing it inside the request would stall the runtime for minutes, so the contract here is \"accept, stage, enqueue\" and the worker does the work. Poll `GET /evidence/imports/{jobId}`.\n\nNeeds the `evidence.upload` **capability**, not a role tier — and that check answers in the BARE error shape.\n\nFour cheap refusals run before a byte is written, each with its own status so the caller learns something more useful than \"rejected\":\n\n- an empty archive → **400**\n- over the **100 MB** cap → **413**\n- a filename not ending `.zip` → **415**\n- a MIME outside `application/zip`, `application/x-zip-compressed` and `application/octet-stream` → **415**. The third is admitted because some browsers label a `.zip` that way, which is why the extension is checked too.\n\nThe archive is then scanned, still before the write: `UPLOAD_INFECTED`, or `UPLOAD_SCANNER_UNAVAILABLE` where the deployment fails closed. Those two are 400s in the canonical envelope, with a code. The worker asks the stored verdict once more before it opens the archive, and each file inside is scanned on its own: an infected one is counted as errored and the rest are kept.\n\nThe past-due gate runs AFTER those and before the write: a 415 for a file that would be refused anyway costs the caller nothing and tells them more than a billing error would.\n\nThe worker re-asserts the permission when it builds its own context, so a revocation between accepting and running still bounces the import.",
         "tags": [
           "Evidence"
         ],
@@ -144961,7 +145474,7 @@
       "get": {
         "operationId": "listFarmClaimsAsPlatformAdmin",
         "summary": "The farm-identity claim queue",
-        "description": "The keyed door onto the review queue. A session-gated twin exists under `/api/t/{tenantSlug}/admin/farm-claims` and serves the console — a browser holds no platform key, and shipping one into the bundle would inline a platform credential.\n\nKeyset-paginated on `before`; `limit` is capped at 200. Filter with `status` to inspect history rather than the pending inbox.",
+        "description": "The keyed door onto the review queue. A session-gated twin exists under `/api/t/{tenantSlug}/admin/farm-claims` and serves the console — a browser holds no platform key, and shipping one into the bundle would inline a platform credential.\n\nKeyset-paginated on `before`; `limit` is capped at 200. The rows are the twin's: see `FarmIdentityClaimForReview`. Filter with `status` to inspect history rather than the pending inbox.",
         "tags": [
           "Platform review"
         ],
@@ -145088,8 +145601,8 @@
     "/api/admin/farm-claims/{claimId}/verify": {
       "post": {
         "operationId": "verifyFarmClaimAsPlatformAdmin",
-        "summary": "Verify a farm-identity claim against the register",
-        "description": "**`eik` is the number the reviewer found in the commercial register, and is never read from the claim row** — the row stores a blind index. The reviewer looks the farm up independently and types what they find, and that input shape is the single thing preventing a claim from being promoted without the lookup. A one-click approve control is therefore not coherent here.\n\n**Seven outcomes, six statuses** — the operation does not answer 200 for everything:\n\n  · `VERIFIED` / `ALREADY_VERIFIED` → 200\n  · `EIK_INVALID` → 400 — a malformed number; retype it\n  · `NOT_FOUND` → 404\n  · `DISPUTED_COLLISION` / `ALREADY_DISPUTED` → 409\n  · `EIK_MISMATCH` → 422 — a WELL-FORMED number that disagrees with the claim. A finding, not a typo, which is why it is not a 400.\n\nAn outcome the map does not know answers **500** with `{ error: \"unclassified_outcome\", result }`: defaulting an unrecognised outcome to 200 would report a decision that may not have been made. Add an outcome to the usecase and you must add its status in the same diff.",
+        "summary": "Verify a farm-identity claim against the register or a document",
+        "description": "Send `eik` for a claim of `kind: EIK`, or `urn` with `documentSeen` for a claim of `kind: URN`, whose number comes from a document because there is no register of УРН numbers.\n\n**`eik` is the number the reviewer found in the commercial register, and is never read from the claim row** — the row stores a blind index. The reviewer looks the farm up independently and types what they find, and that input shape is the single thing preventing a claim from being promoted without the lookup. A one-click approve control is therefore not coherent here.\n\n**Every outcome has a status** — the operation does not answer 200 for everything:\n\n  · `VERIFIED` / `ALREADY_VERIFIED` → 200\n  · `EIK_INVALID` / `URN_INVALID` / `URN_LOOKS_LIKE_EGN` → 400 — not a number of that kind; retype it\n  · `NOT_FOUND` → 404\n  · `DISPUTED_COLLISION` / `ALREADY_DISPUTED` → 409\n  · `EIK_MISMATCH` / `URN_MISMATCH` → 422 — a WELL-FORMED number that disagrees with the claim. A finding, not a typo, which is why it is not a 400.\n  · `WRONG_NUMBER_KIND` → 422 — an ЕИК for a УРН claim, or the other way round\n\nAn outcome the map does not know answers **500** with `{ error: \"unclassified_outcome\", result }`: defaulting an unrecognised outcome to 200 would report a decision that may not have been made. Add an outcome to the usecase and you must add its status in the same diff.",
         "tags": [
           "Platform review"
         ],
@@ -145138,7 +145651,7 @@
             }
           },
           "400": {
-            "description": "`EIK_INVALID`, or a malformed body."
+            "description": "`EIK_INVALID`, `URN_INVALID`, `URN_LOOKS_LIKE_EGN`, or a malformed body."
           },
           "401": {
             "description": "A key was supplied and did not match. RAW `{ \"error\": \"Unauthorized\" }`, not the coded envelope — the gate returns before the error handler shapes anything."
@@ -145160,7 +145673,7 @@
             "description": "`DISPUTED_COLLISION` or `ALREADY_DISPUTED`."
           },
           "422": {
-            "description": "`EIK_MISMATCH` — the supplied number is well formed and does not match the claim."
+            "description": "`EIK_MISMATCH` or `URN_MISMATCH` — the supplied number is well formed and does not match the claim; or `WRONG_NUMBER_KIND`."
           },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
@@ -145222,7 +145735,7 @@
       "post": {
         "operationId": "disputeFarmClaimAsPlatformAdmin",
         "summary": "Refuse a farm-identity claim",
-        "description": "**Takes no `eik`, deliberately.** The refusal must be no harder than the approval: a console wiring only `verify` makes approving a field and a button while refusing needs a terminal, and that asymmetry nudges a reviewer toward approval.\n\nIt does require a `reason`, because a reviewer's verdict and the automatic `DISPUTED_COLLISION` both leave the row `DISPUTED` and nothing else would say which happened.\n\n**`ALREADY_VERIFIED` is a 409 here**, not a success: a verified claim is not disputable through the queue, because unwinding one must also unwind `FarmProfile.eik` and whatever has been filed from it. That is an operator action, not a queue button.",
+        "description": "**Takes no `eik`, deliberately.** The refusal must be no harder than the approval: a console wiring only `verify` makes approving a field and a button while refusing needs a terminal, and that asymmetry nudges a reviewer toward approval.\n\nIt does require a `reason`, because a reviewer's verdict and the automatic `DISPUTED_COLLISION` both leave the row `DISPUTED` and nothing else would say which happened.\n\n**`ALREADY_VERIFIED` is a 409 here**, not a success: a verified claim is not disputable through the queue, because unwinding one must also unwind `FarmProfile.eik` and whatever has been filed from it. That is an operator action, not a queue button. A verified УРН is taken back with `reopen`.",
         "tags": [
           "Platform review"
         ],
@@ -145271,7 +145784,7 @@
             }
           },
           "400": {
-            "description": "A malformed body."
+            "description": "A malformed body, or `REASON_LOOKS_LIKE_EGN` — the reason holds a personal identity number; nothing was recorded."
           },
           "401": {
             "description": "A key was supplied and did not match. RAW `{ \"error\": \"Unauthorized\" }`, not the coded envelope — the gate returns before the error handler shapes anything."
@@ -145341,6 +145854,146 @@
           },
           "500": {
             "description": "`unclassified_outcome`, as on the verify."
+          },
+          "503": {
+            "description": "`PLATFORM_ADMIN_API_KEY` is UNSET, so the endpoint is unavailable. **Not an authentication failure** — an operator has to set the variable."
+          }
+        }
+      }
+    },
+    "/api/admin/farm-claims/{claimId}/reopen": {
+      "post": {
+        "operationId": "reopenFarmClaimAsPlatformAdmin",
+        "summary": "Put a DISPUTED farm-identity claim, or a VERIFIED УРН, back in the queue",
+        "description": "DISPUTED goes back to PENDING (`REOPENED`). Nothing is verified by it, and the farm is not notified. A VERIFIED claim of `kind: URN` goes back too (`WITHDRAWN`): the number leaves the farm profile and the owners are told. `reason` is required and stays in the audit trail.",
+        "tags": [
+          "Platform review"
+        ],
+        "security": [
+          {
+            "platformAdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "claimId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenFarmClaimAsPlatformAdminRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`REOPENED` or `WITHDRAWN`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "REOPENED",
+                        "WITHDRAWN"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body, raw `{ \"error\": \"invalid_request\" }`; or `REASON_LOOKS_LIKE_EGN`, and nothing was recorded."
+          },
+          "401": {
+            "description": "A key was supplied and did not match. RAW `{ \"error\": \"Unauthorized\" }`, not the coded envelope — the gate returns before the error handler shapes anything."
+          },
+          "403": {
+            "description": "Signed in, but not permitted.\n\nFive of these come from `src/middleware.ts` rather than from any handler, so they are reachable on EVERY route and are the ones worth switching on:\n\n- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n- `CSRF_BLOCKED` — a cross-site admin request, or a cookie-authenticated write whose `Origin` is not this app. Retrying will not help; the request must originate from the app. A bearer client never receives the second.\n- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete it and retry; the credential is valid. `error.params.tenantSlug` names the farm to send the code to (`POST /api/t/{tenantSlug}/security/mfa/challenge/verify`) — the farm in the path on a farm route, the first farm still owed on a person route — and is absent when the server does not know it. It is always one of the caller’s own farms.\n- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. `POST /api/auth/accept-terms` is the way out, and the session must be re-minted afterwards because `termsPending` is a JWT claim.\n- `AGE_CONFIRMATION_REQUIRED` — an account made before the 18+ declaration existed has not made it yet, and the `auth.age-confirmation` flag is on for it (OD33). `POST /api/auth/confirm-age` with `{ \"ageConfirmed\": true }` is the way out; re-mint the session afterwards because `agePending` is a JWT claim.\n\nEach carries a `message`. Since #1677 the SERVER translates it, into the language on the signed-in person's profile (`User.uiLanguage`, default Bulgarian) — NOT negotiated from `Accept-Language`, which this API deliberately ignores.\n\n  That migration is COMPLETE: every refusal code this server raises has a Bulgarian entry, with documented exceptions that keep their English developer-facing sentence on purpose — `BLOCK_SELLER_ONLY` and `THREAD_BLOCKED`. So `message` is safe to render to a user.\n\n  Switch on `code` and hold your own copy anyway — not because `message` is unreliable, which it no longer is, but because the wording, the tone and the offline case are yours. A client that renders only the server's sentence cannot phrase a refusal in its own voice, and can say nothing at all when the request never reached a server. Route-level 403s carry their own codes and are described on the operation that returns them.\n\nOne route-level code is described HERE rather than per-operation. MOST operations cannot return it — it is confined to the five capability families named below — but it means the same thing on each of them, and one of the five (`upload`) is gated at a choke point that many unrelated routes reach, so an exhaustive per-operation list would be the kind that is wrong by omission:\n\n- `ACCOUNT_DELETION_PENDING` — this person asked to delete their account and is inside the 30-day grace period, so the account creates nothing new. It is NOT a moderator action and NOT a permission problem: do not offer an appeal. Reachable on any MUTATION outside `/api/auth/**` and `/api/account/**`, which stay open precisely so the way out stays open — `DELETE /api/account/deletion` cancels it, and the person recovers their account and their listings in full. Reads are unaffected, and `GET /api/account/export` keeps working, because a right of access does not lapse because a right of erasure was invoked.\n\n- `ENTRA_GROUP_REQUIRED` — this farm admits only members of its Microsoft Entra groups and the caller's last Microsoft sign-in matched none. Reachable on any `/api/t/{tenantSlug}/**` operation; the person's other farms are unaffected. It clears when they are added to a group and sign in with Microsoft again, so a retry with the same session changes nothing.\n\n- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send the person's data to the external AI provider: the assistant stream, `knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing`, `locations/{id}/warning-explanation` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` with `{ \"agree\": true, \"version\": <the version of the words the client showed>, \"extraData\": <the second switch> }`, then retry. A client whose words are older than `params.currentVersion` must not send that version: it asks the person to update or reload. `GET /api/auth/me` carries the same state as `user.aiConsent`, so a client can ask before the first request rather than after a refusal.\n\n- `AI_EXTRA_DATA_CONSENT_REQUIRED` — the caller agreed to AI features but has not turned on the second switch, «Асистентът да вижда данните на стопанството» (owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which exists to send the farm's data. Also a question: show the second switch with its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is untouched and nothing was exceeded. The withheld capabilities are exactly `exchange`, `trends`, `task.create`, `upload` and `journal.create`; every other surface, including reading everything already recorded, is unaffected. The tenant's own ACTIVE exchange listings stay visible to other farms and inbound threads keep arriving — this is the unpaid tenant's own view closing, not a withdrawal.\n\n  The restriction is COMPUTED per request, with no sweep and nothing to settle, so a cleared balance lifts it on the very next request — a client can honestly tell the user to resolve it and refresh. This description deliberately names no remedy beyond that: App Store guideline 3.1.1 keeps the native client from pointing anyone to pay outside the app, so a prescribed destination would be unreachable for one of the two clients (#1490). What both clients CAN do is distinguish this from `PLAN_LIMIT_EXCEEDED` and say which happened.\n\nFive billing and capability codes are described here for the same reason and with the same caveat: each is confined to the routes that reach one gate, those gates sit below many operations, and an exhaustive per-operation list would be wrong by omission. Each carries `params` so a client composes its own sentence rather than rendering ours (#1679):\n\n- `PLAN_LIMIT_EXCEEDED` — a per-plan ceiling on a COUNT was reached. Params: `plan`, `resource`, `limit`, `current`. Reachable wherever `assertWithinLimit` guards a create. It is NOT a payment problem and NOT a permission shortfall: nothing failed and no role lifts it. The remedy is a higher plan or deleting something, and this description names no destination for the same reason `PAST_DUE_RESTRICTED` does not.\n- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. Params: `plan`, `limit`, `used`, and `reason: unverified_farm` when what was spent is the smaller allowance of a farm that is not verified: verifying the farm then raises the limit at once. It resets at the start of the next **UTC** month with nothing to settle, so a client can honestly say \"next month\" — which is what distinguishes it from the one above, where waiting changes nothing. UTC is stated because it is not local: for a Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), so copy naming a DAY would be wrong for a few hours each month. Raised by agrent-ios, which got this right before the spec said it.\nTwo more AI refusals arrive at OTHER statuses. `AI_BUDGET_IN_USE` (409): the farm is near its limit and its own running AI requests have the rest reserved, so the same request may succeed in a moment. `AI_DEPLOYMENT_LIMIT_REACHED` (503): AI is paused for every farm on this installation, and nothing about this farm is exhausted.\n- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan's ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code on purpose: the refusal is on capability, not on spend, so retrying at `ceiling` succeeds immediately and retrying the same tier never will.\n- `MODULE_DISABLED` — a product module is off for this tenant. Params: `module` and `reason`. AVAILABLE is a conjunction (plan-allowed AND tenant-enabled) and `reason` says which half failed, because the remedies differ: `\"tenant\"` means an administrator of THIS farm can turn it on, `\"plan\"` means the plan does not include it and no administrator can. Do NOT name an administrator without reading `reason` — telling somebody to ask an admin who cannot help is the defect agrent-ios#241 is about, and an earlier draft of this paragraph said exactly that. A client that ignores `reason` should stay neutral; the code alone only means \"off\".\n- `BILLING_UNAVAILABLE` — this deployment runs self-hosted and exposes no in-app checkout at all. Params: `mode`. Nothing the client or the user can do lifts it; do not offer a retry or a plan picker.\n\n  TWO of the five are TRANSLATED by the server (#1677) — `MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is renderable to a user. The other three still carry an English developer-facing sentence: their Bulgarian needs ICU plural agreement, which the server-side renderer does not yet do, and shipping copy that interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into a farmer's screen would have been worse than the English. They are tracked on #1677 (closed).\n\n  All five carried a legacy `lower_snake:` prefix at the start of `message` until #1677; that prefix is GONE for all of them. If you are reading a cached copy of this spec and your client matches on `plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was removed once the only client depending on it had shipped the codes.\n\n`ROLE_PERMISSION_WITHHELD` — the caller's role in this farm, usually a CUSTOM one, has the switch this operation needs turned off. Params: `permission`, the switch, e.g. `tasks.edit`. For `reports.export` the built-in READER and MECHANISATOR get it too: every export of farm data needs that switch. Same remedy as the codes below: an administrator of that farm changes the role.\n\nTHREE PERMISSION codes are described here, and they are the most diffuse of all of them — 106, 51 and 1 call sites respectively, under most mutating and administrative operations in this document:\n\n- `WRITE_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not modify records. Params: `role`. It refuses exactly three of the six roles — READER, MECHANISATOR and AUDITOR — and no other condition produces it: it is NOT a plan ceiling, NOT a payment problem, and NOT a moderator action, so retrying, paying or waiting all change nothing. The remedy is a different role, which only an administrator of that farm can grant, and `params.role` is there so a client can name the role the person actually holds rather than guessing.\n\n  Distinguish it from `ADMIN_REQUIRED` above, which comes from the Edge and means the ROUTE is admin-only. This one comes from a usecase and means the OPERATION needs write. A role can pass the Edge and still meet this.\n\n  Uncoded until #1767, which is why a client reading a cached copy of this spec should treat its absence as \"this server predates the code\" rather than \"this server cannot refuse a write\".\n\n- `OPERATOR_SCOPE` — the caller is a MECHANISATOR (machine operator) and this route is outside that persona's scope. The Edge refuses the same persona on farm routes with `operator_scope`; this coded form comes from the routes that carry no farm in the URL.\n\n- `ADMIN_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not perform this ADMINISTRATIVE action. Params: `role`. 51 call sites, and it refuses four of the six roles — EDITOR, AUDITOR, READER and MECHANISATOR.\n\n  **Distinguish it from `ADMIN_REQUIRED` above, which is a different condition and not a variant of this one.** That one comes from the Edge and means the ROUTE is admin-only: the whole area is closed to this role. This one comes from a usecase and means the route is NOT admin-only — the caller reached the handler legitimately — and this particular OPERATION needs admin. A role can pass the Edge and still meet this check, so a client that shows one sentence for both will tell an EDITOR they lack access to a screen they are looking at.\n\n  Uncoded until #1779. `ADMIN_REQUIRED` was deliberately NOT renamed to make room for it: that code is one of the four reachable on every route and the most likely of all of them to be live in a shipped client, and a clearer name is not worth a breaking change to it.\n\n- `AUDIT_FORBIDDEN_FOR_ROLE` — the caller's role may not perform AUDIT actions. Params: `role`. ONE call site, refusing EDITOR, READER and MECHANISATOR. Coded in the same change as its sibling rather than on its own merits: three sibling helpers raising two coded refusals and one bare string is the state that invites a reader to assume the bare one is deliberate.\n\nTwo more are described here rather than per-operation, and their scope is NARROWER than the four above: they come from `getUserCtx`, so they are reachable on the PERSON-scoped routes only — `/api/account/**`, `/api/me/**` and `/api/social/**`. No tenant route can answer either. They are here because that one function is the choke point all of those routes reach and three of their paths are not in this document yet, so a per-operation list would be wrong by omission:\n\n- `API_KEY_NOT_PERSON_SCOPED` — an `iflk_` API key was presented on a route about a PERSON. A key belongs to a farm and authorises nobody in particular, so this is a category error rather than a permission shortfall: retrying with a wider-scoped key cannot work. Use a user session or a bearer token minted for one.\n- `OPERATOR_SCOPE` — the signed-in user is a MECHANISATOR and the route is a social surface. Deliberately narrower than the Edge lockdown of the same persona: an operator reaches their own account and security pages normally, because a lockdown that locks somebody out of their own credentials is a defect (owner ruling, 2026-10-02). Nothing the client can do lifts it; do not offer a retry.\n\nOn a TENANT route the lockdown answers the bare body `{ \"error\": \"operator_scope\" }` from the Edge, and this same `OPERATOR_SCOPE` in the usual envelope when the role changed after the token was minted. Treat the two alike.\n\nBoth carried their code in `error.message` with a generic `error.code` until #1645. If you are reading a cached copy of this spec, check that it carries this sentence before switching on either.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`."
+          },
+          "409": {
+            "description": "`NOT_DISPUTED` — the claim is PENDING, or a VERIFIED ЕИК."
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "503": {
             "description": "`PLATFORM_ADMIN_API_KEY` is UNSET, so the endpoint is unavailable. **Not an authentication failure** — an operator has to set the variable."

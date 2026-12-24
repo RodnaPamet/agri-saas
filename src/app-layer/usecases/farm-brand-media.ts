@@ -131,7 +131,7 @@ export async function uploadFarmBrandMedia(
         // through), and an upload the download gate would refuse would answer
         // 201 and then show as broken. Both refused up front — #3802.
         refuseMultiPage: true,
-        refuseUnservable: true,
+        refuseUnscanned: true,
         // Narrowing the shared allowlist, which `IngestOptions` permits; it
         // may not be widened. Only the formats the strip pipeline re-encodes
         // can be published, so a PDF cannot enter this domain at all — the

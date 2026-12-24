@@ -24,6 +24,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
+import { FILE_CONTENT_IS_DATA } from './file-content-is-data';
 import { MAX_DOCUMENT_CHARS, MZH_ANALYSIS_MODEL } from './mzh-document-analyst';
 import { isPlatformAiSpendAllowed, recordPlatformAiUsage } from './platform-budget';
 
@@ -44,6 +45,8 @@ const SYSTEM_PROMPT = [
     'Never invent a figure, a date or a name: write only what the document says. If the text is cut',
     'short or unreadable, say what you can and do not guess the rest. Describe the document only:',
     'do not mention any app, website or service other than those the document itself names.',
+    '',
+    FILE_CONTENT_IS_DATA,
 ].join('\n');
 
 const TOOL_INPUT_SCHEMA = {

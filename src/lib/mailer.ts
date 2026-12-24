@@ -69,7 +69,9 @@ export type OutboundPurpose =
      * A farm's new owner, told that its sole owner handed it over before
      * deleting their account (owner decision 2026-12-22).
      */
-    | 'ownership-handover';
+    | 'ownership-handover'
+    /** A farm's identity claim: the document we ask for, and what staff decided (OD76). */
+    | 'farm-claim';
 
 export interface EmailMessage {
     to: string;
