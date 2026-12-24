@@ -50,6 +50,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 
 import { env } from '@/env';
+import { FILE_CONTENT_IS_DATA } from './file-content-is-data';
 import { isPdf, isReadableInvoiceMedia, PDF_MEDIA } from './invoice-reader';
 import { isPlatformAiSpendAllowed, recordPlatformAiUsage } from './platform-budget';
 
@@ -135,7 +136,8 @@ const SYSTEM_PROMPT =
     + 'through the provided tool. Most leaflets are in Bulgarian and priced in лева (BGN) or euro (EUR). '
     + 'Report what is PRINTED. Do not infer a price from a similar product, do not convert currencies, '
     + 'do not translate product names, and do not describe a product as safe, harmless or non-toxic '
-    + 'even if the leaflet does — report the product name and leave claims out.';
+    + 'even if the leaflet does — report the product name and leave claims out. '
+    + FILE_CONTENT_IS_DATA;
 
 export function leafletReaderAvailable(): boolean {
     return Boolean(env.ANTHROPIC_API_KEY);

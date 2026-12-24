@@ -46,8 +46,9 @@ Key validation: `assertTenantKey(key, tenantId)` — throws on cross-tenant acce
 ## File Lifecycle
 
 ```
-PENDING → STORED (scanStatus=PENDING) → scanStatus=CLEAN/INFECTED/SKIPPED
-                                       → INFECTED: auto-quarantine (status=FAILED)
+upload → scan → INFECTED: refused, nothing stored
+              → PENDING → STORED (scanStatus=CLEAN/SKIPPED/PENDING)
+                               → webhook INFECTED: auto-quarantine (status=FAILED)
                 → FAILED
                 → DELETED
 ```
@@ -79,6 +80,14 @@ PENDING → STORED (scanStatus=PENDING) → scanStatus=CLEAN/INFECTED/SKIPPED
 | CLEAN | ✅ | ✅ | ✅ |
 | PENDING | ❌ | ✅ | ✅ |
 | INFECTED | ❌ | ❌ | ❌ |
+
+### Opening a file
+
+Parsing a file, queueing it for a parser or sending it to a model opens it just
+as a download does, so the same table decides, before the write for an upload
+(`src/lib/upload/scan-verdict.ts`) and from the stored row for a file that is
+already there. `ingestUploadedFile` refuses by default; a surface that only keeps
+the file says `storeUnverified`, and then gets no bytes back.
 
 ## Migration Script
 
