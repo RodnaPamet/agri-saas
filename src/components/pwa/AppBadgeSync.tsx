@@ -26,7 +26,8 @@ import { useRealtime } from '@/lib/realtime/use-realtime';
  * failed fetch never claims "caught up" and never inflates either.
  *
  * Refreshed when it could have changed:
- *   - a `dm` frame on the SHARED realtime connection (no second socket);
+ *   - a `dm` frame on the SHARED realtime connection (no second socket), or
+ *     that connection coming back, since a missed `dm` frame is not replayed;
  *   - a route change — reading a thread happens on a route, so leaving it is
  *     when its unread mark is gone, and that is how reading clears the badge;
  *   - the tab becoming visible again.
@@ -84,7 +85,7 @@ export function AppBadgeSync() {
     const onDm = useCallback(() => {
         void refreshMessages();
     }, [refreshMessages]);
-    useRealtime('dm', onDm);
+    useRealtime('dm', onDm, onDm);
 
     return null;
 }

@@ -36,7 +36,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Heading } from '@/components/ui/typography';
 import { apiGet } from '@/lib/api-client';
 import { makeAuthorLabel, type ChannelAuthor } from '@/lib/channels/author-label';
-import { formatDateTime } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 
 interface ActivityWire {
     post: {
@@ -60,6 +60,7 @@ interface FeedWire {
 
 export function ForYouClient({ tenantSlug }: { tenantSlug: string }) {
     const t = useTranslations('channels');
+    const { formatDateTime } = useDateFormat();
     const locale = useLocale();
     const authorLabel = React.useMemo(
         () => makeAuthorLabel((vars) => t('authorNameAndFarm', vars)),

@@ -70,7 +70,7 @@ import { Heading } from '@/components/ui/typography';
 import { apiGet, apiPost } from '@/lib/api-client';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
 import { commodityLabel } from '@/lib/market/commodity-label';
-import { formatDate } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { cardOpenHref, composeCardText, type CardCopy } from '@/lib/channels/card-text';
 import {
     channelAttachmentView,
@@ -162,6 +162,7 @@ export function ChannelFeedClient({
     const locale = useLocale();
     // Bound ONCE: `t` is stable for a locale, and rebuilding this inside the
     // mapping would make a new object per render for no reason.
+    const { formatDate } = useDateFormat();
     const cardCopy: CardCopy = React.useMemo(
         () => ({
             newsHeading: t('card.news.heading'),
@@ -187,7 +188,7 @@ export function ChannelFeedClient({
             commodityName: (slug) => commodityLabel(tCommodity, slug),
             dayLabel: (iso) => formatDate(iso),
         }),
-        [t, tCommodity],
+        [t, tCommodity, formatDate],
     );
 
     // LITERAL person-scoped paths — channel policies key on `app.user_id`.

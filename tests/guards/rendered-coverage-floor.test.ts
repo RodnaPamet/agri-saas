@@ -502,7 +502,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // and Apple; `relay-account-notice` — who is told they may have an account.
 // 328 → 329 (#3741): `passkey-list-refusals` — what the passkey list says when
 // the server asks for a new sign-in, or keeps the last way in.
-const RENDERED_TEST_FLOOR = 331;
+// 329 → 330 (#3864): `for-you-dates-follow-the-language` — «За Вас» dates its
+// rows in the reader's language.
+const RENDERED_TEST_FLOOR = 332;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

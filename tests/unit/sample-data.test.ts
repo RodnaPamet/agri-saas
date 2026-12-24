@@ -159,6 +159,7 @@ describe('loadSampleData', () => {
                 data: expect.objectContaining({
                     tenantId: 't1',
                     isSampleData: true,
+                    lotCode: expect.not.stringMatching(/[A-Za-z]/), // shown to a Bulgarian farmer
                     quantityOnHand: SAMPLE_LOT_TONNES * 1_000, // kg unit
                 }),
             }),

@@ -47,8 +47,10 @@ when somebody is signed in and the browser holds a subscription, it calls
   subscription, which another of the person's farms may be using.
 - **An unanswered check shows "can't check"**, since the switch sits on a page
   that is used offline.
-- **The stream's retry pause is capped at a minute, not fifteen seconds.** The
-  server refuses with 204 when the channel is off or a person is at the stream
-  cap, and `EventSource` cannot tell that from a failed deploy. From the second attempt
-  the status is read first, and after a 401 or 403 it asks every few minutes:
-  that session is probably over.
+- **The stream retries quickly sixteen times, then about once a minute** (changed
+  2026-12-24, #3860; it was one doubling pause capped at a minute). The quick
+  pauses are random, up to 15 seconds, so tabs closed by one deploy come back
+  spread out and soon. The server also refuses with 204 when the channel is off or
+  a person is at the stream cap, and `EventSource` cannot tell that from a failed
+  deploy, which is what the slow pace is for. There the status is read first, and
+  after a 401 or 403 it asks every few minutes: that session is probably over.
