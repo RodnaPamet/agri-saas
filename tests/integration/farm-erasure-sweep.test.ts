@@ -115,7 +115,7 @@ async function makeDiary(tenantId: string) {
     await db.logEntry.create({
         data: {
             tenantId, type: 'OBSERVATION', status: 'DONE', createdByUserId: user,
-            occurredAt: daysAgo(81), title: 'В блока', locations: { create: { tenantId, locationId: block.id } },
+            occurredAt: daysAgo(81), title: 'В блока', locations: { create: { locationId: block.id } },
         },
     });
     // One more than the printed register would take.
@@ -347,6 +347,9 @@ describeFn('erasing a deleted farm', () => {
         until.setUTCFullYear(until.getUTCFullYear() + 3);
         expect(raw.farmDeletedAt).toEqual(deletedAt);
         expect(raw.keepUntil).toEqual(until);
+        const since = new Date(deletedAt!);
+        since.setUTCFullYear(since.getUTCFullYear() - 3);
+        expect(raw.periodFrom.toISOString()).toBe(`${since.toISOString().slice(0, 10)}T00:00:00.000Z`);
 
         // Printed on the first attempt, before anything went; the later run,
         // which saw a half-erased farm, did not replace it.

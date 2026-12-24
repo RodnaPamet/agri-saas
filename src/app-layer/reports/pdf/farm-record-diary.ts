@@ -1734,6 +1734,30 @@ export async function gatherFarmRecord(
         const cropLabels = await loadDocumentCropLabels();
 
         type ParcelRow = (typeof parcels)[number];
+        // What the farmer noted for a field and year in its crop history.
+        const seasons = wholeFarm && parcelIds.length
+            ? await db.parcelCropSeason.findMany({
+                  where: { tenantId: ctx.tenantId, parcelId: { in: parcelIds }, deletedAt: null },
+                  select: { parcelId: true, year: true, cropType: true, sownAt: true, harvestedAt: true },
+              })
+            : [];
+        /**
+         * The one crop noted for that time; blank when there are none or several.
+         * `year` is the HARVEST year, so from September a treatment may already
+         * be next year's crop.
+         */
+        const cropNoted = (parcelId: string, by: Date): string | null => {
+            const year = by.getUTCFullYear();
+            const crops = new Set(
+                seasons
+                    .filter((x) => x.parcelId === parcelId && !(x.sownAt && x.sownAt > by))
+                    .filter((x) => x.year === year
+                        ? !(x.harvestedAt && x.harvestedAt < by)
+                        : x.year === year + 1 && by.getUTCMonth() >= 8)
+                    .map((x) => cropLabelForDocument(cropLabels, x.cropType)),
+            );
+            return crops.size === 1 ? [...crops][0]! : null;
+        };
         /** One field's strip, from its plantings (newest first) as of `by`. */
         const headerOf = (pc: ParcelRow, history: PlantingRow[], by: Date): FieldHeaderData => {
             // The crop this sheet is about: the most recent planting that had
@@ -1744,9 +1768,14 @@ export async function gatherFarmRecord(
                     const d = sownOn(h);
                     return d !== null && d <= by;
                 }) ?? null;
+            // The field's own label is its crop TODAY. The whole-farm copy
+            // reaches years back and nobody can correct it, so there the crop
+            // stays blank unless something recorded names it for that time.
             const cropName =
                 current?.cropPlan?.cropType?.name ??
-                cropLabelForDocument(cropLabels, pc.cropType);
+                (wholeFarm
+                    ? cropNoted(pc.id, by)
+                    : cropLabelForDocument(cropLabels, pc.cropType));
             // Предшественик — the most recent DIFFERENT crop before it. With
             // nothing currently planted, the last crop grown IS the
             // predecessor, which is why the scan starts at 0 in that case.
@@ -1788,9 +1817,12 @@ export async function gatherFarmRecord(
                 // Sown and treated on one day, in whichever order they were typed.
                 by.setUTCHours(23, 59, 59, 999);
                 // A crop sown later is neither this treatment's nor its predecessor.
-                const history = all.filter((h) => (sownOn(h) ?? by) <= by);
-                const planted = history.find((h) => sownOn(h) !== null);
-                const id = `${pc.id}|${planted ? all.indexOf(planted) : ''}`;
+                // An undated planting cannot be placed, so it is neither too.
+                const history = all.filter((h) => {
+                    const d = sownOn(h);
+                    return d !== null && d <= by;
+                });
+                const id = `${pc.id}|${history[0] ? all.indexOf(history[0]) : `noted-${cropNoted(pc.id, by)}`}`;
                 if (!sheets.has(id)) sheets.set(id, { ...headerOf(pc, history, by), parcelId: id });
                 line.parcelId = id;
             }

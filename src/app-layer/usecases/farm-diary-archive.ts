@@ -77,6 +77,8 @@ export async function keepFarmDiary(tenantId: string, now: Date): Promise<boolea
     // A record older than this on the day of the deletion has already been kept
     // for as long as it has to be.
     const periodFrom = shiftYears(farmDeletedAt, -FARM_DIARY_RETENTION_YEARS);
+    // The whole first day: a treatment entered for a past date is stamped at its midnight.
+    periodFrom.setUTCHours(0, 0, 0, 0);
     const diary = await generateWholeFarmDiaryPdf(readerContext(tenantId), {
         from: periodFrom, to: now, farmName: farm.name,
     });

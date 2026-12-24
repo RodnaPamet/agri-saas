@@ -203,9 +203,10 @@ const NOT_INCLUDED: readonly string[] = [
     'Platform and organisation audit trails. These record actions by and about '
     + 'several people, so a copy would disclose other people\'s activity.',
     `The spray diary kept from a deleted farm. It is one encrypted document, kept `
-    + `${FARM_DIARY_RETENTION_YEARS} years after that farm was deleted, and it can carry the name and `
-    + `certificate number of whoever did or approved a treatment. We cannot search it `
-    + `by person, so write to us if you worked in a farm that was deleted.`,
+    + `${FARM_DIARY_RETENTION_YEARS} years after that farm was deleted. It can carry the producer's name, address and `
+    + `registration numbers, the certificate number of whoever did a treatment, and the `
+    + `agronomist's name and certificate number. We cannot search it by person, so write `
+    + `to us if you owned or worked in a farm that was deleted.`,
     // 2026-12-22 — tenant-scoped rows that exist because of the person and are
     // deleted with the account, but are not copied here.
     'Your sessions and devices: sign-in sessions (IP address, browser, last '

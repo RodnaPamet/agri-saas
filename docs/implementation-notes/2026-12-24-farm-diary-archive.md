@@ -38,7 +38,8 @@ its row says `DIARY_NOT_SAVED`. The same daily job deletes a diary once
   records are gone and nothing could say which field was fertilised.
 - **One sheet per field and planting.** A copy of three years sees one field
   under several crops. Each treatment goes under what was in the ground on its
-  own day, which is what the document of a single treatment prints.
+  own day. Where no planting says, the field's crop history for that year does,
+  and otherwise the crop is blank: the field's own label is only today's crop.
 - **The correction note differs.** The form's own says earlier values are kept in
   the system. After the erasure they are not.
 - **Each year is drawn and let go before the next**, with its own page numbers:

@@ -127,7 +127,7 @@ SELECT "id", "erasureAttempts", "erasureLastAttemptAt", "erasureBlockedReason"
 | reason | what to do |
 |---|---|
 | `ACTIVE_SUBSCRIPTION` | Cancel the subscription at Stripe. Its webhook updates the farm's billing row. Nothing has been erased yet |
-| `DIARY_NOT_SAVED` | The diary could not be printed or read back, so nothing was deleted. The error's kind is in the worker log. An encrypted value that no key opens is one cause |
+| `DIARY_NOT_SAVED` | The diary could not be printed or read back, so nothing was deleted. The error's kind is in the worker log. An encrypted value that no key opens is one cause: it stops the farm every night until somebody acts. Only the notes of an observation and the ЕИК and УРН in `FarmProfile` can be one. First look for the missing key. If it is truly lost, the owner decides: set that one value to NULL, write down which one and why, and the next night's run continues |
 | `STORAGE_DELETE_FAILED` | A stored file could not be deleted. Its row is kept so that it is found again. Check the storage volume |
 | `ROWS_REMAIN` | Something was still writing for this farm. It usually passes by the next night |
 | `UNEXPECTED_ERROR` | See `farm-erasure-sweep.blocked` in the worker log for the error's kind and code |
