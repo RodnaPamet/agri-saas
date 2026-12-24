@@ -6,7 +6,7 @@
  * askKnowledgeBase: returns the no-sources answer WITHOUT calling the
  * model when retrieve() finds nothing.
  */
-import { buildContext, NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
+import { buildContext, isNoSourcesAnswer, NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
 import type { RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
 
 // ── Mocks for askKnowledgeBase ──
@@ -138,5 +138,36 @@ describe('askKnowledgeBase — no-sources path', () => {
         });
         await expect(askKnowledgeBase(ctx, 'q')).rejects.toThrow();
         expect(mockRetrieve).not.toHaveBeenCalled();
+    });
+});
+
+describe('askKnowledgeBase — the model finds no answer in what was retrieved', () => {
+    // With vectors on, retrieval always returns the nearest passages, so this
+    // is the ordinary "not in my sources". Beside a list of the passages the
+    // model had just rejected it read as a cited answer.
+    it.each([
+        NO_SOURCES_ANSWER,
+        ` "${NO_SOURCES_ANSWER}" `,
+        'I don’t have that in my sources',
+        `«${NO_SOURCES_ANSWER}» [1]`,
+        `**${NO_SOURCES_ANSWER}**`,
+    ])('%s comes back with no sources', async (text) => {
+        mockRetrieve.mockResolvedValueOnce([chunk(), chunk({ id: 'c2' })]);
+        mockComplete.mockResolvedValueOnce({ text });
+        expect(await askKnowledgeBase(makeRequestContext('READER'), 'q')).toEqual({
+            answer: NO_SOURCES_ANSWER,
+            sources: [],
+            notInSources: true,
+        });
+    });
+
+    it('an answer that only contains the phrase keeps its text and its sources', async () => {
+        const sources = [chunk()];
+        const text = `Split the nitrogen [1]. For the exact amount: ${NO_SOURCES_ANSWER}`;
+        mockRetrieve.mockResolvedValueOnce(sources);
+        mockComplete.mockResolvedValueOnce({ text });
+        expect(await askKnowledgeBase(makeRequestContext('READER'), 'q')).toEqual({ answer: text, sources });
+        expect(isNoSourcesAnswer(text)).toBe(false);
+        expect(isNoSourcesAnswer('')).toBe(false);
     });
 });

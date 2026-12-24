@@ -223,6 +223,30 @@ describeFn('A5 — each feature released and rolled back on its own', () => {
         // The refusal is audited (AI_ADVISORY_REFUSED), and nothing else is written.
         expect(await auditCount(TENANT_A)).toBe(auditBefore + 1);
         expect(await ledgerDigest(TENANT_A)).toBe(before);
+
+        // Passages WERE found, and the model says they do not hold the answer:
+        // the ordinary case with vectors on, which the A5 drill could not reach.
+        mockComplete.mockResolvedValueOnce({ text: "I don't have that in my sources.", usage: {} });
+        const declined = await askAdvisor(ctxA(), 'Каква е дозата на фунгицида срещу ръжда по пшеницата?', { includeGlobal: false });
+        expect(mockComplete).toHaveBeenCalledTimes(1);
+        expect(declined).toMatchObject({ refused: true, refusalReason: 'not-in-sources', sources: [], intent: 'dosage' });
+
+        // And an invented dose over a real passage is refused too.
+        mockComplete.mockResolvedValueOnce({ text: 'Пръскайте с 900 мл/дка [1].', usage: {} });
+        const invented = await askAdvisor(ctxA(), 'Каква е дозата на фунгицида срещу ръжда по пшеницата?', { includeGlobal: false });
+        expect(invented).toMatchObject({ refused: true, refusalReason: 'unsupported-figure', sources: [] });
+
+        // Each refusal is a row of its own, naming why.
+        const rows = await prisma.auditLog.findMany({
+            where: { tenantId: TENANT_A, action: 'AI_ADVISORY_REFUSED' },
+            orderBy: { createdAt: 'asc' },
+            select: { detailsJson: true },
+        });
+        expect(rows.map((r) => (r.detailsJson as { detail?: string }).detail)).toEqual([
+            'no sources for high-stakes query',
+            'the retrieved sources do not answer a high-stakes query',
+            'the answer stated an amount or waiting period that no cited source holds',
+        ]);
     });
 
     test('4. the keyword-only flag reads the same set as an embedder outage, and never calls the embedder', async () => {
