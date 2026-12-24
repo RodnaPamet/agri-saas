@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import ts from 'typescript';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
 import { blankNonCode } from '../helpers/blank-non-code';
 
@@ -211,12 +212,57 @@ describe('every job context with a literal userId is registered', () => {
  * other way reaches `AuditLog.userId` and the row is refused by the database.
  */
 describe('a made-up actor is spelled so the audit writer recognises it (#3880)', () => {
-    const literalActors = (source: string): string[] =>
-        [...codeOf(source).matchAll(/\b(?:userId|actorUserId):\s*'([^']*)'/g)].map((m) => m[1]!);
+    const ACTOR_KEYS = new Set(['userId', 'actorUserId']);
+
+    /**
+     * Every string written into an actor key, however it is quoted, including a
+     * fallback, a default and a constant of the same file. A constant imported
+     * from another file is not followed. Parsed rather than matched: a pattern
+     * for `'…'` alone reads every other spelling as nothing to report.
+     */
+    const literalActors = (source: string, fileName = 'x.ts'): string[] => {
+        if (!/\b(?:userId|actorUserId)\b/.test(source)) return [];
+        const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+        const defaults = new Map<string, ts.Expression[]>();
+        const sites: ts.Expression[] = [];
+        const nameOf = (n: ts.Node): string =>
+            ts.isIdentifier(n) || ts.isStringLiteral(n) ? n.text
+                : ts.isPropertyAccessExpression(n) ? n.name.text : '';
+        const visit = (n: ts.Node): void => {
+            if ((ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n)) && n.initializer) {
+                const name = nameOf(n.name);
+                defaults.set(name, [...(defaults.get(name) ?? []), n.initializer]);
+                if (ACTOR_KEYS.has(name)) sites.push(n.initializer);
+            } else if (ts.isPropertyAssignment(n) && ACTOR_KEYS.has(nameOf(n.name))) {
+                sites.push(n.initializer);
+            } else if (
+                ts.isBinaryExpression(n) && ACTOR_KEYS.has(nameOf(n.left)) &&
+                n.operatorToken.kind === ts.SyntaxKind.EqualsToken
+            ) {
+                sites.push(n.right);
+            }
+            ts.forEachChild(n, visit);
+        };
+        visit(file);
+
+        const found = new Set<ts.Node>();
+        const seen = new Set<ts.Node>();
+        const strings = (e: ts.Expression): void => {
+            if (seen.has(e)) return;
+            seen.add(e);
+            if (ts.isStringLiteralLike(e) || ts.isTemplateExpression(e)) found.add(e);
+            else if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e)) strings(e.expression);
+            else if (ts.isConditionalExpression(e)) [e.whenTrue, e.whenFalse].forEach(strings);
+            else if (ts.isBinaryExpression(e) && /^(\?\?|\|\||&&)$/.test(e.operatorToken.getText())) [e.left, e.right].forEach(strings);
+            else if (ts.isIdentifier(e)) (defaults.get(e.text) ?? []).forEach(strings);
+        };
+        sites.forEach(strings);
+        return [...found].map((n) => (ts.isTemplateExpression(n) ? `${n.head.text}\${…}` : (n as ts.StringLiteral).text));
+    };
 
     it('everywhere in src, not only in jobs', () => {
         const actors = collectSourceFiles({ roots: ['src'], floor: 1000 }).flatMap((abs) =>
-            literalActors(fs.readFileSync(abs, 'utf8')).map(
+            literalActors(fs.readFileSync(abs, 'utf8'), abs).map(
                 (id) => `${path.relative(REPO_ROOT, abs)}: ${id}`,
             ),
         );
@@ -226,7 +272,27 @@ describe('a made-up actor is spelled so the audit writer recognises it (#3880)',
         expect(actors.filter((a) => !/: system(:|$)/.test(a))).toEqual([]);
     });
 
-    it('sees one that is not', () => {
-        expect(literalActors("run({ actorUserId: 'data-stream-device' })")).toEqual(['data-stream-device']);
+    it.each([
+        ['single quotes', "run({ actorUserId: 'worker' })"],
+        ['double quotes', 'run({ userId: "worker" })'],
+        ['a plain template', 'run({ userId: `worker` })'],
+        ['a template with a hole', 'run({ userId: `worker${n}` })'],
+        ['a fallback', "run({ userId: payload.userId ?? 'worker' })"],
+        ['an || fallback, cast', "run({ userId: (payload.userId || 'worker') as string })"],
+        ['one arm of a conditional', "run({ userId: ok ? id : 'worker' })"],
+        ['a constant', "const ACTOR = 'worker'; run({ userId: ACTOR })"],
+        ['a shorthand', "const userId = 'worker'; run({ userId })"],
+        ['a default parameter', "function f(userId = 'worker') { run({ userId }); }"],
+        ['an assignment', "ctx.userId = 'worker';"],
+    ])('sees one that is not, spelled with %s', (_name, source) => {
+        expect(literalActors(source).map((a) => a.replace('${…}', ''))).toEqual(['worker']);
+    });
+
+    it('does not see a real id, a type, a comparison or prose', () => {
+        expect(literalActors(`
+            // userId: 'worker'
+            type A = { userId: 'worker' };
+            run({ userId: ctx.userId, actorUserId: kind === 'worker' ? a.id : b.id });
+        `)).toEqual([]);
     });
 });

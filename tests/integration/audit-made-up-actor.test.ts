@@ -85,24 +85,24 @@ describeFn('an actor id that names no person', () => {
         expect(AuditDetailsSchema.safeParse(job!.detailsJson).success).toBe(true);
     });
 
-    it('a device sending readings leaves an audit row too', async () => {
+    // One post, one chain row would let a device set the rate: a hundred posts
+    // and the audit screen, which shows the newest hundred, holds no person.
+    it('a device sending readings adds nothing to the audit trail, and setting it up does', async () => {
         const token = `tok-${randomUUID()}`;
-        const stream = await db.dataStream.create({
+        const stream = await runInTenantContext(ctxOf(PERSON), (tx) => tx.dataStream.create({
             data: {
                 tenantId: T, key: 'probe', name: 'probe', kind: 'TEMPERATURE',
                 ingestTokenHash: createHash('sha256').update(token).digest('hex'),
             },
-        });
-        await ingestReadings(stream.id, token, [{ recordedAt: new Date().toISOString(), value: 1 }]);
+        }));
+        const before = await db.auditLog.count({ where: { tenantId: T } });
+        for (const value of [1, 2, 3]) {
+            await ingestReadings(stream.id, token, [{ recordedAt: new Date().toISOString(), value }]);
+        }
 
-        const rows = await db.auditLog.findMany({
-            where: { tenantId: T, entity: 'DataStreamReading' },
-            select: { userId: true, actorType: true, detailsJson: true },
-        });
-        expect(rows).toEqual([{
-            userId: null, actorType: 'SYSTEM',
-            detailsJson: expect.objectContaining({ systemActor: 'system:data-stream-device' }),
-        }]);
+        expect(await db.dataStreamReading.count({ where: { dataStreamId: stream.id } })).toBe(3);
+        expect(await db.auditLog.count({ where: { tenantId: T } })).toBe(before);
+        expect(await rowsFor(stream.id)).toEqual([expect.objectContaining({ userId: PERSON })]);
     });
 
     it('the chain verifies over both shapes, and covers which job it was', async () => {
