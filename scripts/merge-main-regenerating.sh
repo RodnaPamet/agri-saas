@@ -75,6 +75,7 @@
 #                                              dependency edit
 #   src/generated/openapi.json                 regenerated per PR
 #   src/generated/route-inventory.json         regenerated per PR
+#   src/generated/assistant-actions.json       regenerated per PR
 #   tests/contracts/__snapshots__/*.snap       regenerated per PR
 #
 # Resolving those by hand is mechanical, slow, and the slowness is what loses
@@ -140,6 +141,7 @@ else
             package-lock.json \
             | src/generated/openapi.json \
             | src/generated/route-inventory.json \
+            | src/generated/assistant-actions.json \
             | tests/contracts/__snapshots__/api-schemas.test.ts.snap)
                 git checkout --theirs -- "$f"
                 git add -- "$f"
@@ -235,6 +237,7 @@ console.log(
 npm run db:generate >/dev/null 2>&1 && echo "  prisma client regenerated"
 npm run openapi:generate >/dev/null 2>&1 && echo "  openapi.json regenerated"
 npm run routes:inventory 2>&1 | tail -1
+npm run assistant-actions:generate 2>&1 | tail -1
 
 # The contract SNAPSHOT is on the take-main's-copy list above but had no
 # regeneration step, which made it the one artifact this script could leave
@@ -267,6 +270,7 @@ echo "verifying the resolved artifacts are reproducible..."
 npm run db:generate >/dev/null 2>&1 || true
 npm run openapi:generate >/dev/null 2>&1 || true
 npm run routes:inventory >/dev/null 2>&1 || true
+npm run assistant-actions:generate >/dev/null 2>&1 || true
 CI=1 npx jest tests/contracts/api-schemas.test.ts -u --silent >/dev/null 2>&1 || true
 MOVED=$(git diff --name-only || true)
 if [ -n "$MOVED" ]; then
