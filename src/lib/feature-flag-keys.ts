@@ -142,6 +142,13 @@ export const REFERENCED_FLAG_KEYS = [
     // an absent row and a disabled row behave identically to every caller, and
     // the only difference is whether the probe can see that somebody decided.
     'assistant.memory',
+    // Dictation: a person's voice sent to Google for its text (#3901). Its own
+    // key, so it can be stopped without stopping the assistant.
+    //
+    // It must STAY OFF until the processor agreement and EU storage are
+    // confirmed in writing: `docs/implementation-notes/2026-12-24-voice-transcription.md`.
+    // Under it each farm and each person still say yes for themselves.
+    'assistant.voice',
     /**
      * The once-only 18+ declaration for EXISTING accounts (OD33, owner ruling
      * 2026-12-21) — see `@/lib/legal/age`. NEW sign-ups declare regardless of
