@@ -34,6 +34,7 @@ import {
     setFarmBrandPublication,
 } from '@/app-layer/usecases/public-farm-profile';
 import { toPublicListing } from '@/lib/exchange/public-listing';
+import { giveFarmAnOwner } from '../helpers/farm-owner';
 import { makeRequestContext } from '../helpers/make-context';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -69,6 +70,7 @@ describeIfDb('a listing published as the farm', () => {
         const tenantId = `paf-${randomUUID().slice(0, 8)}`;
         tenants.push(tenantId);
         await prisma.tenant.create({ data: { id: tenantId, name: label, slug: tenantId } });
+        await giveFarmAnOwner(prisma, tenantId);
         return makeRequestContext('ADMIN', { tenantId, userId: `u-${randomUUID()}` });
     }
 

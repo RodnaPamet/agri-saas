@@ -547,6 +547,37 @@ describeFn('a moderator can take a public farm page down (2026-12-21)', () => {
             expect(await readPublicFarmProfile(farm.handle)).toBeNull();
         }, 60_000);
 
+        it('an ADMIN cannot publish it again until the farm has an owner who can answer for it', async () => {
+            const farm = await aPublishedFarm({ owners: 1 });
+            const admin = await makeUser('admin');
+            await addMember(farm.tenantId, admin, 'ADMIN');
+            const adminCtx = makeRequestContext('ADMIN', {
+                tenantId: farm.tenantId, tenantSlug: farm.tenantId, userId: admin,
+            });
+            // CONTROL: with the owner in good standing an ADMIN may publish.
+            expect((await setFarmBrandPublication(adminCtx, true)).handle).toBe(farm.handle);
+
+            await suspendAccount({ userId: farm.owners[0], actor: ACTOR, reason: 'измама' });
+            expect((await caught(() => setFarmBrandPublication(adminCtx, true))).code).toBe('FARM_BRAND_NO_ACTIVE_OWNER');
+            expect(await brandState(farm.tenantId)).toMatchObject({ published: false, projectedHandle: null });
+            expect(await readPublicFarmProfile(farm.handle)).toBeNull();
+            // Taking a page down is never refused.
+            await expect(setFarmBrandPublication(adminCtx, false)).resolves.toMatchObject({ handle: null });
+
+            // Another owner joins: the page may go up again.
+            await addMember(farm.tenantId, await makeUser('heir'), 'OWNER');
+            expect((await setFarmBrandPublication(adminCtx, true)).handle).toBe(farm.handle);
+        });
+
+        it.each([
+            ['a deletion request', 'deletionRequestedAt'],
+            ['an erased account', 'pseudonymisedAt'],
+        ])('an owner with %s does not count as one who can answer', async (_what, column) => {
+            const farm = await aPublishedFarm({ owners: 1 });
+            await db.$executeRawUnsafe(`UPDATE "User" SET "${column}" = NOW() WHERE "id" = $1`, farm.owners[0]);
+            expect((await caught(() => setFarmBrandPublication(farm.ownerCtx, true))).code).toBe('FARM_BRAND_NO_ACTIVE_OWNER');
+        });
+
         it('ACCOUNT_TERMINATED of the sole owner takes the page down', async () => {
             const farm = await aPublishedFarm({ owners: 1 });
             const filed = await fileNotice(
