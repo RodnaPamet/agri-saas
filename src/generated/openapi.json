@@ -5211,6 +5211,34 @@
         ],
         "description": "One currency’s worth of money that actually left the bank."
       },
+      "CalculatorCategoryAmount": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "PAYROLL",
+              "RENT",
+              "FERTILIZER",
+              "FUEL",
+              "SEED",
+              "PESTICIDE",
+              "SERVICE",
+              "CREDIT",
+              "DEPRECIATION",
+              "OTHER"
+            ]
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "category",
+          "amount"
+        ],
+        "description": "Money of one cost category, in the currency of the object that carries it."
+      },
       "CalculatorCostSlice": {
         "type": "object",
         "properties": {
@@ -5310,6 +5338,9 @@
               "$ref": "#/components/schemas/CalculatorCashOutLine"
             }
           },
+          "stockUse": {
+            "$ref": "#/components/schemas/CalculatorStockUse"
+          },
           "unallocatedToCrop": {
             "type": "object",
             "properties": {
@@ -5354,6 +5385,7 @@
           "exclusions",
           "unvalued",
           "cashOut",
+          "stockUse",
           "unallocatedToCrop",
           "imputedLandCharge",
           "truncated"
@@ -5922,6 +5954,13 @@
             "items": {
               "$ref": "#/components/schemas/CalculatorCostSlice"
             }
+          },
+          "stockUseByCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalculatorCategoryAmount"
+            },
+            "description": "The part of `cashCostTotal` that is stock used on this crop, by category, after a typed cost replaced its own category. It is already inside the `field` slice of `costBreakdown`: a composition, not a further term."
           }
         },
         "required": [
@@ -5954,9 +5993,179 @@
           "costCurrencyCodes",
           "rentCurrencyUnknown",
           "showProduceRent",
-          "costBreakdown"
+          "costBreakdown",
+          "stockUseByCategory"
         ],
         "description": "One commodity’s net-worth answer. Figures are accompanied by an uncertainty state rather than presented bare: netUncertainty and costUncertainty say whether a number is exact, a floor, a ceiling, apportioned, partial or refused. A refused net worth carries a CODE to translate and English to fall back to."
+      },
+      "CalculatorStockUse": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "description": "Everything used from the store that has a price, all harvest years, whether or not a crop carries it. Equals the sum of `byCategory`, and the sum of `byCrop` plus `withoutParcel`."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "byCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalculatorCategoryAmount"
+            }
+          },
+          "byCrop": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "commodity": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "wheat",
+                    "maize",
+                    "barley",
+                    "sunflower",
+                    "rapeseed",
+                    "oats",
+                    "rye",
+                    "soybean",
+                    "peas",
+                    "lentils",
+                    null
+                  ]
+                },
+                "amount": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "commodity",
+                "amount"
+              ]
+            },
+            "description": "Per crop of the harvest year the work belongs to. `commodity: null` is stock used on a parcel with no crop recorded for that year, or with a crop this product has no name for."
+          },
+          "unpriced": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "number"
+              },
+              "products": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "lots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "lotId": {
+                      "type": "string"
+                    },
+                    "lotCode": {
+                      "type": "string"
+                    },
+                    "productName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lotId",
+                    "lotCode",
+                    "productName"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "count",
+              "products",
+              "lots"
+            ],
+            "description": "Uses with no price. They are in NO amount here, so a non-zero `count` makes `total` a floor. Typing a price on the lot puts them in on the next read."
+          },
+          "withoutParcel": {
+            "type": "number",
+            "description": "Used with no parcel recorded, so no crop can carry it."
+          },
+          "replacedByTyped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "commodity": {
+                  "type": "string",
+                  "enum": [
+                    "wheat",
+                    "maize",
+                    "barley",
+                    "sunflower",
+                    "rapeseed",
+                    "oats",
+                    "rye",
+                    "soybean",
+                    "peas",
+                    "lentils"
+                  ]
+                },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "PAYROLL",
+                    "RENT",
+                    "FERTILIZER",
+                    "FUEL",
+                    "SEED",
+                    "PESTICIDE",
+                    "SERVICE",
+                    "CREDIT",
+                    "DEPRECIATION",
+                    "OTHER"
+                  ]
+                },
+                "amount": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "commodity",
+                "category",
+                "amount"
+              ]
+            },
+            "description": "Used stock that is NOT in the crop costs, because the farmer typed a cost of the same category for the same crop and season. It IS in `total`, `byCategory` and `byCrop`."
+          },
+          "otherCurrencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Currencies whose uses are in no amount here. Nothing is converted."
+          },
+          "capped": {
+            "type": "boolean",
+            "description": "True when the read hit its limit and the figures cover part of the use."
+          }
+        },
+        "required": [
+          "total",
+          "currency",
+          "byCategory",
+          "byCrop",
+          "unpriced",
+          "withoutParcel",
+          "replacedByTyped",
+          "otherCurrencies",
+          "capped"
+        ],
+        "description": "What left the store as inputs, valued at the lot’s current price. It is a cost of USE and is already inside the crop costs (less `replacedByTyped`), so never add it to them, and never add it to `cashOut`, which is what was PAID."
       },
       "CalendarResponse": {
         "type": "object",
@@ -47031,7 +47240,7 @@
       "get": {
         "operationId": "getGrainCalculator",
         "summary": "Grain net-worth calculator",
-        "description": "The whole calculator payload, identical to what the web page renders — both call `buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, `cashOut`, `unallocatedToCrop`, `imputedLandCharge`, `truncated`. Every field is a number, string, boolean or array thereof — no Decimal, no Date. `unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, so summing only the rows reports a cost that shrank. Carries a weak ETag and honours `If-None-Match` with a 304. Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.",
+        "description": "The whole calculator payload, identical to what the web page renders — both call `buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, `cashOut`, `stockUse`, `unallocatedToCrop`, `imputedLandCharge`, `truncated`. Every field is a number, string, boolean or array thereof — no Decimal, no Date. `unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, so summing only the rows reports a cost that shrank. `stockUse` is what was used from the store, already inside the crop costs; `cashOut` is what was paid. The same bag appears in both, so the two are never added. Carries a weak ETag and honours `If-None-Match` with a 304. Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.",
         "tags": [
           "Grain"
         ],
@@ -47169,7 +47378,7 @@
       "get": {
         "operationId": "listCostEntries",
         "summary": "List cost entries",
-        "description": "Costs attributed to crops, which the calculator sums into `cashCostTotal` and the per-crop `attributedCropCost`. Filterable by `category` as a COMMA-SEPARATED list (`?category=SEED,FUEL`) — a multi-select facet arrives as ONE parameter, and a handler reading it with a bare `get()` and passing the string to Prisma as an enum throws a 500 that a list page renders as its EMPTY state. Carries a weak ETag.",
+        "description": "What the farm recorded as spent: the purchases register. The calculator reports it as `cashOut` and takes only the `PAYROLL` and `CROP`-basis rows into a crop’s cost; an input reaches a crop when it is USED, through `stockUse`. Filterable by `category` as a COMMA-SEPARATED list (`?category=SEED,FUEL`) — a multi-select facet arrives as ONE parameter, and a handler reading it with a bare `get()` and passing the string to Prisma as an enum throws a 500 that a list page renders as its EMPTY state. Carries a weak ETag.",
         "tags": [
           "Grain"
         ],
@@ -47439,7 +47648,7 @@
       "post": {
         "operationId": "createCostEntry",
         "summary": "Record a cost",
-        "description": "Creates one cost entry. `allocationBasis` decides how it reaches a crop — read the enum's own docs before choosing, because the basis is what makes a cost attributable rather than stranded in `unallocatedToCrop` on the calculator.\n\n**Honours `Idempotency-Key`.** Send one, minted BEFORE the first attempt and reused on every retry of the same logical write. The server maps it to `clientMutationId` and a replay returns the ORIGINAL row rather than booking the figure twice. These are FINANCIAL records: an undeduped retry moves net worth with nothing erroring.\n\n**The salary breakdown is both-or-neither, and `PAYROLL` only.** `payrollHeadcount` and `payrollAnnualPerPerson` record how a salary figure was arrived at — «брой хора × годишна заплата» — so the form can show the breakdown and a defaults read can recall it. `amount` stays authoritative and is deliberately NOT cross-checked against the product: a farm whose third hire started in May will enter a total below `headcount × perPerson`, and refusing that would block a true figure to protect an identity nobody asked for. Sending one without the other is `PAYROLL_BREAKDOWN_INCOMPLETE`, with the absent field named in `params.missing`; sending either on a non-PAYROLL category is `PAYROLL_BREAKDOWN_NOT_APPLICABLE`.\n\n**`allocationBasis: CROP` scopes the whole cost to ONE crop** (#1530) and is the farmer’s own per-crop figure rather than a spread across land. It requires `commodityCanonical` — any spelling the crop vocabulary resolves, stored canonical, so `Canola` is persisted as `rapeseed`. A commodity the vocabulary does not cover is REFUSED rather than stored as null: such a row has no commodity to sum onto and would be accepted, listed, and absent from every figure. \n\nThree refusals carry codes. `CROP_COST_NEEDS_COMMODITY` — basis `CROP` with no crop named. `COMMODITY_NOT_APPLICABLE` — a crop named on any other basis, with the basis in `params.basis`; refused rather than ignored because a crop left on a row whose basis later returns to `CROP` would start carrying the cost with nobody having chosen it. `CROP_COST_HAS_SPATIAL_LINK` — a `CROP` entry also linking a planting, parcel or location, with the offending fields in `params.links`; such an entry answers “which crop”, not “which land”, so a place link would store an instruction the allocator ignores. \n\nA `CROP` cost **supersedes** the consumption-derived cost for its (commodity, season) rather than adding to it — the farmer’s figure wins, and the season is the one containing `incurredOn`, else its calendar year. So it is a fourth slice of `cashCostTotal` on the calculator, never a second count of the same crop-year.\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.",
+        "description": "Creates one cost entry. `allocationBasis` decides how it reaches a crop — read the enum's own docs before choosing, because the basis is what makes a cost attributable rather than stranded in `unallocatedToCrop` on the calculator.\n\n**Honours `Idempotency-Key`.** Send one, minted BEFORE the first attempt and reused on every retry of the same logical write. The server maps it to `clientMutationId` and a replay returns the ORIGINAL row rather than booking the figure twice. These are FINANCIAL records: an undeduped retry moves net worth with nothing erroring.\n\n**The salary breakdown is both-or-neither, and `PAYROLL` only.** `payrollHeadcount` and `payrollAnnualPerPerson` record how a salary figure was arrived at — «брой хора × годишна заплата» — so the form can show the breakdown and a defaults read can recall it. `amount` stays authoritative and is deliberately NOT cross-checked against the product: a farm whose third hire started in May will enter a total below `headcount × perPerson`, and refusing that would block a true figure to protect an identity nobody asked for. Sending one without the other is `PAYROLL_BREAKDOWN_INCOMPLETE`, with the absent field named in `params.missing`; sending either on a non-PAYROLL category is `PAYROLL_BREAKDOWN_NOT_APPLICABLE`.\n\n**`allocationBasis: CROP` scopes the whole cost to ONE crop** (#1530) and is the farmer’s own per-crop figure rather than a spread across land. It requires `commodityCanonical` — any spelling the crop vocabulary resolves, stored canonical, so `Canola` is persisted as `rapeseed`. A commodity the vocabulary does not cover is REFUSED rather than stored as null: such a row has no commodity to sum onto and would be accepted, listed, and absent from every figure. \n\nThree refusals carry codes. `CROP_COST_NEEDS_COMMODITY` — basis `CROP` with no crop named. `COMMODITY_NOT_APPLICABLE` — a crop named on any other basis, with the basis in `params.basis`; refused rather than ignored because a crop left on a row whose basis later returns to `CROP` would start carrying the cost with nobody having chosen it. `CROP_COST_HAS_SPATIAL_LINK` — a `CROP` entry also linking a planting, parcel or location, with the offending fields in `params.links`; such an entry answers “which crop”, not “which land”, so a place link would store an instruction the allocator ignores. \n\nA `CROP` cost **replaces** the stock used on its (commodity, season) **of the same `category`**, rather than adding to it: a typed `FERTILIZER` figure replaces measured fertiliser and leaves the measured seed in place (since 2026-12-24; before that it replaced every category). The season is the one containing `incurredOn`, else the harvest year of that day (1 October to 30 September). The calculator says how much it replaced in `stockUse.replacedByTyped`. Money typed on a journal entry has no category and is never replaced.\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.",
         "tags": [
           "Grain"
         ],
