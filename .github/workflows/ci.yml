@@ -790,6 +790,11 @@ jobs:
       - name: "Page routes: generated list matches src/app"
         run: npm run page-routes:check
 
+      # The phone copies this one, so a stale file is an app that does not know
+      # about an action the server already has.
+      - name: "Assistant actions: generated list matches its source"
+        run: npm run assistant-actions:check
+
       # Same shape as the tokens check above, for the same reason and one more.
       #
       # `public/maplibre/*.mjs` are checked-in copies of files in
