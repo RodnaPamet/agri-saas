@@ -280,6 +280,12 @@ export interface MessageTimelineProps {
     /** Forwarded to the windowed list; jsdom has no layout engine. */
     height?: number;
     className?: string;
+    /**
+     * A thin marker under the NEWEST message, a new element whenever that
+     * message changes: what a caller scrolls to, or watches, to know the
+     * newest one is on the screen. Omitted ⇒ not rendered.
+     */
+    newestEndRef?: React.RefCallback<HTMLElement>;
 }
 
 function asDate(value: Date | string): Date {
@@ -354,6 +360,7 @@ export const MessageTimeline = React.forwardRef<
     virtualize,
     height,
     className,
+    newestEndRef,
 }: MessageTimelineProps, ref) {
     const rows = React.useMemo(
         () => buildTimelineRows(messages, myUserId, firstUnreadId),
@@ -506,6 +513,10 @@ export const MessageTimeline = React.forwardRef<
         [now, senderLabel, onRequestReactions],
     );
 
+    const newestEnd = newestEndRef
+        ? <div ref={newestEndRef} aria-hidden="true" className="h-px" />
+        : null;
+
     if (windowed) {
         return (
             <div
@@ -526,6 +537,7 @@ export const MessageTimeline = React.forwardRef<
                         // invalidates — which is the whole defect.
                         <div style={style} key={rows[index].key} data-row-key={rows[index].key}>
                             {renderRow(rows[index])}
+                            {index === rows.length - 1 ? newestEnd : null}
                         </div>
                     )}
                 />
@@ -543,9 +555,10 @@ export const MessageTimeline = React.forwardRef<
             )}
             data-timeline-mode="plain"
         >
-            {rows.map((row) => (
+            {rows.map((row, index) => (
                 <div key={row.key} data-row-key={row.key}>
                     {renderRow(row)}
+                    {index === rows.length - 1 ? newestEnd : null}
                 </div>
             ))}
         </div>

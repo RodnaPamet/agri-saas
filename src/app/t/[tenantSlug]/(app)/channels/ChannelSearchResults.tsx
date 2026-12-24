@@ -11,12 +11,11 @@
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import * as React from 'react';
-import useSWR from 'swr';
+import useSWRInfinite from 'swr/infinite';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
-import { useDebounce } from '@/components/ui/hooks';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup } from '@/components/ui/toggle-group';
 import { apiGet } from '@/lib/api-client';
@@ -24,7 +23,7 @@ import { makeAuthorLabel, type ChannelAuthor } from '@/lib/channels/author-label
 import { CHANNEL_SEARCH_MIN_LENGTH } from '@/lib/channels/search-limits';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
-type Scope = 'joined' | 'all';
+export type ChannelSearchScope = 'joined' | 'all';
 
 interface HitWire {
     post: { id: string; body: string; createdAt: string; author: ChannelAuthor | null };
@@ -36,15 +35,26 @@ interface HitWire {
 interface PageWire {
     hits: HitWire[];
     hasMore: boolean;
-    scope: Scope;
+    scope: ChannelSearchScope;
 }
 
 const PAGE = 20;
 
-export function ChannelSearchResults({ tenantSlug, typed }: { tenantSlug: string; typed: string }) {
+export function ChannelSearchResults({
+    tenantSlug,
+    typed,
+    words,
+    scope,
+    onScope,
+}: {
+    tenantSlug: string;
+    typed: string;
+    /** `typed` once the typing has stopped: what is asked for. */
+    words: string;
+    scope: ChannelSearchScope;
+    onScope: (scope: ChannelSearchScope) => void;
+}) {
     const t = useTranslations('channels.search');
-    const [scope, setScope] = React.useState<Scope>('joined');
-    const words = useDebounce(typed.trim());
     const tooShort = typed.trim().length < CHANNEL_SEARCH_MIN_LENGTH;
     // LITERAL person-scoped path, as every channel read (#1664).
     const path = `/api/social/channel-search?q=${encodeURIComponent(words)}&scope=${scope}&limit=${PAGE}`;
@@ -58,7 +68,7 @@ export function ChannelSearchResults({ tenantSlug, typed }: { tenantSlug: string
                     { value: 'all', label: t('all') },
                 ]}
                 selected={scope}
-                selectAction={(next) => setScope(next as Scope)}
+                selectAction={(next) => onScope(next as ChannelSearchScope)}
                 optionClassName="normal-case"
             />
             {tooShort ? (
@@ -97,18 +107,30 @@ function Hits({ path, tenantSlug }: { path: string; tenantSlug: string }) {
         () => makeAuthorLabel((vars) => tChannels('authorNameAndFarm', vars)),
         [tChannels],
     );
-    // Not read again on focus: a first page that moved on would leave a gap
-    // before the older pages already below it.
-    const { data, error, isValidating, mutate } = useSWR<PageWire>(
-        path,
+    // Its pages are kept while a post is open, so Back finds as many of them.
+    // All are read again then: a post taken down since must not stay.
+    const { data, error, isValidating, mutate, size, setSize } = useSWRInfinite<PageWire>(
+        (index, previous: PageWire | null) => {
+            if (index === 0) return path;
+            const from = previous?.hasMore ? previous.hits.at(-1) : undefined;
+            return from
+                ? `${path}&before=${encodeURIComponent(from.post.createdAt)}`
+                    + `&beforeId=${encodeURIComponent(from.post.id)}`
+                : null;
+        },
         (url: string) => apiGet<PageWire>(url),
-        { revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false },
+        {
+            revalidateOnMount: true,
+            revalidateFirstPage: false,
+            revalidateOnFocus: false,
+            revalidateOnReconnect: false,
+            shouldRetryOnError: false,
+        },
     );
-    const [older, setOlder] = React.useState<{ hits: HitWire[]; hasMore: boolean } | null>(null);
-    const [loadingOlder, setLoadingOlder] = React.useState(false);
-    const [olderFailed, setOlderFailed] = React.useState(false);
+    const first = data?.[0];
+    const lastPage = data?.at(-1);
 
-    if (!data) {
+    if (!data || !first || !lastPage) {
         return error && !isValidating ? (
             <ErrorState
                 title={t('failedTitle')}
@@ -121,35 +143,24 @@ function Hits({ path, tenantSlug }: { path: string; tenantSlug: string }) {
         );
     }
 
-    const seen = new Set(data.hits.map((h) => h.post.id));
-    const hits = [...data.hits, ...(older?.hits ?? []).filter((h) => !seen.has(h.post.id))];
-    const hasMore = older ? older.hasMore : data.hasMore;
-    const last = hits.at(-1);
-
-    async function loadOlder(from: HitWire) {
-        setLoadingOlder(true);
-        setOlderFailed(false);
-        try {
-            const page = await apiGet<PageWire>(
-                `${path}&before=${encodeURIComponent(from.post.createdAt)}`
-                + `&beforeId=${encodeURIComponent(from.post.id)}`,
-            );
-            setOlder((prev) => ({ hits: [...(prev?.hits ?? []), ...page.hits], hasMore: page.hasMore }));
-        } catch {
-            setOlderFailed(true);
-        } finally {
-            setLoadingOlder(false);
-        }
-    }
+    const hits = [...new Map(
+        data.flatMap((page) => page.hits).map((h) => [h.post.id, h] as const),
+    ).values()];
+    const loadingOlder = isValidating && size > data.length;
+    const olderFailed = error !== undefined && !isValidating && size > data.length;
 
     if (hits.length === 0) {
-        return <EmptyState variant="no-results" title={t('nothing')} />;
+        return (
+            <div role="status">
+                <EmptyState variant="no-results" title={t('nothing')} />
+            </div>
+        );
     }
 
     return (
         <>
             <p role="status" className="text-xs text-content-muted">
-                {data.scope === 'all' ? t('inAll') : t('inJoined')}
+                {first.scope === 'all' ? t('inAll') : t('inJoined')}
             </p>
             <ul className="space-y-default">
                 {hits.map(({ post, channelId, channelNameBg, channelNameEn }) => {
@@ -180,11 +191,11 @@ function Hits({ path, tenantSlug }: { path: string; tenantSlug: string }) {
                     {t('olderFailed')}
                 </p>
             ) : null}
-            {hasMore && last ? (
+            {lastPage.hasMore ? (
                 <div className="text-center">
                     <Button
                         variant="secondary"
-                        onClick={() => void loadOlder(last)}
+                        onClick={() => void setSize(data.length + 1)}
                         disabled={loadingOlder}
                     >
                         {tChannels('loadOlder')}

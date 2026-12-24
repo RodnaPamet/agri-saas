@@ -50,6 +50,7 @@
  * person presses.
  */
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import * as React from 'react';
 import useSWR from 'swr';
@@ -63,11 +64,11 @@ import { Input } from '@/components/ui/input';
 import { Heading } from '@/components/ui/typography';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { useToastWithUndo } from '@/components/ui/hooks';
+import { useDebounce, useToastWithUndo } from '@/components/ui/hooks';
 import { apiDelete, apiGet, apiPost } from '@/lib/api-client';
 import { CHANNEL_SEARCH_MAX_LENGTH } from '@/lib/channels/search-limits';
 
-import { ChannelSearchResults } from './ChannelSearchResults';
+import { ChannelSearchResults, type ChannelSearchScope } from './ChannelSearchResults';
 
 interface ChannelWire {
     id: string;
@@ -102,7 +103,21 @@ export function ChannelsDirectoryClient({ tenantSlug }: { tenantSlug: string }) 
 
     const [busy, setBusy] = React.useState<string | null>(null);
     const triggerUndoToast = useToastWithUndo();
-    const [query, setQuery] = React.useState('');
+    // The search is kept in the address, so Back from a post finds it again.
+    const params = useSearchParams();
+    const [query, setQuery] = React.useState(params?.get('q') ?? '');
+    const [scope, setScope] = React.useState<ChannelSearchScope>(
+        params?.get('scope') === 'all' ? 'all' : 'joined',
+    );
+    const words = useDebounce(query.trim());
+    React.useEffect(() => {
+        const url = new URL(window.location.href);
+        if (words) url.searchParams.set('q', words);
+        else url.searchParams.delete('q');
+        if (words && scope === 'all') url.searchParams.set('scope', 'all');
+        else url.searchParams.delete('scope');
+        if (url.search !== window.location.search) window.history.replaceState(null, '', url);
+    }, [words, scope]);
 
     const channels = data?.channels ?? [];
 
@@ -182,7 +197,13 @@ export function ChannelsDirectoryClient({ tenantSlug }: { tenantSlug: string }) 
             <ListPageShell.Body>
                 <div className="min-h-0 flex-1 space-y-section overflow-y-auto pr-1">
                     {query.trim() ? (
-                        <ChannelSearchResults tenantSlug={tenantSlug} typed={query} />
+                        <ChannelSearchResults
+                            tenantSlug={tenantSlug}
+                            typed={query}
+                            words={words}
+                            scope={scope}
+                            onScope={setScope}
+                        />
                     ) : error ? (
                         <ErrorState description={t('loadError')} onRetry={() => void mutate()} />
                     ) : isLoading && channels.length === 0 ? (

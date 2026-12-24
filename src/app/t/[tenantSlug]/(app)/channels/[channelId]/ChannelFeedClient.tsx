@@ -81,7 +81,8 @@ import {
 import { useChannelPostSafety } from '../channel-post-safety';
 import { ChannelMuteSwitch } from './ChannelMuteSwitch';
 import { DisplayNamePrompt } from './DisplayNamePrompt';
-import { useMarkChannelRead } from './use-mark-channel-read';
+import { EMPTY_FEED, useMarkChannelRead } from './use-mark-channel-read';
+import { useNewestInView } from './use-newest-in-view';
 
 interface PostWire {
     id: string;
@@ -227,10 +228,22 @@ export function ChannelFeedClient({
         [mutateDir, channelId],
     );
     const onRead = React.useCallback(() => patchChannel({ unreadCount: 0 }, false), [patchChannel]);
-    const newestAt = channel?.joined && !channel.banned && !error
-        ? data?.posts[0]?.createdAt ?? null
+    const [newestEnd, setNewestEnd] = React.useState<HTMLElement | null>(null);
+    const newestInView = useNewestInView(newestEnd);
+    // An empty page is marked too: the count takes in posts it leaves out, by
+    // people the reader blocked, and nothing else would ever clear it.
+    const newest = data && !error && channel?.joined && !channel.banned
+        ? data.posts[0]?.createdAt ?? EMPTY_FEED
         : null;
-    useMarkChannelRead(channelId, newestAt, isValidating, onRead);
+    const refresh = React.useCallback(() => void mutate(), [mutate]);
+    useMarkChannelRead({
+        channelId,
+        newest,
+        inView: newestInView || newest === EMPTY_FEED,
+        reading: isValidating,
+        refresh,
+        onRead,
+    });
 
     const [older, setOlder] = React.useState<{
         for: string;
@@ -512,6 +525,7 @@ export function ChannelFeedClient({
                             messages={messages}
                             myUserId={myUserId}
                             className="min-h-0 flex-1"
+                            newestEndRef={setNewestEnd}
                             {...safety.timelineProps}
                         />
                     )}

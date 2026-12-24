@@ -22,6 +22,12 @@ jest.mock('@/components/ui/hooks', () => ({
     useToast: () => ({ error: toastError, success: jest.fn(), info: jest.fn(), warning: jest.fn() }),
 }));
 
+// The address the page was opened at, as the router reads it on a mount.
+jest.mock('next/navigation', () => ({
+    ...jest.requireActual('next/navigation'),
+    useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+
 import { ChannelsDirectoryClient } from '@/app/t/[tenantSlug]/(app)/channels/ChannelsDirectoryClient';
 import { ChannelFeedClient } from '@/app/t/[tenantSlug]/(app)/channels/[channelId]/ChannelFeedClient';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -53,7 +59,44 @@ function setHidden(next: boolean) {
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
 }
 
+/** Whether the end of the newest post is on the screen; jsdom lays nothing out. */
+let endInView = true;
+const observers = new Map<object, () => void>();
+class ObserverStub {
+    private readonly els = new Set<Element>();
+    constructor(private readonly cb: (e: unknown[]) => void) {}
+    private readonly tell = () => {
+        this.els.forEach((target) => this.cb([{ target, isIntersecting: endInView }]));
+    };
+    observe(el: Element) { this.els.add(el); observers.set(this, this.tell); this.tell(); }
+    unobserve(el: Element) { this.els.delete(el); }
+    disconnect() { this.els.clear(); observers.delete(this); }
+    takeRecords() { return []; }
+}
+function scrollToEnd(there: boolean) {
+    endInView = there;
+    act(() => { [...observers.values()].forEach((tell) => tell()); });
+}
+const resizers = new Set<() => void>();
+class ResizeStub {
+    constructor(private readonly cb: () => void) {}
+    observe() { resizers.add(this.cb); }
+    unobserve() {}
+    disconnect() { resizers.delete(this.cb); }
+}
+const resized = () => act(() => { [...resizers].forEach((tell) => tell()); });
+const scrolledTo = jest.fn();
+const nativeObserver = window.IntersectionObserver;
+const nativeResize = window.ResizeObserver;
+const nativeScroll = Element.prototype.scrollIntoView;
+
 beforeAll(() => {
+    window.IntersectionObserver = ObserverStub as unknown as typeof IntersectionObserver;
+    window.ResizeObserver = ResizeStub as unknown as typeof ResizeObserver;
+    // The row it asked for, by its post id.
+    Element.prototype.scrollIntoView = function (this: Element) {
+        scrolledTo(this.closest('[data-row-key]')?.getAttribute('data-row-key'));
+    };
     mobileOnly('nothing here has a viewport branch, and a phone is where channels are read');
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
     Object.defineProperty(document, 'visibilityState', {
@@ -61,9 +104,17 @@ beforeAll(() => {
     });
 });
 
+afterAll(() => {
+    window.IntersectionObserver = nativeObserver;
+    window.ResizeObserver = nativeResize;
+    Element.prototype.scrollIntoView = nativeScroll;
+});
+
 beforeEach(() => {
     hidden = false;
-    [apiGet, apiPost, apiDelete, toastError].forEach((m) => m.mockReset());
+    endInView = true;
+    window.history.replaceState(null, '', '/t/acme/channels');
+    [apiGet, apiPost, apiDelete, toastError, scrolledTo].forEach((m) => m.mockReset());
     server = {
         channels: [channel()],
         posts: [post('p2', '2026-11-10T10:00:00.000Z'), post('p1', '2026-11-10T09:00:00.000Z')],
@@ -164,6 +215,100 @@ describe('marking a channel read', () => {
         await waitFor(() => expect(reads()).toBe(1));
     });
 
+    it('opens at the newest post', async () => {
+        feed();
+        await screen.findByText('текст p2');
+        expect(scrolledTo).toHaveBeenLastCalledWith('p2');
+    });
+
+    it('a reader at the end follows a new post; one who scrolled up is left alone', async () => {
+        feed();
+        await screen.findByText('текст p2');
+        server.posts = [post('p3', '2026-11-10T11:00:00.000Z'), ...server.posts];
+        await refetch();
+        expect(scrolledTo).toHaveBeenLastCalledWith('p3');
+        scrollToEnd(false);
+        scrolledTo.mockClear();
+        server.posts = [post('p4', '2026-11-10T12:00:00.000Z'), ...server.posts];
+        await refetch();
+        await screen.findByText('текст p4');
+        expect(scrolledTo).not.toHaveBeenCalled();
+    });
+
+    it('stays at the end when something else takes the room, unless scrolled up', async () => {
+        feed();
+        await screen.findByText('текст p2');
+        await settle();
+        scrolledTo.mockClear();
+        // The question about a display name appears above the composer.
+        resized();
+        expect(scrolledTo).toHaveBeenLastCalledWith('p2');
+        scrollToEnd(false);
+        scrolledTo.mockClear();
+        resized();
+        expect(scrolledTo).not.toHaveBeenCalled();
+    });
+
+    it('never while the newest post is off the screen; once scrolled to, yes', async () => {
+        endInView = false;
+        feed();
+        await screen.findByText('текст p2');
+        await refetch();
+        expect(reads()).toBe(0);
+        scrollToEnd(true);
+        await waitFor(() => expect(reads()).toBe(1));
+    });
+
+    it('an old answer is read again before it is marked', async () => {
+        const order: string[] = [];
+        endInView = false;
+        feed();
+        await screen.findByText('текст p2');
+        await settle();
+        const get = apiGet.getMockImplementation()!;
+        apiGet.mockImplementation((url: string) => { if (url === FEED) order.push('GET'); return get(url); });
+        apiPost.mockImplementation(async (url: string) => { if (url === READ) order.push('POST'); return {}; });
+        // Scrolled to the end twenty seconds after the feed was read.
+        const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 20_000);
+        try {
+            scrollToEnd(true);
+            await waitFor(() => expect(reads()).toBe(1));
+        } finally {
+            now.mockRestore();
+        }
+        expect(order).toEqual(['GET', 'POST']);
+    });
+
+    it('a page looked at after a while waits for a new read, and a failed one marks nothing', async () => {
+        hidden = true;
+        feed();
+        await screen.findByText('текст p2');
+        await settle();
+        const get = apiGet.getMockImplementation()!;
+        let fail: (e: Error) => void = () => {};
+        apiGet.mockImplementation((url: string) => (
+            url === FEED ? new Promise((_r, no) => { fail = no; }) : get(url)));
+        setHidden(false);
+        await settle();
+        expect(reads()).toBe(0);
+        await act(async () => { fail(new Error('offline')); });
+        await settle();
+        expect(reads()).toBe(0);
+        apiGet.mockImplementation(get);
+        await refetch();
+        await waitFor(() => expect(reads()).toBe(1));
+    });
+
+    it('a page with nothing on it is marked too, once: its count can be above zero', async () => {
+        server.posts = [];
+        server.channels = [channel({ unreadCount: 4 })];
+        feed();
+        await screen.findByText('Nothing has been posted in this channel yet.');
+        await waitFor(() => expect(reads()).toBe(1));
+        await refetch();
+        expect(reads()).toBe(1);
+    });
+
     it.each([
         ['somebody who has not joined', { joined: false, unreadCount: null, muted: null }],
         ['somebody banned', { banned: true }],
@@ -232,12 +377,12 @@ describe('«Без известия»', () => {
         feed();
         fireEvent.click(await toggle());
         await waitFor(() => expect(apiPost).toHaveBeenCalledWith(MUTE, {}));
-        await waitFor(async () => expect(await toggle()).toBeEnabled());
+        await waitFor(async () => expect(await toggle()).not.toHaveAttribute('aria-disabled'));
         expect(await toggle()).toBeChecked();
 
         fireEvent.click(await toggle());
         await waitFor(() => expect(apiDelete).toHaveBeenCalledWith(MUTE));
-        await waitFor(async () => expect(await toggle()).toBeEnabled());
+        await waitFor(async () => expect(await toggle()).not.toHaveAttribute('aria-disabled'));
         expect(await toggle()).not.toBeChecked();
         expect(toastError).not.toHaveBeenCalled();
     });
@@ -251,7 +396,25 @@ describe('«Без известия»', () => {
         fireEvent.click(await toggle());
         await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
         expect(await toggle()).not.toBeChecked();
-        expect(await toggle()).toBeEnabled();
+        expect(await toggle()).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('keeps the keyboard focus while it saves, and takes one press at a time', async () => {
+        let done: () => void = () => {};
+        apiPost.mockImplementation((url: string) => (
+            url === MUTE ? new Promise<void>((r) => { done = r; }) : Promise.resolve({})));
+        feed();
+        const button = await toggle();
+        button.focus();
+        fireEvent.click(button);
+        // A disabled control loses the focus in a browser, and does not get it back.
+        expect(button).toBeEnabled();
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(button);
+        expect(apiDelete).not.toHaveBeenCalled();
+        expect(apiPost.mock.calls.filter(([u]) => u === MUTE)).toHaveLength(1);
+        await act(async () => { done(); });
+        expect(button).toHaveFocus();
     });
 
     it.each([
@@ -327,7 +490,8 @@ describe('search', () => {
     it('nothing found is not an error, and an error is not nothing found', async () => {
         directory();
         type('ръжда');
-        expect(await screen.findByText('No posts with these words.')).toBeInTheDocument();
+        const nothing = await screen.findByText('No posts with these words.');
+        expect(nothing.closest('[role=status]')).not.toBeNull();
         server.search = () => { throw new Error('down'); };
         type('пепел');
         const alert = await screen.findByText('The search did not work. Try again.');
@@ -336,6 +500,39 @@ describe('search', () => {
         server.search = () => ({ hits: [hit('p9', '2026-11-10T10:00:00.000Z')], hasMore: false, scope: 'joined' });
         fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
         expect(await screen.findByText('текст p9')).toBeInTheDocument();
+    });
+
+    it('coming back from a post finds the same words, channels and older posts', async () => {
+        const T = '2026-11-10T10:00:00.000Z';
+        let gone = false;
+        server.search = (u) => {
+            const scope = u.searchParams.get('scope');
+            if (!u.searchParams.get('before')) return { hits: [hit('new', T)], hasMore: true, scope };
+            return { hits: gone ? [] : [hit('old', '2026-11-01T10:00:00.000Z')], hasMore: false, scope };
+        };
+        const page = <ChannelsDirectoryClient tenantSlug="acme" />;
+        const { rerender } = render(<App>{page}</App>);
+        type('ръжда');
+        fireEvent.click(await screen.findByRole('radio', { name: 'All channels' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Show older' }));
+        await screen.findByText('текст old');
+        expect(new URLSearchParams(window.location.search).get('q')).toBe('ръжда');
+
+        rerender(<App><p>the post</p></App>);
+        rerender(<App>{page}</App>);
+        expect(box()).toHaveValue('ръжда');
+        expect(screen.getByRole('radio', { name: 'All channels' })).toBeChecked();
+        expect(screen.getByText('текст old')).toBeInTheDocument();
+        await settle();
+
+        // Read again on the way back: a post taken down since is not kept.
+        gone = true;
+        rerender(<App><p>the post</p></App>);
+        rerender(<App>{page}</App>);
+        await waitFor(() => expect(screen.queryByText('текст old')).toBeNull());
+
+        type('');
+        await waitFor(() => expect(window.location.search).toBe(''));
     });
 
     it('older ones: from the last one shown, each once, and a failure keeps what is there', async () => {

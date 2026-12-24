@@ -35,6 +35,7 @@ export function ChannelMuteSwitch({
     const shown = saving ?? muted;
 
     async function change(next: boolean): Promise<void> {
+        if (saving !== null) return;
         const path = `/api/social/channels/${encodeURIComponent(channelId)}/mute`;
         setSaving(next);
         try {
@@ -54,7 +55,8 @@ export function ChannelMuteSwitch({
         <label className="flex min-h-11 cursor-pointer items-center gap-compact">
             <Switch
                 checked={shown}
-                disabled={saving !== null}
+                // Not `disabled`: that would drop the keyboard focus.
+                aria-disabled={saving !== null || undefined}
                 onCheckedChange={(next) => void change(next)}
                 aria-labelledby={titleId}
                 aria-describedby={hintId}
