@@ -65,10 +65,18 @@ export function MessageFarmButton({
         setOpening(true);
         setError(null);
         try {
-            const { conversationId } = await apiPost<{ conversationId: string }>(
-                '/api/social/conversations',
-                { handle, tenantSlug },
-            );
+            const { conversationId, state } = await apiPost<{
+                conversationId: string;
+                state: 'REQUEST' | 'ACCEPTED' | 'DECLINED';
+            }>('/api/social/conversations', { handle, tenantSlug });
+            // Declined is final: nothing can be sent there by either side, so
+            // it is not opened, and gets the sentence a not-found gets.
+            if (state === 'DECLINED') {
+                setError(t('failed'));
+                inFlight.current = false;
+                setOpening(false);
+                return;
+            }
             // Left busy: the next screen replaces this one.
             router.push(`/t/${tenantSlug}/exchange/threads/dm/${encodeURIComponent(conversationId)}`);
         } catch (err) {

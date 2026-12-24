@@ -145,8 +145,10 @@ describe('the page it opens', () => {
     it('a farm that is not published gets the sentence a blocked reader gets', async () => {
         readPublicFarmProfile.mockResolvedValue(null);
         await landing();
-        expect(screen.getByText('The conversation could not be opened.')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('The conversation could not be opened.');
         expect(screen.queryByRole('button')).toBeNull();
+        // The installed app has no browser bar, and this page has no menu.
+        expect(screen.getByRole('link', { name: 'Back to Agrent' })).toHaveAttribute('href', '/tenants');
     });
 });
 
@@ -171,6 +173,16 @@ describe('the button', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent(sentence);
         expect(push).not.toHaveBeenCalled();
         // Usable again.
+        expect(screen.getByRole('button')).toBeEnabled();
+    });
+
+    // A 201 with nowhere to go: every send in a declined conversation is a
+    // not-found, whichever side declined it.
+    it('a declined conversation is the same answer, and is not opened', async () => {
+        apiPost.mockResolvedValue({ conversationId: 'c1', state: 'DECLINED' });
+        press();
+        expect(await screen.findByRole('alert')).toHaveTextContent('The conversation could not be opened.');
+        expect(push).not.toHaveBeenCalled();
         expect(screen.getByRole('button')).toBeEnabled();
     });
 

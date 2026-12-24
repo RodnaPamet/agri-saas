@@ -29,6 +29,8 @@ import prisma from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
+const LINK = 'inline-flex min-h-11 items-center text-sm text-content-muted underline underline-offset-2';
+
 export default async function MessageFarmPage({ params }: { params: Promise<{ handle: string }> }) {
     const { handle } = await params;
     const session = await auth();
@@ -72,7 +74,13 @@ export default async function MessageFarmPage({ params }: { params: Promise<{ ha
         <main className="flex min-h-screen items-center justify-center bg-bg-default p-4">
             <div className="w-full max-w-lg space-y-section">
                 {profile === null ? (
-                    <p className="text-content-default">{t('failed')}</p>
+                    <>
+                        <Heading level={1}>{t('failed')}</Heading>
+                        {/* No menu here, and the installed app has no browser bar. */}
+                        <a href="/tenants" className={LINK}>
+                            {(await getTranslations('pwa.share'))('back')}
+                        </a>
+                    </>
                 ) : (
                     <>
                         <div className="space-y-tight">
@@ -84,7 +92,7 @@ export default async function MessageFarmPage({ params }: { params: Promise<{ ha
                         {own ? null : <MessageFarmForm handle={profile.handle} farms={farms} />}
                         <a
                             href={`/f/${encodeURIComponent(profile.handle)}`}
-                            className="inline-flex min-h-11 items-center text-sm text-content-muted underline underline-offset-2"
+                            className={LINK}
                         >
                             {t('backToFarm')}
                         </a>
