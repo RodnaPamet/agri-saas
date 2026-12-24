@@ -2949,7 +2949,8 @@
                 "markFailed": "Could not save that mark — the parcel is unchanged. Try again.",
                 "markOffline": "No signal — this mark did not reach the server. Nothing was saved.",
                 "markTimeout": "The server did not answer. It is not certain the mark was saved — check the row before marking it again.",
-                "markForbidden": "You can only mark jobs assigned to you. Ask whoever this job belongs to."
+                "markForbidden": "You can only mark jobs assigned to you. Ask whoever this job belongs to.",
+                "stockUnitMismatch": "Marked done, but the stock was not reduced: the dose is in a different unit from the stock. Reduce the quantity by hand."
             },
             "canvas": {
                 "parcelMap": "Parcel map — {mode}",
