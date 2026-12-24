@@ -1698,6 +1698,27 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
         expect(p.error.message).not.toBe(code);
     });
 
+    // «Нова доставка» and the lot it writes.
+    const BATCH_DELIVERY: ReadonlyArray<[code: string, english: string]> = [
+        ['LOT_CODE_ALREADY_EXISTS', 'This product already has a lot with that code.'],
+        ['STORAGE_LOCATION_NOT_FOUND', 'Location not found'],
+        ['STORAGE_LOCATION_REQUIRED', 'A lot can only be stored in a storage location.'],
+        ['DELIVERY_UNIT_NOT_CONVERTIBLE', 'That unit cannot be converted to the unit the product is kept in.'],
+        ['DELIVERY_QUANTITY_OUT_OF_RANGE', 'That quantity is too small or too large for the unit the product is kept in.'],
+        ['DELIVERY_COST_OUT_OF_RANGE', 'That price is too small or too large for the unit the product is kept in.'],
+        ['PURCHASE_NEEDS_PRICE', 'A purchase needs a price above zero.'],
+        ['IDEMPOTENCY_KEY_REUSED', 'That key was already used for a different request.'],
+    ];
+
+    it.each(BATCH_DELIVERY.map(([c, e]) => [c, e] as const))('delivery: %s is replaced with Bulgarian', async (code, english) => {
+        getRequestContext.mockReturnValue({ requestId: 'r1', startTime: 0, uiLanguage: 'bg' });
+        const p = payload(code, english);
+        await localizeErrorPayload(p);
+        expect(`${code}: ${p.error.message}`).toMatch(/[А-Яа-я]/);
+        expect(p.error.message).not.toBe(english);
+        expect(p.error.message).not.toBe(code);
+    });
+
     it('ACCOUNT_ALREADY_ERASED no longer passes its own code as the message', () => {
         const src = readFileSync(`${REPO_ROOT}/src/app/api/account/deletion/route.ts`, 'utf8');
         // Both sites. A count, not a boolean: the first fix I wrote asserted

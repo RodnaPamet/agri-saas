@@ -86,6 +86,19 @@ export interface StockAppendResult {
 }
 
 /**
+ * Serialise this tenant's stock writes for the rest of the caller's
+ * transaction (distinct lock namespace from the audit chain's
+ * `hashtext(tenantId)`). Every append takes it, and taking it twice in one
+ * transaction is free, so a caller that must READ the ledger and then append
+ * — the on-hand before a delivery, the next free lot number of the day — takes
+ * it first and nothing can move between the two. Before the audit lock, never
+ * after: that is the order every append already has.
+ */
+export async function lockStockLedger(db: PrismaTx, tenantId: string): Promise<void> {
+    await db.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `stock:${tenantId}`);
+}
+
+/**
  * Append one row to the tenant's stock ledger and refresh the lot cache.
  * MUST be called inside a `runInTenantContext` transaction.
  */
@@ -94,12 +107,8 @@ export async function appendStockTransaction(
     ctx: RequestContext,
     input: StockAppendInput,
 ): Promise<StockAppendResult> {
-    // 1 — serialise appends for this tenant's chain (distinct lock
-    //     namespace from the audit chain's `hashtext(tenantId)`).
-    await db.$executeRawUnsafe(
-        'SELECT pg_advisory_xact_lock(hashtext($1))',
-        `stock:${ctx.tenantId}`,
-    );
+    // 1 — serialise appends for this tenant's chain.
+    await lockStockLedger(db, ctx.tenantId);
 
     // 1b — idempotency: a retried emit carrying the same dedup key is a
     //      no-op. The check-then-insert is race-free because we already

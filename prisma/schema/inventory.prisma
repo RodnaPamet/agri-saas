@@ -66,6 +66,11 @@ model InventoryLot {
   /// recording a second one. Null for a write without one. See
   /// `CostEntry.clientMutationId`.
   clientMutationId String?
+  /// SHA-256 of the request that key arrived with, so the same key on a
+  /// DIFFERENT body is refused rather than answered with this lot. Null for a
+  /// write without a key and for lots recorded before the column. See
+  /// `src/lib/http/request-digest.ts`.
+  requestDigest    String?
   /// "Try it with sample data" tag — see Location.isSampleData
   /// (agriculture.prisma). Default-false; reversible via clearSampleData.
   isSampleData     Boolean   @default(false)

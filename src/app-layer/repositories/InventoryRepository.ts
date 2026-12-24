@@ -133,7 +133,14 @@ export class InventoryRepository {
     static async getItem(db: PrismaTx, ctx: RequestContext, itemId: string) {
         return db.item.findFirst({
             where: { id: itemId, tenantId: ctx.tenantId, deletedAt: null },
-            select: { id: true, name: true, defaultUnitId: true, reorderLevel: true },
+            select: {
+                id: true,
+                name: true,
+                category: true,
+                defaultUnitId: true,
+                reorderLevel: true,
+                defaultUnit: { select: { id: true, key: true, symbol: true } },
+            },
         });
     }
 
@@ -152,6 +159,7 @@ export class InventoryRepository {
             unitCostCurrency?: string | null;
             attributesJson?: Prisma.InputJsonValue;
             clientMutationId?: string | null;
+            requestDigest?: string | null;
         },
     ) {
         return db.inventoryLot.create({
@@ -166,6 +174,7 @@ export class InventoryRepository {
                 unitCostAmount: input.unitCostAmount ?? null,
                 unitCostCurrency: input.unitCostCurrency ?? null,
                 ...(input.clientMutationId ? { clientMutationId: input.clientMutationId } : {}),
+                ...(input.requestDigest ? { requestDigest: input.requestDigest } : {}),
                 ...(input.attributesJson !== undefined ? { attributesJson: input.attributesJson } : {}),
             },
             select: { id: true, lotCode: true, unitId: true },
@@ -173,26 +182,84 @@ export class InventoryRepository {
     }
 
     /**
-     * Move a lot to a different storage location (or unassign it with null).
+     * Write where a lot sits and what it cost — the two facts about it that are
+     * not a movement.
      *
-     * Writes `locationId` and NOTHING else — deliberately. The inventory
-     * module is single-writer: `quantityOnHand` is a denormalised ledger sum
-     * refreshed only by the ledger writer, so a position change must not go
-     * near it. That is also why this is a lot-row update rather than a pair
-     * of ledger transactions: no stock is created, consumed or moved between
-     * items, only the shelf it sits on.
+     * The type names exactly those columns and NOTHING else — deliberately. The
+     * inventory module is single-writer: `quantityOnHand` is a denormalised
+     * ledger sum refreshed only by the ledger writer, so a correction here must
+     * not go near it. That is also why this is a lot-row update rather than
+     * ledger transactions: no stock is created, consumed or moved between
+     * items, and the cost of what was already posted stays as posted.
      */
-    static async updateLotLocation(
+    static async updateLot(
         db: PrismaTx,
         ctx: RequestContext,
         lotId: string,
-        locationId: string | null,
+        data: {
+            locationId?: string | null;
+            unitCostAmount?: number | null;
+            unitCostCurrency?: string | null;
+        },
     ) {
         const res = await db.inventoryLot.updateMany({
             where: { id: lotId, tenantId: ctx.tenantId, deletedAt: null },
-            data: { locationId },
+            data,
         });
         return res.count;
+    }
+
+    /**
+     * The lot codes a product already carries that start with `prefix`,
+     * including those of removed lots — the unique index counts them too.
+     */
+    static async lotCodesStartingWith(
+        db: PrismaTx,
+        ctx: RequestContext,
+        itemId: string,
+        prefix: string,
+    ): Promise<string[]> {
+        const rows = await db.inventoryLot.findMany({
+            where: { tenantId: ctx.tenantId, itemId, lotCode: { startsWith: prefix } },
+            select: { lotCode: true },
+            orderBy: { createdAt: 'desc' },
+            take: 1000,
+        });
+        return rows.map((r) => r.lotCode);
+    }
+
+    /**
+     * What a product has on hand, per unit its lots are kept in: the ledger sum
+     * over its live, non-sample lots. `before` stops at the movements posted
+     * earlier than that instant — the ledger stamps `createdAt` strictly
+     * increasing under its lock, so "before this receipt" is exact.
+     */
+    static async onHandByUnit(
+        db: PrismaTx,
+        ctx: RequestContext,
+        itemId: string,
+        before?: Date,
+    ): Promise<Array<{ unitKey: string; unitId: string; quantity: Prisma.Decimal }>> {
+        const sums = await db.stockTransaction.groupBy({
+            by: ['unitId'],
+            where: {
+                tenantId: ctx.tenantId,
+                lot: { is: { itemId, deletedAt: null, isSampleData: false } },
+                ...(before ? { createdAt: { lt: before } } : {}),
+            },
+            _sum: { quantityDelta: true },
+        });
+        if (sums.length === 0) return [];
+        const units = await db.unit.findMany({
+            where: { id: { in: sums.map((s) => s.unitId) } },
+            select: { id: true, key: true },
+        });
+        const keyOf = new Map(units.map((u) => [u.id, u.key]));
+        return sums.map((s) => ({
+            unitId: s.unitId,
+            unitKey: keyOf.get(s.unitId) ?? '',
+            quantity: s._sum.quantityDelta ?? new Prisma.Decimal(0),
+        }));
     }
 
     /**

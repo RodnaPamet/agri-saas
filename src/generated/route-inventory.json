@@ -2240,6 +2240,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/inventory/receipts",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/issues",
       "status": "retired",
       "documented": false,

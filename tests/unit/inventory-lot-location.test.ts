@@ -2,9 +2,9 @@
  * test-mock pattern; per-line typing has poor cost/benefit ratio. */
 
 /**
- * Unit tests for `updateLotLocation` (`src/app-layer/usecases/inventory.ts`).
+ * Unit tests for `updateLot` (`src/app-layer/usecases/inventory.ts`).
  *
- * This is the write path that was missing entirely: `InventoryLot.locationId`
+ * The location half is the write path that was missing entirely: `InventoryLot.locationId`
  * is what ties stock to a grain bin, and before this nothing but the demo
  * seeder ever set it, so bins could only ever read as empty.
  *
@@ -29,7 +29,7 @@ jest.mock('@/lib/db-context', () => ({
 jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn() }));
 
 import { logEvent } from '@/app-layer/events/audit';
-import { updateLotLocation } from '@/app-layer/usecases/inventory';
+import { updateLot } from '@/app-layer/usecases/inventory';
 import { makeRequestContext } from '../helpers/make-context';
 
 const adminCtx = makeRequestContext('ADMIN', {
@@ -39,7 +39,10 @@ const adminCtx = makeRequestContext('ADMIN', {
 });
 const readerCtx = makeRequestContext('READER', { tenantSlug: 'acme', tenantId: 'tenant-1' });
 
-const LOT = { id: 'lot-1', lotCode: 'WHEAT-A1', locationId: null, quantityOnHand: 180 };
+const LOT = {
+    id: 'lot-1', lotCode: 'WHEAT-A1', locationId: null, quantityOnHand: 180,
+    unitCostAmount: null as number | null, unitCostCurrency: null as string | null,
+};
 const BIN = { id: 'bin-1', name: 'Bin A', kind: 'BIN' };
 const FIELD = { id: 'field-1', name: 'North Field', kind: 'FIELD' };
 
@@ -48,14 +51,14 @@ beforeEach(() => {
     mockDb.inventoryLot.updateMany.mockResolvedValue({ count: 1 });
 });
 
-describe('updateLotLocation', () => {
+describe('updateLot — where it sits', () => {
     it('assigns a lot to a bin and audits the move', async () => {
         mockDb.inventoryLot.findFirst.mockResolvedValue(LOT);
         mockDb.location.findFirst.mockResolvedValue(BIN);
 
-        const res = await updateLotLocation(adminCtx, 'lot-1', 'bin-1');
+        const res = await updateLot(adminCtx, 'lot-1', { locationId: 'bin-1' });
 
-        expect(res).toEqual({ id: 'lot-1', locationId: 'bin-1', moved: true });
+        expect(res).toEqual({ id: 'lot-1', locationId: 'bin-1', unitCostAmount: null, moved: true });
 
         const payload = (logEvent as jest.Mock).mock.calls[0][2];
         expect(payload.entityType).toBe('InventoryLot');
@@ -68,7 +71,7 @@ describe('updateLotLocation', () => {
         mockDb.inventoryLot.findFirst.mockResolvedValue(LOT);
         mockDb.location.findFirst.mockResolvedValue(BIN);
 
-        await updateLotLocation(adminCtx, 'lot-1', 'bin-1');
+        await updateLot(adminCtx, 'lot-1', { locationId: 'bin-1' });
 
         const args = mockDb.inventoryLot.updateMany.mock.calls[0][0];
         // The exact payload matters: quantityOnHand is a ledger sum, and a
@@ -84,9 +87,9 @@ describe('updateLotLocation', () => {
     it('unassigns a lot when locationId is null', async () => {
         mockDb.inventoryLot.findFirst.mockResolvedValue({ ...LOT, locationId: 'bin-1' });
 
-        const res = await updateLotLocation(adminCtx, 'lot-1', null);
+        const res = await updateLot(adminCtx, 'lot-1', { locationId: null });
 
-        expect(res).toEqual({ id: 'lot-1', locationId: null, moved: true });
+        expect(res).toEqual({ id: 'lot-1', locationId: null, unitCostAmount: null, moved: true });
         expect(mockDb.inventoryLot.updateMany.mock.calls[0][0].data).toEqual({ locationId: null });
         // No location lookup is needed to unassign.
         expect(mockDb.location.findFirst).not.toHaveBeenCalled();
@@ -96,7 +99,7 @@ describe('updateLotLocation', () => {
         mockDb.inventoryLot.findFirst.mockResolvedValue(LOT);
         mockDb.location.findFirst.mockResolvedValue(FIELD);
 
-        await expect(updateLotLocation(adminCtx, 'lot-1', 'field-1')).rejects.toThrow(
+        await expect(updateLot(adminCtx, 'lot-1', { locationId: 'field-1' })).rejects.toThrow(
             /bin or storage location/i,
         );
         expect(mockDb.inventoryLot.updateMany).not.toHaveBeenCalled();
@@ -107,7 +110,7 @@ describe('updateLotLocation', () => {
         mockDb.inventoryLot.findFirst.mockResolvedValue(LOT);
         mockDb.location.findFirst.mockResolvedValue(null);
 
-        await expect(updateLotLocation(adminCtx, 'lot-1', 'other-tenant-bin')).rejects.toThrow(
+        await expect(updateLot(adminCtx, 'lot-1', { locationId: 'other-tenant-bin' })).rejects.toThrow(
             /not found/i,
         );
         expect(mockDb.inventoryLot.updateMany).not.toHaveBeenCalled();
@@ -115,7 +118,7 @@ describe('updateLotLocation', () => {
 
     it('throws notFound for a missing lot', async () => {
         mockDb.inventoryLot.findFirst.mockResolvedValue(null);
-        await expect(updateLotLocation(adminCtx, 'ghost', 'bin-1')).rejects.toThrow(/not found/i);
+        await expect(updateLot(adminCtx, 'ghost', { locationId: 'bin-1' })).rejects.toThrow(/not found/i);
         expect(mockDb.inventoryLot.updateMany).not.toHaveBeenCalled();
     });
 
@@ -125,16 +128,53 @@ describe('updateLotLocation', () => {
         mockDb.inventoryLot.findFirst.mockResolvedValue({ ...LOT, locationId: 'bin-1' });
         mockDb.location.findFirst.mockResolvedValue(BIN);
 
-        const res = await updateLotLocation(adminCtx, 'lot-1', 'bin-1');
+        const res = await updateLot(adminCtx, 'lot-1', { locationId: 'bin-1' });
 
-        expect(res).toEqual({ id: 'lot-1', locationId: 'bin-1', moved: false });
+        expect(res).toEqual({ id: 'lot-1', locationId: 'bin-1', unitCostAmount: null, moved: false });
         expect(mockDb.inventoryLot.updateMany).not.toHaveBeenCalled();
         expect(logEvent).not.toHaveBeenCalled();
     });
 
     it('READER cannot move a lot', async () => {
-        await expect(updateLotLocation(readerCtx, 'lot-1', 'bin-1')).rejects.toThrow();
+        await expect(updateLot(readerCtx, 'lot-1', { locationId: 'bin-1' })).rejects.toThrow();
         expect(mockDb.inventoryLot.findFirst).not.toHaveBeenCalled();
         expect(mockDb.inventoryLot.updateMany).not.toHaveBeenCalled();
+    });
+});
+
+describe('updateLot — what it cost', () => {
+    it('writes the price and its currency and NOTHING else, and posts no movement', async () => {
+        mockDb.inventoryLot.findFirst.mockResolvedValue(LOT);
+
+        const res = await updateLot(adminCtx, 'lot-1', { unitCostAmount: 0.8 });
+
+        expect(res).toEqual({ id: 'lot-1', locationId: null, unitCostAmount: 0.8, moved: false });
+        expect(mockDb.inventoryLot.updateMany.mock.calls[0][0].data)
+            .toEqual({ unitCostAmount: 0.8, unitCostCurrency: 'EUR' });
+        expect(mockDb.stockTransaction.create).not.toHaveBeenCalled();
+        const { detailsJson } = (logEvent as jest.Mock).mock.calls[0][2];
+        expect(detailsJson).toMatchObject({
+            changedFields: ['unitCostAmount'], before: { unitCostAmount: null }, after: { unitCostAmount: 0.8 },
+        });
+    });
+
+    it('tells «free» from «no price»', async () => {
+        mockDb.inventoryLot.findFirst.mockResolvedValue(LOT);
+        expect((await updateLot(adminCtx, 'lot-1', { unitCostAmount: 0 })).unitCostAmount).toBe(0);
+        expect(mockDb.inventoryLot.updateMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not audit a price that was already there', async () => {
+        mockDb.inventoryLot.findFirst.mockResolvedValue({ ...LOT, unitCostAmount: 0.8, unitCostCurrency: 'EUR' });
+        await updateLot(adminCtx, 'lot-1', { unitCostAmount: 0.8 });
+        expect(mockDb.inventoryLot.updateMany).not.toHaveBeenCalled();
+        expect(logEvent).not.toHaveBeenCalled();
+    });
+
+    it('records the currency it replaced when that was not euro', async () => {
+        mockDb.inventoryLot.findFirst.mockResolvedValue({ ...LOT, unitCostAmount: 5, unitCostCurrency: 'BGN' });
+        await updateLot(adminCtx, 'lot-1', { unitCostAmount: 5 });
+        expect((logEvent as jest.Mock).mock.calls[0][2].detailsJson)
+            .toMatchObject({ before: { unitCostAmount: 5, unitCostCurrency: 'BGN' }, after: { unitCostAmount: 5 } });
     });
 });

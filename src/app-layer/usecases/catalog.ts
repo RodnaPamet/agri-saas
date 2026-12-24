@@ -1,6 +1,6 @@
 import { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
-import { runInTenantContext } from '@/lib/db-context';
+import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { logEvent } from '../events/audit';
 import { badRequest, codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
@@ -149,55 +149,63 @@ function asDuplicateNameConflict(err: unknown): never {
  */
 export async function createItem(ctx: RequestContext, input: CreateItemInput) {
     assertCanWrite(ctx);
+    return runInTenantContext(ctx, (db) => createItemOn(db, ctx, input));
+}
+
+/**
+ * The write itself, on a transaction the CALLER owns — so a product created on
+ * its own and one created with its first delivery (`receiveDelivery`) are
+ * checked, stored and audited by the same lines. The caller has asserted the
+ * permission.
+ */
+export async function createItemOn(db: PrismaTx, ctx: RequestContext, input: CreateItemInput) {
     assertPesticideIsFilable(input);
-    return runInTenantContext(ctx, async (db) => {
-        const name = sanitizePlainText(input.name.trim());
-        if (!name) throw badRequest('Product name is required.');
-        const unit = await db.unit.findUnique({ where: { id: input.defaultUnitId }, select: { id: true } });
-        if (!unit) throw badRequest('Default unit not found.');
+    const name = sanitizePlainText(input.name.trim());
+    if (!name) throw badRequest('Product name is required.');
+    const unit = await db.unit.findUnique({ where: { id: input.defaultUnitId }, select: { id: true } });
+    if (!unit) throw badRequest('Default unit not found.');
 
-        let item;
-        try {
-            item = await db.item.create({
-                data: {
-                    tenantId: ctx.tenantId,
-                    name,
-                    category: input.category as ItemCategory,
-                    defaultUnitId: input.defaultUnitId,
-                    sku: input.sku ? sanitizePlainText(input.sku.trim()) : null,
-                    reorderLevel: input.reorderLevel ?? null,
-                    quarantinePeriodDays: input.quarantinePeriodDays ?? null,
-                    activeIngredient: input.activeIngredient
-                        ? sanitizePlainText(input.activeIngredient.trim())
-                        : null,
-                    pppRegistrationNo: input.pppRegistrationNo
-                        ? sanitizePlainText(input.pppRegistrationNo.trim())
-                        : null,
-                    createdByUserId: ctx.userId ?? null,
-                },
-                select: { id: true, name: true, category: true },
-            });
-        } catch (err) {
-            // The partial unique index on (tenantId, lower(name)).
-            asDuplicateNameConflict(err);
-        }
-
-        await logEvent(db, ctx, {
-            action: 'INVENTORY_ITEM_CREATED',
-            entityType: 'Item',
-            entityId: item.id,
-            details: `Created product ${item.name}`,
-            detailsJson: {
-                category: 'entity_lifecycle',
-                entityName: 'Item',
-                operation: 'created',
-                after: { name: item.name, category: item.category },
-                summary: `Created product ${item.name}`,
+    let item;
+    try {
+        item = await db.item.create({
+            data: {
+                tenantId: ctx.tenantId,
+                name,
+                category: input.category as ItemCategory,
+                defaultUnitId: input.defaultUnitId,
+                sku: input.sku ? sanitizePlainText(input.sku.trim()) : null,
+                reorderLevel: input.reorderLevel ?? null,
+                quarantinePeriodDays: input.quarantinePeriodDays ?? null,
+                activeIngredient: input.activeIngredient
+                    ? sanitizePlainText(input.activeIngredient.trim())
+                    : null,
+                pppRegistrationNo: input.pppRegistrationNo
+                    ? sanitizePlainText(input.pppRegistrationNo.trim())
+                    : null,
+                createdByUserId: ctx.userId ?? null,
             },
+            select: { id: true, name: true, category: true },
         });
+    } catch (err) {
+        // The partial unique index on (tenantId, lower(name)).
+        asDuplicateNameConflict(err);
+    }
 
-        return item;
+    await logEvent(db, ctx, {
+        action: 'INVENTORY_ITEM_CREATED',
+        entityType: 'Item',
+        entityId: item.id,
+        details: `Created product ${item.name}`,
+        detailsJson: {
+            category: 'entity_lifecycle',
+            entityName: 'Item',
+            operation: 'created',
+            after: { name: item.name, category: item.category },
+            summary: `Created product ${item.name}`,
+        },
     });
+
+    return item;
 }
 
 /**
