@@ -366,6 +366,17 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     // legitimate-interest assessment exists. Delete this entry in the change
     // that inserts the row.
     'moderation.notice-score',
+    /**
+     * «Преброй какво имаш» — `/api/t/{tenantSlug}/inventory/count` and its
+     * button on «Склад». A farm that saves a count gets `Tenant.stockUseFrom`,
+     * and from that day its diary deducts from the store.
+     *
+     * Dark by default; the owner's farm first, which is a row with `enabled`
+     * AND cohorts. Turning it off hides the count and refuses a new one. It
+     * does NOT stop the deduction on a farm that has counted: its books would
+     * then hold some uses and miss others.
+     */
+    'stock.opening-count',
 ] as const;
 
 /**
