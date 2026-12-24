@@ -504,6 +504,8 @@ const ROOT = path.resolve(__dirname, '../..');
 // the server asks for a new sign-in, or keeps the last way in.
 // 329 → 330 (#3864): `for-you-dates-follow-the-language` — «За Вас» dates its
 // rows in the reader's language.
+// 330 → 332 (#3861): `exchange-farm-search` and `message-farm` — farms above the
+// offers, and «Пиши» opening a conversation only when pressed.
 const RENDERED_TEST_FLOOR = 332;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
