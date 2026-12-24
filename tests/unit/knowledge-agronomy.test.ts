@@ -126,6 +126,20 @@ describe('createArticle — language', () => {
         expect(storedLanguage()).toBe('en');
     });
 
+    it('is English for an article written in English, whatever language its author uses the app in', async () => {
+        mockAuthorLocale.mockResolvedValue('bg');
+        const body = 'Scout the crop every week from tillering and record the first pustules on the flag leaf. ';
+        await createArticle(ctx, { title: 'Yellow rust', content: `<p>${body.repeat(3)}Known locally as жълта ръжда.</p>` });
+        expect(storedLanguage()).toBe('en');
+    });
+
+    it('is the author\'s app language for a mixed text', async () => {
+        mockAuthorLocale.mockResolvedValue('bg');
+        await createArticle(ctx, { title: 'Препарати', content: `<p>${'Amistar Xtra, Priaxor EC. '.repeat(15)}${'Доза и карантинен срок. '.repeat(4)}</p>` });
+        expect(storedLanguage()).toBe('bg');
+        expect(mockAuthorLocale).toHaveBeenCalled();
+    });
+
     it('is the one the caller names, when it names one', async () => {
         await createArticle(ctx, { title: 'Жътва', language: 'en' });
         expect(storedLanguage()).toBe('en');

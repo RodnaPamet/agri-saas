@@ -40,8 +40,12 @@
  * article drains in steps rather than holding a worker slot for its whole
  * length. What a failure, a refusal or a model switch leaves behind is picked
  * up hourly by `runEmbedChunksSweep`.
+ *
+ * With no embedding backend configured both do nothing and say so once. That
+ * is a supported state (`retrieve()` skips its call too), and the call could
+ * only fail, every hour, on an install that has nothing to repair.
  */
-import { asEmbeddingPassages, getEmbeddingProvider } from '@/app-layer/ai/provider';
+import { asEmbeddingPassages, embeddingBackendConfigured, getEmbeddingProvider } from '@/app-layer/ai/provider';
 import { EMBED_BATCH_MAX } from '@/app-layer/ai/provider/openai-compatible-provider';
 import { assertAiSpendAllowed } from '@/app-layer/ai/budget';
 import { runInTenantContext } from '@/lib/db-context';
@@ -85,6 +89,16 @@ function jobContext(tenantId: string): RequestContext {
     } as unknown as RequestContext;
 }
 
+/** True, with one log line, when there is nothing to embed with. */
+function nothingToEmbedWith(fields: Record<string, string>): boolean {
+    if (embeddingBackendConfigured()) return false;
+    logger.info('embed-chunks skipped: no embedding backend is configured', {
+        component: 'embed-chunks',
+        ...fields,
+    });
+    return true;
+}
+
 /**
  * Embed one bounded batch of the tenant's un-embedded KnowledgeChunks.
  * Idempotent — re-running picks up whatever is still NULL.
@@ -96,6 +110,7 @@ export async function runEmbedChunks(opts: {
     const { tenantId } = opts;
     const batchSize = Math.max(1, Math.min(opts.batchSize ?? DEFAULT_BATCH_SIZE, 512));
     const ctx = jobContext(tenantId);
+    if (nothingToEmbedWith({ tenantId })) return { tenantId, scanned: 0, embedded: 0, more: false };
 
     // Raw because the `embedding` column is Unsupported, so Prisma findMany
     // can't filter on its NULL-ness.
@@ -209,6 +224,9 @@ export interface EmbedChunksSweepResult {
 export async function runEmbedChunksSweep(
     opts: { now?: () => number } = {},
 ): Promise<EmbedChunksSweepResult> {
+    if (nothingToEmbedWith({ run: 'sweep' })) {
+        return { tenants: 0, embedded: 0, refused: 0, failed: 0, notReached: 0 };
+    }
     const now = opts.now ?? Date.now;
     const deadline = now() + SWEEP_BUDGET_MS;
 

@@ -25,7 +25,9 @@ An hourly `embed-chunks-sweep` (:25) takes what is left over: a job that failed,
 a farm the spend gate refused, or every farm chunk after a model switch. It is
 one job that takes one farm after another for at most 30 minutes, because
 parallel runs would only slow each other on the single CPU. It leaves a farm
-alone when a vector was written there in the last half hour.
+alone when a vector was written there in the last half hour. It skips deleted
+farms. With no embedding backend configured the job and the sweep do nothing and
+succeed, because that is a supported state.
 
 **A chunk with no vector.** Fusion adds a vector part and a keyword part, so a
 chunk with no vector ranks below every chunk that has one, however well it
@@ -46,8 +48,10 @@ stops two runs at once from writing every passage twice.
 
 **Language.** The New Article dialog sends none and the repository stored `en`,
 so shared Bulgarian passages were preferred to a farm's own Bulgarian article.
-The language is now the caller's, else the text's (more Cyrillic letters than
-Latin), else the author's app language. An edit of a field the chunks copy
+The language is now the caller's, else the text's, else the author's app
+language. The text says `bg` with more Cyrillic letters than Latin ones, and `en`
+with at least 200 Latin letters and at most one Cyrillic letter for every ten. A
+title with no body, or a mixture, says nothing. An edit of a field the chunks copy
 (language, crop tags, regions, growth stages, title) reaches them, keeping their
 vectors when the paragraphs are the same.
 
@@ -56,9 +60,16 @@ which a guard holds equal to TEI's `--revision`), and an entry lives for one
 hour instead of 30 days.
 
 **Signals.** `/api/readyz` reports `capabilities.embeddings` (`state`,
-`missingVectors`), watched and never gating. `ai.embedding.fallback` counts
+`missingVectors`), watched and never gating. The count leaves out deleted farms,
+as the sweep does. It includes a farm whose AI allowance is spent, so `many` can
+mean that too; the sweep's `refused` says which. `ai.embedding.fallback` counts
 questions answered without vectors after a failed call.
 `FEATURE_FLAGS_FORCE_OFF` selects keyword-only.
+
+**The audit rows of a reindex.** The job ran under an invented user id, and
+`AuditLog.userId` is a foreign key, so the audit row of every chunk write was
+lost with an `audit.write_failed` line. It now runs through `withTenantDb`,
+which names no person, and the rows are stored as SYSTEM with no user.
 
 ## Files
 
@@ -66,12 +77,12 @@ questions answered without vectors after a failed call.
 |---|---|
 | `src/app-layer/jobs/embed-chunks.ts` | the job, and the sweep |
 | `src/app-layer/jobs/{executor-registry,schedules,types}.ts` | re-queue, schedule |
-| `src/app-layer/jobs/reindex-knowledge-article.ts` | tags without losing vectors |
+| `src/app-layer/jobs/reindex-knowledge-article.ts` | tags without losing vectors, audit rows kept |
 | `src/app-layer/ai/rag/retrieve.ts` | reserved places, kill switch, counter |
 | `src/app-layer/ai/rag/embeddings-capability.ts` | the readyz reading |
 | `src/app-layer/ai/provider/embedding-config.ts` | backend resolution without the SDK, so readyz can use it |
 | `src/lib/cache/ai-cache.ts` | revision in the key, one hour |
-| `src/lib/knowledge/article-language.ts` | the Cyrillic rule |
+| `src/lib/knowledge/article-language.ts` | the language a text says it is in |
 | `scripts/rag/corpus.ts` | corrections, withdrawals, no duplicates |
 | `prisma/migrations/20261224110000_knowledge_retrieval_hardening` | index dropped, unique index, languages corrected |
 | `infra/alerts/embeddings.yml` | the two alerts to create |
@@ -101,8 +112,14 @@ questions answered without vectors after a failed call.
   articles corrected from `en` to `bg` where the text is mostly Cyrillic. No
   column or table is removed, and the previous image runs unchanged on it. The
   table held 44 shared passages on 2026-12-21, so locks are momentary.
-- **A farm that really writes in English about Bulgarian products** keeps `en`:
-  the rule counts letters over the whole text.
+- **A farm that really writes in English about Bulgarian products** keeps `en`,
+  in the migration and for a new article with a paragraph or more of text. A new
+  article with only a short Latin title takes its author's app language, which
+  is `bg` unless they changed it; the language can be edited, and the edit now
+  reaches the chunks.
+- **More audit rows.** A reindex now writes one to two rows to a farm's audit
+  chain instead of none. They hold the operation and a row count, no article
+  text. Reverting the job's file stops them; the rows already written stay valid.
 - **Load on TEI.** The sweep embeds one farm at a time. While it runs, a question
   may wait behind one request and fall back to keyword search after 3 seconds;
   before this change a publish did the same.

@@ -1576,7 +1576,8 @@ strong keyword matches that have none; when every chunk is embedded the result
 is unchanged. Vector search is EXACT (no ivfflat or hnsw index): the ivfflat
 index built on an empty table dropped true nearest passages, measured 4 of 12
 found. `/api/readyz` reports both failures as `capabilities.embeddings`,
-watched and never gating. Run the seed CLI
+watched and never gating; its `missingVectors` leaves out deleted farms, as the
+sweep does, so change the two together. Run the seed CLI
 on the `agrent` VM via `docker compose exec app node dist/seed.mjs
 <subcommand>`. **See the "Knowledge-base seeding (production)" section
 of `docs/deployment.md`** for the full operator runbook.

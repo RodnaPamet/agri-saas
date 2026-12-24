@@ -40,6 +40,9 @@ export interface EmbeddingsCapability {
     /**
      * Chunks that have had no vector for over an hour, as a band: the endpoint
      * is anonymous. The hour leaves out an article still being embedded.
+     * A deleted farm's chunks are not counted: nothing will embed them. A farm
+     * whose AI allowance is spent IS counted, because its articles are missing
+     * from vector search until the allowance renews.
      */
     missingVectors: 'none' | 'some' | 'many' | 'unknown';
 }
@@ -91,13 +94,21 @@ async function probe(): Promise<EmbeddingsState> {
     }
 }
 
+/**
+ * The farms counted are the farms `runEmbedChunksSweep` serves: a deleted one
+ * keeps its chunks until it is erased, and counting them would raise the
+ * backlog alert for a month with nothing to do. The LEFT JOIN keeps the shared
+ * passages, which belong to no farm.
+ */
 async function missingVectors(db: EmbeddingsReader): Promise<EmbeddingsCapability['missingVectors']> {
     try {
         const rows = await db.$queryRawUnsafe<Array<{ n: number }>>(
             `SELECT count(*)::int AS n FROM (
-                SELECT 1 FROM "KnowledgeChunk"
-                 WHERE "embedding" IS NULL
-                   AND "updatedAt" < (now() AT TIME ZONE 'UTC') - interval '1 hour'
+                SELECT 1 FROM "KnowledgeChunk" c
+                  LEFT JOIN "Tenant" t ON t."id" = c."tenantId"
+                 WHERE c."embedding" IS NULL
+                   AND c."updatedAt" < (now() AT TIME ZONE 'UTC') - interval '1 hour'
+                   AND t."deletedAt" IS NULL
                  LIMIT ${MANY_MISSING}
              ) missing`,
         );

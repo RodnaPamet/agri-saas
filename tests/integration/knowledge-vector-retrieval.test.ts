@@ -33,6 +33,7 @@ import { runEmbedChunks, runEmbedChunksSweep } from '@/app-layer/jobs/embed-chun
 import { runReindexKnowledgeArticle } from '@/app-layer/jobs/reindex-knowledge-article';
 import { executorRegistry } from '@/app-layer/jobs/executor-registry';
 import { codedForbidden } from '@/lib/errors/types';
+import { embeddingsCapability, resetEmbeddingsCapabilityCache } from '@/app-layer/ai/rag/embeddings-capability';
 import { hashForLookup } from '@/lib/security/encryption';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -183,6 +184,9 @@ describeFn('knowledge vectors: writes, ranking, isolation', () => {
             const left = await makeTenant();
             const busy = await makeTenant();
             const broken = await makeTenant();
+            const deleted = await makeTenant();
+            await prisma.tenant.update({ where: { id: deleted }, data: { deletedAt: new Date() } });
+            await chunk(deleted, 'на изтрито стопанство');
             await chunk(left, 'остатък');
             await chunk(busy, 'на опашката');
             // A vector written a moment ago: this farm's own runs are at work.
@@ -198,6 +202,9 @@ describeFn('knowledge vectors: writes, ranking, isolation', () => {
             expect(await unembedded(left)).toBe(0);
             expect(await unembedded(busy)).toBe(1);
             expect(await unembedded(broken)).toBe(1);
+            // A deleted farm's text goes to no embedder.
+            expect(await unembedded(deleted)).toBe(1);
+            expect(mockEmbed.mock.calls.flatMap(([o]) => o.texts)).not.toContain('на изтрито стопанство');
             expect(reading.failed).toBe(1);
 
             // An hour on, the busy farm's leftovers are nobody's any more.
@@ -216,6 +223,29 @@ describeFn('knowledge vectors: writes, ranking, isolation', () => {
             expect(reading.tenants).toBeGreaterThan(0);
             expect(await unembedded(t)).toBe(1);
         });
+    });
+
+    it('readyz counts the chunks somebody will embed, not those of a deleted farm', async () => {
+        const missing = async () => {
+            resetEmbeddingsCapabilityCache();
+            return (await embeddingsCapability(prisma)).missingVectors;
+        };
+        const waitingSince = new Date(Date.now() - 2 * 3_600_000);
+        const hundred = (tenantId: string | null) => Array.from({ length: 100 }, (_, i) => ({
+            tenantId, source: TAG, sourceType: tenantId ? 'KB' as const : 'EXTERNAL' as const,
+            sourceRef: `${TAG}-waiting`, chunkIndex: i, text: `чака ${i}`, updatedAt: waitingSince,
+        }));
+        const t = await makeTenant();
+        await prisma.knowledgeChunk.createMany({ data: hundred(t) });
+        expect(await missing()).toBe('many');
+
+        await prisma.tenant.update({ where: { id: t }, data: { deletedAt: new Date() } });
+        expect(await missing()).not.toBe('many');
+
+        // The shared passages belong to no farm, and still count.
+        await prisma.knowledgeChunk.createMany({ data: hundred(null) });
+        expect(await missing()).toBe('many');
+        await prisma.knowledgeChunk.deleteMany({ where: { tenantId: null, sourceRef: `${TAG}-waiting` } });
     });
 
     describe('retrieve', () => {
@@ -315,5 +345,15 @@ describeFn('knowledge vectors: writes, ranking, isolation', () => {
         const rows = await prisma.knowledgeChunk.findMany({ where: { articleId: article.id } });
         expect(rows.map((r) => [r.language, r.cropTags])).toEqual([['bg', ['Wheat']], ['bg', ['Wheat']]]);
         expect(await unembedded(t)).toBe(0);
+
+        // Every chunk write is in the audit trail, by no person: a job has none.
+        const audited = await prisma.auditLog.findMany({
+            where: { tenantId: t, entity: 'KnowledgeChunk' },
+            select: { action: true, userId: true, actorType: true },
+            orderBy: { createdAt: 'asc' },
+        });
+        expect(audited).toEqual(['DELETEMANY', 'CREATEMANY', 'UPDATEMANY'].map((action) => (
+            { action, userId: null, actorType: 'SYSTEM' }
+        )));
     });
 });

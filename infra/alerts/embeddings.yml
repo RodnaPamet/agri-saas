@@ -13,8 +13,10 @@
 #   container, so it stays that way until a person acts.
 # Chunks without a vector. A chunk with none ranks below every chunk that has
 #   one, so a farm's own article can go unseen. `many` means 100 or more have
-#   waited over an hour: the hourly embed-chunks-sweep is not keeping up or is
-#   not running.
+#   waited over an hour. Either the hourly embed-chunks-sweep is not keeping up
+#   or not running, or a farm's monthly AI allowance is spent: its chunks wait
+#   until the allowance renews. The worker log tells them apart (`refused` in
+#   `embed_chunks_sweep.reading`). A deleted farm's chunks are not counted.
 #
 # ─── WHY THIS SHAPE ─────────────────────────────────────────────────────
 #
@@ -33,6 +35,9 @@
 #   sudo docker logs --since 30m agrent-tei | tail -50
 #   recover a hung server:  sudo docker restart agrent-tei
 #   missing vectors:        sudo docker logs --since 2h agrent-worker 2>&1 | grep embed-chunks
+#     `embed_chunks_sweep.reading` with refused > 0: a farm's AI allowance is
+#     spent, and there is nothing to repair. No reading at all: the sweep is not
+#     running. failed > 0: the embedder is refusing or not answering.
 #   docs/runbooks/production-vm.md section 1d
 
 apiVersion: v1

@@ -43,10 +43,12 @@ const mockDeliverReportToSharePoint = jest.fn();
 const mockComputeNextRun = jest.fn();
 
 const mockEmbed = jest.fn();
+let mockBackendConfigured = true;
 jest.mock('@/app-layer/ai/provider', () => ({
     // Real prefixing (no prefix is configured in the env mock), double factory.
     asEmbeddingPassages: jest.requireActual('@/app-layer/ai/provider').asEmbeddingPassages,
     getEmbeddingProvider: () => ({ embed: mockEmbed }),
+    embeddingBackendConfigured: () => mockBackendConfigured,
 }));
 
 /*
@@ -112,7 +114,7 @@ jest.mock('@/lib/observability/logger', () => ({
 }));
 
 import { logger } from '@/lib/observability/logger';
-import { PASSAGE_EMBED_TIMEOUT_MS, runEmbedChunks } from '@/app-layer/jobs/embed-chunks';
+import { PASSAGE_EMBED_TIMEOUT_MS, runEmbedChunks, runEmbedChunksSweep } from '@/app-layer/jobs/embed-chunks';
 import { runSyncPull } from '@/app-layer/jobs/sync-pull';
 
 beforeEach(() => {
@@ -203,6 +205,26 @@ describe('runEmbedChunks', () => {
             more: false,
         });
         expect(mockEmbed).not.toHaveBeenCalled();
+    });
+
+    it('does nothing, successfully, on an install with no embedding backend', async () => {
+        // A supported state: the call could only be refused, and the hourly
+        // sweep would report a failed job for ever.
+        mockBackendConfigured = false;
+        try {
+            await expect(runEmbedChunks({ tenantId: 't1' })).resolves.toEqual({
+                tenantId: 't1', scanned: 0, embedded: 0, more: false,
+            });
+            await expect(runEmbedChunksSweep()).resolves.toEqual({
+                tenants: 0, embedded: 0, refused: 0, failed: 0, notReached: 0,
+            });
+        } finally {
+            mockBackendConfigured = true;
+        }
+        expect(mockEmbed).not.toHaveBeenCalled();
+        expect(mockQueryRaw).not.toHaveBeenCalled();
+        // One line a run, not one a farm.
+        expect(logger.info).toHaveBeenCalledTimes(2);
     });
 
     it.each([

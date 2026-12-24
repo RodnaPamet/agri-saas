@@ -17,7 +17,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
-import { cyrillicArticleLanguage } from '@/lib/knowledge/article-language';
+import { articleLanguageFromText } from '@/lib/knowledge/article-language';
 import { ingestGlobalCorpus, type CorpusEntry } from '../../scripts/rag/corpus';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -202,7 +202,7 @@ describeFn('the GLOBAL corpus seed', () => {
             const a = await prisma.knowledgeArticle.findUniqueOrThrow({ where: { id: ids[i] }, include: { chunks: true } });
             expect([title, a.language]).toEqual([title, expected]);
             expect(a.chunks.map((c) => c.language)).toEqual([expected]);
-            expect(cyrillicArticleLanguage(title, content) ?? 'en').toBe(expected);
+            expect(articleLanguageFromText(title, content) ?? 'en').toBe(expected);
         }
     });
 });

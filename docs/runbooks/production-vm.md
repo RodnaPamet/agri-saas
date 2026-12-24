@@ -353,7 +353,10 @@ clear them, in the same window as the compose change:
 4. Run the seed command above for the GLOBAL chunks. The hourly
    `embed-chunks-sweep` embeds every farm's chunks; a large base takes more
    than one run. Until a chunk has its vector it is found by keyword only, and
-   `missingVectors` says so.
+   `missingVectors` says so. It leaves out deleted farms, which the sweep skips,
+   and still counts a farm whose monthly AI allowance is spent: that farm's
+   chunks wait until the allowance renews, and `refused` in the worker's
+   `embed_chunks_sweep.reading` line counts such farms.
 
 **Rollback** to keyword-only: turn the runtime flag
 `ai.keyword-only-retrieval` on, with no cohorts

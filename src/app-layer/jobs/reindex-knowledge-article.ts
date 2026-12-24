@@ -32,11 +32,10 @@
  * at once. A failed enqueue only logs; it never fails the reindex (the
  * hourly `embed-chunks-sweep` picks up the backlog).
  */
-import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
+import { withTenantDb, type PrismaTx } from '@/lib/db-context';
 import { chunkHtmlByParagraph } from '@/app-layer/ai/rag/chunk';
 import { enqueue } from './queue';
 import { logger } from '@/lib/observability/logger';
-import type { RequestContext } from '@/app-layer/types';
 
 export interface RunReindexKnowledgeArticleResult {
     tenantId: string;
@@ -46,18 +45,6 @@ export interface RunReindexKnowledgeArticleResult {
     chunksRemoved: number;
     /** Chunks kept, vector included, with their mirrored fields rewritten. */
     chunksRetagged: number;
-}
-
-/** A minimal context for the job — mirrors embed-chunks.ts's jobContext. */
-function jobContext(tenantId: string): RequestContext {
-    return {
-        userId: 'system:reindex-knowledge-article',
-        tenantId,
-        requestId: `reindex-knowledge-article-${tenantId}`,
-        role: 'ADMIN',
-        permissions: { canRead: true, canWrite: true, canAdmin: true, canAudit: false, canExport: false },
-        appPermissions: undefined,
-    } as unknown as RequestContext;
 }
 
 /** Remove any existing KB chunks for the article — the "not currently
@@ -73,9 +60,11 @@ export async function runReindexKnowledgeArticle(opts: {
     tenantId: string;
     articleId: string;
 }): Promise<RunReindexKnowledgeArticleResult> {
-    const ctx = jobContext(opts.tenantId);
-
-    const result = await runInTenantContext(ctx, async (db) => {
+    // `withTenantDb`, not a context with an invented user id: the chunk writes
+    // are audited, `AuditLog.userId` is a foreign key to a real user, and an id
+    // that names nobody lost every one of those rows. A job has no person, so
+    // the rows carry none.
+    const result = await withTenantDb(opts.tenantId, async (db) => {
         const article = await db.knowledgeArticle.findFirst({
             where: { id: opts.articleId, tenantId: opts.tenantId },
             select: {

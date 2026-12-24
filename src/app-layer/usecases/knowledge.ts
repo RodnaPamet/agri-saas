@@ -8,7 +8,7 @@ import { logEvent } from '../events/audit';
 import { badRequest, forbidden, codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
 import { recipientLocaleForUser } from '@/lib/email/recipient-locale';
-import { cyrillicArticleLanguage } from '@/lib/knowledge/article-language';
+import { articleLanguageFromText } from '@/lib/knowledge/article-language';
 import { sanitizePlainText, sanitizeRichTextHtml } from '@/lib/security/sanitize';
 import { enqueue } from '../jobs/queue';
 import { logger } from '@/lib/observability/logger';
@@ -220,12 +220,12 @@ export interface CreateArticleInput {
 export async function createArticle(ctx: RequestContext, data: CreateArticleInput) {
     assertCanWrite(ctx);
     assertValidBbchRange(data.bbchStageMin, data.bbchStageMax);
-    // No dialog asks for the language: Bulgarian when the text is Cyrillic,
-    // else the language the author uses the app in. Read before the
+    // No dialog asks for the language: the text's own when it says enough to
+    // tell, else the language the author uses the app in. Read before the
     // transaction opens, because it uses the global client.
     const language =
         data.language ||
-        cyrillicArticleLanguage(data.title, data.summary, data.content) ||
+        articleLanguageFromText(data.title, data.summary, data.content) ||
         (await recipientLocaleForUser(ctx.userId));
     return runInTenantContext(ctx, async (db) => {
         await assertActiveMembers(db, ctx, data.ownerUserId);

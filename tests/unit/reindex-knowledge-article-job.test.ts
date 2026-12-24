@@ -1,7 +1,7 @@
 /**
  * reindex-knowledge-article job (S4/S5/S6 — KB agronomy structure PR).
  *
- * Fully mocked: db-context's `runInTenantContext` just calls the callback
+ * Fully mocked: db-context's `withTenantDb` just calls the callback
  * with a fake db, and `./queue`'s `enqueue` is a spy. Uses the REAL
  * chunker (`chunkHtmlByParagraph`) — it has its own dedicated unit tests
  * (`rag-chunk.test.ts`), and exercising it here also proves the wiring.
@@ -23,7 +23,7 @@ const mockDb = {
     },
 };
 jest.mock('@/lib/db-context', () => ({
-    runInTenantContext: jest.fn(async (_ctx: unknown, fn: (db: unknown) => unknown) => fn(mockDb)),
+    withTenantDb: jest.fn(async (_tenantId: string, fn: (db: unknown) => unknown) => fn(mockDb)),
 }));
 
 const mockEnqueue = jest.fn();
