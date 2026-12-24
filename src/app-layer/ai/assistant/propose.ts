@@ -55,6 +55,8 @@ import { z } from 'zod';
 
 import { RecordDiaryTreatmentSchema, RecordFarmActivitySchema } from '@/lib/schemas';
 import { CostCategorySchema, CreateCostEntrySchema } from '@/app-layer/schemas/grain.schemas';
+import { CreateItemSchema } from '@/app-layer/schemas/catalog.schemas';
+import { ReceiveDeliverySchema } from '@/app-layer/schemas/inventory.schemas';
 
 /**
  * The kinds of thing the assistant may propose. A closed set, and every member
@@ -64,8 +66,11 @@ import { CostCategorySchema, CreateCostEntrySchema } from '@/app-layer/schemas/g
  * That is a legitimate asymmetry rather than a bug, and it is written down here
  * so the next reader does not take the web gap for one. The web shows such a
  * proposal as text until it grows a form.
+ *
+ * A kind added here reaches only an app that says it has the form
+ * (`openable-proposals.ts`): a phone stays on an old version for weeks.
  */
-export const PROPOSAL_KINDS = ['treatment', 'activity', 'cost'] as const;
+export const PROPOSAL_KINDS = ['treatment', 'activity', 'cost', 'stock_receipt'] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
 export interface AssistantProposal {
@@ -141,6 +146,22 @@ const ACTIVITY_DRAFT_FIELDS = ['kind', 'occurredOn', 'harvestKg'] as const;
  * to fix, exactly as the route would refuse it.
  */
 const COST_DRAFT_FIELDS = ['category', 'amount', 'incurredOn', 'supplier', 'description', 'commodityCanonical'] as const;
+
+/**
+ * The delivery fields a conversation can determine (owner, 2026-12-24: «the
+ * assistant should be able to add any … quantity in the … warehouse»), from
+ * `ReceiveDeliverySchema`, the body `POST /inventory/receipts` takes.
+ *
+ * Omitted, each a decision:
+ *   - `itemId`, `unitId`, `locationId` — ids. The product and the unit travel
+ *     as words (`DRAFT_STAND_INS`); the form matches them to what the farm has.
+ *   - `newItem` — whether the product is new is the farm's list to answer, and
+ *     the assistant does not read it.
+ *   - `expiresAt`, `lotCode` — printed on the pack, which the person holds.
+ *   - `recordPurchase` — whether the money is also written to «Разходи» is a
+ *     choice the form shows; a draft that made it would book money unasked.
+ */
+const STOCK_DRAFT_FIELDS = ['quantity', 'unitCostAmount', 'totalCostAmount', 'supplier', 'receivedAt'] as const;
 
 /**
  * Lift named fields off a production schema's shape, refusing an unknown one.
@@ -237,6 +258,81 @@ export const ProposeCostToolArgs = ProposeCostArgs.omit({ commodityCanonical: tr
     .extend({ crop: z.string().min(1).max(64).optional() })
     .strict();
 
+/**
+ * A production field as a draft may carry it: present, or left out. The body
+ * also takes `null` for «none», and a draft holding one would tell the form
+ * the person said there is no price when they only did not mention it.
+ */
+function saidField(field: z.ZodTypeAny): z.ZodTypeAny {
+    let inner = field;
+    while (inner instanceof z.ZodOptional || inner instanceof z.ZodNullable) {
+        inner = inner.unwrap() as z.ZodTypeAny;
+    }
+    return inner;
+}
+
+/** A day that exists: `new Date('2026-02-31')` parses, and means 3 March. */
+function isCalendarDay(value: unknown): boolean {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const day = new Date(value);
+    return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * The units a stock quantity can be said in: the KEYS of the global unit
+ * catalogue (`scripts/import-units.ts`), which is the same on every farm. A
+ * bag or a pack is not among them, because the catalogue has no such unit.
+ */
+export const STOCK_UNIT_KEYS = ['kg', 'g', 't', 'l', 'ml', 'each'] as const;
+
+/** What kind of product it is, from the product form's own enum. */
+export const STOCK_CATEGORY_VALUES = CreateItemSchema.shape.category.options;
+
+const STOCK_FIELDS = fieldsFrom(
+    ReceiveDeliverySchema.shape as unknown as Record<string, z.ZodTypeAny>,
+    STOCK_DRAFT_FIELDS,
+    'ReceiveDeliverySchema',
+);
+
+/**
+ * A delivery draft, and what the MODEL may send: the two are one shape, since
+ * nothing here is resolved by the server. The app matches the name and the
+ * unit to its own lists, where the person sees the match before saving.
+ */
+export const ProposeStockReceiptArgs = z
+    .object({
+        ...Object.fromEntries(Object.entries(STOCK_FIELDS).map(([key, field]) => [key, saidField(field)])),
+        // The body takes any parseable date; the form has a day.
+        receivedAt: saidField(STOCK_FIELDS.receivedAt).refine(isCalendarDay, 'Use a calendar day, YYYY-MM-DD'),
+        /** The product as the person said it, within the product form's bounds. */
+        productName: CreateItemSchema.shape.name,
+        category: CreateItemSchema.shape.category,
+        unitLabel: z.enum(STOCK_UNIT_KEYS),
+    })
+    .partial()
+    .strict()
+    // The body's own rule about two DRAFT fields, re-applied for the reason
+    // `ProposeActivityArgs` gives.
+    .refine(
+        (v) => {
+            const d = v as { unitCostAmount?: number; totalCostAmount?: number };
+            return d.unitCostAmount === undefined || d.totalCostAmount === undefined;
+        },
+        { message: 'Send unitCostAmount or totalCostAmount, not both' },
+    );
+
+/**
+ * What a delivery draft still LACKS. Only the product and how much of it: a
+ * delivery without a price is a real delivery, and the form asks for the unit
+ * when the product is new.
+ */
+export function missingStockItems(draft: { productName?: unknown; quantity?: unknown }): string[] {
+    const missing: string[] = [];
+    if (!draft.productName) missing.push('product name');
+    if (draft.quantity === undefined) missing.push('quantity, with its unit');
+    return missing;
+}
+
 /** The categories a cost may carry, from the production enum — never retyped. */
 export const COST_CATEGORY_VALUES = CostCategorySchema.options;
 
@@ -283,6 +379,11 @@ export const ProposeTreatmentToolArgs = ProposeTreatmentArgs.extend({
 export const DRAFT_STAND_INS: Readonly<Record<string, string>> = {
     chosenParcels: 'parcelIds',
     doseUnitLabel: 'doseUnitId',
+    // A delivery (2026-12-24): the name and its category become an existing
+    // product or a new one, the unit's key the catalogue's id.
+    productName: 'itemId',
+    category: 'newItem',
+    unitLabel: 'unitId',
 };
 
 /**
@@ -304,6 +405,7 @@ export const PROPOSAL_SCHEMAS: Readonly<Record<ProposalKind, z.ZodType<unknown>>
     treatment: TreatmentDraftSchema,
     activity: ProposeActivityArgs,
     cost: ProposeCostArgs,
+    stock_receipt: ProposeStockReceiptArgs,
 };
 
 /**

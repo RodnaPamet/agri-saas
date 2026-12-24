@@ -913,6 +913,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         price_trends: 'market prices, the same for every farm',
         propose_activity: 'a draft built from the question alone; it reads nothing',
         propose_cost_entry: 'a draft built from the question alone; it reads nothing',
+        propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
     };
 
     it('every registered tool is placed, and the basic side is the reviewed list', () => {

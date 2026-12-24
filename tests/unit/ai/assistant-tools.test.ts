@@ -125,6 +125,8 @@ import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { makeRequestContext } from '../../helpers/make-context';
 import { readCatalogue } from '../../helpers/catalogue';
 import { isScopableFamily } from '@/lib/auth/api-key-scope';
+import { UNIT_SEEDS } from '../../../scripts/import-units';
+import { PROPOSAL_KINDS, STOCK_UNIT_KEYS } from '@/app-layer/ai/assistant/propose';
 import {
     ASSISTANT_TOOLS,
     runTool,
@@ -132,7 +134,15 @@ import {
     TOOL_RESULT_MAX_CHARS,
 } from '@/app-layer/ai/assistant/tools';
 /** The second AI switch on: these suites test what the tools do once allowed. */
-const FULL_TOOL_ACCESS = { farmData: true } as const;
+const FULL_TOOL_ACCESS = { farmData: true, proposals: PROPOSAL_KINDS } as const;
+
+/** What each preparing tool needs before it runs at all. */
+const PROPOSE_ARGS: Record<string, string> = {
+    propose_treatment: JSON.stringify({ kind: 'SPRAY' }),
+    propose_activity: JSON.stringify({ kind: 'PRUNE' }),
+    propose_cost_entry: JSON.stringify({ category: 'FUEL', amount: 300 }),
+    propose_stock_receipt: JSON.stringify({ productName: 'селитра', quantity: 100 }),
+};
 
 /**
  * A REAL context, not a hand-rolled stub — changed when `runTool` began
@@ -532,17 +542,13 @@ describe('assistant tools (#2578)', () => {
         propose_treatment: 'JOURNAL',
         propose_activity: 'JOURNAL',
         propose_cost_entry: 'GRAIN',
+        propose_stock_receipt: 'INVENTORY',
     };
 
     it.each(Object.entries(TOOL_MODULE))(
         '%s asserts the %s module BEFORE reading anything (#2629)',
         async (tool, moduleKey) => {
-            const args =
-                tool === 'propose_cost_entry'
-                    ? JSON.stringify({ category: 'FUEL', amount: 300 })
-                    : tool.startsWith('propose_')
-                      ? JSON.stringify({ kind: tool === 'propose_treatment' ? 'SPRAY' : 'PRUNE' })
-                      : '{}';
+            const args = PROPOSE_ARGS[tool] ?? '{}';
 
             // Refuse the module, then require that the USECASE was never
             // reached. Asserting only that the gate was called would pass for
@@ -797,11 +803,7 @@ describe('assistant tools (#2578)', () => {
                     ? '{"locationId":"loc-1"}'
                     : name === 'price_trends'
                       ? '{"commodity":"wheat"}'
-                      : name === 'propose_cost_entry'
-                        ? JSON.stringify({ category: 'FUEL', amount: 300 })
-                        : name.startsWith('propose_')
-                          ? JSON.stringify({ kind: name === 'propose_treatment' ? 'SPRAY' : 'PRUNE' })
-                          : '{}';
+                      : (PROPOSE_ARGS[name] ?? '{}');
             const out = await runTool(denied, name, args, FULL_TOOL_ACCESS);
             expect({ name, ok: out.ok }).toEqual({ name, ok: false });
         }
@@ -1139,6 +1141,77 @@ describe('propose_cost_entry (owner, 2026-11-20)', () => {
         }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(false);
         expect(out.proposal).toBeNull();
+    });
+});
+
+describe('propose_stock_receipt (owner, 2026-12-24)', () => {
+    beforeEach(() => {
+        assertModuleEnabled.mockReset().mockResolvedValue(undefined);
+    });
+    const ask = (args: Record<string, unknown>) =>
+        runTool(ctx, 'propose_stock_receipt', JSON.stringify(args), FULL_TOOL_ACCESS);
+
+    it('the owner\'s own request becomes a filled delivery', async () => {
+        // «Можеш ли да добавиш в наличности 100 кг белите» — no price, no day.
+        const out = await ask({ productName: 'белите', quantity: 100, unitLabel: 'kg' });
+        expect(out.ok).toBe(true);
+        expect(out.proposal).toEqual({
+            kind: 'stock_receipt',
+            draft: { productName: 'белите', quantity: 100, unitLabel: 'kg' },
+        });
+        expect(assertModuleEnabled).toHaveBeenCalledWith(ctx, 'INVENTORY');
+    });
+
+    it('carries everything that was said, and nothing that was not', async () => {
+        const said = {
+            productName: 'амониева селитра', category: 'FERTILIZER', quantity: 100, unitLabel: 'kg',
+            totalCostAmount: 80, supplier: 'Агро ООД', receivedAt: '2026-12-23',
+        };
+        expect((await ask(said)).proposal?.draft).toEqual(said);
+    });
+
+    it('without a product or a quantity it proposes nothing and says what to ask', async () => {
+        for (const [args, wanted] of [
+            [{ productName: 'селитра' }, 'quantity'],
+            [{ quantity: 100, unitLabel: 'kg' }, 'product name'],
+        ] as const) {
+            const out = await ask(args);
+            expect(out.ok).toBe(true);
+            expect(out.proposal).toBeNull();
+            expect(out.content).toContain('"prepared":false');
+            expect(out.content).toContain(wanted);
+        }
+    });
+
+    it.each([
+        ['an id', { itemId: 'c123' }],
+        ['a choice the form shows', { recordPurchase: true }],
+        ['a currency', { currency: 'BGN' }],
+        ['a unit the catalogue does not have', { unitLabel: 'торба' }],
+        ['both prices', { totalCostAmount: 80, unitCostAmount: 0.8 }],
+        ['a day that does not exist', { receivedAt: '2026-02-31' }],
+        ['a moment instead of a day', { receivedAt: '2026-12-23T10:00:00Z' }],
+        ['«no price» for one that was not mentioned', { totalCostAmount: null }],
+        ['less than nothing', { quantity: -5 }],
+    ])('refuses %s', async (_what, extra) => {
+        const out = await ask({ productName: 'селитра', quantity: 100, unitLabel: 'kg', ...extra });
+        expect(out.ok).toBe(false);
+        expect(out.proposal).toBeNull();
+    });
+
+    it('an app that did not say it has the form never gets one', async () => {
+        const out = await runTool(
+            ctx,
+            'propose_stock_receipt',
+            JSON.stringify({ productName: 'селитра', quantity: 100 }),
+            { farmData: true },
+        );
+        expect(out).toMatchObject({ ok: false, content: 'No such tool: propose_stock_receipt', proposal: null });
+    });
+
+    it('every unit it can be said in is a weight, a volume or a count of the catalogue, and all of them are there', () => {
+        const stockUnits = UNIT_SEEDS.filter((u) => ['WEIGHT', 'VOLUME', 'COUNT'].includes(u.measure)).map((u) => u.key);
+        expect([...STOCK_UNIT_KEYS].sort()).toEqual([...stockUnits].sort());
     });
 });
 

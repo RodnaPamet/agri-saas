@@ -21,6 +21,7 @@ const BASIC: Record<string, string> = {
     price_trends: 'market prices, the same for every farm',
     propose_activity: 'a draft built from the question alone; it reads nothing',
     propose_cost_entry: 'a draft built from the question alone; it reads nothing',
+    propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
 };
 
 /** Each farm tool → the words in `aiConsent.dialog.extraBody` that cover it, [bg, en]. */
