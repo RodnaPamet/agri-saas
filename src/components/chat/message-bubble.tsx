@@ -444,7 +444,9 @@ export function MessageBubble({
 
                 <div
                     className={cn(
-                        'flex items-center gap-tight px-1 text-xs text-content-muted',
+                        // Wraps: on a phone the controls are 44px each, and the
+                        // time must not be squeezed into two lines beside them.
+                        'flex flex-wrap items-center gap-tight px-1 text-xs text-content-muted',
                         mine && 'justify-end',
                     )}
                 >
@@ -456,7 +458,7 @@ export function MessageBubble({
                       * string anyway. `dateTime` is the machine-readable
                       * copy, which is what a `<time>` is for.
                       */}
-                    <time dateTime={createdAt.toISOString()}>{formatDateTime(createdAt)}</time>
+                    <time dateTime={createdAt.toISOString()} className="whitespace-nowrap">{formatDateTime(createdAt)}</time>
                     {editedAt && !isDeleted ? <span>{t('edited')}</span> : null}
                     {thread ? (
                         <Link

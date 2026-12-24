@@ -5,7 +5,7 @@
  * state, because the rules here run through a refresh: the first answer turns
  * the thread read on, and a long thread is read on to the answer just sent.
  */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as React from 'react';
 import { SWRConfig } from 'swr';
 
@@ -49,6 +49,8 @@ let server: {
     parentPostId: string | null;
     replies: Post[];
     parentHidden: boolean;
+    /** Counts blocked people's answers, which the replies read leaves out. */
+    replyCount?: number;
     feed: Post[];
 };
 const channel = (over: object = {}) => ({
@@ -75,7 +77,7 @@ beforeEach(() => {
             };
         }
         return {
-            post: { ...server.post, replyCount: server.replies.length },
+            post: { ...server.post, replyCount: server.replyCount ?? server.replies.length },
             channelId: 'c1', parentPostId: server.parentPostId,
         };
     });
@@ -105,6 +107,10 @@ const mount = async (node: React.ReactNode) => {
 };
 const feed = () => mount(<ChannelFeedClient tenantSlug="acme" channelId="c1" myUserId="me" />);
 const thread = () => mount(<PostPermalinkClient tenantSlug="acme" channelId="c1" postId="q1" myUserId="me" />);
+
+const refocus = () => act(async () => {
+    window.dispatchEvent(new Event('focus'));
+});
 
 const row = (text: string) => screen.getByText(text).closest<HTMLElement>('[data-row-key]')!;
 const replyBox = () => screen.queryByPlaceholderText('Your reply') as HTMLTextAreaElement | null;
@@ -142,7 +148,37 @@ describe.each(['mobile', 'desktop'] as const)('the feed (%s)', (viewport) => {
     });
 });
 
+it('the row under a message wraps rather than breaking its time in two', async () => {
+    server.feed = [post({ authorUserId: 'other' })];
+    await feed();
+    // jsdom has no layout: this holds the classes, a 390 px screenshot the look.
+    const time = row('Кога се сее?').querySelector('time')!;
+    expect(time).toHaveClass('whitespace-nowrap');
+    expect(time.parentElement).toHaveClass('flex-wrap');
+});
+
 describe('the feed', () => {
+    it.each([
+        ['NEWS', { title: 'Нова цена', source: 'Вестник', url: 'https://news.test/a' }, 'News', /Нова цена.*Вестник/s],
+        ['SCHEME', { title: 'Прием', closesOn: '2027-01-15' }, 'Support', /Прием.*15/s],
+        ['EVENT', { title: 'Изложение', startsAt: '2027-02-20T08:00:00.000Z' }, 'Events', /Изложение.*20/s],
+    ])('a %s card reads the same on the post page the feed links to', async (kind, payload, heading, body) => {
+        const written = post({ kind: 'CARD', authorUserId: 'system', author: null, body: 'server text', card: { kind, payload } });
+        server.feed = [written];
+        server.post = written;
+        const read = () => {
+            const bubble = screen.getByText(body).closest<HTMLElement>('[data-row-key]')!;
+            expect(within(bubble).getByText(heading)).toBeInTheDocument();
+            const open = within(bubble).queryByRole('link', { name: 'Open' });
+            expect(open?.getAttribute('href') ?? null).toBe('url' in payload ? payload.url : null);
+        };
+        await feed();
+        read();
+        cleanup();
+        await thread();
+        read();
+    });
+
     it('invites nobody to answer who may not', async () => {
         server.channels = [channel({ joined: false })];
         server.feed = [post({ body: 'без отговор' }), post({ id: 'q2', body: 'с отговор', replyCount: 1 })];
@@ -276,6 +312,73 @@ describe('answering on the post page', () => {
         expect(screen.getAllByText('отговор 100')).toHaveLength(1);
         expect(screen.getByText('отговор 120')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'More replies' })).toBeNull();
+    });
+
+    const longThread = async () => {
+        server.replies = Array.from({ length: 60 }, (_, i) => answer(i + 1));
+        await thread();
+        fireEvent.click(screen.getByRole('button', { name: 'More replies' }));
+        expect(await screen.findByText('отговор 60')).toBeInTheDocument();
+    };
+
+    it('takes every answer away when the post is hidden while the page is open', async () => {
+        await longThread();
+        server.parentHidden = true;
+        server.post = post({ deleted: true, body: '', author: null });
+        await refocus();
+        expect(await screen.findByText(/the replies to it are not shown/)).toBeInTheDocument();
+        expect(screen.queryByText(/^отговор/)).toBeNull();
+        expect(screen.queryByRole('button', { name: 'More replies' })).toBeNull();
+    });
+
+    it('takes them away when «Още отговори» is what finds the post hidden', async () => {
+        server.replies = Array.from({ length: 60 }, (_, i) => answer(i + 1));
+        await thread();
+        server.parentHidden = true;
+        fireEvent.click(screen.getByRole('button', { name: 'More replies' }));
+        expect(await screen.findByText(/the replies to it are not shown/)).toBeInTheDocument();
+        expect(screen.queryByText(/^отговор/)).toBeNull();
+    });
+
+    it('shows a later answer to somebody who had read a long thread to its end', async () => {
+        await longThread();
+        server.replies.push(answer(61));
+        await refocus();
+        expect(await screen.findByText('отговор 61')).toBeInTheDocument();
+        expect(screen.getAllByText('отговор 60')).toHaveLength(1);
+    });
+
+    it('leaves the rest of a long thread behind «Още отговори» on a refresh', async () => {
+        server.replies = Array.from({ length: 60 }, (_, i) => answer(i + 1));
+        await thread();
+        await refocus();
+        expect(screen.queryByText('отговор 51')).toBeNull();
+        expect(screen.getByRole('button', { name: 'More replies' })).toBeInTheDocument();
+    });
+
+    it('empties the box once the answer is accepted, and keeps what is typed next', async () => {
+        await thread();
+        const box = replyBox()!;
+        type(box, 'първи');
+        const read = apiGet.getMockImplementation()!;
+        let release = () => undefined as void;
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        apiGet.mockImplementation(async (url: string) => {
+            await held;
+            return read(url);
+        });
+        fireEvent.click(send());
+        await waitFor(() => expect(box).toHaveValue(''));
+        type(box, 'втора мисъл');
+        await act(async () => release());
+        expect(await screen.findByText('първи', { selector: '[data-row-key] *' })).toBeInTheDocument();
+        expect(box).toHaveValue('втора мисъл');
+    });
+
+    it('says there are no answers when the only ones are from people the reader blocked', async () => {
+        server.replyCount = 1;
+        await thread();
+        expect(screen.getByText('No replies yet')).toBeInTheDocument();
     });
 
     it('somebody who is not a member joins here, and then may answer', async () => {

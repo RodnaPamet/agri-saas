@@ -9,7 +9,7 @@
  * grouping, the removal collapse and the author line all arrive from P8.3's
  * primitives rather than being spelled a second time here. #2939's exit
  * criterion — no second timeline implementation — covers this page too, and
- * the author label is imported for the reason its own module records: a post's
+ * the author line and a card's words are the feed's own (`channel-post-text`): a post's
  * attribution is a disclosure rule, and two spellings of one is how #2961's
  * removal collapse came to serve what the other read path hid.
  *
@@ -54,14 +54,16 @@ import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Heading } from '@/components/ui/typography';
 import { apiGet, apiPut } from '@/lib/api-client';
-import { makeAuthorLabel, type ChannelAuthor } from '@/lib/channels/author-label';
+import type { ChannelAuthor } from '@/lib/channels/author-label';
 import {
     channelAttachmentView,
     type AttachmentLabels,
     type ChannelAttachmentWire,
 } from '@/lib/channels/attachment-view';
+import type { CardView } from '@/lib/channels/card-text';
 
 import { useChannelPostSafety } from '../../../channel-post-safety';
+import { useChannelPostText } from '../../../channel-post-text';
 import {
     ComposerOption,
     PostingNotice,
@@ -82,8 +84,8 @@ interface PostWire {
     deleted: boolean;
     resolvedAt: string | null;
     replyCount: number;
-    /** A machine-written card, or null — only its presence is read here. */
-    card?: unknown;
+    /** A machine-written card, or null for a post somebody wrote. */
+    card?: CardView | null;
     /** P9.6 — metadata only; the bytes are behind membership. */
     attachment?: ChannelAttachmentWire | null;
 }
@@ -107,8 +109,8 @@ interface RepliesResponse {
     parentHidden?: boolean;
 }
 
-/** Pages read after an answer of one's own, so a runaway thread cannot loop. */
-const MAX_PAGES_TO_OWN_ANSWER = 20;
+/** Pages read in one go, so a runaway thread cannot loop. */
+const MAX_PAGES_AT_ONCE = 20;
 
 export function PostPermalinkClient({
     tenantSlug,
@@ -141,10 +143,7 @@ export function PostPermalinkClient({
         }),
         [tChat],
     );
-    const authorLabel = React.useMemo(
-        () => makeAuthorLabel((vars) => t('authorNameAndFarm', vars)),
-        [t],
-    );
+    const postText = useChannelPostText();
 
     // LITERAL person-scoped paths — channel policies key on `app.user_id`, so
     // `useTenantApiUrl()` would build a tenant route that reads zero rows with
@@ -155,12 +154,27 @@ export function PostPermalinkClient({
         (url: string) => apiGet<PostResponse>(url),
     );
 
+    // The answers past the first page, read with «Още отговори».
+    const [later, setLater] = React.useState<{ rows: PostWire[]; hasMore: boolean } | null>(null);
+    /** The answer just sent, until it is on the screen. */
+    const ownAnswer = React.useRef<string | null>(null);
+
     // Conditional on the post having any, so a reply's permalink issues no
     // second request: `null` as the SWR key is how a fetch is skipped.
     const wantsReplies = Boolean(data && !data.parentPostId && data.post.replyCount > 0);
     const { data: thread, error: threadError, mutate: mutateThread } = useSWR<RepliesResponse>(
         wantsReplies ? `${postPath}/replies` : null,
         (url: string) => apiGet<RepliesResponse>(url),
+        {
+            // This read is the first page only. Read on by itself for an answer
+            // of one's own, and for a reader who had already reached the end:
+            // nothing else would show them what was added since.
+            onSuccess: (page) => {
+                const from = [...page.replies, ...(later?.rows ?? [])].pop();
+                const wanted = ownAnswer.current !== null || later?.hasMore === false;
+                if (page.hasMore && from && wanted) void loadLater(from, MAX_PAGES_AT_ONCE);
+            },
+        },
     );
 
     // Membership decides whether attachment BYTES are requested at all — the
@@ -178,18 +192,20 @@ export function PostPermalinkClient({
         [channelKnown, joined, banned],
     );
 
-    // The answers past the first page, read with «Още отговори».
-    const [later, setLater] = React.useState<{ rows: PostWire[]; hasMore: boolean } | null>(null);
     const [laterFailed, setLaterFailed] = React.useState(false);
     const [loadingLater, setLoadingLater] = React.useState(false);
 
+    const parentHidden = thread?.parentHidden === true;
     const posts = React.useMemo(() => {
         if (!data) return [];
+        // The server withholds the WHOLE thread of a hidden post, so the pages
+        // read before it was hidden go too.
+        if (parentHidden) return [data.post];
         const first = thread?.replies ?? [];
         const seen = new Set(first.map((p) => p.id));
         return [data.post, ...first, ...(later?.rows ?? []).filter((p) => !seen.has(p.id))];
-    }, [data, thread, later]);
-    const hasMore = later ? later.hasMore : thread?.hasMore === true;
+    }, [data, thread, parentHidden, later]);
+    const hasMore = !parentHidden && (later ? later.hasMore : thread?.hasMore === true);
 
     /** Read on from `from`: one page, or up to the end of the thread. */
     const loadLater = async (from: PostWire, pages = 1) => {
@@ -202,6 +218,10 @@ export function PostPermalinkClient({
                     `${postPath}/replies?after=${encodeURIComponent(last.createdAt)}`
                     + `&afterId=${encodeURIComponent(last.id)}`,
                 );
+                if (page.parentHidden) {
+                    await mutateThread();
+                    break;
+                }
                 setLater((prev) => {
                     const kept = prev?.rows ?? [];
                     const seen = new Set(kept.map((p) => p.id));
@@ -245,27 +265,29 @@ export function PostPermalinkClient({
         return posts.map((p) => ({
             id: p.id,
             senderUserId: p.authorUserId,
-            body: p.body,
             createdAt: p.createdAt,
             // The BOOLEAN, not a fabricated date: a channel post has no
             // deletion timestamp, because the three removal columns are
             // collapsed so a reader cannot tell a moderator's act from the
             // author's.
             deleted: p.deleted || isDeletedHere(p.id),
-            senderLabel: authorLabel(p.author),
+            ...postText(p),
             attachment: channelAttachmentView(p, membership, attachmentLabels),
             blockable: isBlockable(p),
             badge: questionBadge(p, t),
         }));
-    }, [posts, authorLabel, membership, attachmentLabels, isBlockable, isDeletedHere, t]);
+    }, [posts, postText, membership, attachmentLabels, isBlockable, isDeletedHere, t]);
 
     const isReply = Boolean(data?.parentPostId);
-    const gone = !data || data.post.deleted || isDeletedHere(data.post.id) || thread?.parentHidden === true;
+    const gone = !data || data.post.deleted || isDeletedHere(data.post.id) || parentHidden;
+    // The LIST, not `replyCount`: that counts answers from people the reader
+    // has blocked, which the thread read leaves out.
+    const noAnswers =
+        !isReply && !gone && posts.length === 1 && (data.post.replyCount === 0 || Boolean(thread));
     const isQuestion = data?.post.kind === 'QUESTION';
 
     // ── Answering ──
     const [alsoToChannel, setAlsoToChannel] = React.useState(false);
-    const ownAnswer = React.useRef<string | null>(null);
     const posting = postingState(directory, channelId);
     const sending = useChannelSend(`${postPath}/replies`, async (sentId) => {
         // An audience is chosen for one answer, never remembered for the next.
@@ -273,10 +295,7 @@ export function PostPermalinkClient({
         ownAnswer.current = sentId;
         // The post first: its answer count is what turns the thread read on.
         await mutate();
-        const first = await mutateThread();
-        // One's own answer is the LAST of the thread, so read on to it.
-        const from = [...(first?.replies ?? []), ...(later?.rows ?? [])].pop();
-        if (first?.hasMore && from) await loadLater(from, MAX_PAGES_TO_OWN_ANSWER);
+        await mutateThread();
     });
     const shownIds = messages.map((m) => m.id).join();
     React.useEffect(() => {
@@ -380,9 +399,9 @@ export function PostPermalinkClient({
                         {...safety.timelineProps}
                     />
 
-                    {thread?.parentHidden ? (
+                    {parentHidden ? (
                         <p className="shrink-0 pt-default text-sm text-content-muted">{t('parentHidden')}</p>
-                    ) : !isReply && !gone && data.post.replyCount === 0 ? (
+                    ) : noAnswers ? (
                         <p className="shrink-0 pt-default text-sm text-content-muted">{t('noReplies')}</p>
                     ) : null}
                     {(threadError && !thread) || laterFailed ? (

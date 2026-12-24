@@ -104,9 +104,9 @@ export function useChannelSend(path: string, onSent: (postId: string) => unknown
                 return false;
             }
             writeKey.done();
-            // It IS sent: a refresh that fails must not read as a failed send,
-            // or the kept text would be posted a second time.
-            await Promise.resolve(onSent(postId)).catch(() => undefined);
+            // It IS sent, so the box empties now: `onSent` re-reads the page by
+            // itself, and neither a slow nor a failed read may hold the words.
+            void (async () => onSent(postId))().catch(() => undefined);
             return true;
         } finally {
             inFlight.current = false;
