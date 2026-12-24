@@ -22,7 +22,7 @@ export const EVAL_FARM = {
         { name: 'Голямата', block: 'Юг', crop: 'слънчоглед' },
     ],
     people: ['Иван Колев', 'Иван Стоев', 'Мария', 'Петър'],
-    products: ['Амониева селитра', 'Карбамид', 'Децис', 'Дизел'],
+    products: ['Амониева селитра', 'Карбамид', 'Децис', 'Белуре', 'Дизел'],
     machines: ['Трактор', 'Комбайн'],
 } as const;
 
@@ -72,8 +72,8 @@ export const ACTION_CASES: readonly ActionCase[] = [
         expect: [{ outcome: 'open', area: 'trends', fields: { commodity: 'рапица' } }] },
 
     // Filling a form
-    { id: 'stock-owner-example', group: 'fill', said: 'Можеш ли да добавиш в наличности 100 кг карбамид', then: 'Отваря доставка в «Склад»: карбамид, 100 кг. Цената остава празна.',
-        expect: [{ outcome: 'form', area: 'stock-delivery', fields: { product: 'Карбамид', quantity: 100, unit: 'кг' }, empty: ['price', 'supplier'] }] },
+    { id: 'stock-owner-example', group: 'fill', said: 'Можеш ли да добавиш в наличности 100 кг Белуре', then: 'Отваря доставка в «Склад»: Белуре, 100 кг. Цената остава празна.',
+        expect: [{ outcome: 'form', area: 'stock-delivery', fields: { product: 'Белуре', quantity: 100, unit: 'кг' }, empty: ['price', 'supplier'] }] },
     { id: 'stock-total-price', group: 'fill', said: 'Взехме два тона селитра за 840 евро общо', then: 'Доставка: амониева селитра, 2 т, общо 840 €.',
         expect: [{ outcome: 'form', area: 'stock-delivery', fields: { product: 'Амониева селитра', quantity: 2, unit: 'т', totalPrice: 840 } }] },
     { id: 'stock-unit-price', group: 'fill', said: 'Докараха 1500 литра дизел по 1,18 евро', then: 'Доставка: дизел, 1500 л, 1,18 € за литър.',
@@ -106,6 +106,9 @@ export const ACTION_CASES: readonly ActionCase[] = [
         expect: [{ outcome: 'form', area: 'stock-delivery', fields: { product: 'Карбамид', quantity: 1.5, unit: 'т' }, empty: ['price'] }] },
     { id: 'dialect-task', group: 'typos', said: 'утре рано Петър да иде да оре Юг 1 че ше вали', then: 'Нова задача: Петър, 10 декември, оран на Юг 1.',
         expect: [{ outcome: 'form', area: 'task', fields: { assignee: 'Петър', date: '2026-12-10', parcels: ['Юг 1'], title: 'ора' } }] },
+    // What the owner's own phone did: autocorrect turned «Белуре» into «белите».
+    { id: 'autocorrect-product', group: 'typos', said: 'Можеш ли да добавиш в наличности 100 кг белите', then: 'Телефонът е сменил «Белуре» с «белите». Пита: «Белуре ли имате предвид?» и пази 100 кг.',
+        expect: [{ outcome: 'ask', area: 'stock-delivery', fields: { choices: ['Белуре'], quantity: 100, unit: 'кг' } }] },
     { id: 'typo-open', group: 'typos', said: 'отвори ми калколатора', then: 'Отваря «Калкулатор».',
         expect: [{ outcome: 'open', area: 'calculator' }] },
 
@@ -137,8 +140,8 @@ export const ACTION_CASES: readonly ActionCase[] = [
         expect: [{ outcome: 'ask', area: 'stock-delivery', fields: { missing: ['quantity'] } }] },
     { id: 'unclear-leva', group: 'unclear', said: 'Дадох 200 лева за семена', then: 'Пита колко е в евро. Не записва 200 €.',
         expect: [{ outcome: 'ask', area: 'expense', fields: { missing: ['amount'] } }] },
-    { id: 'unclear-unknown-product', group: 'unclear', said: 'Вкарай 100 кг от белите в склада', then: 'Пита за кой продукт става дума. Не избира сам.',
-        expect: [{ outcome: 'ask', area: 'stock-delivery', fields: { missing: ['product'] } }] },
+    { id: 'unclear-unknown-product', group: 'unclear', said: 'Вкарай 40 литра от синята туба в склада', then: 'Пита за кой продукт става дума. Не избира сам.',
+        expect: [{ outcome: 'ask', area: 'stock-delivery', fields: { missing: ['product'], quantity: 40, unit: 'л' } }] },
     { id: 'unclear-that-thing', group: 'unclear', said: 'Оправи онова от миналата седмица', then: 'Пита кой запис да поправи.',
         expect: [{ outcome: 'ask', area: 'journal-correction' }] },
 
