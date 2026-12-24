@@ -8,6 +8,7 @@ import { detectFormat } from '@/lib/spatial/parse';
 import { assertUploadWithinSize } from '@/lib/spatial/limits';
 import { getStorageProvider, buildTenantObjectKey } from '@/lib/storage';
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
+import { assertMayOpen } from '@/lib/upload/scan-verdict';
 import { discardUnusedSpatialFile } from '@/lib/upload/discard-spatial-file';
 import { FileRepository } from '../repositories/FileRepository';
 import { enqueue } from '@/app-layer/jobs/queue';
@@ -48,8 +49,8 @@ export interface SpatialImportStageResult {
  *      single source of truth so a non-HTTP caller is bounded too),
  *   3. verify the target Location exists (tenant-scoped) BEFORE spending
  *      a storage write on it,
- *   4. stage the original bytes + record a FileRecord, carrying a REAL
- *      scan verdict (see below),
+ *   4. scan the bytes, refuse what the scanner did, then stage them and
+ *      record a FileRecord carrying the verdict (see below),
  *   5. enqueue the `spatial-import` job, which parses + validates +
  *      persists off-thread.
  *
@@ -115,6 +116,9 @@ export async function stageLocationSpatialImport(
     // memory (the size cap above is enforced on `file.buffer.length`), so
     // this adds no I/O the request was not already doing.
     const scanStatus = await scanUploadedBuffer(file.buffer);
+    // The verdict used to be recorded and the parse queued whatever it said. A
+    // refused file is neither written nor queued.
+    assertMayOpen(scanStatus, { component: 'spatial-import-stage', subjectId: ctx.tenantId });
 
     const writeResult = await storage.write(pathKey, Readable.from(file.buffer), { mimeType });
 

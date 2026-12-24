@@ -163,9 +163,9 @@ describe('ingestUploadedFile', () => {
     it('RETURNS the scan verdict rather than defaulting it', async () => {
         // The whole point. A pipeline that swallowed the verdict would put
         // the caller back to guessing, which is the bug this replaced.
-        scanVerdict = 'INFECTED';
+        scanVerdict = 'SKIPPED';
         const out = await ingestUploadedFile('t-1', fakeFile(), OPTS);
-        expect(out.scanStatus).toBe('INFECTED');
+        expect(out.scanStatus).toBe('SKIPPED');
     });
 
     it('rejects a disallowed declared type BEFORE reading any bytes', async () => {
@@ -258,16 +258,15 @@ describe('ingestUploadedFile', () => {
         // keeping, because neither is contradicted:
         //
         // "Writing an infected file and recording it as INFECTED is
-        // recoverable — the download gate refuses it." Still exactly true.
-        // `scanUploadedBuffer` RETURNS a verdict rather than throwing, and
-        // nothing here branches on it, so an infected upload is written and
-        // recorded INFECTED under this ordering too. The end state is
-        // identical; only the moment of the scan moved.
+        // recoverable — the download gate refuses it." True of a download, and
+        // not the only way a file is opened: two callers sent the bytes to a
+        // model straight after this returned. An infected upload is now refused
+        // here, which is what the scan coming first allows.
         //
         // "A crash between the two leaves a stored object with no record."
-        // Unchanged as well — the orphan window is between the write and the
-        // caller's `markStored`, and that window is the same length whichever
-        // side of it the scan sits on.
+        // Unchanged — the orphan window is between the write and the caller's
+        // `markStored`, and that window is the same length whichever side of it
+        // the scan sits on.
         //
         // What the new order ADDS is the reason it changed: stripping EXIF
         // means handing the caller's bytes to libvips, and a decoder fed
@@ -300,46 +299,59 @@ describe('ingestUploadedFile', () => {
         expect(order).toEqual(['scan', 'strip', 'write']);
     });
 
-    describe('refuseUnservable — a public surface refuses what it could not show (#3802)', () => {
-        it('refuses an INFECTED verdict with UPLOAD_INFECTED and writes nothing', async () => {
+    describe('a file the scanner refused is refused here, without being asked', () => {
+        it.each([
+            ['by default', () => ingestUploadedFile('t-1', fakeFile(), OPTS)],
+            [
+                'for a surface that keeps unverified files',
+                () => ingestUploadedFile('t-1', fakeFile(), { ...OPTS, storeUnverified: true }),
+            ],
+            ['for a public surface', () => ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnscanned: true })],
+        ])('INFECTED is UPLOAD_INFECTED %s, not decoded and not written', async (_name, ingest) => {
             scanVerdict = 'INFECTED';
-            const err = await rejection(ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true }));
+            const err = await rejection(ingest());
             expect(err.code).toBe('UPLOAD_INFECTED');
+            expect(mockStrip).not.toHaveBeenCalled();
             expect(mockWrite).not.toHaveBeenCalled();
         });
 
-        it('refuses a verdict the download gate refuses with UPLOAD_SCANNER_UNAVAILABLE and writes nothing', async () => {
+        it('a verdict the download gate refuses is UPLOAD_SCANNER_UNAVAILABLE, not decoded and not written', async () => {
             scanVerdict = 'PENDING';
-            const err = await rejection(ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true }));
+            const err = await rejection(ingestUploadedFile('t-1', fakeFile(), OPTS));
             expect(err.code).toBe('UPLOAD_SCANNER_UNAVAILABLE');
+            expect(mockStrip).not.toHaveBeenCalled();
             expect(mockWrite).not.toHaveBeenCalled();
         });
 
-        it('refuses SKIPPED (nothing scanned it) with UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE, even where the gate would serve it', async () => {
+        it('CONTROL: SKIPPED is stored, because the gate serves it', async () => {
             scanVerdict = 'SKIPPED';
-            const av = jest.requireMock('@/lib/storage/av-scan') as { isDownloadAllowed: (s: string) => boolean };
-            const original = av.isDownloadAllowed;
-            av.isDownloadAllowed = () => true; // permissive / disabled mode
-            try {
-                const err = await rejection(ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true }));
-                expect(err.code).toBe('UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE');
-            } finally {
-                av.isDownloadAllowed = original;
-            }
+            const out = await ingestUploadedFile('t-1', fakeFile(), OPTS);
+            expect(out.scanStatus).toBe('SKIPPED');
+            expect(out.buffer).toBeInstanceOf(Buffer);
+            expect(mockWrite).toHaveBeenCalled();
+        });
+
+        it('storeUnverified keeps the file and hands back no bytes to open', async () => {
+            scanVerdict = 'PENDING';
+            const out = await ingestUploadedFile('t-1', fakeFile(), { ...OPTS, storeUnverified: true });
+            expect(out.scanStatus).toBe('PENDING');
+            expect(out).not.toHaveProperty('buffer');
+            expect(mockWrite).toHaveBeenCalled();
+        });
+    });
+
+    describe('refuseUnscanned — a public surface refuses what nothing scanned (#3802)', () => {
+        it('refuses SKIPPED with UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE, even where the gate would serve it', async () => {
+            scanVerdict = 'SKIPPED';
+            const err = await rejection(ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnscanned: true }));
+            expect(err.code).toBe('UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE');
             expect(mockWrite).not.toHaveBeenCalled();
         });
 
         it('CONTROL: a CLEAN verdict is stored under the option', async () => {
             scanVerdict = 'CLEAN';
-            const out = await ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true });
+            const out = await ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnscanned: true });
             expect(out.scanStatus).toBe('CLEAN');
-            expect(mockWrite).toHaveBeenCalled();
-        });
-
-        it('CONTROL: without the option the same verdict is stored and returned', async () => {
-            scanVerdict = 'PENDING';
-            const out = await ingestUploadedFile('t-1', fakeFile(), OPTS);
-            expect(out.scanStatus).toBe('PENDING');
             expect(mockWrite).toHaveBeenCalled();
         });
     });

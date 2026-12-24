@@ -6333,10 +6333,16 @@ mechanism.
   `@/lib/upload/ingest`, and which one you need is decided by whether the
   bytes get a `FileRecord`:
     - **Record-backed** (evidence, journal, invoices, importers) →
-      `ingestUploadedFile(tenantId, file, opts)`. Allowlist → write →
-      MIME-reconcile → scan, then the caller mints its `FileRecord` inside
+      `ingestUploadedFile(tenantId, file, opts)`. Allowlist → MIME-reconcile
+      → scan → write, then the caller mints its `FileRecord` inside
       the same transaction as the entity write and passes the returned
-      `scanStatus` to `FileRepository.markStored`. Writing before scanning is
+      `scanStatus` to `FileRepository.markStored`. INFECTED is refused for
+      every caller, and a file the scanner could not check under `strict` is
+      refused unless the caller passes `storeUnverified: true`, which returns
+      NO `buffer`: such a file is kept, never parsed or sent to a model
+      (`refused-upload-never-reaches-a-reader.test.ts`). A file stored earlier
+      goes through `assertStoredFileMayOpen` / `assertStagedFileMayOpen`
+      before anything opens it. Keeping an unchecked file is
       safe *here* because the download route asks `isDownloadAllowed` on the
       way back out — a claim that was false for four of five byte-serving
       routes until `tests/guards/download-route-gate-reachability.test.ts`

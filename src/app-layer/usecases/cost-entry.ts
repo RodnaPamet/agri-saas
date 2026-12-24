@@ -1206,8 +1206,8 @@ const INVOICE_DOMAIN = 'cost-invoice';
  * There is no generic "upload bytes, get a FileRecord id" route in this
  * repo — every multipart route mints its `FileRecord` inline as part of
  * an entity-specific write. So "reuse the existing path" means reusing
- * the SHAPE: allowlist the client's claim cheaply, write the bytes,
- * reconcile the MIME against the actual signature, scan, then
+ * the SHAPE: allowlist the client's claim cheaply, reconcile the MIME
+ * against the actual signature, scan, write the bytes, then
  * `createPending` + `markStored` inside one transaction. `markStored` is
  * the only writer of `STORED` in the codebase, and leaving a record
  * PENDING is a trap — nothing else advances that state.
@@ -1243,6 +1243,8 @@ export async function uploadCostInvoice(
         domain: INVOICE_DOMAIN,
         fallbackName: 'invoice',
         component: 'cost-entry',
+        // Kept and served through the download gate, never opened here.
+        storeUnverified: true,
     });
 
     return recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {

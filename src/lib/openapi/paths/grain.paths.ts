@@ -981,6 +981,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         summary: 'Attach an invoice to a cost entry',
         description:
             'MULTIPART. Uploads the file, mints the FileRecord through the shared storage pipeline, and points the entry at it. There is no generic upload endpoint in this repo — every multipart route mints its own FileRecord as part of an entity write. ' +
+            '\n\nA file the malware scanner identified is refused with `UPLOAD_INFECTED` (400) and nothing is stored.' +
             '\n\nTo attach an ALREADY-stored file by id, PATCH the cost entry instead; it runs the same tenant + STORED + not-deleted gate.',
         tags: ['Grain'],
         params: CostEntryParams,
@@ -1035,7 +1036,11 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             'never silently dropped), `INVOICE_LINES_UNREADABLE`, `INVOICE_LINE_FOREIGN_CURRENCY` and ' +
             '`INVOICE_LINE_AMOUNT_UNREADABLE`.' +
             '\n\nGated on the tenant AI budget and, for the `file` path, on the `upload` past-due capability; the ' +
-            'bytes are AV-scanned before a single token is spent.',
+            'bytes are AV-scanned before a single token is spent. An uploaded file the scanner refused is ' +
+            '`UPLOAD_INFECTED` (400), and one it could not check on a deployment that fails closed is ' +
+            '`UPLOAD_SCANNER_UNAVAILABLE` (400); neither is stored. For `fileId` and `documentId` the stored ' +
+            'verdict is asked instead, with the codes the download routes use: `FILE_SCAN_REJECTED` and ' +
+            '`FILE_SCAN_PENDING` (403).',
         tags: ['Grain'],
         params: TenantParams,
         bodyContentType: 'multipart/form-data',
