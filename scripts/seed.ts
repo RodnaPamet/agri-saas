@@ -32,8 +32,9 @@
  *
  * All three underlying steps are idempotent (skip-if-exists — see each
  * module's own doc comment), so re-running any subcommand, including
- * `all`, is always a safe no-op that reports skips instead of creating
- * duplicates.
+ * `all`, is always safe: it reports skips instead of creating duplicates.
+ * `corpus` also applies edits: a passage changed in `scripts/rag/corpus.ts`
+ * is rewritten and re-embedded, and one removed from it is deleted.
  *
  * `corpus` additionally requires a configured embeddings backend
  * (`AI_EMBED_BASE_URL` + `AI_EMBED_API_KEY`, or `AI_BASE_URL` as a
@@ -84,7 +85,8 @@ function printUsage(): void {
             '  knowledge   Seed per-tenant growing-guide articles. Idempotent per (tenantId, slug).',
             '              Options: --tenant <slug>  (defaults to the oldest active tenant)',
             '  satellite   Seed the GLOBAL satellite-imagery guide. Idempotent (tenantId NULL, slug).',
-            '  corpus      Seed the GLOBAL RAG corpus WITH embeddings. Idempotent on (source, sourceRef).',
+            '  corpus      Seed the GLOBAL RAG corpus WITH embeddings. Idempotent on (source, sourceRef);',
+            '              a passage corrected in the code is rewritten, a withdrawn one is deleted.',
             '              Requires AI_EMBED_BASE_URL + AI_EMBED_API_KEY (or AI_BASE_URL) — see',
             '              deploy/env.prod.example. Fails loudly, naming the missing var, if unset.',
             '              Options: --keyword-only  write it WITHOUT embeddings (no backend needed);',
@@ -314,15 +316,19 @@ async function runChannels(prisma: PrismaClient): Promise<StepResult> {
 
 async function runCorpus(prisma: PrismaClient, opts: { keywordOnly?: boolean } = {}): Promise<StepResult> {
     try {
-        const res = await ingestGlobalCorpus(prisma, GLOBAL_CORPUS, { keywordOnly: opts.keywordOnly });
+        const res = await ingestGlobalCorpus(prisma, GLOBAL_CORPUS, {
+            keywordOnly: opts.keywordOnly,
+            complete: true,
+        });
+        const kept = `${res.skipped} already present (${res.updated} corrected), ${res.removed} withdrawn`;
         return {
             name: 'corpus',
             ok: true,
             detail: res.embedded
-                ? `GLOBAL: ${res.created} created, ${res.skipped} already present, `
+                ? `GLOBAL: ${res.created} created, ${kept}, `
                   + `${res.backfilled} embedded that had no vector.`
                 : `GLOBAL: ${res.created} created WITHOUT embeddings (--keyword-only), `
-                  + `${res.skipped} already present. Retrieval finds them by keyword only until `
+                  + `${kept}. Retrieval finds them by keyword only until `
                   + '`corpus` runs again with an embeddings backend, which fills the vectors in.',
         };
     } catch (err) {

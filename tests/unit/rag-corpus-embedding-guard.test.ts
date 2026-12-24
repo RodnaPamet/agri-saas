@@ -51,6 +51,11 @@ function realPassages(texts: readonly string[]): string[] {
     return jest.requireActual('@/app-layer/ai/provider').asEmbeddingPassages(texts);
 }
 
+/** A stored passage identical to `e`, as the seed's own read returns it. */
+function storedRow(e: { source: string; sourceRef: string; text: string; language: string }) {
+    return { id: 'chunk-old', ...e, cropTags: [], regions: [], bbchStageMin: null, bbchStageMax: null };
+}
+
 describe('assertEmbeddingBackendConfigured', () => {
     let snap: Record<string, string | undefined>;
 
@@ -151,17 +156,17 @@ describe('ingestGlobalCorpus — embeddings preflight + provider selection', () 
         }));
 
         const findMany = jest.fn().mockResolvedValue([]);
-        const create = jest.fn().mockResolvedValue({ id: 'chunk-1' });
-        const $executeRaw = jest.fn().mockResolvedValue(undefined);
+        const create = jest.fn().mockResolvedValue([{ id: 'chunk-1', source: entry.source, sourceRef: entry.sourceRef }]);
+        const $executeRaw = jest.fn().mockResolvedValue(1);
         const fakePrisma = {
-            knowledgeChunk: { findMany, create },
+            knowledgeChunk: { findMany, createManyAndReturn: create },
             $executeRaw,
         };
 
         const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
         const result = await ingestGlobalCorpus(fakePrisma, [entry]);
 
-        expect(result).toEqual({ created: 1, skipped: 0, backfilled: 0, embedded: true });
+        expect(result).toEqual({ created: 1, skipped: 0, updated: 0, removed: 0, backfilled: 0, embedded: true });
         expect(getEmbeddingProvider).toHaveBeenCalledTimes(1);
         expect(getAiProvider).not.toHaveBeenCalled();
         expect(embed).toHaveBeenCalledWith({ texts: [entry.text] });
@@ -176,7 +181,7 @@ describe('ingestGlobalCorpus — embeddings preflight + provider selection', () 
         // about the guard, so this test only asserts the no-duplicate
         // behaviour; the guard's unconditional placement is covered by
         // the next test).
-        const findMany = jest.fn().mockResolvedValue([{ source: entry.source, sourceRef: entry.sourceRef }]);
+        const findMany = jest.fn().mockResolvedValue([storedRow(entry)]);
         const create = jest.fn();
         const fakePrisma = {
             knowledgeChunk: { findMany, create },
@@ -190,7 +195,7 @@ describe('ingestGlobalCorpus — embeddings preflight + provider selection', () 
 
         const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
         const result = await ingestGlobalCorpus(fakePrisma, [entry]);
-        expect(result).toEqual({ created: 0, skipped: 1, backfilled: 0, embedded: true });
+        expect(result).toEqual({ created: 0, skipped: 1, updated: 0, removed: 0, backfilled: 0, embedded: true });
         expect(create).not.toHaveBeenCalled();
     });
 
@@ -200,7 +205,7 @@ describe('ingestGlobalCorpus — embeddings preflight + provider selection', () 
         // ENVIRONMENT-DEPENDENT (crashes only on a cold catalogue, not
         // once everything happens to already exist), which is exactly
         // the kind of inconsistency this preflight exists to avoid.
-        const findMany = jest.fn().mockResolvedValue([{ source: entry.source, sourceRef: entry.sourceRef }]);
+        const findMany = jest.fn().mockResolvedValue([storedRow(entry)]);
         const fakePrisma = {
             knowledgeChunk: { findMany, create: jest.fn() },
             $executeRaw: jest.fn(),
@@ -249,17 +254,17 @@ describe('ingestGlobalCorpus — the explicit keyword-only mode (owner decision 
             getEmbeddingProvider,
         }));
 
-        const create = jest.fn().mockResolvedValue({ id: 'chunk-1' });
+        const create = jest.fn().mockResolvedValue({ count: 1 });
         const $executeRaw = jest.fn();
         const $queryRaw = jest.fn();
-        const fakePrisma = { knowledgeChunk: { findMany: jest.fn().mockResolvedValue([]), create }, $executeRaw, $queryRaw };
+        const fakePrisma = { knowledgeChunk: { findMany: jest.fn().mockResolvedValue([]), createMany: create }, $executeRaw, $queryRaw };
 
         const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
         const result = await ingestGlobalCorpus(fakePrisma, [entry], { keywordOnly: true });
 
-        expect(result).toEqual({ created: 1, skipped: 0, backfilled: 0, embedded: false });
+        expect(result).toEqual({ created: 1, skipped: 0, updated: 0, removed: 0, backfilled: 0, embedded: false });
         expect(create).toHaveBeenCalledTimes(1);
-        expect(create.mock.calls[0][0].data).toMatchObject({ tenantId: null, sourceRef: entry.sourceRef, text: entry.text });
+        expect(create.mock.calls[0][0].data).toMatchObject([{ tenantId: null, sourceRef: entry.sourceRef, text: entry.text }]);
         expect(getEmbeddingProvider).not.toHaveBeenCalled();
         expect($executeRaw).not.toHaveBeenCalled();
     });
@@ -285,10 +290,10 @@ describe('ingestGlobalCorpus — the explicit keyword-only mode (owner decision 
         }));
 
         const create = jest.fn();
-        const $executeRaw = jest.fn().mockResolvedValue(undefined);
+        const $executeRaw = jest.fn().mockResolvedValue(1);
         const $queryRaw = jest.fn().mockResolvedValue([{ id: 'chunk-old', text: entry.text }]);
         const fakePrisma = {
-            knowledgeChunk: { findMany: jest.fn().mockResolvedValue([{ source: entry.source, sourceRef: entry.sourceRef }]), create },
+            knowledgeChunk: { findMany: jest.fn().mockResolvedValue([storedRow(entry)]), create },
             $executeRaw,
             $queryRaw,
         };
@@ -296,7 +301,7 @@ describe('ingestGlobalCorpus — the explicit keyword-only mode (owner decision 
         const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
         const result = await ingestGlobalCorpus(fakePrisma, [entry]);
 
-        expect(result).toEqual({ created: 0, skipped: 1, backfilled: 1, embedded: true });
+        expect(result).toEqual({ created: 0, skipped: 1, updated: 0, removed: 0, backfilled: 1, embedded: true });
         expect(create).not.toHaveBeenCalled();
         expect(embed).toHaveBeenCalledWith({ texts: [entry.text] });
         expect($executeRaw).toHaveBeenCalledTimes(1);
@@ -318,13 +323,13 @@ describe('ingestGlobalCorpus — the explicit keyword-only mode (owner decision 
                 getEmbeddingProvider: jest.fn(() => ({ embed })),
             }));
             const fresh = { ...entry, sourceRef: `${entry.sourceRef}-new` };
-            const create = jest.fn().mockResolvedValue({ id: 'chunk-new' });
+            const create = jest.fn().mockResolvedValue([{ id: 'chunk-new', source: fresh.source, sourceRef: fresh.sourceRef }]);
             const fakePrisma = {
                 knowledgeChunk: {
-                    findMany: jest.fn().mockResolvedValue([{ source: entry.source, sourceRef: entry.sourceRef }]),
-                    create,
+                    findMany: jest.fn().mockResolvedValue([storedRow(entry)]),
+                    createManyAndReturn: create,
                 },
-                $executeRaw: jest.fn().mockResolvedValue(undefined),
+                $executeRaw: jest.fn().mockResolvedValue(1),
                 $queryRaw: jest.fn().mockResolvedValue([{ id: 'chunk-old', text: 'old text' }]),
             };
 
@@ -332,7 +337,7 @@ describe('ingestGlobalCorpus — the explicit keyword-only mode (owner decision 
             await ingestGlobalCorpus(fakePrisma, [entry, fresh]);
 
             expect(embed).toHaveBeenCalledWith({ texts: [`passage: ${fresh.text}`, 'passage: old text'] });
-            expect(create.mock.calls[0][0].data.text).toBe(fresh.text);
+            expect(create.mock.calls[0][0].data[0].text).toBe(fresh.text);
         } finally {
             delete process.env.AI_EMBED_QUERY_PREFIX;
             delete process.env.AI_EMBED_PASSAGE_PREFIX;
@@ -349,7 +354,7 @@ describe('ingestGlobalCorpus — the explicit keyword-only mode (owner decision 
             getEmbeddingProvider: jest.fn(() => ({ embed })),
         }));
         const fakePrisma = {
-            knowledgeChunk: { findMany: jest.fn().mockResolvedValue([{ source: entry.source, sourceRef: entry.sourceRef }]), create: jest.fn() },
+            knowledgeChunk: { findMany: jest.fn().mockResolvedValue([storedRow(entry)]), create: jest.fn() },
             $executeRaw: jest.fn(),
             $queryRaw: jest.fn().mockResolvedValue([]),
         };

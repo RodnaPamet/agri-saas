@@ -13,9 +13,14 @@
 const mockFindFirst = jest.fn();
 const mockDeleteMany = jest.fn();
 const mockCreateMany = jest.fn();
+const mockFindMany = jest.fn();
+const mockUpdateMany = jest.fn();
 const mockDb = {
     knowledgeArticle: { findFirst: mockFindFirst },
-    knowledgeChunk: { deleteMany: mockDeleteMany, createMany: mockCreateMany },
+    knowledgeChunk: {
+        deleteMany: mockDeleteMany, createMany: mockCreateMany,
+        findMany: mockFindMany, updateMany: mockUpdateMany,
+    },
 };
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: jest.fn(async (_ctx: unknown, fn: (db: unknown) => unknown) => fn(mockDb)),
@@ -51,6 +56,8 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockDeleteMany.mockResolvedValue({ count: 2 });
     mockCreateMany.mockResolvedValue({ count: 2 });
+    mockFindMany.mockResolvedValue([]);
+    mockUpdateMany.mockResolvedValue({ count: 2 });
     mockEnqueue.mockResolvedValue(undefined);
 });
 
@@ -61,7 +68,7 @@ describe('runReindexKnowledgeArticle — removal branch', () => {
         const result = await runReindexKnowledgeArticle({ tenantId: 't1', articleId: 'gone' });
 
         expect(result).toEqual({
-            tenantId: 't1', articleId: 'gone', action: 'removed', chunksWritten: 0, chunksRemoved: 2,
+            tenantId: 't1', articleId: 'gone', action: 'removed', chunksWritten: 0, chunksRemoved: 2, chunksRetagged: 0,
         });
         expect(mockDeleteMany).toHaveBeenCalledWith({
             where: { tenantId: 't1', articleId: 'gone', sourceType: 'KB' },
@@ -107,7 +114,7 @@ describe('runReindexKnowledgeArticle — index branch', () => {
         const result = await runReindexKnowledgeArticle({ tenantId: 't1', articleId: 'art-1' });
 
         expect(result).toEqual({
-            tenantId: 't1', articleId: 'art-1', action: 'indexed', chunksWritten: 2, chunksRemoved: 2,
+            tenantId: 't1', articleId: 'art-1', action: 'indexed', chunksWritten: 2, chunksRemoved: 2, chunksRetagged: 0,
         });
         // Delete-then-insert, in that order, inside the same run.
         expect(mockDeleteMany).toHaveBeenCalledWith({
@@ -131,6 +138,34 @@ describe('runReindexKnowledgeArticle — index branch', () => {
         await runReindexKnowledgeArticle({ tenantId: 't1', articleId: 'art-1' });
         const { data } = mockCreateMany.mock.calls[0][0];
         expect(data[0].source).toBe('OpenFarm');
+    });
+
+    it('rewrites only the tags when the paragraphs are the stored ones, so their vectors survive', async () => {
+        mockFindFirst.mockResolvedValue({ ...BASE_ARTICLE, language: 'en' });
+        mockFindMany.mockResolvedValue([{ text: 'Wear gloves.' }, { text: 'Apply before noon.' }]);
+
+        const result = await runReindexKnowledgeArticle({ tenantId: 't1', articleId: 'art-1' });
+
+        expect(result).toMatchObject({ action: 'indexed', chunksWritten: 0, chunksRemoved: 0, chunksRetagged: 2 });
+        expect(mockDeleteMany).not.toHaveBeenCalled();
+        expect(mockUpdateMany).toHaveBeenCalledWith({
+            where: { tenantId: 't1', articleId: 'art-1', sourceType: 'KB' },
+            data: expect.objectContaining({ language: 'en', cropTags: ['wheat'] }),
+        });
+        // A chunk whose earlier embedding failed is still waiting for one.
+        expect(mockEnqueue).toHaveBeenCalledWith('embed-chunks', { tenantId: 't1' });
+    });
+
+    it.each([
+        ['a paragraph changed', [{ text: 'Wear gloves.' }, { text: 'Apply at noon.' }]],
+        ['a paragraph was removed', [{ text: 'Wear gloves.' }, { text: 'Apply before noon.' }, { text: 'Rinse.' }]],
+    ])('replaces the chunks when %s', async (_what, stored) => {
+        mockFindFirst.mockResolvedValue(BASE_ARTICLE);
+        mockFindMany.mockResolvedValue(stored);
+        await runReindexKnowledgeArticle({ tenantId: 't1', articleId: 'art-1' });
+        expect(mockDeleteMany).toHaveBeenCalledTimes(1);
+        expect(mockCreateMany).toHaveBeenCalledTimes(1);
+        expect(mockUpdateMany).not.toHaveBeenCalled();
     });
 
     it('triggers embed-chunks for the tenant after a successful index', async () => {

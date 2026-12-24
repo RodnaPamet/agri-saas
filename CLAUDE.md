@@ -1536,7 +1536,7 @@ nobody chose. **Two embedding backends are wired, and production runs the
 self-hosted one** (owner ruling 2026-12-21): `AI_EMBED_BACKEND=tei`
 (multilingual-e5-base behind Text Embeddings Inference) is the `tei` service
 in `deploy/docker-compose.vm.yml`, image pinned by digest and model by
-revision, with the six `AI_EMBED_*` keys in the app and worker
+revision, with the seven `AI_EMBED_*` keys in the app and worker
 `environment:` blocks rather than `.env`. `AI_EMBED_BACKEND=openai`
 (text-embedding-3-small, the ONLY backend sent `dimensions: 768` — a hosted
 OpenAI URL without that value does not embed at all) stays wired and unused:
@@ -1549,14 +1549,34 @@ question behind a hung TEI. **The vector branch's rollback is the runtime flag
 with no cohorts), `retrieve()` skips the embedding exactly as with no backend
 configured, within the flag cache's 30 s, with no env edit and no recreate.
 No row means vectors on, so it is in `DELIBERATELY_ROWLESS_FLAG_KEYS`, and a
-lookup that fails reads as off. Ingestion keeps the SDK defaults. e5's `query: ` /
+lookup that fails reads as off. `FEATURE_FLAGS_FORCE_OFF` also selects
+keyword-only: this is the one key whose ON state is the safe one, and the kill
+switch must land on the safe side. e5's `query: ` /
 `passage: ` prefixes are `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`,
 applied by `asEmbeddingQueries` in retrieval alone and `asEmbeddingPassages`
 in both ingest paths; `tests/guards/embedding-prefix-sides.test.ts` makes a
-new embed call name its side. **`corpus` fills only NULL vectors**, so
-switching backend, model or prefix needs the stored vectors cleared first or
-the corpus is searched in another model's space — nothing enforces that;
-`deploy/env.prod.example` says how. Run it
+new embed call name its side. **A re-run of `corpus` applies the corpus in the
+image**: a corrected passage is rewritten and its vector cleared and rebuilt, a
+withdrawn one is deleted. Otherwise it fills only NULL vectors, so
+switching backend, model, revision or prefix needs the stored vectors cleared
+first or the corpus is searched in another model's space — nothing enforces
+that; `docs/runbooks/production-vm.md` §1d says how. `AI_EMBED_REVISION`
+must equal the `--revision` TEI is started with
+(`tei-embedding-wiring` checks it): it is in the query cache's key.
+
+**No embedder call is made inside a transaction (`embed-chunks`).** TEI has one
+CPU and Prisma gives an interactive transaction 5 seconds, so a call inside one
+rolls back an ordinary article. The job reads, embeds in requests of at most
+`EMBED_BATCH_MAX`, and writes each in its own short transaction, only where the
+vector is still NULL and the text unchanged. A farm with more than one batch
+re-enqueues itself, and the hourly `embed-chunks-sweep` picks up what a failed
+job or a model switch left without a vector. **A chunk with no vector is ranked
+below every chunk that has one**, so `retrieve()` keeps up to two places for
+strong keyword matches that have none; when every chunk is embedded the result
+is unchanged. Vector search is EXACT (no ivfflat or hnsw index): the ivfflat
+index built on an empty table dropped true nearest passages, measured 4 of 12
+found. `/api/readyz` reports both failures as `capabilities.embeddings`,
+watched and never gating. Run the seed CLI
 on the `agrent` VM via `docker compose exec app node dist/seed.mjs
 <subcommand>`. **See the "Knowledge-base seeding (production)" section
 of `docs/deployment.md`** for the full operator runbook.

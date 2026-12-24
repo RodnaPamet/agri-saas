@@ -1,0 +1,77 @@
+# Vector search alerts for agrent: what to CREATE, and why.
+#
+# STATUS: NOT YET CREATED in GCP. This file is the contract; creating the two
+# checks and their policies in project hazel-design-419410 is an operator step.
+# Do it only once the live body carries `capabilities.embeddings`: a check on a
+# field that is not served yet fails from every region and pages for nothing.
+# Then record the resource ids here, as `worker-heartbeat.yml` does.
+#
+# ─── WHAT FAILS SILENTLY WITHOUT THIS ───────────────────────────────────
+#
+# TEI down or hung. Every question waits up to 3 s and is then answered by
+#   keyword search, with one WARN each. Docker does not restart an unhealthy
+#   container, so it stays that way until a person acts.
+# Chunks without a vector. A chunk with none ranks below every chunk that has
+#   one, so a farm's own article can go unseen. `many` means 100 or more have
+#   waited over an hour: the hourly embed-chunks-sweep is not keeping up or is
+#   not running.
+#
+# ─── WHY THIS SHAPE ─────────────────────────────────────────────────────
+#
+# The same JSON-path uptime checks as `social-slo.yml`, on the same URL and for
+# the same reasons. 5xx is accepted so a database outage pages once, through the
+# readiness check, and `unknown` passes for the same reason.
+#
+# The first check waits 30 minutes: TEI has one CPU, so a long indexing run can
+# make it miss the one-second probe for a while. `some` does not alert: one
+# article may be waiting out the sweep, and the reading itself shows it.
+#
+# ─── FIRST CHECKS when one fires ────────────────────────────────────────
+#
+#   curl -s https://app.agrent.bg/api/readyz | jq .capabilities.embeddings
+#   sudo docker inspect -f '{{.State.Health.Status}}' agrent-tei
+#   sudo docker logs --since 30m agrent-tei | tail -50
+#   recover a hung server:  sudo docker restart agrent-tei
+#   missing vectors:        sudo docker logs --since 2h agrent-worker 2>&1 | grep embed-chunks
+#   docs/runbooks/production-vm.md section 1d
+
+apiVersion: v1
+kind: EmbeddingsAlertContract
+metadata:
+  product: agri-saas
+  deployment: single GCE VM (agrent, europe-west1-b), docker compose, no replicas
+  provider: GCP Cloud Monitoring
+  verified: null   # not created yet
+
+monitors:
+  - name: agrent-embeddings-server
+    gcp_uptime_check_id: null   # not created yet
+    url: https://app.agrent.bg/api/readyz
+    method: GET
+    interval_seconds: 300
+    timeout_seconds: 10
+    expect:
+      status_classes: [2xx, 5xx]
+      json_path: $.capabilities.embeddings.state
+      json_path_matcher: regex
+      passing_states: [ok, keyword_only, unconfigured, unknown]
+    alert:
+      policy: 'agrent vector search is not answering'
+      fires_when: check failing from more than one region for 1800s
+      notification: same email channel as agrent-readyz (one inbox, no rota — #981)
+
+  - name: agrent-embeddings-backlog
+    gcp_uptime_check_id: null   # not created yet
+    url: https://app.agrent.bg/api/readyz
+    method: GET
+    interval_seconds: 300
+    timeout_seconds: 10
+    expect:
+      status_classes: [2xx, 5xx]
+      json_path: $.capabilities.embeddings.missingVectors
+      json_path_matcher: regex
+      passing_states: [none, some, unknown]
+    alert:
+      policy: 'agrent knowledge chunks are waiting for their vectors'
+      fires_when: check failing from more than one region for 3600s
+      notification: same email channel as agrent-readyz (one inbox, no rota — #981)

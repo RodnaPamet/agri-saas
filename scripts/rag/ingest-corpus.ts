@@ -16,7 +16,8 @@
  * also runs through `assertNoUnregisteredRegulatedContent()`
  * (scripts/rag/dose-phi-guard.ts). See THIRD_PARTY_NOTICES.md.
  *
- * Idempotent on (source, sourceRef). Mirrors scripts/import-knowledge.ts
+ * Idempotent on (source, sourceRef); a re-run applies corrections and removes
+ * withdrawn passages. Mirrors scripts/import-knowledge.ts
  * (PrismaPg adapter + force-exit main()).
  *
  * Usage:
@@ -31,10 +32,10 @@ async function main(): Promise<number> {
     const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
     const prisma = new PrismaClient({ adapter });
     try {
-        const res = await ingestGlobalCorpus(prisma, GLOBAL_CORPUS);
+        const res = await ingestGlobalCorpus(prisma, GLOBAL_CORPUS, { complete: true });
         console.log(
             `RAG GLOBAL corpus: ${res.created} chunk(s) created, ` +
-                `${res.skipped} already present.`,
+                `${res.skipped} already present, ${res.updated} corrected, ${res.removed} withdrawn.`,
         );
         return 0;
     } finally {

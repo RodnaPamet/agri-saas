@@ -114,6 +114,13 @@ new tokens/cost** to the budget but still write the audit + usage rows
 with `cacheHit: true`. When Redis is absent the cache is a transparent
 no-op (provider is called every time).
 
+An EMBEDDING entry is a search question's vector, kept for ONE HOUR
+(`DEFAULT_EMBED_TTL`). Its key is a sha256 of the question together with the
+backend, model, model revision and query prefix. It holds neither the question
+nor who asked it, and it is shared by every farm, because the same words give
+the same vector. That also means an account erasure cannot find it, which is
+why it is short: until 2026-12-24 it was kept for 30 days.
+
 ## Dhenu2 A/B eval hook — LICENCE NOTE
 
 The offline eval harness (`scripts/ai/eval/run.ts`) has an OPTIONAL,

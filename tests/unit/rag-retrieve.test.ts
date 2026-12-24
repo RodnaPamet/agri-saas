@@ -103,6 +103,7 @@ jest.mock('@/lib/db-context', () => ({
 const mockIsFeatureEnabled = jest.fn();
 jest.mock('@/lib/feature-flags', () => ({
     isFeatureEnabled: (...a: unknown[]) => mockIsFeatureEnabled(...a),
+    flagsForcedOff: () => process.env.FEATURE_FLAGS_FORCE_OFF === '1',
 }));
 
 // Embeddings helper — avoid the 768-dim width check in the unit test.
@@ -215,6 +216,47 @@ describe('retrieve — hybrid merge', () => {
     it('never calls getAiProvider() — embeddings resolve via getEmbeddingProvider() only', async () => {
         await retrieve(ctx, { query: 'x' });
         expect(mockGetAiProvider).not.toHaveBeenCalled();
+    });
+});
+
+/*
+ * ─── Places reserved for chunks with no vector yet (2026-12-24) ───
+ *
+ * A keyword-only hit scores at most 0.35, a vector hit far more, so a chunk
+ * still waiting for its vector was never returned once `topK` others had one.
+ */
+describe('retrieve — places reserved for chunks with no vector', () => {
+    const vectorHit = (i: number) => ({
+        id: `v${i}`, source: 's', sourceType: 'EXTERNAL', text: 't', language: 'bg', similarity: 0.9 - i * 0.01,
+    });
+    const keywordHit = (id: string, embedded: boolean, hits: number) => ({
+        id, source: 's', sourceType: 'KB', text: 't', language: 'bg', embedded, hits,
+    });
+    const run = async (keyword: unknown[], topK?: number) => {
+        fakeDb.vector.mockResolvedValueOnce(Array.from({ length: 12 }, (_, i) => vectorHit(i)));
+        fakeDb.keyword.mockResolvedValueOnce(keyword);
+        // Four terms, so `hits` of 4, 2 and 1 are all, half and a quarter.
+        return (await retrieve(ctx, { query: 'alpha bravo cedar delta', topK })).map((c) => c.id);
+    };
+
+    it('keeps at most two places, for the strongest', async () => {
+        expect(await run([keywordHit('n4', false, 4), keywordHit('n3', false, 3), keywordHit('n2', false, 2)]))
+            .toEqual(['v0', 'v1', 'v2', 'v3', 'n4', 'n3']);
+    });
+
+    it('keeps none for a chunk holding under half of the words', async () => {
+        expect(await run([keywordHit('n1', false, 1)])).toEqual(['v0', 'v1', 'v2', 'v3', 'v4', 'v5']);
+    });
+
+    it('changes nothing when every chunk has a vector', async () => {
+        // Below the best six by score, and holding every word: exactly what it
+        // was before the places existed.
+        expect(await run([keywordHit('far', true, 4)])).toEqual(['v0', 'v1', 'v2', 'v3', 'v4', 'v5']);
+    });
+
+    it('keeps one of three places, and none of two', async () => {
+        expect(await run([keywordHit('n4', false, 4), keywordHit('n3', false, 3)], 3)).toEqual(['v0', 'v1', 'n4']);
+        expect(await run([keywordHit('n4', false, 4)], 2)).toEqual(['v0', 'v1']);
     });
 });
 
@@ -451,6 +493,23 @@ describe('retrieve — the keyword-only flag', () => {
         expect(mockEmbed).toHaveBeenCalledTimes(1);
         expect(fakeDb.vector).toHaveBeenCalledTimes(1);
         expect(mockLoggerWarn.mock.calls.some(([m]) => /keyword-only flag unreadable/.test(String(m)))).toBe(true);
+    });
+
+    /*
+     * The flag is inverted: ON is the simpler path. Under the kill switch every
+     * flag reads off, so read plainly it would switch a rolled-back vector
+     * branch back ON in the middle of an incident.
+     */
+    it('the global kill switch selects keyword-only too', async () => {
+        process.env.FEATURE_FLAGS_FORCE_OFF = '1';
+        try {
+            await retrieve(ctx, { query: 'blight' });
+        } finally {
+            delete process.env.FEATURE_FLAGS_FORCE_OFF;
+        }
+        expect(mockEmbed).not.toHaveBeenCalled();
+        expect(fakeDb.vector).not.toHaveBeenCalled();
+        expect(fakeDb.keyword).toHaveBeenCalledTimes(1);
     });
 
     it('is not asked when no backend is configured (nothing to roll back)', async () => {

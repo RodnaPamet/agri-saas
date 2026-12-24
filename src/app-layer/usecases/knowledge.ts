@@ -7,6 +7,8 @@ import { assertActiveMembers } from '../policies/member.policies';
 import { logEvent } from '../events/audit';
 import { badRequest, forbidden, codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
+import { recipientLocaleForUser } from '@/lib/email/recipient-locale';
+import { cyrillicArticleLanguage } from '@/lib/knowledge/article-language';
 import { sanitizePlainText, sanitizeRichTextHtml } from '@/lib/security/sanitize';
 import { enqueue } from '../jobs/queue';
 import { logger } from '@/lib/observability/logger';
@@ -140,6 +142,14 @@ async function enqueueReindex(ctx: RequestContext, articleId: string): Promise<v
     }
 }
 
+/**
+ * The fields `reindex-knowledge-article` copies onto every chunk. Retrieval
+ * reads the copy, so an edit to one of them on a PUBLISHED article changes
+ * nothing until the chunks are rewritten. The title is here because it names
+ * the source when the article states none.
+ */
+const CHUNK_MIRRORED_FIELDS = ['title', 'language', 'cropTags', 'regions', 'bbchStageMin', 'bbchStageMax'] as const;
+
 // ─── Reads ───
 
 export async function listArticles(ctx: RequestContext, filters?: KnowledgeFilters) {
@@ -210,6 +220,13 @@ export interface CreateArticleInput {
 export async function createArticle(ctx: RequestContext, data: CreateArticleInput) {
     assertCanWrite(ctx);
     assertValidBbchRange(data.bbchStageMin, data.bbchStageMax);
+    // No dialog asks for the language: Bulgarian when the text is Cyrillic,
+    // else the language the author uses the app in. Read before the
+    // transaction opens, because it uses the global client.
+    const language =
+        data.language ||
+        cyrillicArticleLanguage(data.title, data.summary, data.content) ||
+        (await recipientLocaleForUser(ctx.userId));
     return runInTenantContext(ctx, async (db) => {
         await assertActiveMembers(db, ctx, data.ownerUserId);
         // Unique slug per tenant (collision-checked, mirrors createPolicy).
@@ -230,7 +247,7 @@ export async function createArticle(ctx: RequestContext, data: CreateArticleInpu
             summary: data.summary != null ? sanitizePlainText(data.summary) : null,
             category: data.category != null ? sanitizePlainText(data.category) : null,
             ownerUserId: data.ownerUserId,
-            language: data.language,
+            language,
             source: data.source != null ? sanitizePlainText(data.source) : null,
             cropTags: sanitizeTagArray(data.cropTags),
             regions: sanitizeTagArray(data.regions),
@@ -284,6 +301,9 @@ export interface UpdateArticleMetadataInput {
  * `currentVersionId` or `status`. WRITE-gated: any editor may correct
  * metadata, the same floor as drafting a new version; publish/archive
  * stay ADMIN-gated separately.
+ *
+ * On a PUBLISHED article, a change to a field the retrieval chunks copy
+ * enqueues the reindex, after the commit like publish and archive.
  */
 export async function updateArticleMetadata(
     ctx: RequestContext,
@@ -295,7 +315,8 @@ export async function updateArticleMetadata(
     // together (see assertValidBbchRange) — a lone field is ambiguous
     // against whatever half of the range is already stored.
     assertValidBbchRange(data.bbchStageMin, data.bbchStageMax);
-    return runInTenantContext(ctx, async (db) => {
+    let chunksAreStale = false;
+    const result = await runInTenantContext(ctx, async (db) => {
         const article = await KnowledgeRepository.getById(db, ctx, articleId);
         if (!article) throw codedNotFound('ARTICLE_NOT_FOUND', 'That article was not found.');
         assertTenantOwned(article);
@@ -313,7 +334,7 @@ export async function updateArticleMetadata(
             (k) => data[k] !== undefined,
         );
 
-        await KnowledgeRepository.updateMetadata(db, ctx, articleId, {
+        const update = {
             title,
             summary: sanitizeOptional(data.summary),
             category: sanitizeOptional(data.category),
@@ -323,7 +344,13 @@ export async function updateArticleMetadata(
             regions: sanitizeTagArray(data.regions),
             bbchStageMin: data.bbchStageMin,
             bbchStageMax: data.bbchStageMax,
-        });
+        };
+        await KnowledgeRepository.updateMetadata(db, ctx, articleId, update);
+        chunksAreStale =
+            article.status === 'PUBLISHED' &&
+            CHUNK_MIRRORED_FIELDS.some(
+                (f) => update[f] !== undefined && JSON.stringify(update[f]) !== JSON.stringify(article[f]),
+            );
 
         await logEvent(db, ctx, {
             action: 'KNOWLEDGE_ARTICLE_UPDATED',
@@ -341,6 +368,8 @@ export async function updateArticleMetadata(
 
         return KnowledgeRepository.getById(db, ctx, articleId);
     });
+    if (chunksAreStale) await enqueueReindex(ctx, articleId);
+    return result;
 }
 
 export interface CreateArticleVersionInput {
