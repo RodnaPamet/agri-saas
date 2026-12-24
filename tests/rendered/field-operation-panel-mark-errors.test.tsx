@@ -118,3 +118,45 @@ describe('a failed mark explains itself', () => {
         expect(onUnhandled).not.toHaveBeenCalled();
     });
 });
+
+describe('a completed mark says when the store was left alone', () => {
+    const done = (note?: string) => ({
+        success: true, resolved: false, version: 2,
+        application: { journalEntryId: 'e-1', consumed: 20, deductedFromLotId: null, note },
+    });
+
+    it('names the unit the lot cannot hold, as a notice and not as a failed mark', async () => {
+        // The mark went through and stock is now higher than the store room.
+        // Without this line the operator has no way to know.
+        apiPatch.mockResolvedValue(done('unit_mismatch'));
+        await tapDone();
+        expect(screen.getByRole('status')).toHaveTextContent('fieldOp.stockUnitMismatch');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('goes away when the line is marked again', async () => {
+        apiPatch.mockResolvedValueOnce(done('unit_mismatch')).mockResolvedValue({ application: null });
+        await tapDone();
+        await act(async () => { fireEvent.click(screen.getByText('fieldOp.done')); });
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('a retry that went through takes the old failure off the row', async () => {
+        apiPatch.mockRejectedValueOnce(new ApiClientError('Boom', 'INTERNAL', 500)).mockResolvedValue(done('unit_mismatch'));
+        await tapDone();
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+        await act(async () => { fireEvent.click(screen.getByText('fieldOp.done')); });
+        // «не беше запазено» beside «отбелязано е» would be two answers.
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toBeInTheDocument();
+    });
+
+    it.each([undefined, 'inventory_disabled', 'no_lot_available', 'already_applied'])(
+        'says nothing for %s',
+        async (note) => {
+            apiPatch.mockResolvedValue(done(note));
+            await tapDone();
+            expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        },
+    );
+});

@@ -14,7 +14,14 @@
 - `AgLedgerReconciliationDrift` —
   `increase(ag_operation_count_total{ag_operation="inventory.reconcileStockLedger",ag_outcome="failure"}[1h]) > 0`
   for 5m. The reconcile usecase emits `ag_outcome="failure"` when the
-  `StockTransaction` hash-chain verification returns `valid:false`.
+  `StockTransaction` hash-chain verification returns `valid:false`, or when a
+  lot's `quantityOnHand` disagrees with its ledger sum (`driftCount > 0`).
+
+**What does NOT fire it:** a lot below zero (`negativeCount`). The farm used a
+product before entering its delivery; the ledger is right and nothing was
+tampered with. The daily job counts those on their own (`tenantsWithNegativeLots`
+in the job result, the log line `stock lots used beyond what was received`) and
+records `ag_outcome="success"`. Nothing to do on call.
 
 ## What it means
 
@@ -37,6 +44,12 @@ The only ways this happens:
 
 Do **NOT** treat this as "the reconcile job is flaky." A failing
 reconcile is the detector working correctly.
+
+With `valid:true` and `driftCount > 0` the chain is intact and only the cached
+figure is wrong: the log line `inventory ledger drift detected` names the lots
+in `driftLots` (`cached` against `computed`). Something wrote
+`InventoryLot.quantityOnHand` outside `appendStockTransaction`; find it. The
+ledger sum is the true figure.
 
 ## Triage
 
