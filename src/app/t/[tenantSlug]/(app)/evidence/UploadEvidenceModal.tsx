@@ -79,10 +79,7 @@ import { useTenantMutation } from '@/lib/hooks/use-tenant-mutation';
 import type { CappedList } from '@/lib/list-backfill-cap';
 import { CACHE_KEYS } from '@/lib/swr-keys';
 import { useFormTelemetry } from '@/lib/telemetry/form-telemetry';
-import {
-    uploadWithProgress,
-    UploadHttpError,
-} from '@/lib/upload/upload-with-progress';
+import { uploadWithProgress } from '@/lib/upload/upload-with-progress';
 
 // ─── Constraints ────────────────────────────────────────────────────
 // 25 MB per file — generous enough for a signed PDF or scanned policy
@@ -341,20 +338,8 @@ export function UploadEvidenceModal({
                 return uploaded;
             } catch (err) {
                 telemetry.trackError(err);
-                const msg =
-                    err instanceof UploadHttpError
-                        ? (() => {
-                              const body = err.parsedBody as
-                                  | { error?: string; message?: string }
-                                  | null;
-                              return (
-                                  body?.error || body?.message || err.message
-                              );
-                          })()
-                        : err instanceof Error
-                          ? err.message
-                          : 'Upload failed';
-                setError(msg);
+                // A refusal's message is the server's sentence (`UploadHttpError`).
+                setError(err instanceof Error ? err.message : 'Upload failed');
                 throw err;
             }
         },

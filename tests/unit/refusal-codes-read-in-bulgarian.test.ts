@@ -97,8 +97,8 @@ const BATCH_2: ReadonlyArray<[code: string, english: string]> = [
     ['TREATMENT_DELETE_NOT_PERMITTED', 'Only the person who recorded this treatment, or a farm administrator, can remove it.'],
     ['TREATMENT_MIXED_AUTHORSHIP', "This treatment was recorded by more than one person, so it cannot be corrected or withdrawn as a whole. The restriction applies to administrators too."],
     ['TREATMENT_NO_PARCELS', 'Select at least one parcel that was treated.'],
-    ['UPLOAD_INFECTED', 'This image was rejected by the malware scanner.'],
-    ['UPLOAD_SCANNER_UNAVAILABLE', 'The malware scanner is unavailable, so the image was not stored.'],
+    ['UPLOAD_INFECTED', 'This file was rejected by the malware scanner.'],
+    ['UPLOAD_SCANNER_UNAVAILABLE', 'The malware scanner is unavailable, so the file was not stored.'],
     ['UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE', 'This image cannot be published.'],
 ];
 
