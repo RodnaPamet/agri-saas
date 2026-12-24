@@ -1,0 +1,216 @@
+/**
+ * The diary kept from an erased farm covers every block and up to four calendar
+ * years, and nothing else is left to read it against. So each row has to say
+ * where it was, and each treatment has to sit under the crop of its own day.
+ *
+ * The gatherer runs here over canned rows; the queries themselves run in
+ * tests/integration/farm-erasure-sweep.test.ts.
+ */
+const mockDb: Record<string, unknown> = {};
+const mockTexts: string[] = [];
+const mockFlushes: number[] = [];
+
+jest.mock('@/lib/db-context', () => ({
+    ...jest.requireActual('@/lib/db-context'),
+    runInTenantContext: (_ctx: unknown, fn: (db: unknown) => unknown) => fn(mockDb),
+}));
+// PDFKit writes glyph numbers, so what was printed is read on its way in.
+jest.mock('@/lib/pdf/pdfKitFactory', () => {
+    const actual = jest.requireActual('@/lib/pdf/pdfKitFactory');
+    return {
+        ...actual,
+        createPdfDocument: (...args: unknown[]) => {
+            const doc = actual.createPdfDocument(...args);
+            const { text, flushPages } = doc;
+            doc.text = function (t: unknown, ...rest: unknown[]) {
+                mockTexts.push(String(t));
+                return text.call(this, t, ...rest);
+            };
+            doc.flushPages = function () {
+                mockFlushes.push(doc.bufferedPageRange().count);
+                return flushPages.call(this);
+            };
+            return doc;
+        },
+    };
+});
+
+import {
+    BG_LABELS,
+    gatherFarmRecord,
+    generateWholeFarmDiaryPdf,
+    groupSprayLinesByField,
+    type FarmRecordScope,
+} from '@/app-layer/reports/pdf/farm-record-diary';
+
+import { makeRequestContext } from '../helpers/make-context';
+
+const day = (s: string) => new Date(`${s}T08:00:00Z`);
+const ctx = makeRequestContext('OWNER', { tenantId: 't1', userId: 'u1' });
+
+const north = { name: 'Северен' };
+const field = (id: string, name: string, location: { name: string } | null = north) => ({
+    id, name, location, cropType: null, cadastralId: null, areaHa: 3, landDistrict: null, locality: null,
+    produceStore: null,
+});
+type Field = ReturnType<typeof field>;
+const line = (f: Field, on: string, note: string, operationType = 'SPRAY', treatmentGroupId: string | null = null) => ({
+    id: `${f.id}-${on}`, parcelId: f.id, parcel: f, completedAt: day(on), targetNote: note, doseValue: 2,
+    doseUnit: { symbol: 'л/дка' }, treatedAreaHa: null, phenophase: 'BBCH 30', quarantinePeriodDays: null,
+    completedByUserId: null, certificatesJson: null,
+    product: { name: `Продукт ${note}`, activeIngredient: null, quarantinePeriodDays: null },
+    task: { operationType, applicationTechnique: null, title: note, key: null, assigneeUserId: null, treatmentGroupId },
+});
+const planting = (f: Field, crop: string, sowDate: string | null) => ({
+    parcelId: f.id, sowDate: sowDate ? day(sowDate) : null, transplantDate: null, variety: null,
+    cropPlan: { cropType: { name: crop }, variety: { name: `Сорт ${crop}` } },
+});
+
+function farm(rows: {
+    lines: ReturnType<typeof line>[]; fields: Field[]; plantings?: ReturnType<typeof planting>[];
+    observations?: { on: string; title: string; blocks: string[] }[]; corrected?: string[];
+}) {
+    const inPeriod = (d: Date, w: { gte: Date; lte: Date }) => d >= w.gte && d <= w.lte;
+    Object.assign(mockDb, {
+        location: { findFirst: async () => north },
+        farmProfile: { findUnique: async () => null },
+        taskLink: { findMany: async () => [{ taskId: 'x' }] },
+        operationParcel: {
+            findMany: async ({ where }: { where: { completedAt: { gte: Date; lte: Date } } }) =>
+                rows.lines.filter((l) => inPeriod(l.completedAt, where.completedAt)),
+        },
+        logEntry: {
+            findMany: async ({ where }: { where: { type: string; occurredAt: { gte: Date; lte: Date } } }) =>
+                where.type !== 'OBSERVATION' ? [] : (rows.observations ?? [])
+                    .filter((o) => inPeriod(day(o.on), where.occurredAt))
+                    .map((o) => ({
+                        occurredAt: day(o.on), title: o.title, notes: null,
+                        locations: o.blocks.map((name) => ({ location: { name } })),
+                    })),
+        },
+        treatmentCorrection: { findMany: async () => (rows.corrected ?? []).map((groupId) => ({ groupId })) },
+        parcel: { findMany: async () => rows.fields },
+        planting: { findMany: async () => rows.plantings ?? [] },
+    });
+}
+
+const whole = (from = '2026-01-01', to = '2026-12-31'): FarmRecordScope => ({ kind: 'farm', from, to });
+const sheets = async (scope = whole()) => {
+    const data = await gatherFarmRecord(ctx, scope);
+    return groupSprayLinesByField(data.fields, data.sprayLines).map((g) => ({
+        field: g.field?.fieldNo, crop: g.field?.cropLabel, sown: g.field?.sowDate?.toISOString().slice(0, 10),
+        before: g.field?.predecessor, notes: g.lines.map((l) => l.targetNote),
+    }));
+};
+
+beforeEach(() => {
+    mockTexts.length = 0;
+    mockFlushes.length = 0;
+});
+
+describe('the crop each treatment stands under', () => {
+    const f = field('p1', '1');
+    const spring = line(f, '2026-04-10', 'Ръжда');
+    const autumn = line(f, '2026-10-20', 'Плевели');
+    const plantings = [
+        planting(f, 'Рапица', '2026-09-05'), planting(f, 'Пшеница', '2025-10-01'), planting(f, 'Слънчоглед', '2025-04-01'),
+    ];
+
+    it('is the one in the ground on its day, on a sheet of its own', async () => {
+        farm({ lines: [spring, autumn], fields: [f], plantings });
+        expect(await sheets()).toEqual([
+            { field: 'Северен / 1', crop: 'Пшеница', sown: '2025-10-01', before: 'Слънчоглед', notes: ['Ръжда'] },
+            { field: 'Северен / 1', crop: 'Рапица', sown: '2026-09-05', before: 'Пшеница', notes: ['Плевели'] },
+        ]);
+    });
+
+    it('counts a crop sown later that same day', async () => {
+        const later = { ...planting(f, 'Рапица', null), sowDate: new Date('2026-10-20T20:00:00Z') };
+        farm({ lines: [autumn], fields: [f], plantings: [later, plantings[1]!] });
+        expect(await sheets()).toMatchObject([{ crop: 'Рапица', before: 'Пшеница' }]);
+    });
+
+    it('never names a crop sown afterwards as the one before', async () => {
+        farm({ lines: [spring], fields: [f], plantings: [plantings[0]!] });
+        expect(await sheets()).toMatchObject([{ crop: null, before: null, notes: ['Ръжда'] }]);
+    });
+
+    it('keeps one sheet for one crop, and loses no line', async () => {
+        const gone = line(field('p9', '9'), '2026-05-05', 'Без поле');
+        farm({ lines: [spring, gone, line(f, '2026-05-01', 'Мана')], fields: [f], plantings });
+        expect((await sheets()).map((s) => s.notes)).toEqual([['Ръжда', 'Мана'], ['Без поле']]);
+    });
+
+    it('stays the crop at the end of the period in the register a farmer prints', async () => {
+        farm({ lines: [spring, autumn], fields: [f], plantings });
+        const block: FarmRecordScope = { kind: 'location', locationId: 'l1', from: '2026-01-01', to: '2026-12-31' };
+        expect(await sheets(block)).toEqual([
+            { field: '1', crop: 'Рапица', sown: '2026-09-05', before: 'Пшеница', notes: ['Ръжда', 'Плевели'] },
+        ]);
+        const data = await gatherFarmRecord(ctx, block);
+        expect(JSON.stringify(data)).not.toMatch(/"place"|"wholeFarm"/);
+    });
+});
+
+describe('the printed copy', () => {
+    const a = field('p1', '1');
+    const b = field('p2', '1', { name: 'Южен' });
+    const base = {
+        lines: [
+            line(a, '2025-04-10', 'Ръжда', 'SPRAY', 'g1'),
+            line(b, '2026-04-10', 'NPK', 'FERTILIZE', 'g1'), line(b, '2026-05-10', 'Мана'),
+        ],
+        fields: [a, b],
+        observations: [{ on: '2026-04-01', title: 'Листни въшки', blocks: ['Западен', 'Източен'] }],
+        corrected: ['g1'],
+    };
+    const print = () => generateWholeFarmDiaryPdf(ctx, {
+        from: day('2024-01-01'), to: day('2026-12-31'), farmName: 'Стопанство Пример',
+    });
+
+    it('says for every row where it was', async () => {
+        farm(base);
+        const data = await gatherFarmRecord(ctx, whole());
+        expect(data.fertilizeLines.map((l) => l.place)).toEqual(['Южен / 1']);
+        expect(data.observations.map((o) => [o.derived, o.place])).toEqual([
+            [false, 'Западен, Източен'], [true, 'Южен / 1'],
+        ]);
+        await print();
+        expect(mockTexts.filter((t) => t === BG_LABELS.placeCol)).toHaveLength(3);
+        expect(mockTexts).toContain('Западен, Източен');
+        // The fertilising row, the derived scouting row, the spray sheet's strip.
+        expect(mockTexts.filter((t) => t === 'Южен / 1')).toHaveLength(3);
+        // The one sprayed field is not a heading for what was seen elsewhere.
+        expect(mockTexts.filter((t) => t === 'Северен / 1')).toHaveLength(2);
+    });
+
+    it('names the farm on each year, and does not promise values that are gone', async () => {
+        farm(base);
+        expect(await print()).toMatchObject({ treatments: 2, fertilizings: 1, observations: 1 });
+        expect(mockTexts.filter((t) => t.startsWith(BG_LABELS.period))).toEqual([
+            'Период: 01.01.2025 – 31.12.2025   •   Стопанство Пример',
+            'Период: 01.01.2026 – 31.12.2026   •   Стопанство Пример',
+        ]);
+        expect(mockTexts.filter((t) => t.startsWith('Забележка:'))).toHaveLength(2);
+        expect(mockTexts.join('\n')).not.toContain('съхраняват в системата');
+    });
+
+    it('numbers each year by itself and lets its pages go before the next', async () => {
+        farm(base);
+        const out = await print();
+        // Cover, scouting, one field; then the same and the fertilising page.
+        expect(mockFlushes.slice(0, 2)).toEqual([3, 4]);
+        expect(mockTexts.filter((t) => /^стр\. \d+ от \d+$/.test(t))).toEqual([
+            'стр. 1 от 3', 'стр. 2 от 3', 'стр. 3 от 3',
+            'стр. 1 от 4', 'стр. 2 от 4', 'стр. 3 от 4', 'стр. 4 от 4',
+        ]);
+        expect(out!.pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(7);
+    });
+
+    it('refuses a value it cannot open, and prints nothing for an idle farm', async () => {
+        farm({ ...base, fields: [{ ...a, name: `v2:${'A'.repeat(40)}` }, b] });
+        await expect(print()).rejects.toThrow('cannot decrypt');
+        farm({ lines: [], fields: [] });
+        expect(await print()).toBeNull();
+    });
+});

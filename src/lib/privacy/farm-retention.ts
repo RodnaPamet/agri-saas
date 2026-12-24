@@ -13,7 +13,9 @@ export const FARM_RETENTION_DAYS = 30;
 
 /**
  * How long the plant-protection diary outlives the farm, counted from the day
- * it was deleted (owner decision 2026-12-24). The one kind of record kept.
+ * it was deleted (owner decision 2026-12-24), and how far back from that day it
+ * reaches. The only one of the farm's own records that is kept; what is also
+ * somebody else's is in `farm-erasure-registry.ts`.
  */
 export const FARM_DIARY_RETENTION_YEARS = 3;
 

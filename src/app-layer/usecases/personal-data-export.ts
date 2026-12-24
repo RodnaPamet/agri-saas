@@ -52,6 +52,7 @@ import prisma from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { RAW_POSITION_RETENTION_DAYS } from '@/lib/machines/fleet-view';
 import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
+import { FARM_DIARY_RETENTION_YEARS } from '@/lib/privacy/farm-retention';
 import { EXPORTED_MODELS } from '@/lib/privacy/personal-data-registry';
 
 /** How many rows per collection. Bounded — see `takeNote` below. */
@@ -201,6 +202,10 @@ const NOT_INCLUDED: readonly string[] = [
     + 'design, in both directions.',
     'Platform and organisation audit trails. These record actions by and about '
     + 'several people, so a copy would disclose other people\'s activity.',
+    `The spray diary kept from a deleted farm. It is one encrypted document, kept `
+    + `${FARM_DIARY_RETENTION_YEARS} years after that farm was deleted, and it can carry the name and `
+    + `certificate number of whoever did or approved a treatment. We cannot search it `
+    + `by person, so write to us if you worked in a farm that was deleted.`,
     // 2026-12-22 — tenant-scoped rows that exist because of the person and are
     // deleted with the account, but are not copied here.
     'Your sessions and devices: sign-in sessions (IP address, browser, last '

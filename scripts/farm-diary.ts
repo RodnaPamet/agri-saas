@@ -23,7 +23,7 @@ async function main(): Promise<number> {
         const diaries = await listFarmDiaries();
         for (const d of diaries) {
             console.log([
-                d.id, d.farmName, `deleted ${day(d.farmDeletedAt)}`, `kept until ${day(d.keepUntil)}`,
+                d.id, d.farmName, `farm ${d.erasedFarmId}`, `deleted ${day(d.farmDeletedAt)}`, `kept until ${day(d.keepUntil)}`,
                 `${d.treatmentCount} treatments`, `${d.fertilizingCount} fertilizings`,
                 `${d.observationCount} observations`,
             ].join('\t'));
