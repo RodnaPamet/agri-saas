@@ -41,12 +41,15 @@
  * `ConversationParticipant` admit a caller's own row only, and a job has no
  * caller. Ids only; no body is ever read. A read that fails THROWS, so the job
  * is retried or its rows wait — never sent unchecked.
+ *
+ * That is why the account is read here and not through `isAccountSuspended` and
+ * `isDeletionPending`. Those answer a web request and never throw: on a failed
+ * read the first says "suspended", which would settle a whole held night
+ * unsent, and the second says "not leaving", which would send anyway.
  */
 import type { PersonPushDeferralKind } from '@prisma/client';
 
 import { blockedAmong } from '@/app-layer/usecases/person-blocks';
-import { isDeletionPending } from '@/lib/auth/deletion-pending';
-import { isAccountSuspended } from '@/lib/auth/suspension';
 import { resolveFlags } from '@/lib/feature-flags';
 import { prisma } from '@/lib/prisma';
 
@@ -89,12 +92,15 @@ export async function recheckPushItems<T extends PushItem>(
 ): Promise<PushRecheck<T>> {
     if (items.length === 0) return { kept: [], dropped: {} };
 
-    // `isAccountSuspended` covers terminated (which also suspends) and erased.
-    const [suspended, leaving] = await Promise.all([
-        isAccountSuspended(recipientUserId),
-        isDeletionPending(recipientUserId),
-    ]);
-    if (suspended || leaving) return { kept: [], dropped: { account: items.length } };
+    // Terminating an account also sets `suspendedAt`. No row is not a refusal,
+    // the reading both helpers give a missing user.
+    const account = await prisma.user.findUnique({
+        where: { id: recipientUserId },
+        select: { suspendedAt: true, deletionRequestedAt: true, pseudonymisedAt: true },
+    });
+    if (account?.suspendedAt || account?.deletionRequestedAt || account?.pseudonymisedAt) {
+        return { kept: [], dropped: { account: items.length } };
+    }
 
     const isPost = (i: PushItem) => i.kind !== 'DIRECT_MESSAGE' && !!i.channelId && !!i.postId;
     const isMessage = (i: PushItem) => i.kind === 'DIRECT_MESSAGE' && !!i.conversationId;

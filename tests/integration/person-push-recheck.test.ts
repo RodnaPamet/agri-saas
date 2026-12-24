@@ -129,6 +129,39 @@ async function directMessage(conversationId: string): Promise<{ messageId: strin
 const account = (data: Record<string, Date | null>) =>
     prisma.user.update({ where: { id: READER }, data });
 
+/**
+ * Fail the first database read of one `User` column, as a dropped connection
+ * would. The recheck itself stays real: a mocked one cannot show that the real
+ * one swallows the error.
+ */
+async function withFailedAccountRead<T>(column: string, run: () => Promise<T>): Promise<T> {
+    const real = pg.Client.prototype.query as (...a: unknown[]) => unknown;
+    let hits = 0;
+    const spy = jest.spyOn(pg.Client.prototype, 'query').mockImplementation(function (this: pg.Client, ...a: unknown[]) {
+        const text = typeof a[0] === 'string' ? a[0] : (a[0] as { text?: string }).text ?? '';
+        if (hits === 0 && text.startsWith('SELECT') && text.includes(`"User"."${column}"`)) {
+            hits += 1;
+            const err = new Error('Connection terminated unexpectedly');
+            // A pool passes a callback; a checked-out client awaits a promise.
+            const callback = a.at(-1);
+            if (typeof callback !== 'function') return Promise.reject(err);
+            setImmediate(() => callback(err));
+            return undefined;
+        }
+        return real.apply(this, a);
+    } as never);
+    try {
+        return await run();
+    } finally {
+        spy.mockRestore();
+        // The control: without a hit the test would have failed nothing.
+        expect(hits).toBe(1);
+    }
+}
+
+/** Both halves of the account question; each once had its own swallowed read. */
+const ACCOUNT_COLUMNS = ['suspendedAt', 'deletionRequestedAt'] as const;
+
 const unsettled = () =>
     prisma.personPushDeferral.count({ where: { recipientUserId: READER, settledAt: null } });
 
@@ -231,6 +264,14 @@ describeFn('#3793 — a social push is checked again when it is sent', () => {
             const digest = { ...channelPush(id), subject: undefined, farmRelativePath: '/channels/for-you' };
             expect((await runPersonPushSend(digest)).delivered).toBe(0);
             expect(sentWeb).not.toHaveBeenCalled();
+        }, 60_000);
+
+        it.each(ACCOUNT_COLUMNS)('is retried, not dropped and not sent, when %s cannot be read', async (column) => {
+            const push = channelPush(await post());
+            await expect(withFailedAccountRead(column, () => runPersonPushSend(push))).rejects.toThrow(/terminated unexpectedly/);
+            expect(sentWeb).not.toHaveBeenCalled();
+            // The retry, with the database back.
+            expect((await runPersonPushSend(push)).delivered).toBe(1);
         }, 60_000);
 
         it('a push with no subject still goes out, unless it opens a channel page that is switched off', async () => {
@@ -351,6 +392,14 @@ describeFn('#3793 — a social push is checked again when it is sent', () => {
             expect(await unsettled()).toBe(0);
         }, 60_000);
 
+        it.each(ACCOUNT_COLUMNS)('keeps the night when %s cannot be read', async (column) => {
+            await hold(channelPush(await post()));
+            await expect(withFailedAccountRead(column, summary)).rejects.toThrow(/terminated unexpectedly/);
+            expect(queued('person-push-send')).toHaveLength(0);
+            expect(await unsettled()).toBe(1);
+            expect((await summary()).r).toEqual({ count: 1, delivered: 1 });
+        }, 60_000);
+
         it('a row from an older image (no subject, or no commit instant) is still counted', async () => {
             await hold({ ...channelPush('x'), subject: undefined });
             const { payload } = await directMessage(await conversation());
@@ -386,6 +435,14 @@ describeFn('#3793 — a social push is checked again when it is sent', () => {
 
         it('goes out when nothing has changed (the control)', async () => {
             expect((await (await trailing())()).outcome).toBe('sent');
+        }, 60_000);
+
+        it.each(ACCOUNT_COLUMNS)('keeps the held posts when %s cannot be read', async (column) => {
+            const run = await trailing();
+            await expect(withFailedAccountRead(column, run)).rejects.toThrow(/terminated unexpectedly/);
+            expect(sentWeb).not.toHaveBeenCalled();
+            expect(mockCleared).not.toHaveBeenCalled();
+            expect((await run()).outcome).toBe('sent');
         }, 60_000);
 
         it.each<[string, () => Promise<unknown>]>([
