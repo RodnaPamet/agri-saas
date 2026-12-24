@@ -100,6 +100,7 @@ import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
 import { KINDS_BEFORE_THE_HEADER, OPENABLE_PROPOSALS_HEADER } from '@/app-layer/ai/assistant/openable-proposals';
+import { OPENABLE_SCREENS_HEADER } from '@/app-layer/ai/assistant/openable-screens';
 import { ManualPriceSeriesSchema } from '@/app-layer/schemas/market-manual.schemas';
 
 import { op } from './helpers';
@@ -187,6 +188,19 @@ export function registerTenantReadPaths(registry: OpenAPIRegistry): void {
                         + 'ignored. Without the header the server assumes the kinds that shipped before '
                         + `it: \`${KINDS_BEFORE_THE_HEADER.join(', ')}\`.`,
                     example: 'treatment, activity, cost',
+                }),
+            [OPENABLE_SCREENS_HEADER]: z
+                .string()
+                .optional()
+                .openapi({
+                    description:
+                        'Says that this app opens a screen the assistant names: `web` for the web app, '
+                        + 'and no other value yet. An `answer` may then carry `open` '
+                        + '(`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of '
+                        + 'the same, when several records match. `mode: "now"` opens as the answer '
+                        + 'arrives, `"tap"` is a button. `web` is relative to the farm\'s own pages '
+                        + 'unless `outsideFarm` is true. Without the header neither is ever sent.',
+                    example: 'web',
                 }),
         }),
         body: z

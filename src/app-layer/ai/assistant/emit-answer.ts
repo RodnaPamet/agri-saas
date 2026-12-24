@@ -35,6 +35,7 @@ import { scanEgress } from '../safety/egress-scan';
 import type { AssistantLink } from './links';
 import type { AssistantProposal } from './propose';
 import type { DiaryDocumentOffer } from './documents';
+import type { ScreenTarget } from './open-screen';
 import type { AssistantPromotionBlock } from './tools';
 import { logger } from '@/lib/observability';
 
@@ -62,6 +63,9 @@ export async function emitAnswer(
         proposal?: AssistantProposal | null;
         /** A ДНЕВНИК download (#3158). Server-built; nothing is generated until tapped. */
         document?: DiaryDocumentOffer | null;
+        /** The screen to open, or the ones to choose between (#3897). Server-built. */
+        open?: ScreenTarget | null;
+        choices?: readonly ScreenTarget[];
         /**
          * The promotions block (#2665), server-built. It was passed here by
          * the route and silently dropped until #3159: this type had no such
@@ -92,6 +96,8 @@ export async function emitAnswer(
     const links = meta.links ?? [];
     const proposal = meta.proposal ?? null;
     const document = meta.document ?? null;
+    const open = meta.open ?? null;
+    const choices = meta.choices ?? [];
     const promotions = meta.promotions ?? [];
     // The DRAFT is scanned too, and for the label's reason taken one step
     // further: a draft's `title` and `notes` are prose the model wrote FROM
@@ -106,6 +112,9 @@ export async function emitAnswer(
             // The offer's LABEL names a block from the farm's own data, so it
             // is outgoing text by the link label's route.
             ...(document ? [document.label] : []),
+            // A screen's label names a record of the farm, by the same route.
+            ...(open ? [open.label] : []),
+            ...choices.map((choice) => choice.label),
             // A promotion's words are outgoing text too: company, product and
             // details come from the catalogue's rows, which a supplier wrote.
             ...promotions.map((p) => [p.company, p.product, p.details ?? '', p.safetyWording ?? ''].join('\n')),
@@ -135,6 +144,8 @@ export async function emitAnswer(
         ...(links.length > 0 ? { links } : {}),
         ...(proposal ? { proposal } : {}),
         ...(document ? { document } : {}),
+        ...(open ? { open } : {}),
+        ...(choices.length > 0 ? { choices } : {}),
         // Absent rather than empty, as `links`.
         ...(promotions.length > 0 ? { promotions } : {}),
     };

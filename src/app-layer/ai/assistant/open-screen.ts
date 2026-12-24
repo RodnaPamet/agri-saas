@@ -27,6 +27,7 @@
  */
 import { z } from 'zod';
 
+import type { AiToolDef } from '@/app-layer/ai/provider/types';
 import { isWithheld } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
 import { listChannels } from '@/app-layer/usecases/channels';
@@ -513,6 +514,55 @@ export async function openScreen(
         note:
             `${found.length} records match, and the app shows ${Math.min(found.length, MAX_CHOICES)} of them `
             + 'as buttons under the answer. Ask which one; do not list them.',
+    };
+}
+
+/** The JSON schema of the arguments, with the screens this person has. */
+export function openScreenDef(screens: readonly AssistantScreen[]): AiToolDef {
+    const day = (which: string) => ({ type: 'string', description: `${which} day, YYYY-MM-DD.` });
+    return {
+        name: 'open_screen',
+        description:
+            'OPEN a screen of the app for the person. Use it when they ask to open, show or go to '
+            + 'something («отвори…», «покажи ми…», «заведи ме…»), and with suggestion: true when a '
+            + 'screen would help and they did not ask for it, which shows a button instead of moving '
+            + 'them. It writes nothing. Pass a key from the list, never a path. `name` is the '
+            + "person's own words for ONE record (a block, a parcel, a task, a machine, a book) and "
+            + 'goes with a screen that opens one; the server finds it, so do not look it up first. '
+            + 'Use filters only for what they said. The screens, key: title. '
+            + screens.map((screen) => `${screen.key}: ${screenTitle(screen)}`).join('; '),
+        parameters: {
+            type: 'object',
+            properties: {
+                screen: { type: 'string', enum: screens.map((screen) => screen.key) },
+                name: { type: 'string', description: "The record's name as the person said it." },
+                latest: {
+                    type: 'boolean',
+                    description: 'diary.open-one only: the newest entry that matches («последното пръскане»).',
+                },
+                suggestion: { type: 'boolean', description: 'true when the person did not ask to open it.' },
+                filters: {
+                    type: 'object',
+                    description: 'What the screen shows first. One it does not have is reported back.',
+                    properties: {
+                        recordType: { type: 'string', enum: [...LOG_ENTRY_TYPE_VALUES] },
+                        recordStatus: { type: 'string', enum: [...RECORD_STATUSES] },
+                        crop: { type: 'string', description: "The crop in the person's words." },
+                        taskStatus: { type: 'string', enum: [...TASK_STATUSES] },
+                        due: { type: 'string', enum: ['overdue', 'next7d'] },
+                        side: { type: 'string', enum: ['SELL', 'BUY'], description: 'Exchange: offers to sell or to buy.' },
+                        region: { type: 'string', description: 'An oblast by name.' },
+                        costCategory: { type: 'string', enum: [...COST_CATEGORY_VALUES] },
+                        from: day('First'),
+                        to: day('Last'),
+                        tab: { type: 'string', enum: ['overview', 'map', 'operations'], description: 'Tab of a block.' },
+                    },
+                    additionalProperties: false,
+                },
+            },
+            required: ['screen'],
+            additionalProperties: false,
+        },
     };
 }
 
