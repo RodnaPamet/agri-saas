@@ -11,7 +11,8 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+
+import { useSubmitFarmNumber } from './use-submit-farm-number';
 
 export type EikVerification = 'NONE' | 'PENDING' | 'VERIFIED' | 'DISPUTED';
 
@@ -24,10 +25,8 @@ interface FarmEikFieldProps {
 
 export function FarmEikField({ eik, verification, onSubmitted }: FarmEikFieldProps) {
     const t = useTranslations('admin.farmProfile');
-    const apiUrl = useTenantApiUrl();
+    const { submit, busy, error } = useSubmitFarmNumber('eik');
     const [value, setValue] = useState('');
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
 
     if (eik || verification !== 'NONE') {
         return (
@@ -37,26 +36,8 @@ export function FarmEikField({ eik, verification, onSubmitted }: FarmEikFieldPro
         );
     }
 
-    async function submit() {
-        setBusy(true);
-        setError(null);
-        try {
-            const res = await fetch(apiUrl('/admin/farm-profile/eik'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ eik: value.trim() }),
-            });
-            if (res.ok) {
-                onSubmitted();
-                return;
-            }
-            const refused = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-            setError(refused?.error?.message ?? t('eikField.failed'));
-        } catch {
-            setError(t('eikField.failed'));
-        } finally {
-            setBusy(false);
-        }
+    async function send() {
+        if ((await submit(value)) === 'sent') onSubmitted();
     }
 
     return (
@@ -72,7 +53,7 @@ export function FarmEikField({ eik, verification, onSubmitted }: FarmEikFieldPro
             </FormField>
             <Button
                 variant="secondary"
-                onClick={() => void submit()}
+                onClick={() => void send()}
                 disabled={busy || !value.trim()}
                 loading={busy}
             >

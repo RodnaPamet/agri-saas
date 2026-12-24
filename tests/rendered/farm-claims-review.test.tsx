@@ -23,8 +23,10 @@
  */
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { FarmIdentityDocumentKind, FarmIdentityNumberKind } from '@prisma/client';
 import * as React from 'react';
 
+import { readCatalogue } from '../helpers/catalogue';
 import { restoreViewport, setViewport } from './viewport';
 
 jest.mock('next-intl', () => {
@@ -38,13 +40,13 @@ jest.mock('next/navigation', () => ({
     useSearchParams: () => new URLSearchParams(),
 }));
 
-const apiPost = jest.fn();
-jest.mock('@/lib/api-client', () => ({
-    apiGet: jest.fn(),
-    apiPost: (...a: unknown[]) => apiPost(...a),
-    apiPut: jest.fn(),
-    apiDelete: jest.fn(),
-}));
+/**
+ * The network, not `api-client`: a refusal carries its result in the BODY of a
+ * 4xx, and a double of the client once invented an error shape that delivered it.
+ */
+const post = jest.fn();
+const answer = (status: number, body: object) => post.mockResolvedValue({ status, body });
+const realFetch = global.fetch;
 
 // The builder is ONE function, as in the app: a page that loads on `[apiUrl]`
 // would otherwise reload on every render.
@@ -62,7 +64,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 }));
 
 import AdminFarmProfilePage from '@/app/t/[tenantSlug]/(app)/admin/farm-profile/page';
-import { FarmClaimsReviewClient } from '@/app/t/[tenantSlug]/(app)/admin/farm-claims/FarmClaimsReviewClient';
+import { FarmClaimsReviewClient, type Outcome } from '@/app/t/[tenantSlug]/(app)/admin/farm-claims/FarmClaimsReviewClient';
 
 function claim(over: Partial<Record<string, unknown>> = {}) {
     return {
@@ -71,7 +73,11 @@ function claim(over: Partial<Record<string, unknown>> = {}) {
         tenantName: 'Acme Farm',
         tenantSlug: 'acme',
         status: 'PENDING',
+        kind: 'EIK',
+        documentSeen: null,
         claimedByUserId: 'u-1',
+        claimant: { name: 'Иван Примеров', email: 'ivan@example.bg' },
+        owners: [{ name: 'Иван Примеров', email: 'ivan@example.bg' }],
         createdAt: '2026-10-13T00:00:00.000Z',
         verifiedAt: null,
         disputedAt: null,
@@ -88,10 +94,17 @@ function mount(claims: unknown[]) {
 }
 
 beforeEach(() => {
-    apiPost.mockReset();
+    post.mockReset();
     tenantSwr.mockReset();
+    global.fetch = (async (url: string, init: RequestInit) => {
+        const { status, body } = await post(url, JSON.parse(String(init.body)));
+        return { ok: status < 400, status, headers: new Headers(), json: async () => body };
+    }) as unknown as typeof fetch;
 });
-afterEach(restoreViewport);
+afterEach(() => {
+    global.fetch = realFetch;
+    restoreViewport();
+});
 
 describe('the review console', () => {
     for (const viewport of ['mobile', 'desktop'] as const) {
@@ -118,14 +131,14 @@ describe('the review console', () => {
 
     it('sends the typed ЕИК and no reviewer name', async () => {
         setViewport('desktop');
-        apiPost.mockResolvedValue({ result: 'VERIFIED' });
+        answer(200, { result: 'VERIFIED' });
         mount([claim()]);
 
         await userEvent.type(screen.getByLabelText('eikLabel'), '831391785');
         await userEvent.click(screen.getByRole('button', { name: 'verify' }));
 
-        await waitFor(() => expect(apiPost).toHaveBeenCalled());
-        const [path, body] = apiPost.mock.calls[0]!;
+        await waitFor(() => expect(post).toHaveBeenCalled());
+        const [path, body] = post.mock.calls[0]!;
         expect(path).toBe('/api/t/platform/admin/farm-claims/c-1/verify');
         expect(body).toEqual({ eik: '831391785' });
         // Attribution comes from the SESSION server-side. A client that sent a
@@ -138,7 +151,7 @@ describe('the review console', () => {
         // The two a reviewer must tell apart. Driven through the error path,
         // because the server answers 422 and 409 — a client that only read
         // successes would show the same "failed" for both.
-        apiPost.mockRejectedValue({ body: { result: 'EIK_MISMATCH' } });
+        answer(422, { result: 'EIK_MISMATCH' });
         const first = mount([claim()]);
         await userEvent.type(screen.getByLabelText('eikLabel'), '111111111');
         await userEvent.click(screen.getByRole('button', { name: 'verify' }));
@@ -146,7 +159,7 @@ describe('the review console', () => {
         expect(screen.queryByText('outcome.DISPUTED_COLLISION')).not.toBeInTheDocument();
         first.unmount();
 
-        apiPost.mockRejectedValue({ body: { result: 'DISPUTED_COLLISION' } });
+        answer(409, { result: 'DISPUTED_COLLISION' });
         mount([claim()]);
         await userEvent.type(screen.getByLabelText('eikLabel'), '222222222');
         await userEvent.click(screen.getByRole('button', { name: 'verify' }));
@@ -158,7 +171,7 @@ describe('the review console', () => {
 
     it('REVALIDATES after a collision, because the row it shows is now stale', async () => {
         setViewport('desktop');
-        apiPost.mockRejectedValue({ body: { result: 'DISPUTED_COLLISION' } });
+        answer(409, { result: 'DISPUTED_COLLISION' });
         const { mutate } = mount([claim()]);
 
         await userEvent.type(screen.getByLabelText('eikLabel'), '222222222');
@@ -171,7 +184,7 @@ describe('the review console', () => {
 
     it('does NOT revalidate after a plain mismatch', async () => {
         setViewport('desktop');
-        apiPost.mockRejectedValue({ body: { result: 'EIK_MISMATCH' } });
+        answer(422, { result: 'EIK_MISMATCH' });
         const { mutate } = mount([claim()]);
 
         await userEvent.type(screen.getByLabelText('eikLabel'), '111111111');
@@ -194,21 +207,21 @@ describe('the review console', () => {
         expect(screen.getByLabelText('reasonLabel')).toBeInTheDocument();
         // Nothing sent yet. A dispute button that acted on first click would
         // record a verdict with no grounds.
-        expect(apiPost).not.toHaveBeenCalled();
+        expect(post).not.toHaveBeenCalled();
         expect(screen.getByRole('button', { name: 'confirmDispute' })).toBeDisabled();
     });
 
     it('sends a dispute with its reason once one is typed', async () => {
         setViewport('desktop');
-        apiPost.mockResolvedValue({ result: 'DISPUTED' });
+        answer(200, { result: 'DISPUTED' });
         mount([claim()]);
 
         await userEvent.click(screen.getByRole('button', { name: 'dispute' }));
         await userEvent.type(screen.getByLabelText('reasonLabel'), 'друго дружество');
         await userEvent.click(screen.getByRole('button', { name: 'confirmDispute' }));
 
-        await waitFor(() => expect(apiPost).toHaveBeenCalled());
-        const [path, body] = apiPost.mock.calls[0]!;
+        await waitFor(() => expect(post).toHaveBeenCalled());
+        const [path, body] = post.mock.calls[0]!;
         expect(path).toBe('/api/t/platform/admin/farm-claims/c-1/dispute');
         expect(body).toEqual({ reason: 'друго дружество' });
     });
@@ -271,9 +284,150 @@ describe('the review console', () => {
     });
 });
 
+/** OD76 (#3862): a farm may be verified by its УРН instead. */
+describe('a claim about a УРН', () => {
+    const urnClaim = (over = {}) => claim({ kind: 'URN', ...over });
+
+    beforeEach(() => setViewport('desktop'));
+
+    it('sends the typed УРН and the kind of document, and asks for both', async () => {
+        answer(200, { result: 'VERIFIED' });
+        mount([urnClaim()]);
+        expect(screen.queryByLabelText('eikLabel')).not.toBeInTheDocument();
+
+        await userEvent.type(screen.getByLabelText('urnLabel'), '0123456');
+        const verify = screen.getByRole('button', { name: 'verify' });
+        expect(verify).toBeDisabled();
+        await userEvent.click(screen.getByRole('radio', { name: 'document.REGISTRATION_CARD' }));
+        await userEvent.click(verify);
+
+        await waitFor(() => expect(post).toHaveBeenCalledWith(
+            '/api/t/platform/admin/farm-claims/c-1/verify',
+            { urn: '0123456', documentSeen: 'REGISTRATION_CARD' },
+        ));
+    });
+
+    it('an ЕИК claim asks for no document', () => {
+        mount([claim()]);
+        expect(screen.queryByRole('radio', { name: 'document.REGISTRATION_CARD' })).not.toBeInTheDocument();
+    });
+
+    it('says which number each claim is about', () => {
+        mount([claim(), urnClaim({ id: 'c-2', tenantName: 'Second Farm' })]);
+        expect(screen.getByText('kind.EIK')).toBeInTheDocument();
+        expect(screen.getByText('kind.URN')).toBeInTheDocument();
+    });
+
+    it('a verified one shows which kind of document was seen', () => {
+        mount([urnClaim({ status: 'VERIFIED', documentSeen: 'DFZ_DOCUMENT' })]);
+        expect(screen.getByText('document.DFZ_DOCUMENT')).toBeInTheDocument();
+    });
+});
+
+describe('who to write to about a claim', () => {
+    beforeEach(() => setViewport('mobile'));
+    const link = (email: string) => screen.queryAllByRole('link', { name: email });
+
+    it('names who submitted it, and does not repeat them as the owner', () => {
+        mount([claim()]);
+        expect(link('ivan@example.bg')).toHaveLength(1);
+        expect(link('ivan@example.bg')[0]).toHaveAttribute('href', 'mailto:ivan@example.bg');
+    });
+
+    it('names the owners when somebody else submitted it, or that account is gone', () => {
+        const owners = [{ name: null, email: 'owner@example.bg' }];
+        const first = mount([claim({ owners })]);
+        expect(link('ivan@example.bg')).toHaveLength(1);
+        expect(link('owner@example.bg')).toHaveLength(1);
+        first.unmount();
+
+        mount([claim({ claimant: null, owners })]);
+        expect(link('owner@example.bg')).toHaveLength(1);
+    });
+});
+
+describe('a disputed claim', () => {
+    beforeEach(() => setViewport('desktop'));
+
+    it('is reopened with a reason, and only with one', async () => {
+        answer(200, { result: 'REOPENED' });
+        const { mutate } = mount([claim({ status: 'DISPUTED' })]);
+        expect(screen.queryByRole('button', { name: 'verify' })).not.toBeInTheDocument();
+
+        await userEvent.click(screen.getByRole('button', { name: 'reopen' }));
+        const confirm = screen.getByRole('button', { name: 'confirmReopen' });
+        expect(confirm).toBeDisabled();
+        await userEvent.type(screen.getByLabelText('reopenReasonLabel'), 'показа документа');
+        await userEvent.click(confirm);
+
+        await waitFor(() => expect(mutate).toHaveBeenCalled());
+        expect(post).toHaveBeenCalledWith(
+            '/api/t/platform/admin/farm-claims/c-1/reopen',
+            { reason: 'показа документа' },
+        );
+    });
+
+    it.each(['PENDING', 'VERIFIED'])('control: a %s one offers no reopen', (status) => {
+        mount([claim({ status })]);
+        expect(screen.queryByRole('button', { name: 'reopen' })).not.toBeInTheDocument();
+    });
+});
+
+describe('the answer to what the reviewer did', () => {
+    beforeEach(() => setViewport('desktop'));
+
+    /** The queue after the server has moved the claim out of this filter. */
+    function mountThatEmpties() {
+        let claims: unknown[] = [claim()];
+        const mutate = jest.fn(async () => { claims = []; });
+        tenantSwr.mockImplementation(() => ({ data: { claims }, error: undefined, isLoading: false, mutate }));
+        render(<FarmClaimsReviewClient tenantSlug="platform" />);
+    }
+
+    it('is still on the screen when the claim leaves the list, with the farm it is about', async () => {
+        answer(409, { result: 'DISPUTED_COLLISION' });
+        mountThatEmpties();
+        await userEvent.type(screen.getByLabelText('eikLabel'), '222222222');
+        await userEvent.click(screen.getByRole('button', { name: 'verify' }));
+
+        expect(await screen.findByText('empty.PENDING')).toBeInTheDocument();
+        expect(screen.getByText(/Acme Farm/)).toHaveTextContent('outcome.DISPUTED_COLLISION');
+    });
+
+    it('a request that failed is not "this claim no longer exists"', async () => {
+        post.mockRejectedValue(new TypeError('Failed to fetch'));
+        mount([claim()]);
+        await userEvent.type(screen.getByLabelText('eikLabel'), '222222222');
+        await userEvent.click(screen.getByRole('button', { name: 'verify' }));
+        expect(await screen.findByText('outcome.FAILED')).toBeInTheDocument();
+        expect(screen.queryByText('outcome.NOT_FOUND')).not.toBeInTheDocument();
+    });
+
+    /** The screen builds the key from the server's word, so a missing one shows as a key. */
+    it('every result the server can answer has words, in both languages', () => {
+        // Typed by the server's own answers, so a new one does not compile here.
+        const results = Object.keys({
+            VERIFIED: 1, ALREADY_VERIFIED: 1, NOT_FOUND: 1, DISPUTED_COLLISION: 1, ALREADY_DISPUTED: 1,
+            EIK_MISMATCH: 1, EIK_INVALID: 1, URN_MISMATCH: 1, URN_INVALID: 1, URN_LOOKS_LIKE_EGN: 1,
+            WRONG_NUMBER_KIND: 1, DISPUTED: 1, REOPENED: 1, NOT_DISPUTED: 1, FAILED: 1,
+        } satisfies Record<Outcome, 1>);
+        for (const locale of ['bg', 'en'] as const) {
+            const { outcome, kind, document: seen } = (readCatalogue(locale) as unknown as {
+                farmClaims: Record<'outcome' | 'kind' | 'document', Record<string, string>>;
+            }).farmClaims;
+            expect(results.filter((r) => !outcome[r])).toEqual([]);
+            expect(Object.keys(kind).sort()).toEqual(Object.values(FarmIdentityNumberKind).sort());
+            expect(Object.keys(seen).sort()).toEqual(Object.values(FarmIdentityDocumentKind).sort());
+        }
+    });
+});
+
 /** The other end of the review: where a farm submits its number (#3844). */
-describe('the ЕИК on the farm profile page', () => {
-    const PROFILE = { producerName: 'ЗК Победа', eik: null, eikVerification: 'NONE', sizeHa: null, grainProduced: [] };
+describe('the farm profile page', () => {
+    const PROFILE = {
+        producerName: 'ЗК Победа', eik: null, eikVerification: 'NONE',
+        urn: null, urnVerification: 'NONE', farmVerified: false, sizeHa: null, grainProduced: [],
+    };
     let requests: { url: string; method: string; body: Record<string, unknown> | null }[];
 
     async function open(profile: object, answers: Record<string, { status: number; body: object }> = {}) {
@@ -337,5 +491,88 @@ describe('the ЕИК on the farm profile page', () => {
         expect(sent('PUT')[0].body).toMatchObject({ address: 'Плевен' });
         expect(sent('PUT')[0].body).not.toHaveProperty('eik');
         expect(screen.getByLabelText('fields.address')).toHaveValue('Плевен');
+    });
+
+    const URN_URL = '/api/t/platform/admin/farm-profile/urn';
+    const urnField = () => screen.getByLabelText('fields.urn');
+    const urnButton = (name = 'urnField.submit') => screen.queryByRole('button', { name });
+
+    it('a farm submits its УРН, on its own, and is told what we wait for', async () => {
+        await open({}, { POST: { status: 201, body: { identityVerification: 'pending_review' } } });
+        expect(screen.getByText('urnField.hint')).toBeInTheDocument();
+        expect(urnButton()).toBeDisabled();
+
+        await userEvent.type(urnField(), '0123456');
+        await userEvent.click(urnButton()!);
+
+        expect(await screen.findByText('urnField.state.PENDING')).toBeInTheDocument();
+        expect(sent('POST')).toEqual([{ url: URN_URL, method: 'POST', body: { urn: '0123456' } }]);
+        // The ЕИК is another number: nothing was said about it.
+        expect(screen.getByText('eikField.hint')).toBeInTheDocument();
+    });
+
+    it('one that still waits can be corrected', async () => {
+        await open({ urnVerification: 'PENDING' }, { POST: { status: 201, body: {} } });
+        await userEvent.type(urnField(), '0123457');
+        await userEvent.click(urnButton('urnField.resubmit')!);
+        await waitFor(() => expect(sent('POST')[0]?.body).toEqual({ urn: '0123457' }));
+    });
+
+    it('a number that looks like an ЕГН is refused in the server\'s words', async () => {
+        await open({}, { POST: { status: 400, body: { error: { code: 'URN_LOOKS_LIKE_EGN', message: 'Това изглежда като ЕГН' } } } });
+        await userEvent.type(urnField(), '1');
+        await userEvent.click(urnButton()!);
+        expect(await screen.findByText('Това изглежда като ЕГН')).toBeInTheDocument();
+        // The state's own words give way to an error, so ask the button.
+        expect(urnButton()).toBeInTheDocument();
+    });
+
+    it('a verified one is read-only, and the farm is called verified', async () => {
+        await open({ urn: '0123456', urnVerification: 'VERIFIED', farmVerified: true });
+        expect(urnField()).toHaveAttribute('readonly');
+        expect(urnField()).toHaveValue('0123456');
+        expect(screen.getByText('urnField.state.VERIFIED')).toBeInTheDocument();
+        expect(urnButton()).toBeNull();
+        expect(urnButton('urnField.resubmit')).toBeNull();
+        expect(screen.getByText('farmVerified')).toBeInTheDocument();
+        expect(screen.queryByText('howToVerify')).not.toBeInTheDocument();
+    });
+
+    it('a typed УРН nobody has checked does not make the farm verified', async () => {
+        await open({ urn: '0123456' });
+        expect(screen.queryByText('farmVerified')).not.toBeInTheDocument();
+        expect(screen.getByText('howToVerify')).toBeInTheDocument();
+        expect(urnField()).not.toHaveAttribute('readonly');
+    });
+
+    it('a disputed one says so and offers no second submission', async () => {
+        await open({ urnVerification: 'DISPUTED' });
+        expect(screen.getByText('urnField.state.DISPUTED')).toBeInTheDocument();
+        expect(urnButton()).toBeNull();
+        expect(urnButton('urnField.resubmit')).toBeNull();
+    });
+
+    it.each([
+        ['submitting', 'POST', 409, 'FARM_URN_ALREADY_SUBMITTED', () => userEvent.click(urnButton()!)],
+        ['saving the form', 'PUT', 400, 'FARM_PROFILE_URN_NOT_EDITABLE', () => userEvent.click(screen.getByRole('button', { name: 'save' }))],
+    ])('decided by staff meanwhile, found out by %s: the page shows the decision and keeps the rest', async (_name, method, status, code, act) => {
+        const answers: Record<string, { status: number; body: object }> = { [method]: { status, body: { error: { code, message: 'Вече е проверен' } } } };
+        await open({}, answers);
+        await userEvent.type(screen.getByLabelText('fields.address'), 'Плевен');
+        await userEvent.type(urnField(), '0123457');
+        answers.GET = { status: 200, body: { ...PROFILE, urn: '0123456', urnVerification: 'VERIFIED', farmVerified: true } };
+        await act();
+
+        expect(await screen.findByText('urnField.state.VERIFIED')).toBeInTheDocument();
+        expect(urnField()).toHaveValue('0123456');
+        expect(screen.getByLabelText('fields.address')).toHaveValue('Плевен');
+    });
+
+    it('control: the form still saves a УРН nobody has checked, for the diary', async () => {
+        await open({});
+        await userEvent.type(urnField(), '0123456');
+        await userEvent.click(screen.getByRole('button', { name: 'save' }));
+        await waitFor(() => expect(sent('PUT')[0]?.body).toMatchObject({ urn: '0123456' }));
+        expect(sent('POST')).toEqual([]);
     });
 });

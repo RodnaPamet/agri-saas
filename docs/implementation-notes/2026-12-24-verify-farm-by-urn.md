@@ -19,6 +19,9 @@ one VERIFIED makes the farm verified.
 | `src/app-layer/usecases/farm-identity-claim.ts` | submitting, correcting, the per-farm lock |
 | `src/app-layer/usecases/farm-identity-review.ts` | verify, dispute, reopen, the queue |
 | `src/app-layer/usecases/farm-claim-notices.ts` | the email to the submitter, the outcome to the owners |
+| `src/app/start/FarmWizard.tsx` | the УРН on the name step, for a farm with no ЕИК |
+| `…/admin/farm-profile/FarmUrnField.tsx` | submitting and following the УРН |
+| `…/admin/farm-claims/FarmClaimsReviewClient.tsx` | the staff console, both kinds |
 
 ## Decisions
 
@@ -33,3 +36,9 @@ one VERIFIED makes the farm verified.
   Reply-To. A lost email is logged; the bell and the profile still say it.
 - **A collision and a refusal read the same to the farm**, so the message never
   says that another farm holds the number.
+- **One УРН field on the profile, two uses.** The form saves it for the diary,
+  checked or not; a separate button sends it to staff. Two fields for one number
+  would ask which one is right.
+- **The console reads a refusal from the response body, not through `apiPost`**,
+  whose error drops it. Until this change every refusal reached the reviewer as
+  «this claim no longer exists», and a test double hid it.
