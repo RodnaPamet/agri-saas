@@ -246,12 +246,13 @@ export async function updateTenantMemberRole(
         const oldRole = membership.role;
         // A custom role replaces the membership's permissions, so an OWNER
         // holding one has none of an owner's rights (#3795). Any other change
-        // keeps it: it is how the farm limits this person.
+        // keeps it: it is how the farm limits this person. Written whatever was
+        // read above, because one may have been assigned since.
         const clearedCustomRoleId = input.role === 'OWNER' ? membership.customRoleId : null;
 
         const updated = await db.tenantMembership.update({
             where: { id: input.membershipId },
-            data: { role: input.role, ...(clearedCustomRoleId ? { customRoleId: null } : {}) },
+            data: { role: input.role, ...(input.role === 'OWNER' ? { customRoleId: null } : {}) },
             include: { user: { select: { id: true, name: true, email: true } } },
         });
 

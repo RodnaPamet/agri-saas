@@ -37,6 +37,7 @@ jest.mock('@/lib/audit', () => ({
 
 import { eraseAccount } from '@/app-layer/usecases/account-erasure';
 import { createOrgInviteToken, redeemOrgInvite } from '@/app-layer/usecases/org-invites';
+import { createTenantUnderOrg } from '@/app-layer/usecases/org-tenants';
 import { handOverFarm } from '@/app-layer/usecases/sole-owner-handover';
 import { createInviteToken, redeemInvite } from '@/app-layer/usecases/tenant-invites';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
@@ -140,16 +141,14 @@ async function orgAdminInvitation() {
     await db.tenant.update({ where: { id: f.tenantId }, data: { organizationId: org.id } });
     const elsewhere = await farm();
     const invitee = await person(elsewhere.tenantId);
-    const { url } = await createOrgInviteToken(
-        {
-            organizationId: org.id, orgSlug: org.slug, orgRole: 'ORG_ADMIN',
-            userId: f.ownerId, requestId: `req-${T}`,
-        } as Parameters<typeof createOrgInviteToken>[0],
-        { email: invitee.email, role: 'ORG_ADMIN' },
-    );
+    const orgCtx = {
+        organizationId: org.id, orgSlug: org.slug, orgRole: 'ORG_ADMIN',
+        userId: f.ownerId, requestId: `req-${T}`,
+    } as Parameters<typeof createOrgInviteToken>[0];
+    const { url } = await createOrgInviteToken(orgCtx, { email: invitee.email, role: 'ORG_ADMIN' });
     await makeDue(invitee.id);
     return {
-        orgId: org.id, orgFarmId: f.tenantId, invitee,
+        orgId: org.id, orgCtx, orgFarmId: f.tenantId, invitee,
         gateId: (await membership(elsewhere.tenantId, invitee.id)).id,
         redeem: () => redeemOrgInvite({ token: tokenOf(url), userId: invitee.id, userEmail: invitee.email }),
         leftOver: async () => ({
@@ -251,16 +250,46 @@ describeFn('a person is locked before their memberships', () => {
     });
 
     // The erasure is already waiting when the organisation membership commits,
-    // so it runs before anything the redemption does afterwards. Farm
-    // memberships written in a later step would land behind it.
-    it('an organisation invitation and its farms are granted together, so the erasure ends both', async () => {
+    // so it runs before the farms are granted. Granted without locking and
+    // checking the person again, they would land behind it.
+    it('an erasure between the organisation membership and its farms leaves neither', async () => {
         const o = await orgAdminInvitation();
 
         const [redemption, erasure] = await race({ organizationId: o.orgId }, o.invitee.id, o.redeem);
 
-        expect(redemption).toMatchObject({ status: 'fulfilled', value: { provision: { tenantIds: [o.orgFarmId] } } });
+        expect([redemption, erasure].filter(isDeadlock)).toEqual([]);
         expect(erasure).toMatchObject({ status: 'fulfilled', value: { applied: true } });
         expect(await o.leftOver()).toEqual({ org: 0, farms: 0 });
+        expect(redemption).toMatchObject({ status: 'rejected', reason: { code: 'ACCOUNT_SUSPENDED' } });
+    });
+
+    // No erasure here: the farms must be read AFTER the organisation membership
+    // is committed. A farm created meanwhile looks for the organisation's
+    // admins once it has committed itself, so one of the two always sees the
+    // other. Read before, neither does, and nothing repairs it.
+    it('a farm created while an ORG_ADMIN invitation is being accepted is not missed', async () => {
+        const o = await orgAdminInvitation();
+        const slug = `${T}-new-${seq++}`;
+
+        let redemption!: ReturnType<typeof o.redeem>;
+        await db.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT 1 FROM "Tenant" WHERE "id" = ${o.orgFarmId} FOR UPDATE`;
+            redemption = o.redeem();
+            redemption.catch(() => undefined);
+            await blockedSessions(1);
+            await createTenantUnderOrg(o.orgCtx, { name: slug, slug });
+        }, { timeout: 30_000 });
+        await redemption;
+
+        const farms = await db.tenantMembership.findMany({
+            where: { userId: o.invitee.id, provisionedByOrgId: o.orgId },
+            select: { tenantId: true, role: true },
+        });
+        const { id: newFarmId } = await db.tenant.findUniqueOrThrow({ where: { slug }, select: { id: true } });
+        expect(farms).toHaveLength(2);
+        expect(farms).toEqual(expect.arrayContaining([
+            { tenantId: o.orgFarmId, role: 'AUDITOR' }, { tenantId: newFarmId, role: 'AUDITOR' },
+        ]));
     });
 
     // The erasure KEEPS a sole owner's row ACTIVE (the last-owner trigger), so

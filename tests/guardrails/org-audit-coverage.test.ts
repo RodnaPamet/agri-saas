@@ -30,6 +30,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { REGISTRY_BY_MODEL } from '@/lib/privacy/personal-data-registry';
+
 import { collectSourceFiles } from '../helpers/collect-files';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -69,7 +71,10 @@ const EXEMPT_FILES: ReadonlyArray<{ file: string; reason: string }> = [
         reason:
             'Deletes the invitations addressed to a person whose account is being erased. ' +
             'No privilege is granted or removed (an unredeemed invite gives none), and an ' +
-            'org audit row about it would record the very address the erasure removes.',
+            'org audit row about it would record the very address the erasure removes. ' +
+            'NOT covered by that reason: the same file also ends the person\'s OrgMembership ' +
+            'rows, through its registry loop, with no org audit entry. This scan cannot see ' +
+            'that write (the delegate is looked up by name), so passing here says nothing about it.',
     },
 ];
 
@@ -177,13 +182,17 @@ describe('Epic B — org audit coverage guardrail', () => {
         expect(EXEMPT_FILES.map((e) => e.file)).toEqual([
             'src/app-layer/usecases/account-erasure.ts',
         ]);
-        // It covers invitations only: an exempt file that touched memberships
-        // would be a privilege change with no record.
+        // It covers invitations only: an exempt file that wrote memberships
+        // where the scan can see it would be hiding a privilege change.
         for (const { file } of EXEMPT_FILES) {
             const src = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
             expect(ORG_INVITE_MUTATION_RE.test(src)).toBe(true);
             expect(ORG_MEMBERSHIP_MUTATION_RE.test(src)).toBe(false);
         }
+        // Where it can't: account erasure ends memberships through a delegate
+        // looked up by name. While the registry says so, the exemption does too.
+        expect(REGISTRY_BY_MODEL.get('OrgMembership')?.action).toBe('DELETE_ROW');
+        expect(EXEMPT_FILES[0]!.reason).toContain('OrgMembership');
         expect(isExempt('src/anything/at/all.ts')).toBe(false);
 
         // And the MECHANISM, exercised through `isExempt` itself against a

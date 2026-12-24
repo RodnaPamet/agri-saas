@@ -67,10 +67,11 @@ import prisma from '@/lib/prisma';
 
 /**
  * Helpers accept either the global Prisma client or an in-flight
- * `$transaction` callback's tx client. This lets the role-change and
- * invite-redemption usecases wrap the OrgMembership write + the
- * fan-out/fan-in in a single atomic transaction without duplicating
- * the provisioning SQL inside the usecase.
+ * `$transaction` callback's tx client. This lets the role-change
+ * usecase wrap the OrgMembership update + the fan-out/fan-in in a
+ * single atomic transaction without duplicating the provisioning
+ * SQL inside the usecase, and invite redemption hold the person's
+ * `User` row while it fans out.
  *
  * The default — the global client — preserves every existing call
  * site (removeOrgMember, createTenantUnderOrg) which is happy with

@@ -712,7 +712,7 @@ describe('redeemOrgInvite', () => {
 
         expect(result.role).toBe('ORG_ADMIN');
         expect(result.provision).toEqual({ created: 1, tenantIds: ['t-1'] });
-        // Provisioning ran BEFORE the audits.
+        // Provisioning ran AFTER membership commit + BEFORE audits.
         expect(provisionCalls).toEqual([{ orgId: 'org-1', userId: 'u-redeemer' }]);
         // 3 audits: REDEEMED + MEMBER_ADDED + PROVISIONED_TO_TENANTS.
         expect(auditCalls).toHaveLength(3);
