@@ -1152,8 +1152,10 @@ export class JournalRepository {
                 ...(input.locationIds && input.locationIds.length
                     ? {
                           locations: {
+                              // No tenantId, here and on the machines below: as with
+                              // `quantities`, Prisma takes it from the entry and
+                              // rejects it when passed.
                               create: input.locationIds.map((locationId) => ({
-                                  tenantId: ctx.tenantId,
                                   locationId,
                               })),
                           },
@@ -1163,7 +1165,6 @@ export class JournalRepository {
                     ? {
                           equipment: {
                               create: input.equipmentIds.map((assetId) => ({
-                                  tenantId: ctx.tenantId,
                                   assetId,
                               })),
                           },
@@ -1242,7 +1243,6 @@ export class JournalRepository {
             data.locations = {
                 deleteMany: {},
                 create: input.locationIds.map((locationId) => ({
-                    tenantId: ctx.tenantId,
                     locationId,
                 })),
             };
@@ -1251,7 +1251,6 @@ export class JournalRepository {
             data.equipment = {
                 deleteMany: {},
                 create: input.equipmentIds.map((assetId) => ({
-                    tenantId: ctx.tenantId,
                     assetId,
                 })),
             };

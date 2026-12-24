@@ -663,9 +663,11 @@ describe('JournalRepository — createLogEntry', () => {
         expect(data).not.toHaveProperty('quantities');
     });
 
-    it('passes tenantId on the location and equipment joins', async () => {
-        // These two join rows DO carry tenantId explicitly. Break:
-        // omitting it violates the composite FK.
+    it('links the blocks and machines without a tenantId', async () => {
+        // Prisma takes it from the entry through the composite relation and
+        // refuses the whole write when it is passed. This used to assert the
+        // opposite, and no entry with a block or a machine could be saved;
+        // tests/integration/journal-block-and-machine.test.ts runs the write.
         await JournalRepository.createLogEntry(asTx(db), ctx, {
             type: 'SPRAY',
             title: 'x',
@@ -675,20 +677,16 @@ describe('JournalRepository — createLogEntry', () => {
 
         const data = dataOf();
         expect(data.locations.create).toEqual([
-            { tenantId: 'tenant-1', locationId: 'loc-1' },
+            { locationId: 'loc-1' },
         ]);
         expect(data.equipment.create).toEqual([
-            { tenantId: 'tenant-1', assetId: 'eq-1' },
+            { assetId: 'eq-1' },
         ]);
     });
 
     it('does NOT pass tenantId on the quantity and planting joins', async () => {
-        // The deliberate asymmetry with the two above, and the subtlest
-        // contract in this file. Prisma populates tenantId on these from
-        // the parent via the composite [logEntryId, tenantId] relation
-        // FK and REJECTS it if passed ("Unknown argument tenantId"). A
-        // tidy-up that makes all four nested creates look alike breaks
-        // journal creation at runtime, not at compile time.
+        // The same rule as the two above: Prisma answers "Unknown argument
+        // tenantId", at runtime and not at compile time.
         await JournalRepository.createLogEntry(asTx(db), ctx, {
             type: 'SPRAY',
             title: 'x',
@@ -758,11 +756,11 @@ describe('JournalRepository — updateLogEntry', () => {
 
         expect(dataOf().locations).toEqual({
             deleteMany: {},
-            create: [{ tenantId: 'tenant-1', locationId: 'loc-2' }],
+            create: [{ locationId: 'loc-2' }],
         });
     });
 
-    it('full-replaces the equipment join with its tenant stamp', async () => {
+    it('full-replaces the equipment join', async () => {
         // The equipment arm is a separate branch from the locations one
         // above; covering only one leaves the other free to drift.
         await JournalRepository.updateLogEntry(asTx(db), ctx, 'e-1', {
@@ -771,7 +769,7 @@ describe('JournalRepository — updateLogEntry', () => {
 
         expect(dataOf().equipment).toEqual({
             deleteMany: {},
-            create: [{ tenantId: 'tenant-1', assetId: 'eq-9' }],
+            create: [{ assetId: 'eq-9' }],
         });
     });
 
@@ -785,7 +783,7 @@ describe('JournalRepository — updateLogEntry', () => {
         expect(dataOf().locations).toEqual({ deleteMany: {}, create: [] });
     });
 
-    it('keeps the tenantId asymmetry on replace as well as create', async () => {
+    it('passes no tenantId on replace either', async () => {
         // Break: same rejected-argument failure as on create, but on
         // the edit path.
         await JournalRepository.updateLogEntry(asTx(db), ctx, 'e-1', {
