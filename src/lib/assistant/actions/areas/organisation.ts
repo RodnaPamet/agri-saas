@@ -1,0 +1,113 @@
+import type { AssistantAction } from '../types';
+
+/** Organisations that look after several farms. */
+export const ORGANISATION_ACTIONS: readonly AssistantAction[] = [
+    {
+        key: 'organisation.open',
+        title: 'Преглед на групата',
+        words: ['покажи групата стопанства', 'как са всички ферми'],
+        way: 'COMMAND',
+        web: '/org/[orgSlug]',
+        covers: [],
+    },
+    {
+        key: 'organisation.create',
+        title: 'Създай група стопанства',
+        words: ['направи група от ферми', 'нова организация'],
+        way: 'SCREEN',
+        web: null,
+        covers: ['POST /api/org'],
+    },
+    {
+        key: 'organisation.dashboard-arrange',
+        title: 'Подреди таблото на групата',
+        words: ['подреди таблото на групата', 'махни кутийка от таблото'],
+        way: 'SCREEN',
+        web: '/org/[orgSlug]',
+        covers: [
+            'POST /api/org/[orgSlug]/dashboard/widgets',
+            'PATCH /api/org/[orgSlug]/dashboard/widgets/[widgetId]',
+            'DELETE /api/org/[orgSlug]/dashboard/widgets/[widgetId]',
+        ],
+    },
+    {
+        key: 'organisation.members',
+        title: 'Членове на организацията',
+        words: ['покани човек в групата', 'смени роля в групата', 'махни човек от групата'],
+        way: 'SCREEN',
+        web: '/org/[orgSlug]/members',
+        covers: [
+            'POST /api/org/[orgSlug]/invites',
+            'DELETE /api/org/[orgSlug]/invites/[inviteId]',
+            'POST /api/org/[orgSlug]/members',
+            'PUT /api/org/[orgSlug]/members',
+            'DELETE /api/org/[orgSlug]/members',
+        ],
+    },
+    {
+        key: 'organisation.farms',
+        title: 'Стопанствата в групата',
+        words: ['кои стопанства са в групата', 'коя ферма изостава'],
+        way: 'COMMAND',
+        web: '/org/[orgSlug]/tenants',
+        covers: [],
+    },
+    {
+        key: 'organisation.farm-add',
+        title: 'Добави стопанство в групата',
+        words: ['добави стопанство в групата', 'нова ферма в групата'],
+        way: 'SCREEN',
+        web: '/org/[orgSlug]/tenants/new',
+        covers: ['POST /api/org/[orgSlug]/tenants'],
+    },
+    {
+        // Not only out of the group: the farm itself stops opening for everybody.
+        key: 'organisation.farm-remove',
+        title: 'Изтрий стопанство от групата',
+        words: ['изтрий ферма от групата', 'закрий стопанство в групата'],
+        way: 'SCREEN',
+        web: '/org/[orgSlug]/tenants',
+        covers: ['DELETE /api/org/[orgSlug]/tenants/[tenantId]'],
+    },
+    {
+        key: 'organisation.evidence',
+        title: 'Просрочени доказателства',
+        words: ['кои документи в групата са изтекли', 'просрочени документи'],
+        way: 'COMMAND',
+        web: '/org/[orgSlug]/evidence',
+        covers: [],
+    },
+    {
+        key: 'organisation.grain',
+        title: 'Зърно в групата',
+        words: ['колко зърно има в групата', 'зърното по стопанства'],
+        way: 'COMMAND',
+        web: '/org/[orgSlug]/grain',
+        covers: [],
+    },
+    {
+        key: 'organisation.audit',
+        title: 'Одитен дневник на групата',
+        words: ['кой какво е променил в групата', 'история на групата'],
+        way: 'COMMAND',
+        web: '/org/[orgSlug]/audit',
+        covers: [],
+    },
+    {
+        // Every farm of the group in one file: the person asks for it on the page.
+        key: 'organisation.export',
+        title: 'Изтегли справка за групата',
+        words: ['изтегли справка за групата', 'справка за всички ферми'],
+        way: 'SCREEN',
+        web: '/org/[orgSlug]',
+        covers: ['GET /api/org/[orgSlug]/portfolio/export'],
+    },
+    {
+        key: 'organisation.invite-accept',
+        title: 'Приемане на поканата за организация',
+        words: ['поканиха ме в група', 'приеми поканата за групата'],
+        way: 'SCREEN',
+        web: '/invite/org/[token]',
+        covers: ['POST /api/org/invite/[token]'],
+    },
+];

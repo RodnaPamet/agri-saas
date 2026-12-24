@@ -40,6 +40,7 @@ import {
     setFarmBrandPublication,
     readPublicFarmProfile,
 } from '@/app-layer/usecases/public-farm-profile';
+import { giveFarmAnOwner } from '../helpers/farm-owner';
 import { makeRequestContext } from '../helpers/make-context';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -75,6 +76,7 @@ describeIfDb('the publish flow is reachable without fixtures', () => {
         await globalPrisma.tenant.create({
             data: { id: tenantId, name: 'Достижимост', slug: tenantId },
         });
+        await giveFarmAnOwner(globalPrisma, tenantId);
         return makeRequestContext('ADMIN', { tenantId, userId: `u-${randomUUID()}` });
     }
 
