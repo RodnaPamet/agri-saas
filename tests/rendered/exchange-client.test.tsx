@@ -38,11 +38,11 @@ jest.mock('@/lib/tenant-context-provider', () => ({
  * What this file is for is the half that one cannot see: that THIS page
  * subscribes to the right kind, and that a tick makes the list refetch.
  */
-const realtimeSubscriptions: Array<[string, () => void]> = [];
+const realtimeSubscriptions: Array<[string, () => void, (() => void) | undefined]> = [];
 jest.mock('@/lib/realtime/use-realtime', () => ({
     __esModule: true,
-    useRealtime: (kind: string, cb: () => void) => {
-        realtimeSubscriptions.push([kind, cb]);
+    useRealtime: (kind: string, cb: () => void, onReopen?: () => void) => {
+        realtimeSubscriptions.push([kind, cb, onReopen]);
     },
 }));
 
@@ -168,6 +168,21 @@ describe.each([['mobile'], ['desktop']] as const)('live Борса at %s', (view
 
         // Payloads carry ids only, so a tick is a nudge to refetch over REST
         // with ETag — never a listing body that would race the 60s list cache.
+        expect(mutate).toHaveBeenCalledTimes(1);
+    });
+
+    it('refetches the feed when the connection comes back', async () => {
+        // Ticks are live-only and this list has no poll, so what moved while
+        // the connection was down is told to nobody.
+        renderClient();
+        await screen.findByTestId('exchange-map');
+        mutate.mockClear();
+
+        const [, , reopened] = realtimeSubscriptions[0];
+        await act(async () => {
+            reopened?.();
+        });
+
         expect(mutate).toHaveBeenCalledTimes(1);
     });
 

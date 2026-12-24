@@ -167,6 +167,12 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
         channelA = await mk('a');
         channelB = await mk('b');
 
+        // Every job asks the flag again at send time (#3793).
+        await prisma.featureFlag.upsert({
+            where: { key: 'social.channels' },
+            create: { key: 'social.channels', enabled: true },
+            update: { enabled: true, cohorts: [] },
+        });
         await prisma.tenant.create({ data: { id: FARM, slug: `thr-${randomUUID()}`.slice(0, 40), name: 'ЗК Тест' } });
         const email = `${DEVICE_READER}@example.test`;
         await prisma.user.create({
@@ -191,6 +197,7 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
 
     afterAll(async () => {
         jest.useRealTimers();
+        await prisma.featureFlag.deleteMany({ where: { key: 'social.channels' } });
         await prisma.personPushDeferral.deleteMany({ where: { recipientUserId: DEVICE_READER } });
         await prisma.userBlock.deleteMany({ where: { blockerUserId: DEVICE_READER } });
         await prisma.channel.deleteMany({ where: { id: { in: [channelA, channelB] } } });

@@ -25,17 +25,10 @@ jest.mock('@/lib/mailer', () => ({
     ...jest.requireActual('@/lib/mailer'),
     sendEmail: jest.fn().mockResolvedValue(undefined),
 }));
-// Redemption's audit entry is written AFTER its transaction, on one of its own,
-// and has a different lock pair: the farm's audit-chain lock, then the actor's
-// row, against the erasure's row-then-chain. That is every audited write's
-// order, not this one's, so it is left out here. The erasure and the handover
-// import the writer directly and keep the real one.
-jest.mock('@/lib/audit', () => ({
-    ...jest.requireActual('@/lib/audit'),
-    appendAuditEntry: jest.fn().mockResolvedValue(undefined),
-}));
 
 import { eraseAccount } from '@/app-layer/usecases/account-erasure';
+import { createOrgInviteToken, redeemOrgInvite } from '@/app-layer/usecases/org-invites';
+import { createTenantUnderOrg } from '@/app-layer/usecases/org-tenants';
 import { handOverFarm } from '@/app-layer/usecases/sole-owner-handover';
 import { createInviteToken, redeemInvite } from '@/app-layer/usecases/tenant-invites';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
@@ -73,17 +66,22 @@ const isDeadlock = (r: PromiseSettledResult<unknown>): boolean => {
 };
 
 /**
- * Start `verb`, then the erasure of `personId`, both stuck behind
- * `membershipId`; let go; settle. `erasureFirst` starts them the other way
- * round, so the erasure already holds the person when the verb arrives.
+ * Start `verb`, then the erasure of `personId`, both stuck behind the gate
+ * row (a membership, unless another table is named); let go; settle.
+ * `erasureFirst` starts them the other way round, so the erasure already holds
+ * the person when the verb arrives.
  */
 async function race(
-    membershipId: string, personId: string, verb: () => Promise<unknown>, erasureFirst = false,
+    gate: string | { organizationId: string }, personId: string, verb: () => Promise<unknown>, erasureFirst = false,
 ): Promise<[PromiseSettledResult<unknown>, PromiseSettledResult<Awaited<ReturnType<typeof eraseAccount>>>]> {
     let both!: ReturnType<typeof settle>;
     const settle = (a: Promise<unknown>, b: ReturnType<typeof eraseAccount>) => Promise.allSettled([a, b]);
-    await db.$transaction(async (gate) => {
-        await gate.$queryRaw`SELECT 1 FROM "TenantMembership" WHERE "id" = ${membershipId} FOR UPDATE`;
+    await db.$transaction(async (tx) => {
+        if (typeof gate === 'string') {
+            await tx.$queryRaw`SELECT 1 FROM "TenantMembership" WHERE "id" = ${gate} FOR UPDATE`;
+        } else {
+            await tx.$queryRaw`SELECT 1 FROM "Organization" WHERE "id" = ${gate.organizationId} FOR UPDATE`;
+        }
         if (erasureFirst) {
             const erasure = eraseAccount(personId);
             erasure.catch(() => undefined);
@@ -124,6 +122,33 @@ const membership = (tenantId: string, userId: string) =>
         where: { tenantId, userId }, select: { id: true, role: true, status: true },
     });
 
+/**
+ * An organisation with one farm, and an ORG_ADMIN invitation to it for somebody
+ * due for erasure. Their own farm membership elsewhere is what the gate holds.
+ */
+async function orgAdminInvitation() {
+    const f = await farm();
+    const org = await db.organization.create({ data: { name: f.slug, slug: `${f.slug}-org` } });
+    await db.tenant.update({ where: { id: f.tenantId }, data: { organizationId: org.id } });
+    const elsewhere = await farm();
+    const invitee = await person(elsewhere.tenantId);
+    const orgCtx = {
+        organizationId: org.id, orgSlug: org.slug, orgRole: 'ORG_ADMIN',
+        userId: f.ownerId, requestId: `req-${T}`,
+    } as Parameters<typeof createOrgInviteToken>[0];
+    const { url } = await createOrgInviteToken(orgCtx, { email: invitee.email, role: 'ORG_ADMIN' });
+    await makeDue(invitee.id);
+    return {
+        orgId: org.id, orgCtx, orgFarmId: f.tenantId, invitee,
+        gateId: (await membership(elsewhere.tenantId, invitee.id)).id,
+        redeem: () => redeemOrgInvite({ token: tokenOf(url), userId: invitee.id, userEmail: invitee.email }),
+        leftOver: async () => ({
+            org: await db.orgMembership.count({ where: { userId: invitee.id } }),
+            farms: await db.tenantMembership.count({ where: { userId: invitee.id, status: 'ACTIVE' } }),
+        }),
+    };
+}
+
 describeFn('a person is locked before their memberships', () => {
     jest.setTimeout(60_000);
     afterAll(async () => { await db.$disconnect(); });
@@ -162,6 +187,8 @@ describeFn('a person is locked before their memberships', () => {
         expect(await membership(f.tenantId, f.ownerId)).toMatchObject({ role: 'ADMIN', status: 'REMOVED' });
     });
 
+    // Its audit entry is written after the redemption commits, while the erasure
+    // runs: the person's row, then the farm's audit chain, in both (#3836).
     it('a returning machine operator accepting an invitation while being erased: both finish', async () => {
         const f = await farm();
         const back = await person(f.tenantId, 'DEACTIVATED');
@@ -203,6 +230,59 @@ describeFn('a person is locked before their memberships', () => {
         expect(await db.tenantMembership.count({ where: { userId: back.id, status: 'ACTIVE' } })).toBe(0);
         // Gone with the address it was sent to, so nobody can use it either.
         expect(await db.tenantInvite.count({ where: { tenantId: f.tenantId, email: back.email } })).toBe(0);
+    });
+
+    it('an organisation invitation that waited out the erasure grants nothing (#3839)', async () => {
+        const o = await orgAdminInvitation();
+
+        const [redemption, erasure] = await race(o.gateId, o.invitee.id, o.redeem, true);
+
+        expect(erasure).toMatchObject({ status: 'fulfilled', value: { applied: true } });
+        expect(await o.leftOver()).toEqual({ org: 0, farms: 0 });
+        expect(redemption).toMatchObject({ status: 'rejected', reason: { code: 'ACCOUNT_SUSPENDED' } });
+    });
+
+    // The erasure is already waiting when the organisation membership commits,
+    // so it runs before the farms are granted. Granted without locking and
+    // checking the person again, they would land behind it.
+    it('an erasure between the organisation membership and its farms leaves neither', async () => {
+        const o = await orgAdminInvitation();
+
+        const [redemption, erasure] = await race({ organizationId: o.orgId }, o.invitee.id, o.redeem);
+
+        expect([redemption, erasure].filter(isDeadlock)).toEqual([]);
+        expect(erasure).toMatchObject({ status: 'fulfilled', value: { applied: true } });
+        expect(await o.leftOver()).toEqual({ org: 0, farms: 0 });
+        expect(redemption).toMatchObject({ status: 'rejected', reason: { code: 'ACCOUNT_SUSPENDED' } });
+    });
+
+    // No erasure here: the farms must be read AFTER the organisation membership
+    // is committed. A farm created meanwhile looks for the organisation's
+    // admins once it has committed itself, so one of the two always sees the
+    // other. Read before, neither does, and nothing repairs it.
+    it('a farm created while an ORG_ADMIN invitation is being accepted is not missed', async () => {
+        const o = await orgAdminInvitation();
+        const slug = `${T}-new-${seq++}`;
+
+        let redemption!: ReturnType<typeof o.redeem>;
+        await db.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT 1 FROM "Tenant" WHERE "id" = ${o.orgFarmId} FOR UPDATE`;
+            redemption = o.redeem();
+            redemption.catch(() => undefined);
+            await blockedSessions(1);
+            await createTenantUnderOrg(o.orgCtx, { name: slug, slug });
+        }, { timeout: 30_000 });
+        await redemption;
+
+        const farms = await db.tenantMembership.findMany({
+            where: { userId: o.invitee.id, provisionedByOrgId: o.orgId },
+            select: { tenantId: true, role: true },
+        });
+        const { id: newFarmId } = await db.tenant.findUniqueOrThrow({ where: { slug }, select: { id: true } });
+        expect(farms).toHaveLength(2);
+        expect(farms).toEqual(expect.arrayContaining([
+            { tenantId: o.orgFarmId, role: 'AUDITOR' }, { tenantId: newFarmId, role: 'AUDITOR' },
+        ]));
     });
 
     // The erasure KEEPS a sole owner's row ACTIVE (the last-owner trigger), so

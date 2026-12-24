@@ -56,6 +56,12 @@ jest.mock('@/app-layer/usecases/my-farms', () => ({
     __esModule: true,
     listMyFarms: async () => [{ slug: 'zk-pobeda' }],
 }));
+// The send-time recheck (#3793) reads the database; its own suite is
+// `tests/integration/person-push-recheck`.
+jest.mock('@/app-layer/notifications/push-recheck', () => ({
+    __esModule: true,
+    recheckPushItems: async (_id: string, items: unknown[]) => ({ kept: items, dropped: {} }),
+}));
 jest.mock('@/lib/notifications/web-push', () => ({
     __esModule: true,
     sendWebPushToPerson: (...a: unknown[]) => webPush(...a),

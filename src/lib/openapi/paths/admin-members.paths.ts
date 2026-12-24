@@ -313,7 +313,8 @@ export function registerAdminMembersPaths(registry: OpenAPIRegistry): void {
         summary: "Change a member's role",
         description:
             'Both fields are optional and they are applied INDEPENDENTLY — `role` sets the enum role, `customRoleId` ' +
-            'assigns or (when `null`) unassigns a custom role.' +
+            'assigns or (when `null`) unassigns a custom role. One exception: setting `role` to `OWNER` also clears the ' +
+            'member\'s custom role, because a custom role would replace the owner\'s permissions.' +
             '\n\n**Sending both in one request is accepted, and the RESPONSE then describes the custom-role assignment ' +
             'rather than the role change.** The handler applies them in sequence and returns the result of whichever ran ' +
             'last. Send one field per request if you need the response to describe the change you made.' +

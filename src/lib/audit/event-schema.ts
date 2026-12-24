@@ -14,10 +14,17 @@
  */
 import { z } from 'zod';
 
+/**
+ * Which job acted, on any entry whose actor is no person (#3880). Added by
+ * `appendAuditEntry`, never by a caller.
+ */
+const actor = { systemActor: z.string().optional() };
+
 // ─── Entity Lifecycle ───────────────────────────────────────────────
 
 export const EntityLifecycleSchema = z.object({
     category: z.literal('entity_lifecycle'),
+    ...actor,
     entityName: z.string().min(1),
     /**
      * `upserted` is here because the code does upserts and this enum did not
@@ -82,6 +89,7 @@ export const EntityLifecycleSchema = z.object({
  */
 export const StatusChangeSchema = z.object({
     category: z.literal('status_change'),
+    ...actor,
     entityName: z.string().min(1),
     fromStatus: z.string().nullable().optional(),
     toStatus: z.string().min(1),
@@ -117,12 +125,15 @@ export const StatusChangeSchema = z.object({
     removedHandle: z.string().optional(),
     // ── agro signals ──
     locationId: z.string().optional(),
+    // ── member role change: the custom role a promotion to OWNER removed ──
+    clearedCustomRoleId: z.string().optional(),
 }).strict();
 
 // ─── Relationship ───────────────────────────────────────────────────
 
 export const RelationshipSchema = z.object({
     category: z.literal('relationship'),
+    ...actor,
     operation: z.enum(['linked', 'unlinked']),
     sourceEntity: z.string().min(1),
     sourceId: z.string().min(1),
@@ -135,6 +146,7 @@ export const RelationshipSchema = z.object({
 
 export const AccessSchema = z.object({
     category: z.literal('access'),
+    ...actor,
     /**
      * Three `review_decision_*` verbs stood here until #3484 retired the
      * access-review surface. #2109 added them, with a real argument — an
@@ -189,6 +201,7 @@ export const AccessSchema = z.object({
 
 export const DataLifecycleSchema = z.object({
     category: z.literal('data_lifecycle'),
+    ...actor,
     operation: z.enum(['purged', 'archived', 'retention_expired', 'exported']),
     recordCount: z.number().int().nonnegative().optional(),
     model: z.string().optional(),
@@ -226,6 +239,7 @@ export const CustomSchema = z.object({
  */
 export const MembershipSchema = z.object({
     category: z.literal('membership'),
+    ...actor,
     role: z.string().optional(),
     reason: z.string().optional(),
     userId: z.string().optional(),
@@ -247,6 +261,7 @@ export const MembershipSchema = z.object({
  */
 export const TenantSchema = z.object({
     category: z.literal('tenant'),
+    ...actor,
     name: z.string().min(1),
     slug: z.string().min(1),
     ownerUserId: z.string().min(1),
@@ -258,6 +273,7 @@ export const TenantSchema = z.object({
 
 export const ContentSchema = z.object({
     category: z.literal('content'),
+    ...actor,
     entityName: z.string().min(1),
 }).strict();
 
