@@ -34,7 +34,6 @@
  */
 
 import { cn } from '@/lib/cn';
-import { enUS } from 'date-fns/locale';
 import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
@@ -140,7 +139,7 @@ export function DatePicker({
     disabled,
     disabledDays,
     showYearNavigation = false,
-    locale = enUS,
+    locale,
     placeholder,
     hasError,
     invalid,

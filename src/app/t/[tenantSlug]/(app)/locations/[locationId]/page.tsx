@@ -27,6 +27,7 @@ import {
 } from '@/components/locations/parcel-overview-model';
 import type { ParcelOverview } from '@/app-layer/usecases/parcel-overview';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { DatePicker, type DateValue } from '@/components/ui/date-picker';
 import { toYMD } from '@/components/ui/date-picker/date-utils';
 import { usePermissions, useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
@@ -207,6 +208,7 @@ function LocationDetailBody() {
     // `agroEnums.indexLegend.*`. See `vegetation-indices.ts`.
     const tLegend = useTranslations('agroEnums.indexLegend');
     const { tenantSlug, locationId } = useParams<{ tenantSlug: string; locationId: string }>();
+    const { formatDateCompact } = useDateFormat();
     const buildUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
     // The farm's map markers (#3664): pins, and where a writer adds one.
@@ -335,12 +337,10 @@ function LocationDetailBody() {
     // five indices is active; the route slug comes from the index config.
     const activeSpec = vegetationIndexById(activeIndex);
     const imageryYmd = toYMD(imageryDate);
-    // Compact trigger label ("30 Jun", no year) so the index buttons + date
-    // practice stay narrow enough to sit on one row. UTC parts mirror the
-    // date-utils UTC-midnight contract (no tz drift).
-    const imageryShort = imageryDate
-        ? `${imageryDate.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][imageryDate.getUTCMonth()]}`
-        : t('dateFallback');
+    // Compact trigger label ("30 Jun" / «30.06», no year) so the index buttons
+    // + date practice stay narrow enough to sit on one row. UTC midnight is
+    // the same calendar day in the formatter's Sofia zone.
+    const imageryShort = formatDateCompact(imageryDate, t('dateFallback'));
     const indexQ = useTenantSWR<{ configured: boolean; tileUrl: string; date?: string; error?: string }>(
         tab === 'map' && activeSpec
             // Location id in the PATH, not the query. iOS writes the full
@@ -1048,7 +1048,7 @@ function LocationDetailBody() {
                                     // The indices need a past satellite pass —
                                     // future dates have no imagery.
                                     disabledDays={{ after: new Date() }}
-                                    // Compact trigger (icon + "30 Jun") keeps the
+                                    // Compact trigger (icon + short date) keeps the
                                     // practice narrow so it fits beside the toggles.
                                     trigger={({ open }) => (
                                         <Button

@@ -3,7 +3,7 @@
  * screen that used to import the en-GB helper (#3864).
  */
 import * as React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { scaleBand, scaleLinear } from '@visx/scale';
 import { SWRConfig } from 'swr';
 import { setTestLocale, type TestLocale } from '../helpers/bilingual-intl';
@@ -18,6 +18,8 @@ jest.mock('@/lib/api-client', () => ({ apiGet: (url: string) => mockGet(url), ap
 import { AssistantMemoryCard } from '@/app/account/profile/AssistantMemoryCard';
 import { ChartContext, ChartTooltipContext } from '@/components/ui/charts/chart-context';
 import { XAxis } from '@/components/ui/charts/x-axis';
+import { DatePicker } from '@/components/ui/date-picker/date-picker';
+import { DateRangePicker } from '@/components/ui/date-picker/date-range-picker';
 import { FilterDateRangePanel } from '@/components/ui/filter/filter-date-range-panel';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
@@ -102,4 +104,48 @@ it.each<[TestLocale, RegExp]>([
     );
     await waitFor(() => expect(screen.getByText('Sows wheat')).toBeInTheDocument());
     expect(document.body).toHaveTextContent(date);
+});
+
+describe('the calendar', () => {
+    // Today, because the pickers open on today's month whatever the value is.
+    const now = new Date();
+    const day = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    const ymd = day.toISOString().slice(0, 10);
+    const calendars: [string, () => void][] = [
+        ['a date field', () => {
+            render(<DatePicker id="d" value={day} onChange={jest.fn()} />);
+            fireEvent.click(document.getElementById('d')!);
+        }],
+        ['a range field', () => {
+            render(<DateRangePicker id="d" value={{ from: day, to: day }} onChange={jest.fn()} />);
+            fireEvent.click(document.getElementById('d')!);
+        }],
+        ['a list filter', () => {
+            render(
+                <FilterDateRangePanel
+                    filter={{ key: 'due', label: 'x', type: 'dateRange', options: null } as unknown as React.ComponentProps<typeof FilterDateRangePanel>['filter']}
+                    activeToken={`${ymd}|${ymd}`}
+                    onApply={jest.fn()}
+                    onBack={jest.fn()}
+                />,
+            );
+        }],
+    ];
+    const words: [TestLocale, RegExp, string, RegExp][] = [
+        ['en', /^[A-Z][a-z]+ \d{4}$/, 'MoTuWeThFrSaSu', /, selected$/],
+        ['bg', /^[а-я]+ \d{4}$/, 'пнвтсрчтптсбнд', /, избрано$/],
+    ];
+
+    it.each(calendars.flatMap(([name, open]) => words.map((w) => [name, w[0], open, w] as const)))(
+        'of %s in %s',
+        (_name, locale, open, [, month, weekdays, selected]) => {
+            setTestLocale(locale);
+            open();
+            expect(screen.getAllByTestId('calendar-heading')[0].textContent).toMatch(month);
+            expect(document.querySelector('[data-testid="calendar"] thead')?.textContent).toBe(weekdays);
+            // What a screen reader is told about the chosen day.
+            const chosen = document.querySelector('[data-testid="calendar"] [aria-selected="true"] button');
+            expect(chosen?.getAttribute('aria-label')).toMatch(selected);
+        },
+    );
 });

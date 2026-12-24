@@ -6,6 +6,9 @@
  * uses `useDateFormat()` and a server page `getDateFormat()`; both hand back
  * functions with the same names. `formatRelativeTime` is left out: it takes the
  * locale as an argument.
+ *
+ * A month list typed by hand is the same fault without an import to see: the
+ * farm map's image date read "30 Jun" that way.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -38,6 +41,11 @@ const population = collectSourceFiles({
     skipDirs: ['node_modules'],
     floor: 900,
 }).map((f) => path.relative(ROOT, f));
+/** `'Jan'`, `"January"` or `` `Jan` `` in code: a hand-written month list. */
+function spellsEnglishMonths(source: string): boolean {
+    return /(['"`])Jan(?:uary)?\1/.test(blankNonCode(source, { strings: false }));
+}
+
 const found = population.filter((f) => importsEnglishHelper(fs.readFileSync(path.join(ROOT, f), 'utf8')));
 
 it('the detector sees an import and ignores a comment and the locale-aware hook', () => {
@@ -52,6 +60,13 @@ it('the detector sees an import and ignores a comment and the locale-aware hook'
 
 it('no screen takes an en-GB date helper', () => {
     expect(found.filter((f) => !(f in FIXED_ON_PURPOSE))).toEqual([]);
+});
+
+it('no screen spells the months itself', () => {
+    expect(spellsEnglishMonths("const m = ['Jan', 'Feb'][d.getUTCMonth()];")).toBe(true);
+    expect(spellsEnglishMonths('const m = ["January", "February"];')).toBe(true);
+    expect(spellsEnglishMonths("// renders 'Jan' in English")).toBe(false);
+    expect(population.filter((f) => spellsEnglishMonths(fs.readFileSync(path.join(ROOT, f), 'utf8')))).toEqual([]);
 });
 
 it('no stale entries', () => {
