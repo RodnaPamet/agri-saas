@@ -98,9 +98,15 @@ import {
     proposeMessageDef,
 } from './market-drafts';
 import {
+    DiaryFormToolArgs,
+    DocumentFormToolArgs,
+    FarmFormToolArgs,
     GrainFormToolArgs,
     MachineFormToolArgs,
     PlanningFormToolArgs,
+    ProductFormToolArgs,
+    RentFormToolArgs,
+    StaffFormToolArgs,
 } from './page-form-draft';
 import { resolvePerson } from './people';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
@@ -883,7 +889,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'to each screen for the person; call it with no `names` for the whole guide. '
                 + '`unavailableHere` lists services this farm has switched off, and `notOffered` '
                 + 'names that are not Agrent services at all: say so rather than inventing one. '
-                + '«Асистентът подготвя» in a row means you can fill that form; the person checks and confirms it.',
+                + '«Подготвям» in a row means you can fill that form; the person checks and confirms it.',
             parameters: AGRENT_SERVICES_PARAMETERS,
         },
         // Without the second switch no module gate is read, so nothing here may
@@ -900,7 +906,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'It is one guide for everybody and nothing about the person was looked up, so do '
                 + 'not say whether a service is switched on for them. `notOffered` names '
                 + 'what is not an Agrent service at all: say so rather than inventing one. '
-                + '«Асистентът подготвя» in a row means you can fill that form; the person checks and confirms it.',
+                + '«Подготвям» in a row means you can fill that form; the person checks and confirms it.',
             parameters: AGRENT_SERVICES_PARAMETERS,
         },
         args: AgrentServicesArgs,
@@ -2666,6 +2672,58 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         def: pageFormDef('propose_planning_form', formsOf('propose_planning_form', PAGE_FORMS)),
         args: PlanningFormToolArgs,
         run: async (ctx, args, access) => preparePageForm(ctx, PlanningFormToolArgs.parse(args), access.pageForms ?? []),
+        proposes: 'page_form',
+    },
+    propose_rent_form: {
+        keyScopes: ['leases', 'locations'],
+        farmData: true,
+        def: pageFormDef('propose_rent_form', formsOf('propose_rent_form', PAGE_FORMS)),
+        args: RentFormToolArgs,
+        run: async (ctx, args, access) => preparePageForm(ctx, RentFormToolArgs.parse(args), access.pageForms ?? []),
+        proposes: 'page_form',
+    },
+    propose_farm_form: {
+        keyScopes: ['locations'],
+        farmData: true,
+        def: pageFormDef('propose_farm_form', formsOf('propose_farm_form', PAGE_FORMS)),
+        args: FarmFormToolArgs,
+        run: async (ctx, args, access) => preparePageForm(ctx, FarmFormToolArgs.parse(args), access.pageForms ?? []),
+        proposes: 'page_form',
+    },
+    propose_product_form: {
+        keyScopes: ['items', 'units'],
+        farmData: true,
+        module: 'INVENTORY',
+        def: pageFormDef('propose_product_form', formsOf('propose_product_form', PAGE_FORMS)),
+        args: ProductFormToolArgs,
+        run: async (ctx, args, access) => preparePageForm(ctx, ProductFormToolArgs.parse(args), access.pageForms ?? []),
+        proposes: 'page_form',
+    },
+    propose_document_form: {
+        keyScopes: ['evidence', 'knowledge', 'journal'],
+        farmData: true,
+        def: pageFormDef('propose_document_form', formsOf('propose_document_form', PAGE_FORMS)),
+        args: DocumentFormToolArgs,
+        run: async (ctx, args, access) => preparePageForm(ctx, DocumentFormToolArgs.parse(args), access.pageForms ?? []),
+        proposes: 'page_form',
+    },
+    propose_diary_form: {
+        keyScopes: ['journal'],
+        farmData: true,
+        module: 'JOURNAL',
+        def: pageFormDef('propose_diary_form', formsOf('propose_diary_form', PAGE_FORMS)),
+        args: DiaryFormToolArgs,
+        run: async (ctx, args, access) => preparePageForm(ctx, DiaryFormToolArgs.parse(args), access.pageForms ?? []),
+        proposes: 'page_form',
+    },
+    propose_staff_form: {
+        // Agrent's own staff. Another farm's app is never told of these forms
+        // (`pageFormsFor`), and `preparePageForm` refuses them there as well.
+        keyScopes: 'person',
+        farmData: false,
+        def: pageFormDef('propose_staff_form', formsOf('propose_staff_form', PAGE_FORMS)),
+        args: StaffFormToolArgs,
+        run: async (ctx, args, access) => preparePageForm(ctx, StaffFormToolArgs.parse(args), access.pageForms ?? []),
         proposes: 'page_form',
     },
     offer_diary_document: {

@@ -4,6 +4,9 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startText } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 import { useTenantSWR, usePrefetchTenant } from '@/lib/hooks/use-tenant-swr';
 import { usePermissions, useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { ListPageShell } from '@/components/layout/ListPageShell';
@@ -61,6 +64,29 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    // What the assistant left for this page (#3891). As for the button that
+    // opens the same form, whether the person may add a block is the server's answer.
+    const { start: blockStart, done: forgetStart } = useFormStart('block', true);
+    const [filled, setFilled] = useState(false);
+    useFillOnce(
+        blockStart,
+        true,
+        (blockStart) => {
+            setName(startText(blockStart.values, 'name') ?? '');
+            setError(null);
+            setFilled(true);
+            setShowNew(true);
+        },
+        forgetStart,
+    );
+    // An assistant's name must not stay behind in the form the person opens next.
+    const showForm: React.Dispatch<React.SetStateAction<boolean>> = (next) => {
+        setShowNew(next);
+        if (!filled || (typeof next === 'function' ? next(true) : next)) return;
+        setFilled(false);
+        setName('');
+    };
+
     const create = async (e: React.FormEvent) => {
         e.preventDefault();
         setBusy(true);
@@ -68,6 +94,7 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
         try {
             await writeKey.post(buildUrl('/locations'), { name });
             setShowNew(false);
+            setFilled(false);
             setName('');
             await mutate();
         } catch (err) {
@@ -201,10 +228,11 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                 </AsyncState>
             </ListPageShell.Body>
 
-            <Modal showModal={showNew} setShowModal={setShowNew} size="md" title={t('modalTitle')} description={t('modalDescription')}>
+            <Modal showModal={showNew} setShowModal={showForm} size="md" title={t('modalTitle')} description={t('modalDescription')}>
                 <Modal.Header title={t('modalTitle')} description={t('modalHeaderDescription')} />
                 <Modal.Form id="new-location-form" onSubmit={create}>
                     <Modal.Body>
+                        <FilledByAssistant shown={filled} />
                         {error && (
                             <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">
                                 {error}
@@ -215,7 +243,7 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                         </FormField>
                     </Modal.Body>
                     <Modal.Actions>
-                        <Button variant="secondary" size="sm" type="button" onClick={() => setShowNew(false)}>{tCommon('cancel')}</Button>
+                        <Button variant="secondary" size="sm" type="button" onClick={() => showForm(false)}>{tCommon('cancel')}</Button>
                         <Button variant="primary" size="sm" type="submit" loading={busy} disabled={!name || busy}>{tCommon('create')}</Button>
                     </Modal.Actions>
                 </Modal.Form>

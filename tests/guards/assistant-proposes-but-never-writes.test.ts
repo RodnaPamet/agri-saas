@@ -74,8 +74,11 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'assistant-conversation#neutraliseFence', // text in, text out
     'assistant-conversations-control#RECALL_MAX_EXCERPTS', // a constant
     'assistant-conversations-control#searchPastConversations',
+    // Of the platform, not of a farm: `preparePageForm` asks for the platform farm first.
+    'agri-events#listAgriEventsForConsole',
     'asset#listAssets',
     'catalog#listItems',
+    'catalog#listUnits',
     'channels#listChannels',
     'contract#listContracts',
     'cost-entry#getCostEntry',
@@ -85,6 +88,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'crop-planning#listSeasons',
     'diary-treatment#getDiaryTreatment',
     'diary-treatment#getDiaryTreatmentDefinition',
+    'evidence#listEvidence',
     'exchange#listActiveListings',
     'exchange#listMyListings',
     'exchange-messaging#listExchangeThreads',
@@ -95,12 +99,14 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'inventory#listLots',
     'journal#listLogEntriesPaginated',
     'knowledge#getSoilSection',
+    'land-owners#listLandOwners',
     'library#listBooks',
     'location#getLocation',
     'location#listLocationsPaginated',
     'modules#assertModuleEnabled', // a gate; counts the visit on a metric
     'modules#isModuleAvailable',
     'parcel#listParcelPlaceOptions',
+    'parcel-lease#listTenantLeases',
     'parcel-risk#HISTORY_DEFAULT_DAYS', // constants
     'parcel-risk#HISTORY_MAX_DAYS',
     'parcel-risk#HISTORY_MIN_DAYS',
@@ -109,6 +115,8 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     // not fetch them again. A cache of a public image, not a farm's record.
     'parcel-risk#getParcelRiskHistory',
     'promotion-disclosure#promotionDisclosures',
+    'promotion-admin#listAllPromotions', // platform farm only, as the events above
+    'promotion-admin#listCompanies',
     'promotions#hasVisiblePromotions',
     'promotions#listActivePromotions',
     'promotions#listPromotionsForAssistant',
@@ -301,7 +309,7 @@ describe('the assistant proposes but never writes (#2578)', () => {
         // `cost` kind (owner, 2026-11-20) derives from `CreateCostEntrySchema`,
         // which lives in the second; counting only the first made a properly
         // derived kind read as one with no production schema.
-        // `page_form` has a file of its own: nine web forms, a schema each.
+        // `page_form` has a file of its own: the web forms, a schema each.
         const fromSchemas = [PROPOSE, PAGE_FORM_DRAFT]
             .flatMap((file) => namedImportsOf(file))
             .filter((g) => g.module === '@/lib/schemas' || g.module.startsWith('@/app-layer/schemas/'))
@@ -362,6 +370,21 @@ describe('the assistant proposes but never writes (#2578)', () => {
         expect(kinds.length).toBeGreaterThanOrEqual(1);
 
         const clients = collectSourceFiles({ roots: ['src/app', 'src/components'], floor: 200 });
+        // Each file read once, not once for every form: with forty of them that
+        // was over a minute, and the audit of this guard's own selectors runs
+        // it many times over.
+        const once = (options: { strings: boolean }) => {
+            const read = new Map<string, string>();
+            return (file: string): string => {
+                const known = read.get(file);
+                if (known !== undefined) return known;
+                const text = blankNonCode(readFileSync(file, 'utf8'), options);
+                read.set(file, text);
+                return text;
+            };
+        };
+        const withStrings = once({ strings: false });
+        const withoutStrings = once({ strings: true });
         const readings: string[] = [];
         // A kind with no recorded route is itself the failure: somebody added
         // one without saying which form opens it.
@@ -384,18 +407,15 @@ describe('the assistant proposes but never writes (#2578)', () => {
                 route.startsWith('/') && c.includes(`/api${head}\${`) && c.includes(`}${tail}\``);
             const posters = clients.filter((f) => {
                 if (!/\.tsx$/.test(f)) return false;
-                const c = blankNonCode(readFileSync(f, 'utf8'), { strings: false });
+                const c = withStrings(f);
                 return posted.test(c) || inTwoSteps(c);
             });
             // …and of those, the ones some page MOUNTS, or that are a page.
             const mounted = posters.filter((f) => {
                 const base = path.basename(f).replace(/\.tsx$/, '');
                 if (/^page$/.test(base)) return true;
-                return clients.some((other) => {
-                    if (other === f) return false;
-                    const c = blankNonCode(readFileSync(other, 'utf8'), { strings: true });
-                    return new RegExp(`<${base}[\\s/>]`).test(c);
-                });
+                const mount = new RegExp(`<${base}[\\s/>]`);
+                return clients.some((other) => other !== f && mount.test(withoutStrings(other)));
             });
             const hasWebForm = mounted.length > 0;
             const declaredPhoneOnly = kind in NO_WEB_FORM;

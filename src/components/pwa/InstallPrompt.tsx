@@ -44,7 +44,9 @@ export function InstallPrompt() {
     const [dismissed, setDismissed] = useState(false);
 
     useEffect(() => {
-        if (isStandalone() || isSnoozed()) return;
+        // Inside the phone app there is nothing to install (agrent-ios#910).
+        const inPhoneApp = 'embedded' in document.documentElement.dataset;
+        if (inPhoneApp || isStandalone() || isSnoozed()) return;
 
         const onBeforeInstall = (e: Event) => {
             e.preventDefault(); // suppress the default mini-infobar

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/security/permission-middleware';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 import { jsonResponse } from '@/lib/api-response';
 import { assertPlatformSupport } from '@/lib/auth/platform-support';
 import { listAllPromotions, createPromotion } from '@/app-layer/usecases/promotion-admin';
@@ -26,7 +27,7 @@ export const POST = withApiErrorHandling(
     requirePermission('admin.manage', async (req: NextRequest, _routeArgs, ctx) => {
         assertPlatformSupport(ctx);
         const input = CreatePromotionSchema.parse(await req.json());
-        const promotion = await createPromotion(ctx, input);
+        const promotion = await createPromotion(ctx, input, readIdempotencyKey(req));
         return jsonResponse({ id: promotion.id }, { status: 201 });
     }),
 );

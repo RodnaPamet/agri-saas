@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useQueryClient } from '@tanstack/react-query';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startRecordId, startText } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
@@ -495,7 +498,9 @@ export function InventoryClient({
         [t],
     );
 
+    const [productFilled, setProductFilled] = useState(false);
     const resetProductForm = () => {
+        setProductFilled(false);
         setEditItemId(null);
         setPName('');
         setPCategory('PESTICIDE');
@@ -512,12 +517,37 @@ export function InventoryClient({
         setShowProduct(true);
     };
 
+    // What the assistant left for this page: a new product (#3891). As for the
+    // button that opens the same form, whether the person may add one is the
+    // server's answer.
+    const { start: productStart, done: forgetStart } = useFormStart('product', true);
+    useFillOnce(
+        productStart,
+        true,
+        (productStart) => {
+            const said = productStart.values;
+            setEditItemId(null);
+            setPName(startText(said, 'name') ?? '');
+            setPCategory(startText(said, 'category') ?? 'PESTICIDE');
+            setPUnitId(startRecordId(said, 'chosenUnit') ?? '');
+            setPReorderLevel(startText(said, 'reorderLevel') ?? '');
+            setPQuarantineDays(startText(said, 'quarantinePeriodDays') ?? '');
+            setPActiveIngredient(startText(said, 'activeIngredient') ?? '');
+            setPPppRegNo(startText(said, 'pppRegistrationNo') ?? '');
+            setError(null);
+            setProductFilled(true);
+            setShowProduct(true);
+        },
+        forgetStart,
+    );
+
     // Open the product modal in edit mode, pre-filled with the item's
     // current values (fetched from GET /items/{itemId}).
     const openEditProduct = async (itemId: string) => {
         setError(null);
         try {
             const item = await apiGet<ItemDetail>(buildUrl(`/items/${itemId}`));
+            setProductFilled(false);
             setEditItemId(item.id);
             setPName(item.name);
             setPCategory(item.category);
@@ -919,6 +949,7 @@ export function InventoryClient({
                 />
                 <Modal.Form id="new-product-form" onSubmit={submitProduct}>
                     <Modal.Body>
+                        <FilledByAssistant shown={productFilled} />
                         {error && showProduct && (
                             <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">{error}</div>
                         )}
