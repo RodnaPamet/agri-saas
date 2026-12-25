@@ -14,6 +14,7 @@
 import type { AiMessage } from '@/app-layer/ai/provider/types';
 import { AGRENT_SERVICE_NAMES, INSURANCE_PARTNER } from '@/app-layer/ai/assistant/agrent-services';
 import { CONDITIONAL_BULGARIAN_PROSE_RULE } from '@/app-layer/ai/locale-instruction';
+import { VOICE_REMINDER, VOICE_RULE } from '@/app-layer/ai/assistant/voice';
 import { PROFILE_PROMPT_RULE } from '@/app-layer/ai/memory-profile';
 
 export interface AssistantMessageInputs {
@@ -251,6 +252,9 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 // and because it is STATIC, which keeps the cached prefix
                 // to one entry instead of one per locale.
                 + `${CONDITIONAL_BULGARIAN_PROSE_RULE}\n\n`
+                // Beside the rules for the language, and before what must
+                // always be said.
+                + `${VOICE_RULE}\n\n`
                 // #2691 — the owner was shown «Дейност
                 // (ACTIVITY)». The serialisers now
                 // resolve those to the farmer's word,
@@ -315,7 +319,7 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
         ...(screen ? [{ role: 'user' as const, content: screen }] : []),
         ...(farmData ? [] : [{ role: 'user' as const, content: farmDataOffContext() }]),
         ...(input.mayOnlyLook ? [{ role: 'user' as const, content: mayOnlyLookContext() }] : []),
-        { role: 'user' as const, content: todayContext(today) },
+        { role: 'user' as const, content: `${todayContext(today)}\n${VOICE_REMINDER}` },
         { role: 'user' as const, content: question },
     ];
 }
