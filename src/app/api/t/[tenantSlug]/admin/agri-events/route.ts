@@ -6,6 +6,7 @@ import { jsonResponse } from '@/lib/api-response';
 import { assertPlatformSupport } from '@/lib/auth/platform-support';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 import { requirePermission } from '@/lib/security/permission-middleware';
 
 /**
@@ -62,10 +63,11 @@ export const POST = withApiErrorHandling(
             }
             throw codedBadRequest('INVALID_BODY', 'The event could not be saved.');
         }
-        const event = await createAgriEvent(parsed.data, {
-            actor: { kind: 'user', userId: ctx.userId },
-            requestId: ctx.requestId,
-        });
+        const event = await createAgriEvent(
+            parsed.data,
+            { actor: { kind: 'user', userId: ctx.userId }, requestId: ctx.requestId },
+            { ctx, key: readIdempotencyKey(req) },
+        );
         return jsonResponse({ id: event.id }, { status: 201 });
     }),
 );

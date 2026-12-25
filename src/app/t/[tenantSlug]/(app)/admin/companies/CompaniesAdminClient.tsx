@@ -11,8 +11,12 @@
  * This is the one surface in the product that renders decrypted supplier
  * contact PII. It is reachable only inside the platform tenant.
  */
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { onlySaid, startText } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiPatch } from '@/lib/api-client';
@@ -51,9 +55,12 @@ export function CompaniesAdminClient({ tenantSlug }: { tenantSlug: string }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [form, setForm] = useState<Partial<CompanyRow>>({});
+    /** The assistant wrote some of the form, and nobody has checked it yet (#3891). */
+    const [filled, setFilled] = useState(false);
 
-    const openEdit = (row: CompanyRow) => {
+    const openEdit = useCallback((row: CompanyRow) => {
         setEditing(row);
+        setFilled(false);
         setForm({
             name: row.name,
             eik: row.eik,
@@ -64,7 +71,41 @@ export function CompaniesAdminClient({ tenantSlug }: { tenantSlug: string }) {
             notes: row.notes,
         });
         setError(null);
-    };
+    }, []);
+
+    // Changes the assistant prepared for one supplier: only what was said, over
+    // the saved details. Taken over once.
+    const { start, done: forgetStart } = useFormStart('company', true);
+    const startCompany = useStartRecord<CompanyRow>({
+        id: start?.record?.id,
+        rows,
+        url: () => buildUrl('/admin/companies'),
+        inside: 'companies',
+        onMissing: forgetStart,
+    });
+    useFillOnce(
+        start,
+        startCompany !== null,
+        (start) => {
+            if (startCompany === null) return;
+            const said = (field: string) => startText(start.values, field);
+            openEdit(startCompany);
+            setForm((saved) => ({
+                ...saved,
+                ...onlySaid<Partial<CompanyRow>>({
+                    name: said('name'),
+                    eik: said('eik'),
+                    websiteUrl: said('websiteUrl'),
+                    contactName: said('contactName'),
+                    contactEmail: said('contactEmail'),
+                    contactPhone: said('contactPhone'),
+                    notes: said('notes'),
+                }),
+            }));
+            setFilled(true);
+        },
+        forgetStart,
+    );
 
     const field = (k: keyof CompanyRow) => (v: string) =>
         setForm((f) => ({ ...f, [k]: v.trim() === '' ? null : v }));
@@ -135,7 +176,7 @@ export function CompaniesAdminClient({ tenantSlug }: { tenantSlug: string }) {
             meta: { mobileCard: { slot: 'actions' as const } },
         },
             ]),
-        [t, tc],
+        [openEdit, t, tc],
     );
 
     return (
@@ -186,6 +227,7 @@ export function CompaniesAdminClient({ tenantSlug }: { tenantSlug: string }) {
             >
                 <Modal.Header title={t('editTitle')} description={t('editDescription')} />
                 <Modal.Body>
+                    <FilledByAssistant shown={filled} />
                     <div className="space-y-default">
                         {error && (
                             <p role="alert" className="text-sm text-content-error">

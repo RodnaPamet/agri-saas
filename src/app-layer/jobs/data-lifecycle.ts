@@ -22,6 +22,7 @@ import { purgeEvidenceBytes } from '@/app-layer/usecases/evidence-bytes';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { prisma as defaultPrisma } from '@/lib/prisma';
 import { SOFT_DELETE_MODELS, withDeleted } from '@/lib/soft-delete';
+import { HARVEST_REVERSAL_PREFIX, USE_REVERSAL_PREFIX } from '@/lib/inventory/use-keys';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
 
@@ -143,6 +144,49 @@ async function purgeRow(
     });
 }
 
+/**
+ * Which of these tasks have a line whose stock movement still stands.
+ *
+ * The line is the only thing that says WHICH FIELD the stock went to: deleting
+ * the task takes its lines, and the ledger row survives with no field. A recall
+ * of that lot would then miss the field, and the field's next harvest. Deleting
+ * a task gives its uses back, and a movement that was given back no longer
+ * counts; what is left is work deleted before that, or a harvest in stock.
+ * Matched through the entry, or the ledger's dedup key when no entry names the
+ * line.
+ */
+async function tasksWithStockMovements(db: typeof defaultPrisma, taskIds: string[]): Promise<Set<string>> {
+    if (taskIds.length === 0) return new Set();
+    const rows = await db.$queryRaw<{ taskId: string }[]>(Prisma.sql`
+        WITH line AS (
+            SELECT op."id", op."taskId", op."tenantId"
+              FROM "OperationParcel" op
+             WHERE op."taskId" = ANY(${taskIds})
+        ), moved AS (
+            SELECT line."taskId", st."id", st."tenantId", st."type", st."quantityDelta"
+              FROM line
+              JOIN "LogEntry" le ON le."operationParcelId" = line."id" AND le."tenantId" = line."tenantId"
+              JOIN "StockTransaction" st ON st."logEntryId" = le."id" AND st."tenantId" = le."tenantId"
+             UNION
+            SELECT line."taskId", st."id", st."tenantId", st."type", st."quantityDelta"
+              FROM line
+              JOIN "StockTransaction" st
+                ON st."tenantId" = line."tenantId"
+               AND st."idempotencyKey" LIKE 'spray:%'
+               AND split_part(st."idempotencyKey", ':', 2) = line."id"
+        )
+        SELECT DISTINCT m."taskId"
+          FROM moved m
+         WHERE ((m."type" = 'CONSUMPTION' AND m."quantityDelta" < 0)
+                OR (m."type" = 'HARVEST_IN' AND m."quantityDelta" > 0))
+           AND NOT EXISTS (
+               SELECT 1 FROM "StockTransaction" back
+                WHERE back."tenantId" = m."tenantId"
+                  AND back."idempotencyKey" IN (${USE_REVERSAL_PREFIX} || m."id", ${HARVEST_REVERSAL_PREFIX} || m."id"))
+    `);
+    return new Set(rows.map((r) => r.taskId));
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // 1. Purge Soft-Deleted Records (across all models)
 // ═══════════════════════════════════════════════════════════════════
@@ -155,6 +199,8 @@ async function purgeRow(
  *   - Hard-deletes via raw SQL to bypass soft-delete middleware
  *   - Emits DATA_PURGED audit event per record
  *   - Tenant-scoped
+ *   - A task whose work holds a stock movement is never purged: it stays deleted for
+ *     everybody and goes on telling a recall which field the lot went to
  */
 export async function purgeSoftDeletedOlderThan(
     options: PurgeSoftDeletedOptions = {},
@@ -206,7 +252,14 @@ export async function purgeSoftDeletedOlderThan(
                     }
                 }
 
+                const keptForRecall =
+                    model === 'Task' ? await tasksWithStockMovements(db, candidates.map((c) => c.id)) : new Set();
+
                 for (const record of candidates) {
+                    if (keptForRecall.has(record.id)) {
+                        stillReferenced++;
+                        continue;
+                    }
                     try {
                         await purgeRow(db, model, record, {
                             reason: 'soft_delete_grace_expired',

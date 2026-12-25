@@ -11,6 +11,10 @@
  * So the rule is held here: in `src/`, a function that deletes LogEntry rows
  * calls `undoEntryEffects` earlier in the same function. The one repository
  * method is held by its callers instead.
+ *
+ * The same function also re-reads the harvests around the entry AFTER it is gone
+ * (`relinkFieldHarvests`): `undoEntryEffects` says which fields, and nobody else
+ * would notice that a season had moved.
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -38,6 +42,20 @@ function uncoveredDeletes(source: string): string[] {
     return out;
 }
 
+/** Delete calls with no `relinkFieldHarvests(` between them and the next delete or the function's end. */
+function deletesWithNoReread(source: string): string[] {
+    const src = blankNonCode(source);
+    const calls = [...src.matchAll(DELETE_RE)];
+    return calls
+        .filter((m, i) => {
+            const from = m.index + m[0].length;
+            const fnEnd = src.indexOf('\n}', from);
+            const end = Math.min(calls[i + 1]?.index ?? src.length, fnEnd < 0 ? src.length : fnEnd);
+            return !src.slice(from, end).includes('relinkFieldHarvests(');
+        })
+        .map((m) => m[0]);
+}
+
 describe('deleting a LogEntry returns its stock', () => {
     // `skipDirs` is explicit because the default skips `coverage`, and there is
     // a real route directory of that name under src/.
@@ -55,6 +73,7 @@ describe('deleting a LogEntry returns its stock', () => {
             'src/app-layer/usecases/journal.ts',
         ]);
         expect(deleting.flatMap((f) => uncoveredDeletes(f.src).map((d) => `${f.rel}: ${d}`))).toEqual([]);
+        expect(deleting.flatMap((f) => deletesWithNoReread(f.src).map((d) => `${f.rel}: ${d}`))).toEqual([]);
     });
 
     it('nothing deletes one by raw SQL', () => {
@@ -72,6 +91,13 @@ describe('deleting a LogEntry returns its stock', () => {
         expect(uncoveredDeletes(elsewhere)).toHaveLength(1);
         expect(uncoveredDeletes(second)).toHaveLength(1);
         expect(uncoveredDeletes(commented)).toHaveLength(1);
+
+        const reread = good.replace('\n}', '\n  if (s) await relinkFieldHarvests(db, ctx, s);\n}');
+        expect(deletesWithNoReread(reread)).toEqual([]);
+        expect(deletesWithNoReread(good)).toHaveLength(1);
+        // One re-read does not cover a delete that comes after it, nor another function's.
+        expect(deletesWithNoReread(reread.replace('\n}', '\n  await db.logEntry.deleteMany({});\n}'))).toHaveLength(1);
+        expect(deletesWithNoReread(`${good}${reread}`)).toHaveLength(1);
     });
 });
 

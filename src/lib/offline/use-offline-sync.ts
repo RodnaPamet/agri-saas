@@ -19,6 +19,7 @@ import {
     getOutboxStore,
     enqueue,
     enqueuePhoto,
+    isPhotoItem,
     newOutboxId,
     outboxHeaders,
     responseSatisfiesExpectation,
@@ -41,6 +42,7 @@ import {
 import { getCurrentUserId } from './current-user';
 import { resolveWhoami } from './whoami';
 import type { DurabilityVerdict, LostWorkRecord } from './durability';
+import { HarvestLotExistsError, harvestLotExists, withoutHarvest } from './harvest-lot-exists';
 import { haptic } from '@/lib/haptics';
 
 function isTerminalClientError(status: number): boolean {
@@ -116,6 +118,9 @@ export interface OfflineSync {
      * ever send it. That third state exists because until #921 the 409 arm
      * returned 'queued', and `pending` excludes conflicts — so a refused
      * journal edit closed the modal like a success and vanished.
+     *
+     * Throws `HarvestLotExistsError` for a harvest that has its lot already:
+     * there is no newer version to choose, only the rest of the edit to send.
      */
     submit: (input: EnqueueInput) => Promise<'sent' | 'queued' | 'conflict'>;
     /**
@@ -426,6 +431,11 @@ export function useOfflineSync(): OfflineSync {
                         // outcomes have opposite futures and must not share an
                         // observable — the caller has to be able to say so on screen.
                         const server = await res.json().catch(() => undefined);
+                        // Not a stale write: this entry's harvest is in stock
+                        // already, and re-sending the same figures can never
+                        // land. The form is open, so it is told, not parked.
+                        const lotExists = harvestLotExists(server);
+                        if (lotExists) throw lotExists;
                         const item = await enqueue(store, input, id);
                         enqueued = true;
                         await store.update({ ...item, conflict: { status: 409, server } });
@@ -437,6 +447,7 @@ export function useOfflineSync(): OfflineSync {
                     // transient (5xx/408/429) → fall through to queue
                 } catch (err) {
                     // A thrown terminal error propagates; a network throw queues.
+                    if (err instanceof HarvestLotExistsError) throw err;
                     if (err instanceof Error && err.message.startsWith('Request failed (4')) throw err;
                 }
             }
@@ -525,11 +536,14 @@ export function useOfflineSync(): OfflineSync {
                 // write is accepted (version matches) and the operator's edit
                 // overwrites, deliberately this time.
                 const server = item.conflict?.server;
-                const retry: OutboxItem = {
+                const retry = {
                     ...item,
                     ifMatch: readCurrentVersion(server),
                     conflict: undefined,
-                };
+                    // The harvest is in stock already, so what is left to keep
+                    // is the rest of the edit. The banner says so.
+                    ...(!isPhotoItem(item) && harvestLotExists(server) ? { body: withoutHarvest(item.body) } : {}),
+                } as OutboxItem;
                 const res = await fetchSender()(retry);
                 if (res.ok) {
                     await store.remove(id);

@@ -75,6 +75,7 @@ export function registerAgriEventsAdminPaths(registry: OpenAPIRegistry): void {
             400: 'INVALID_JSON, INVALID_BODY, AGRI_EVENT_TITLE_REQUIRED, AGRI_EVENT_ENDS_BEFORE_START.',
             404: 'Not the platform-support tenant.',
         }),
+        createsOnce: true,
         success: { status: 201, description: 'Created. The id only.', schema: z.object({ id: z.string() }) },
     });
 

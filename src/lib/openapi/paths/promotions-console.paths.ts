@@ -246,6 +246,7 @@ export function registerPromotionsConsolePaths(registry: OpenAPIRegistry): void 
         tags: ['Promotions'],
         params: TenantParams,
         body: CreatePromotionBody,
+        createsOnce: true,
         success: {
             status: 201,
             description: 'Created as a draft. Returns the id only; re-read the list for the row.',

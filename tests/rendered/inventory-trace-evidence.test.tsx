@@ -148,15 +148,20 @@ describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view (%s)',
         }
     });
 
-    it('says each complete direction is complete — and adds no cut note', async () => {
+    it('says only that every recorded link was followed — and adds no cut note', async () => {
         traceData = witnessTrace(COMPLETE);
         renderPage();
         await screen.findByText('Trace of BATCH-A');
         expect(status('upstream')).toHaveTextContent(
-            'Upstream: complete — every lot this one derives from was read.',
+            'Upstream: every recorded link to the lots this one comes from was followed.',
         );
         expect(status('downstream')).toHaveTextContent(
-            'Downstream: complete — every lot produced from this one was read.',
+            'Downstream: every recorded link to the lots made from this one was followed.',
+        );
+        // What was never linked is not claimed to have been read.
+        expect(screen.queryByText(/complete/i)).toBeNull();
+        expect(document.getElementById('trace-links-explained')).toHaveTextContent(
+            'An input is linked to a harvest only when it was taken from a stock lot',
         );
         expect(screen.queryByText('Lots past the bound were not reached, so they are not listed here.')).toBeNull();
     });
@@ -180,6 +185,35 @@ describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view (%s)',
         expect(document.getElementById('trace-not-season-bounded-explained')).toHaveTextContent(
             'A harvest marked “Not season-bounded” was recorded before harvests were limited to their own season',
         );
+    });
+
+    it('labels a harvest with no earlier one on record, and a link its season no longer holds', async () => {
+        // Break: «season-bounded» for a field whose whole history was linked.
+        const data = witnessTrace(COMPLETE);
+        const steps = (data.ancestors[1] as unknown as { witness: { steps: Any[] } }).witness.steps;
+        Object.assign(steps[0], { seasonState: 'NO_EARLIER_HARVEST', seasonBounded: true });
+        Object.assign(steps[1], { seasonState: 'OUTSIDE_SEASON', seasonBounded: false });
+        Object.assign(data.ancestors[1], { withdrawnAt: '2026-08-05T00:00:00.000Z' });
+        traceData = data;
+        renderPage();
+        await screen.findByText('Trace of BATCH-A');
+        const path = within(screen.getByRole('list', { name: 'Path from this lot to SEED-1' }));
+        expect(path.getByText('No earlier harvest')).toBeInTheDocument();
+        expect(path.getByText('Outside the season')).toBeInTheDocument();
+        expect(document.getElementById('trace-no-earlier-harvest-explained')).not.toBeNull();
+        expect(document.getElementById('trace-outside-season-explained')).not.toBeNull();
+        expect(document.getElementById('trace-not-season-bounded-explained')).toBeNull();
+        expect(screen.getByText('Withdrawn')).toBeInTheDocument();
+    });
+
+    it('says a harvest had more source lots than it links', async () => {
+        traceData = witnessTrace({
+            upstream: { status: 'TRUNCATED', reasons: ['DERIVATION'] },
+            downstream: { status: 'COMPLETE', reasons: [] },
+        });
+        renderPage();
+        await screen.findByText('Trace of BATCH-A');
+        expect(status('upstream')).toHaveTextContent('One harvest had more source lots than are recorded for it');
     });
 
     it('says a witness is one path, not the only one', async () => {
@@ -236,7 +270,43 @@ describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view (%s)',
         expect(status('downstream')).toHaveTextContent(
             'Downstream: unknown — the server did not say whether every lot produced from this one was read.',
         );
-        expect(screen.queryByText(/complete —/)).toBeNull();
+        expect(screen.queryByText(/every recorded link/)).toBeNull();
+    });
+
+    it('lists the fields each lot touched, and says when that list is short', async () => {
+        // Break: the page a recall is worked from never said which fields were affected.
+        const data = witnessTrace(COMPLETE);
+        Object.assign(data.root, { fields: [{ id: 'f1', name: 'Dolna niva' }] });
+        Object.assign(data.ancestors[1], { fields: [{ id: 'f2', name: '20688.13' }, { id: 'f3', name: '15655-19' }] });
+        traceData = { ...data, fieldsTruncated: true };
+        renderPage();
+        await screen.findByText('Trace of BATCH-A');
+        expect(screen.getByText('Dolna niva')).toBeInTheDocument();
+        expect(screen.getByText('20688.13, 15655-19')).toBeInTheDocument();
+        expect(document.getElementById('trace-fields-cut')).toHaveTextContent('The list of fields is incomplete');
+    });
+
+    it('says the inputs are unknown for a harvest recorded without a field', async () => {
+        // Break: an empty source list reading as «no seed or input lots were involved».
+        traceData = { root: node({}), ancestors: [], descendants: [], edges: [], completeness: COMPLETE };
+        renderPage();
+        await screen.findByText('Trace of BATCH-A');
+        expect(document.getElementById('trace-harvest-without-field')).toHaveTextContent(
+            'Harvested with no field recorded: BATCH-A. Which seed, fertiliser and products were used is not known.',
+        );
+    });
+
+    it('does not say it for a harvest whose field is recorded', async () => {
+        traceData = {
+            root: node({ fields: [{ id: 'f1', name: 'Dolna niva' }], harvestFieldRecorded: true }),
+            ancestors: [],
+            descendants: [],
+            edges: [],
+            completeness: COMPLETE,
+        };
+        renderPage();
+        await screen.findByText('Trace of BATCH-A');
+        expect(document.getElementById('trace-harvest-without-field')).toBeNull();
     });
 
     it('offers no path and no one-path line for a server that sends no witness', async () => {

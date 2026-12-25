@@ -46,7 +46,7 @@ export const GRAIN_ACTIONS: readonly AssistantAction[] = [
         key: 'grain.blend',
         title: 'Смесване на партиди',
         words: ['смеси зърното', 'събери две партиди'],
-        way: 'FORM',
+        way: 'SCREEN',
         web: '/t/[tenantSlug]/grain/bins/[binId]',
         covers: ['POST /api/t/[tenantSlug]/grain/blend'],
     },

@@ -1313,6 +1313,70 @@ describe('InventoryClient — stock movements', () => {
     });
 });
 
+// ─── Withdrawing a harvest ───────────────────────────────────────────
+
+describe('InventoryClient — withdrawing a harvest recorded by mistake', () => {
+    const button = () => document.getElementById('lot-withdraw-harvest');
+
+    it('is offered only for a lot a harvest made', async () => {
+        const u = user();
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        expect(button()).toBeNull();
+    });
+
+    it('needs a reason, posts it, and refreshes the lot', async () => {
+        const u = user();
+        lotDetailData = { ...LOT_DETAIL, isHarvest: true, withdrawnAt: null };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(button()!);
+        const form = await waitFor(() => {
+            const f = document.getElementById('withdraw-harvest-form');
+            expect(f).not.toBeNull();
+            return f!;
+        });
+        const confirm = within(form).getByRole('button', { name: 'Withdraw harvest' });
+        expect(confirm).toBeDisabled();
+        fireEvent.change(document.getElementById('withdraw-harvest-reason')!, { target: { value: 'wrong field' } });
+        await waitFor(() => expect(confirm).not.toBeDisabled());
+        await u.click(confirm);
+
+        await waitFor(() => expect(apiPost).toHaveBeenCalled());
+        expect(apiPost.mock.calls[0].slice(0, 2)).toEqual([
+            '/api/t/acme/inventory/lots/lot-a/withdraw',
+            { reason: 'wrong field' },
+        ]);
+        await waitFor(() => expect(mutateLot).toHaveBeenCalled());
+        await waitFor(() => expect(document.getElementById('withdraw-harvest-form')).toBeNull());
+    });
+
+    it('keeps the dialog and the reason when the server refuses', async () => {
+        const u = user();
+        apiPost.mockRejectedValueOnce(new Error('No permission'));
+        lotDetailData = { ...LOT_DETAIL, isHarvest: true, withdrawnAt: null };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(button()!);
+        await waitFor(() => expect(document.getElementById('withdraw-harvest-reason')).not.toBeNull());
+        const reason = document.getElementById('withdraw-harvest-reason') as HTMLInputElement;
+        fireEvent.change(reason, { target: { value: 'wrong field' } });
+        fireEvent.submit(document.getElementById('withdraw-harvest-form')!);
+        expect(await screen.findByText('No permission')).toBeInTheDocument();
+        expect(reason.value).toBe('wrong field');
+    });
+
+    it('a withdrawn lot says so, and takes no movement and no second withdrawal', async () => {
+        lotDetailData = { ...LOT_DETAIL, isHarvest: true, withdrawnAt: '2026-08-05T00:00:00.000Z' };
+        renderPage();
+        await user().click(screen.getByText('BATCH-A'));
+        await waitFor(() => expect(document.getElementById('lot-withdrawn-note')).not.toBeNull());
+        expect(document.getElementById('lot-withdrawn-note')).toHaveTextContent('The lot takes no more movements.');
+        expect(document.getElementById('movement-form')).toBeNull();
+        expect(button()).toBeNull();
+    });
+});
+
 // ─── Ledger rendering ────────────────────────────────────────────────
 
 describe('InventoryClient — ledger', () => {
@@ -1534,6 +1598,27 @@ describe('InventoryClient — lot genealogy', () => {
         expect(screen.queryByRole('note')).toBeNull();
     });
 
+    it('says a harvest was cut at its source lots, and that the field list is short', async () => {
+        const u = user();
+        traceData = {
+            root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
+            ancestors: [node({ id: 'n-anc', lotCode: 'SEED-1', withdrawnAt: '2026-08-05T00:00:00.000Z' })],
+            descendants: [],
+            edges: [],
+            completeness: {
+                upstream: { status: 'TRUNCATED', reasons: ['DERIVATION'] },
+                downstream: { status: 'COMPLETE', reasons: [] },
+            },
+            fieldsTruncated: true,
+        };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+        expect(await screen.findByText(/One harvest had more source lots than are recorded for it/)).toBeInTheDocument();
+        expect(document.getElementById('trace-fields-cut')).toHaveTextContent('The list of fields is incomplete');
+        expect(screen.getByText('Withdrawn')).toBeInTheDocument();
+    });
+
     describe('witness path — how a lot got here', () => {
         afterEach(restoreViewport);
 
@@ -1629,6 +1714,25 @@ describe('InventoryClient — lot genealogy', () => {
 
             await u.click(screen.getByRole('button', { name: 'Hide path' }));
             expect(screen.queryByRole('list', { name: 'Path from this lot to SEED-1' })).toBeNull();
+        });
+
+        it.each([
+            ['NO_EARLIER_HARVEST', true, /no earlier harvest is recorded for its field/],
+            ['OUTSIDE_SEASON', false, /no longer in the harvest’s season/],
+        ])('says why a link is in doubt: %s', async (seasonState, seasonBounded, text) => {
+            // Break: an unbounded harvest read as season-bounded, or every
+            // doubt given the one reason that belongs to old records.
+            const u = user();
+            const data = witnessTrace();
+            const steps = (data.ancestors[0] as unknown as { witness: { steps: Any[] } }).witness.steps;
+            Object.assign(steps[0], { seasonState, seasonBounded });
+            traceData = data;
+            renderPage();
+            await openLot(u, 'BATCH-A');
+            await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+            await screen.findByText('SEED-1');
+            await u.click(screen.getAllByRole('button', { name: 'How it got here' })[0]);
+            expect((await screen.findByRole('note')).textContent).toMatch(text);
         });
 
         it('adds no season note to a season-bounded harvest or a blend (phone)', async () => {

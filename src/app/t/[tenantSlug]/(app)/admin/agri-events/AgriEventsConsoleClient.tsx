@@ -35,6 +35,8 @@ import { ToggleGroup } from '@/components/ui/toggle-group';
 import { Tooltip } from '@/components/ui/tooltip';
 import { AGRI_EVENT_CATEGORIES, type AgriEventCategory } from '@/app-layer/schemas/agri-event.schemas';
 import { ApiClientError, apiDelete } from '@/lib/api-client';
+import { useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
@@ -95,6 +97,19 @@ function AgriEventsConsoleInner({ tenantSlug }: { tenantSlug: string }) {
         setEditing(row);
         setModalOpen(true);
     }, []);
+
+    // An event the assistant prepared (#3891), new or a correction. The page is
+    // the platform staff's alone, so whoever is here may save it.
+    const { start, done: forgetStart, closing } = useFormStart('agri_event', true);
+    const everyRow = React.useMemo(() => [...(data?.upcoming ?? []), ...(data?.past ?? [])], [data]);
+    const startEvent = useStartRecord<AgriEventRow>({
+        id: start?.record?.id,
+        rows: everyRow,
+        url: () => apiUrl('/admin/agri-events'),
+        inside: ['upcoming', 'past'],
+        onMissing: forgetStart,
+    });
+    const filled = start !== null && (start.record === undefined || startEvent !== null) ? start : null;
 
     const handleDelete = React.useCallback(
         (row: AgriEventRow) => {
@@ -283,12 +298,13 @@ function AgriEventsConsoleInner({ tenantSlug }: { tenantSlug: string }) {
                 resourceName: (plural) => (plural ? t('events') : t('event')),
             }}
         >
-            {modalOpen ? (
+            {modalOpen || filled ? (
                 <AgriEventFormModal
-                    key={editing?.id ?? 'new'}
+                    key={filled ? `filled-${startEvent?.id ?? 'new'}` : (editing?.id ?? 'new')}
                     open
-                    setOpen={setModalOpen}
-                    event={editing}
+                    setOpen={closing(setModalOpen)}
+                    event={filled ? startEvent : editing}
+                    starting={filled?.values}
                     onSaved={() => {
                         void mutate();
                     }}

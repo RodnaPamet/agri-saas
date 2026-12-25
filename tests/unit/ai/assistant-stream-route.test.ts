@@ -52,6 +52,12 @@ jest.mock('@/app-layer/ai/routing', () => ({
 jest.mock('@/lib/feature-flags', () => ({
     assertFeatureEnabled: (...a: unknown[]) => assertFeatureEnabled(...a),
 }));
+/** Whether the farm is Agrent's own, which alone has the staff's forms. */
+const isPlatformTenant = jest.fn<boolean, unknown[]>(() => false);
+jest.mock('@/lib/auth/platform-support', () => ({
+    ...jest.requireActual('@/lib/auth/platform-support'),
+    isPlatformTenant: (...a: unknown[]) => isPlatformTenant(...a),
+}));
 jest.mock('@/app-layer/context', () => ({
     getTenantCtx: jest.fn(async () => ({
         userId: 'u1',
@@ -948,6 +954,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         propose_cost_entry: 'a draft built from the question alone; it reads nothing',
         propose_listing: 'a draft built from the question alone; it reads no stock and no yields',
         propose_offer_request: 'a draft over the published promotions, the same for every farm',
+        propose_staff_form: 'what Agrent\'s own staff publish to every farm; it reads no farm, and only the platform farm is offered it',
         propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
         open_screen: 'the app\'s own screens; without the switch it looks up only books and channels, the same for every farm',
     };
@@ -958,6 +965,10 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         expect(BASIC_TOOLS).toEqual(Object.keys(REVIEWED_BASIC).sort());
         expect(FARM_TOOLS.length).toBeGreaterThan(0);
     });
+
+    /** Offered on Agrent's own farm alone, whatever the app says it can open. */
+    const STAFF_TOOLS = ['propose_staff_form'];
+    const forAnyFarm = (tools: string[]) => tools.filter((n) => !STAFF_TOOLS.includes(n));
 
     type Sent = { messages: { role: string; content: string }[]; tools?: { name: string }[] };
     /** Everything the route handed the provider, across every call. */
@@ -990,6 +1001,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
 
     beforeEach(() => {
         jest.clearAllMocks();
+        isPlatformTenant.mockReturnValue(false);
         assertFeatureEnabled.mockResolvedValue(undefined);
         buildProfileBlock.mockResolvedValue(PROFILE);
         loadWindow.mockResolvedValue([{ role: 'user', content: 'x' }, { role: 'user', content: 'now' }]);
@@ -1012,8 +1024,16 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         expect(out.text).toContain(PROFILE);
         expect(out.text).toContain(WINDOW);
         expect(out.text).toMatch(/DRAFT/);
-        expect([...out.toolNames].sort()).toEqual(ALL_TOOLS);
+        expect([...out.toolNames].sort()).toEqual(forAnyFarm(ALL_TOOLS));
         expect(out.text).not.toContain('has NOT allowed');
+    });
+
+    it('Agrent\'s own farm is offered its staff\'s forms as well (#3891)', async () => {
+        isPlatformTenant.mockReturnValue(true);
+        assertAiConsent.mockResolvedValue({ extraData: true });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        await drain(await POST(...request()));
+        expect([...sent().toolNames].sort()).toEqual(ALL_TOOLS);
     });
 
     it('OFF: only the question and fixed instructions — no profile, window, screen or farm tool', async () => {
@@ -1028,7 +1048,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         expect(out.text).not.toMatch(/DRAFT/);
         expect(out.text).not.toContain('/journal');
         // Exactly the basic tools — every farm tool, current and future, absent.
-        expect([...out.toolNames].sort()).toEqual(BASIC_TOOLS);
+        expect([...out.toolNames].sort()).toEqual(forAnyFarm(BASIC_TOOLS));
         // Not READ either, so nothing farm-derived exists in the request.
         expect(buildProfileBlock).not.toHaveBeenCalled();
         expect(loadWindow).not.toHaveBeenCalled();

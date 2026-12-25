@@ -30,6 +30,8 @@
 import type { PrismaTx } from '@/lib/db-context';
 import type { RequestContext } from '../types';
 import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
+import { codedConflict } from '@/lib/errors/types';
+import { HARVEST_REVERSAL_PREFIX, useKey, USE_REVERSAL_PREFIX, withdrawalKey } from '@/lib/inventory/use-keys';
 import { logEvent } from '../events/audit';
 import { InventoryRepository } from '../repositories/InventoryRepository';
 import {
@@ -57,12 +59,8 @@ export type StockReversalReason =
     /** The whole task was deleted. */
     | 'TASK_DELETED';
 
-/**
- * Dedup keys. Keyed on the ORIGINAL movement, so a second call for the same
- * entry finds the first one's rows and adds nothing.
- */
-const CONSUMPTION_REVERSAL_PREFIX = 'spray-rev:';
-const HARVEST_REVERSAL_PREFIX = 'harvest-rev:';
+// Every key names the ORIGINAL movement, so a second call for the same entry finds
+// the first one's rows and adds nothing.
 const COUNT_STANDS_PREFIX = 'count-stands:';
 
 export interface StockReversalInput {
@@ -81,6 +79,12 @@ export interface StockReversalInput {
  */
 export const COUNT_STANDS = 'COUNT_STANDS';
 
+/**
+ * On an ADJUSTMENT: a use was given back to a harvest lot that has been
+ * withdrawn since. That harvest never happened, so there is nothing to put back.
+ */
+export const LOT_WITHDRAWN = 'LOT_WITHDRAWN';
+
 /** What came back, per lot. Quantities are in the lot's own unit. */
 export interface StockReversalResult {
     movements: number;
@@ -88,7 +92,8 @@ export interface StockReversalResult {
 }
 
 /**
- * Limit for a transaction that may give back a whole treatment's stock.
+ * Limit for a transaction that may give back a whole treatment's stock, or settle
+ * every use that was waiting for a delivery or a count.
  *
  * The ledger itself is quick: one batch, 2,500 rows in 0.7 s (2026-12-24, local
  * Postgres). A treatment may hold 10,000 parcels though, and the default of 5 s
@@ -177,13 +182,13 @@ export interface UseMovement {
     costCurrency: string | null;
     /** From the dedup key, when the movement was posted for an operation line. */
     lineId: string | null;
+    /** Its lot is a harvest that was withdrawn as recorded by mistake. */
+    lotWithdrawn: boolean;
     /** Already given back. */
     reversed: boolean;
 }
 
-/** `spray:<line>` for a line's first movement, `spray:<line>:<n>` for each later one. */
-export const useKey = (lineId: string, earlier: number) =>
-    earlier === 0 ? `spray:${lineId}` : `spray:${lineId}:${earlier}`;
+export { useKey };
 
 /**
  * Every use posted for these entries or lines, taken back or not, oldest first.
@@ -205,24 +210,25 @@ export async function movementsOfUse(
     if (of.logEntryIds.length === 0 && of.lineIds.length === 0) return [];
     const uses = await db.$queryRaw<Array<Omit<UseMovement, 'reversed'>>>`
         SELECT t."id", t."lotId", t."quantityDelta", t."unitId", t."occurredAt", t."logEntryId",
-               t."costAmount", t."costCurrency",
+               t."costAmount", t."costCurrency", l."withdrawnAt" IS NOT NULL AS "lotWithdrawn",
                CASE WHEN t."idempotencyKey" LIKE 'spray:%'
                     THEN split_part(t."idempotencyKey", ':', 2) END AS "lineId"
           FROM "StockTransaction" t
+          JOIN "InventoryLot" l ON l."id" = t."lotId" AND l."tenantId" = t."tenantId"
          WHERE t."tenantId" = ${ctx.tenantId}
            AND t."type" = 'CONSUMPTION'
-           AND COALESCE(t."idempotencyKey", '') NOT LIKE ${`${CONSUMPTION_REVERSAL_PREFIX}%`}
+           AND COALESCE(t."idempotencyKey", '') NOT LIKE ${`${USE_REVERSAL_PREFIX}%`}
            AND (t."logEntryId" = ANY(${of.logEntryIds}::text[])
                 OR (t."idempotencyKey" LIKE 'spray:%'
                     AND split_part(t."idempotencyKey", ':', 2) = ANY(${of.lineIds}::text[])))
          ORDER BY t."createdAt", t."id"`;
     if (uses.length === 0) return [];
-    const keys = uses.map((u) => `${CONSUMPTION_REVERSAL_PREFIX}${u.id}`);
+    const keys = uses.map((u) => `${USE_REVERSAL_PREFIX}${u.id}`);
     const back = await db.$queryRaw<Array<{ key: string }>>`
         SELECT "idempotencyKey" AS "key" FROM "StockTransaction"
          WHERE "tenantId" = ${ctx.tenantId} AND "idempotencyKey" = ANY(${keys}::text[])`;
     const reversed = new Set(back.map((r) => r.key));
-    return uses.map((u) => ({ ...u, reversed: reversed.has(`${CONSUMPTION_REVERSAL_PREFIX}${u.id}`) }));
+    return uses.map((u) => ({ ...u, reversed: reversed.has(`${USE_REVERSAL_PREFIX}${u.id}`) }));
 }
 
 /** The entries' harvest movements that were not taken back yet, oldest first. */
@@ -284,7 +290,7 @@ export async function reverseInputConsumption(
     const { counted, changesStock } = splitByCount(open, countDay(stockUseFrom));
     const { rows } = await appendStockTransactions(db, ctx, [
         ...open.map((o) => reversalOf(o, input.reason)),
-        ...counted.map((o) => countStands(reversalOf(o, input.reason))),
+        ...counted.map((o) => countStands(reversalOf(o, input.reason), standsBecause(o))),
     ]);
     // Deduplicated: a concurrent delete took it back first.
     return perLot(
@@ -300,22 +306,30 @@ export const countDay = (stockUseFrom: Date | null) => stockUseFrom?.toISOString
 /**
  * Uses being taken back, by whether the store changes with them. For one from
  * before the count it does not: the farmer looked at the shelf after it, so
- * giving the quantity back would put on the books what nobody has.
+ * giving the quantity back would put on the books what nobody has. Nor for one
+ * that came off a harvest withdrawn since: its stock was written off for good.
  */
-export function splitByCount<T extends { occurredAt: Date }>(
+export function splitByCount<T extends { occurredAt: Date; lotWithdrawn: boolean }>(
     uses: T[],
     startDay: string | null,
 ): { counted: T[]; changesStock: T[] } {
-    const isCounted = (u: T) => startDay !== null && dayKeyInTz(u.occurredAt, FARM_TIME_ZONE) < startDay;
+    const isCounted = (u: T) =>
+        u.lotWithdrawn || (startDay !== null && dayKeyInTz(u.occurredAt, FARM_TIME_ZONE) < startDay);
     return { counted: uses.filter(isCounted), changesStock: uses.filter((u) => !isCounted(u)) };
 }
 
+/** Which of the two reasons keeps the store as it is for a use `splitByCount` calls counted. */
+export const standsBecause = (use: { lotWithdrawn: boolean }) => (use.lotWithdrawn ? LOT_WITHDRAWN : COUNT_STANDS);
+
 /**
- * The row that goes with a movement about a use from before the count, and
- * leaves the lot as it was: the crop's record and its cost change, and what was
- * on the shelf at the count does not.
+ * The row that goes with a movement about a use from before the count (or off a
+ * withdrawn harvest), and leaves the lot as it was: the crop's record and its
+ * cost change, and what was on the shelf at the count does not.
  */
-export function countStands(movement: StockBatchInput): StockBatchInput {
+export function countStands(
+    movement: StockBatchInput,
+    reason: typeof COUNT_STANDS | typeof LOT_WITHDRAWN = COUNT_STANDS,
+): StockBatchInput {
     return {
         lotId: movement.lotId,
         type: 'ADJUSTMENT',
@@ -323,7 +337,7 @@ export function countStands(movement: StockBatchInput): StockBatchInput {
         unitId: movement.unitId,
         occurredAt: movement.occurredAt,
         logEntryId: movement.logEntryId,
-        reason: COUNT_STANDS,
+        reason,
         idempotencyKey: `${COUNT_STANDS_PREFIX}${movement.idempotencyKey}`,
     };
 }
@@ -340,20 +354,57 @@ export function reversalOf(original: UseMovement, reason: StockReversalReason): 
         reason,
         costAmount: original.costAmount == null ? null : -Number(original.costAmount),
         costCurrency: original.costCurrency,
-        idempotencyKey: `${CONSUMPTION_REVERSAL_PREFIX}${original.id}`,
+        idempotencyKey: `${USE_REVERSAL_PREFIX}${original.id}`,
     };
+}
+
+/** Movements by which stock LEAVES a lot for somewhere a recall has to follow it. */
+const GIVEN_OUT = ['CONSUMPTION', 'SALE_OUT', 'TRANSFER', 'DISPOSAL'] as const;
+
+/** An ADJUSTMENT the product wrote to balance something else, not a person's correction. */
+const isOwnBalance = (lotId: string, key: string | null) =>
+    key === withdrawalKey(lotId) || !!key?.startsWith(COUNT_STANDS_PREFIX);
+
+/**
+ * How much of a lot a person has corrected away and not put back. A correction
+ * with a reason is the one way the product has to say grain was sold or thrown
+ * away, and its words cannot tell that from moisture, so it counts as given out.
+ *
+ * Measured from the highest point the corrections reached: another trailer
+ * typed as +100 does not cover the 80 sold after it. `corrections` oldest first.
+ */
+function correctedAway(corrections: number[]): number {
+    let sum = 0;
+    let peak = 0;
+    for (const delta of corrections) {
+        sum = round(sum + delta, 4);
+        peak = Math.max(peak, sum);
+    }
+    return round(peak - sum, 4);
 }
 
 /**
  * Take back the stock these harvest entries produced: a negative HARVEST_IN on
- * the lot, for what is still ON HAND and never more. Produce already sold or
- * blended left the farm, and its movements stand; driving the lot below zero
- * would only report a fault nobody can fix.
+ * the lot for everything the harvest left there, hand corrections included, and
+ * then the lot itself is archived. "What's deleted is deleted."
  *
- * A lot that existed only through the harvest is archived once it is empty. One
- * that anything else ever moved stays, with its history, and so does one that
- * another lot was derived from: a trace leaves archived lots out, and that
- * would cut it in the middle.
+ * ## A harvest that has given something out stays
+ *
+ * Refused with a code, and the whole deletion with it, when any of the lot was
+ * used, sold or blended, another lot derives from it, or a person corrected some
+ * of it away (`correctedAway`). That produce is gone
+ * from the farm and a recall starts from its lot, whose link to the field and to
+ * the season's inputs is the journal entry: with the entry deleted, work
+ * recorded or corrected later would never reach the lot, and the field's next
+ * harvest would reach back past it. `withdrawHarvestLot` is the way to undo it.
+ *
+ * Refused too for the farm's own seed, and anything else a count covers, when
+ * the farm counted its stock after the harvest was put there. The count vouches
+ * for what is on the shelf, as it does for a use (`splitByCount`). Harvested
+ * produce is not counted.
+ *
+ * A withdrawn harvest that gave nothing out is empty already; its lot is
+ * archived and its entry may go.
  */
 async function takeBackHarvest(
     db: PrismaTx,
@@ -366,53 +417,107 @@ async function takeBackHarvest(
     // The quantity depends on the balance, so nobody may sell from the lot
     // between the read and the append.
     await lockStockLedger(db, ctx);
-    const lots = await db.inventoryLot.findMany({
-        where: { tenantId: ctx.tenantId, id: { in: [...new Set(open.map((o) => o.lotId))] } },
-        select: {
-            id: true,
-            lotCode: true,
-            quantityOnHand: true,
-            _count: { select: { transactions: true, linksAsParent: true } },
-        },
-        // guardrail-allow: unbounded — the lots of the harvests being deleted.
-    });
+    const lotIds = [...new Set(open.map((o) => o.lotId))];
+    const [lots, sums, corrections, { stockUseFrom }] = await Promise.all([
+        db.inventoryLot.findMany({
+            where: { tenantId: ctx.tenantId, id: { in: lotIds } },
+            select: {
+                id: true,
+                lotCode: true,
+                quantityOnHand: true,
+                withdrawnAt: true,
+                item: { select: { category: true } },
+                // A child that was itself deleted is in no trace.
+                _count: { select: { linksAsParent: { where: { childLot: { deletedAt: null } } } } },
+            },
+            // guardrail-allow: unbounded — the lots of the harvests being deleted.
+        }),
+        db.stockTransaction.groupBy({
+            by: ['lotId', 'type'],
+            where: { tenantId: ctx.tenantId, lotId: { in: lotIds } },
+            _sum: { quantityDelta: true },
+        }),
+        db.stockTransaction.findMany({
+            where: { tenantId: ctx.tenantId, lotId: { in: lotIds }, type: 'ADJUSTMENT' },
+            select: { lotId: true, quantityDelta: true, idempotencyKey: true },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            // guardrail-allow: unbounded — the corrections of those lots; a cut
+            // would delete the record of grain that left the farm.
+        }),
+        db.tenant.findUniqueOrThrow({ where: { id: ctx.tenantId }, select: { stockUseFrom: true } }),
+    ]);
     const lotById = new Map(lots.map((l) => [l.id, l]));
-    const onHand = new Map(lots.map((l) => [l.id, Number(l.quantityOnHand)]));
+    const moved = (lotId: string, type: string) =>
+        Number(sums.find((s) => s.lotId === lotId && s.type === type)?._sum.quantityDelta ?? 0);
+    const startDay = countDay(stockUseFrom);
+
+    for (const { lotId, occurredAt } of open) {
+        const lot = lotById.get(lotId);
+        if (!lot) continue;
+        const byHand = corrections.filter((c) => c.lotId === lotId && !isOwnBalance(lotId, c.idempotencyKey));
+        const gaveOut =
+            lot._count.linksAsParent > 0
+            || GIVEN_OUT.some((type) => moved(lotId, type) < 0)
+            || correctedAway(byHand.map((c) => Number(c.quantityDelta))) > 0;
+        // A harvest is posted when it is typed, so its own day says whether the count saw it.
+        const counted =
+            !lot.withdrawnAt
+            && lot.item.category !== 'HARVESTED_PRODUCE'
+            && startDay !== null
+            && dayKeyInTz(occurredAt, FARM_TIME_ZONE) < startDay;
+        if (gaveOut || counted) throw harvestStays(lot);
+    }
 
     const returned: Array<{ lotId: string; quantity: number }> = [];
     for (const original of open) {
-        const produced = Number(original.quantityDelta);
         const lot = lotById.get(original.lotId);
         if (!lot) continue;
-        const quantity = Math.min(produced, Math.max(0, onHand.get(lot.id) ?? 0));
-        if (!(quantity > 0)) continue;
-
-        const res = await appendStockTransaction(db, ctx, {
-            lotId: original.lotId,
-            type: 'HARVEST_IN',
-            quantityDelta: -quantity,
-            unitId: original.unitId,
-            occurredAt: original.occurredAt,
-            logEntryId: original.logEntryId,
-            reason: input.reason,
-            // The share of the value that comes back with the share of the grain.
-            costAmount:
-                original.costAmount == null
-                    ? null
-                    : -round((Number(original.costAmount) * quantity) / produced, 2),
-            costCurrency: original.costCurrency,
-            idempotencyKey: `${HARVEST_REVERSAL_PREFIX}${original.id}`,
-        });
-        if (res.deduplicated) continue;
-        returned.push({ lotId: original.lotId, quantity: -quantity });
-        onHand.set(lot.id, Number(res.quantityOnHand));
-
-        // The harvest was the lot's one and only movement before this one.
-        if (quantity === produced && lot._count.transactions === 1 && lot._count.linksAsParent === 0) {
-            await InventoryRepository.archiveWithdrawnLot(db, ctx, lot);
+        const produced = Number(original.quantityDelta);
+        // What came into the lot from elsewhere: a receipt, or another harvest.
+        const elsewhere = Math.max(0, round(moved(lot.id, 'RECEIPT') + moved(lot.id, 'HARVEST_IN') - produced, 4));
+        const quantity = Math.max(0, round(Number(lot.quantityOnHand) - elsewhere, 4));
+        if (quantity > 0) {
+            const res = await appendStockTransaction(db, ctx, {
+                lotId: lot.id,
+                type: 'HARVEST_IN',
+                quantityDelta: -quantity,
+                unitId: original.unitId,
+                occurredAt: original.occurredAt,
+                logEntryId: original.logEntryId,
+                reason: input.reason,
+                // The share of the value that comes back with the share of the grain.
+                costAmount:
+                    original.costAmount == null
+                        ? null
+                        : -round(Number(original.costAmount) * Math.min(1, quantity / produced), 2),
+                costCurrency: original.costCurrency,
+                idempotencyKey: `${HARVEST_REVERSAL_PREFIX}${original.id}`,
+            });
+            if (res.deduplicated) continue;
+            returned.push({ lotId: lot.id, quantity: -quantity });
         }
+        // Nothing else was ever put in it.
+        if (elsewhere === 0) await InventoryRepository.archiveDeletedHarvestLot(db, ctx, lot);
     }
     return perLot(returned);
+}
+
+function harvestStays(lot: { id: string; withdrawnAt: Date | null }) {
+    return lot.withdrawnAt
+        ? // Nothing left to do: do not send the farmer back to a withdrawal
+          // that is already made.
+          codedConflict(
+              'JOURNAL_HARVEST_WITHDRAWN',
+              'This harvest is already withdrawn. Part of it had left its lot, so its journal entry stays as the record of the lot.',
+              undefined,
+              { lotId: lot.id },
+          )
+        : codedConflict(
+              'JOURNAL_HARVEST_HAS_LOT',
+              'Part of this harvest was used, sold, corrected away or counted since, so it cannot be deleted. Withdraw the harvest from its lot in Inventory instead.',
+              undefined,
+              { lotId: lot.id },
+          );
 }
 
 /**
@@ -432,6 +537,45 @@ async function retractMintedYields(db: PrismaTx, ctx: RequestContext, logEntryId
     return res.count;
 }
 
+/** The fields whose harvests a deletion bears on, and from which moment. */
+export interface TouchedSeasons {
+    parcelIds: string[];
+    since: Date;
+}
+
+/**
+ * Where these entries and lines stand in their fields' seasons: a harvest ends
+ * one, and an application is an input of one. Read while the rows still say so.
+ */
+async function touchedSeasons(
+    db: PrismaTx,
+    ctx: RequestContext,
+    input: StockReversalInput,
+): Promise<TouchedSeasons | null> {
+    const rows = await db.$queryRaw<Array<{ parcelId: string | null; at: Date | null }>>`
+        SELECT op."parcelId", LEAST(le."occurredAt", op."completedAt") AS "at"
+          FROM "LogEntry" le
+          JOIN "OperationParcel" op ON op."id" = le."operationParcelId" AND op."tenantId" = le."tenantId"
+         WHERE le."tenantId" = ${ctx.tenantId} AND le."id" = ANY(${input.logEntryIds}::text[])
+         UNION
+        SELECT op."parcelId", op."completedAt"
+          FROM "OperationParcel" op
+         WHERE op."tenantId" = ${ctx.tenantId} AND op."id" = ANY(${input.lineIds ?? []}::text[])
+         UNION
+        SELECT l."attributesJson"->>'harvestedFromParcelId', le."occurredAt"
+          FROM "StockTransaction" t
+          JOIN "LogEntry" le ON le."id" = t."logEntryId" AND le."tenantId" = t."tenantId"
+          JOIN "InventoryLot" l ON l."id" = t."lotId" AND l."tenantId" = t."tenantId"
+         WHERE t."tenantId" = ${ctx.tenantId} AND t."type" = 'HARVEST_IN'
+           AND t."logEntryId" = ANY(${input.logEntryIds}::text[])`;
+    const placed = rows.filter((r): r is { parcelId: string; at: Date } => !!r.parcelId && !!r.at);
+    if (placed.length === 0) return null;
+    return {
+        parcelIds: [...new Set(placed.map((r) => r.parcelId))],
+        since: new Date(Math.min(...placed.map((r) => r.at.getTime()))),
+    };
+}
+
 /**
  * Undo everything these entries did outside the diary. EVERY path that deletes
  * a LogEntry locks its rows (`lockTreatmentRows`, `lockEntryRows`) and calls
@@ -446,6 +590,10 @@ async function retractMintedYields(db: PrismaTx, ctx: RequestContext, logEntryId
  * code. No foreign key does it any more: an entry deleted without this call
  * leaves its stock deducted with nothing on the farm to say why.
  *
+ * `seasons` is for the caller to hand to `relinkFieldHarvests` AFTER the delete:
+ * the harvests around these entries are read again without them. Null when they
+ * name no field.
+ *
  * One audit row for the whole deletion, and none when nothing moved.
  */
 export async function undoEntryEffects(
@@ -455,7 +603,16 @@ export async function undoEntryEffects(
         /** What the farmer deleted or corrected, for the audit row. */
         subject: { entityType: 'LogEntry' | 'TreatmentGroup'; entityId: string };
     },
-): Promise<{ consumption: StockReversalResult; harvest: StockReversalResult; yieldRecords: number }> {
+): Promise<{
+    consumption: StockReversalResult;
+    harvest: StockReversalResult;
+    yieldRecords: number;
+    seasons: TouchedSeasons | null;
+}> {
+    const seasons = await touchedSeasons(db, ctx, input);
+    // The re-read after the delete takes this lock, and the audit row below
+    // comes before it. See the lock order on `lockStockLedger`.
+    if (seasons) await lockStockLedger(db, ctx);
     const consumption = await reverseInputConsumption(db, ctx, input);
     const harvest = await takeBackHarvest(db, ctx, input);
     const yieldRecords = await retractMintedYields(db, ctx, input.logEntryIds);
@@ -497,5 +654,5 @@ export async function undoEntryEffects(
             },
         });
     }
-    return { consumption, harvest, yieldRecords };
+    return { consumption, harvest, yieldRecords, seasons };
 }
