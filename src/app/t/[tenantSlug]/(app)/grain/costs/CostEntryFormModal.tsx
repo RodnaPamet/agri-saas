@@ -62,6 +62,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { isStoredAsEuro } from '@/lib/grain/currencies';
 import type { DailyValues } from '@/lib/assistant/daily-forms';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { COST_CATEGORY_VALUES } from './filter-defs';
 import { CROP_PICKER_VALUES, cropPickerValueFor } from '@/lib/grain/crop-picker';
@@ -248,6 +249,9 @@ export function CostEntryFormModal({
     // only makes sense once the entry has an id.
     const [invoice, setInvoice] = useState<File | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const writeKey = useWriteKey();
+    /** The new entry, once it is saved and only its invoice was refused. */
+    const [savedId, setSavedId] = useState<string | null>(null);
 
     // Built here rather than at module scope so the messages are localised.
     const formSchema = useMemo(
@@ -525,6 +529,7 @@ export function CostEntryFormModal({
         } else {
             reset(start ? valuesFrom(start) : DEFAULT_VALUES);
         }
+        setSavedId(null);
         setInvoice(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
         const focusTimer = setTimeout(() => setFocus('amount'), 60);
@@ -636,16 +641,18 @@ export function CostEntryFormModal({
                     values.allocationBasis === 'CROP' ? values.commodityCrop : null,
                 ...links,
             };
-            const res = await fetch(
-                isEdit
-                    ? apiUrl(`/grain/costs/${record!.id}`)
-                    : apiUrl('/grain/costs'),
-                {
-                    method: isEdit ? 'PATCH' : 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
+            // Pressed again after a refused invoice: that entry is corrected,
+            // and a second one is not made.
+            const id = record?.id ?? savedId;
+            const url = id ? apiUrl(`/grain/costs/${id}`) : apiUrl('/grain/costs');
+            const res = await fetch(url, {
+                method: id ? 'PATCH' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(id ? {} : { 'Idempotency-Key': writeKey.keyFor(url, body) }),
                 },
-            );
+                body: JSON.stringify(body),
+            });
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
                 throw new Error(
@@ -657,8 +664,12 @@ export function CostEntryFormModal({
             // after also means a rejected file (wrong type, too large)
             // cannot lose the cost the farmer just typed: the entry is
             // already saved, and the error names the upload alone.
+            if (!id) writeKey.done();
+            // Here and not at the end: the entry is there whatever comes of its invoice.
+            queryClient.invalidateQueries({ queryKey: ['grain-costs', tenantSlug] });
             if (invoice) {
                 const saved = (await res.json()) as { id: string };
+                setSavedId(saved.id);
                 const form = new FormData();
                 form.append('file', invoice);
                 const up = await fetch(apiUrl(`/grain/costs/${saved.id}/invoice`), {
@@ -671,7 +682,6 @@ export function CostEntryFormModal({
                 }
             }
 
-            queryClient.invalidateQueries({ queryKey: ['grain-costs', tenantSlug] });
             setOpen(false);
             onSaved?.();
         } catch (err) {

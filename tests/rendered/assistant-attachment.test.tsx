@@ -8,6 +8,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 
 const sendPhotoHint = jest.fn();
+const downscalePhoto = jest.fn();
+jest.mock('@/lib/image/downscale-photo', () => ({ downscalePhoto: (file: File) => downscalePhoto(file) }));
 jest.mock('@/components/ag/photo-hint-dialog', () => ({ sendPhotoHint: (...args: unknown[]) => sendPhotoHint(...args) }));
 
 import { linesOf, possibleForms, useAttachment } from '@/components/assistant/use-attachment';
@@ -28,6 +30,7 @@ beforeEach(() => {
     setViewport('desktop');
     jest.clearAllMocks();
     ensure.mockResolvedValue(true);
+    downscalePhoto.mockImplementation(async (file: File) => file);
     kind = async () => answers({ kind: 'document', opens: ['invoice', 'document'] });
     global.fetch = jest.fn(async (url: string) => {
         if (url.endsWith('/file-kind')) return kind();
@@ -54,7 +57,8 @@ it('knows boundaries and office files by their type, and asks nobody', async () 
         expect(await at.current.take(new File(['x'], 'poleta.kml'), '')).toBe('boundaries');
     });
     expect(at.current.attachment?.step).toEqual({ kind: 'blocks', blocks: [{ id: 'loc-1', name: 'Блок 1' }] });
-    expect(calls()).toEqual(['/api/t/acme/locations']);
+    // Fields only: a silo and a farmyard are blocks as well.
+    expect(calls()).toEqual(['/api/t/acme/locations?kind=FIELD']);
 });
 
 it('answers which form, and keeps the others for a wrong guess', async () => {
@@ -74,7 +78,11 @@ it('reads a recognised invoice into expenses, with the invoice on each', async (
     expect(at.current.attachment?.step).toEqual({
         kind: 'lines',
         lines: [{ category: 'FUEL', amount: 12.5, supplier: 'Тест', invoiceFileId: 'file-1' }],
+        leftOut: false,
     });
+    // Pressed again, the same lines are there: a second reading keeps a second file.
+    await act(async () => at.current.choose('invoice'));
+    expect(calls().filter((url) => url.endsWith('/invoice-scan'))).toHaveLength(1);
 });
 
 it.each([
@@ -123,14 +131,89 @@ it('leaves out an invoice line it cannot read', () => {
     expect(linesOf(null)).toEqual([]);
 });
 
-it('hands a file over once, on its own farm, to its own form', () => {
+it('hands a file over once, on the page it was left for, to its own form', () => {
     const file = photo();
-    leaveFile('document', 'acme', file);
-    expect(takeFile('boundaries', 'acme')).toBeNull();
-    expect(takeFile('document', 'acme')).toBe(file);
-    expect(takeFile('document', 'acme')).toBeNull();
-    leaveFile('document', 'acme', file);
-    expect(takeFile('document', 'other')).toBeNull();
+    const on = (page: string) => window.history.replaceState(null, '', page);
+    // From one block to another: the first is still on the screen, and listens.
+    on('/t/acme/locations/a');
+    leaveFile('boundaries', '/t/acme/locations/b', file);
+    expect(takeFile('boundaries')).toBeNull();
+    on('/t/acme/locations/b');
+    expect(takeFile('document')).toBeNull();
+    expect(takeFile('boundaries')).toBe(file);
+    expect(takeFile('boundaries')).toBeNull();
+});
+
+const invoice = (body: unknown, status = 200) => {
+    global.fetch = jest.fn(async () => answers(body, status)) as unknown as typeof fetch;
+};
+const line = { category: 'FUEL', amount: 12.5 };
+
+it.each([
+    ['the server left out', { lines: [line], warnings: [{ code: 'INVOICE_LINE_FOREIGN_CURRENCY' }] }],
+    ['cannot be read here', { lines: [line, { category: 'FUEL', amount: 'много' }], warnings: [] }],
+])('says when the invoice has a line that %s', async (_name, body) => {
+    const at = hook();
+    kind = async () => answers({ kind: 'unsure', opens: ['invoice', 'document'] });
+    await act(async () => void (await at.current.take(photo(), '')));
+    invoice(body);
+    await act(async () => at.current.choose('invoice'));
+    expect(at.current.attachment?.step).toEqual({ kind: 'lines', lines: [line], leftOut: true });
+});
+
+it('reads the copy the farm has when an invoice did not read the first time', async () => {
+    const at = hook();
+    kind = async () => answers({ kind: 'unsure', opens: ['invoice', 'document'] });
+    await act(async () => void (await at.current.take(photo(), '')));
+    invoice({ error: { code: 'INVOICE_UNREADABLE', params: { invoiceFileId: 'file-9' } } }, 422);
+    await act(async () => at.current.choose('invoice'));
+    expect(at.current.attachment?.step).toMatchObject({ kind: 'failed', refused: { status: 422 } });
+    await act(async () => at.current.choose('invoice'));
+    const [first, second] = (global.fetch as jest.Mock).mock.calls.map(([, init]) => init.body as FormData);
+    expect([first.has('file'), first.has('fileId')]).toEqual([true, false]);
+    expect([second.has('file'), second.get('fileId')]).toEqual([false, 'file-9']);
+});
+
+it('reads a large photo made smaller, and keeps it as it was taken', async () => {
+    const small = new File(['s'], 'malka.jpg', { type: 'image/jpeg' });
+    downscalePhoto.mockResolvedValue(small);
+    const at = hook();
+    const large = photo();
+    await act(async () => void (await at.current.take(large, '')));
+    const [, init] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(((init.body as FormData).get('file') as File).name).toBe('malka.jpg');
+    expect(at.current.attachment?.file).toBe(large);
+});
+
+it('does not send what the server would refuse for its size', async () => {
+    const large = new File([new Uint8Array(11 * 1024 * 1024)], 'faktura.pdf', { type: 'application/pdf' });
+    const at = hook();
+    await act(async () => void (await at.current.take(large, '')));
+    await act(async () => at.current.choose('invoice'));
+    expect(at.current.attachment?.step).toEqual({ kind: 'too-large' });
+    expect(global.fetch).not.toHaveBeenCalled();
+});
+
+it('knows an iPhone photo by its name, and says when the browser cannot open it', async () => {
+    const heic = new File(['x'], 'IMG_1.HEIC');
+    const at = hook();
+    await act(async () => void (await at.current.take(heic, '')));
+    expect(at.current.attachment).toMatchObject({ step: { kind: 'unreadable' }, forms: [] });
+    downscalePhoto.mockResolvedValue(photo());
+    await act(async () => void (await at.current.take(heic, '')));
+    expect(at.current.attachment?.forms).toEqual(['invoice', 'document']);
+    expect(at.current.attachment?.file.name).toBe('snimka.jpg');
+});
+
+it('offers only what this person and «Документи» take', async () => {
+    expect(possibleForms(new File([], 'poleta.kml'))).toEqual(['boundaries']);
+    const reader = renderHook(() => useAttachment('acme', ensure, (form) => form === 'plant')).result;
+    await act(async () => void (await reader.current.take(new File(['x'], 'sklad.xlsx'), '')));
+    expect(reader.current.attachment).toMatchObject({ step: { kind: 'known', taken: null }, forms: [] });
+    kind = async () => answers({ kind: 'unsure', opens: [] });
+    const at = hook();
+    await act(async () => void (await at.current.take(photo(), '')));
+    expect(at.current.attachment).toMatchObject({ step: { kind: 'known', taken: null }, forms: [] });
 });
 
 describe('a document\'s row', () => {

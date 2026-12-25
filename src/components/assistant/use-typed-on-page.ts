@@ -1,34 +1,38 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 
 /**
- * Whether the person has typed something into the page they are on, which
- * leaving it would lose (#3903). The pages keep their fields each in its own
- * way, so this listens instead of asking them.
+ * Whether leaving the page would lose something the person put into it (#3903).
  *
- * A search is not something to lose. A window over the page is left out too:
- * the assistant cannot be used while one is open, and once it is closed there
- * is nothing left in it.
+ * Most forms say so themselves (`@/lib/unsaved/registry`). For those that do
+ * not, this listens for typing, windows over the page included: an answer can
+ * arrive while one is open. A field that is gone has nothing left in it, and a
+ * search is not something to lose.
  */
 export function useTypedOnPage(pathname: string): () => boolean {
-    const typed = useRef(false);
+    const typed = useRef(new Set<Element>());
 
     useEffect(() => {
-        typed.current = false;
+        typed.current.clear();
     }, [pathname]);
 
     useEffect(() => {
         const note = (event: Event) => {
             const field = event.target;
             if (!(field instanceof HTMLElement)) return;
-            if (field.closest('[data-assistant], [role="dialog"], [role="search"], [role="combobox"]')) return;
+            if (field.closest('[data-assistant], [role="search"], [role="combobox"]')) return;
             if (field instanceof HTMLInputElement && field.type === 'search') return;
-            typed.current = true;
+            // After the page has drawn: a form that speaks for itself also says
+            // when it is saved, and its fields may stay on the page.
+            setTimeout(() => {
+                if (!hasUnsavedChanges()) typed.current.add(field);
+            });
         };
         document.addEventListener('input', note, true);
         return () => document.removeEventListener('input', note, true);
     }, []);
 
-    return useCallback(() => typed.current, []);
+    return useCallback(() => hasUnsavedChanges() || [...typed.current].some((field) => field.isConnected), []);
 }

@@ -8,17 +8,18 @@ const LASTS_MS = 5 * 60_000;
 
 export type FileUse = 'document' | 'boundaries';
 
-let waiting: { readonly use: FileUse; readonly farm: string; readonly file: File; readonly at: number } | null = null;
+/** `page` is the address it is for, farm and block included. */
+let waiting: { readonly use: FileUse; readonly page: string; readonly file: File; readonly at: number } | null = null;
 
-export function leaveFile(use: FileUse, farm: string, file: File): void {
-    waiting = { use, farm, file, at: Date.now() };
+export function leaveFile(use: FileUse, page: string, file: File): void {
+    waiting = { use, page, file, at: Date.now() };
     window.dispatchEvent(new Event(WAITING_FILE_EVENT));
 }
 
-/** Once, by the form it is for, on the farm it was attached in. */
-export function takeFile(use: FileUse, farm: string): File | null {
-    if (waiting === null || waiting.use !== use) return null;
-    const { file, at, farm: its } = waiting;
+/** Once, by the form it is for, on the page it was left for. Another page leaves it where it is. */
+export function takeFile(use: FileUse): File | null {
+    if (waiting === null || waiting.use !== use || waiting.page !== window.location.pathname) return null;
+    const { file, at } = waiting;
     waiting = null;
-    return its === farm && Date.now() - at <= LASTS_MS ? file : null;
+    return Date.now() - at <= LASTS_MS ? file : null;
 }

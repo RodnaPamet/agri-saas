@@ -1,8 +1,10 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { HintCard } from '@/components/ag/photo-hint-dialog';
-import type { AttachedForm, Attachment } from '@/components/assistant/use-attachment';
+import { RefusalNotice } from '@/components/assistant/RefusalNotice';
+import { MAX_PHOTO_MB, type AttachedForm, type Attachment } from '@/components/assistant/use-attachment';
 import { Button } from '@/components/ui/button';
 import { IconAction } from '@/components/ui/icon-action';
 import { Xmark } from '@/components/ui/icons/nucleo';
@@ -23,17 +25,23 @@ export function AttachmentView({
 }: {
     attachment: Attachment;
     onForm: (form: AttachedForm) => void;
-    onLine: (line: DailyValues<'cost'>) => void;
+    onLine: (line: DailyValues<'cost'>, index: number) => void;
     onBlock: (blockId: string) => void;
     onRemove: () => void;
 }) {
     const t = useTranslations('assistantPanel.attachment');
     const money = useExactMoneyFormatter();
-    const { file, forms, step } = attachment;
+    const { file, forms, step, opened } = attachment;
     const waits = step.kind === 'recognising' || step.kind === 'reading';
 
+    // It is drawn under the conversation, which may be longer than the panel.
+    const box = useRef<HTMLElement>(null);
+    useEffect(() => {
+        box.current?.scrollIntoView?.({ block: 'nearest' });
+    }, [attachment.id, step.kind]);
+
     return (
-        <section aria-label={t('title')} className="space-y-tight pb-4" data-testid="assistant-attachment">
+        <section ref={box} aria-label={t('title')} className="space-y-tight pb-4" data-testid="assistant-attachment">
             <div className="flex items-center justify-between gap-tight">
                 <p className="min-w-0 break-words text-sm font-semibold text-content-emphasis">{file.name}</p>
                 <IconAction variant="ghost" icon={<Xmark className="size-4" />} label={t('remove')} onClick={onRemove} />
@@ -43,8 +51,11 @@ export function AttachmentView({
                     {t(step.kind)}
                 </p>
             )}
-            {step.kind === 'known' && step.taken === null && <p className="text-sm">{t('ask')}</p>}
-            {step.kind === 'failed' && <InlineNotice variant="error">{step.message || t('failed')}</InlineNotice>}
+            {step.kind === 'known' && forms.length === 0 && <p className="text-sm">{t('mayNot')}</p>}
+            {step.kind === 'known' && forms.length > 0 && step.taken === null && <p className="text-sm">{t('ask')}</p>}
+            {step.kind === 'unreadable' && <InlineNotice variant="warning">{t('heic')}</InlineNotice>}
+            {step.kind === 'too-large' && <InlineNotice variant="warning">{t('tooLarge', { mb: MAX_PHOTO_MB })}</InlineNotice>}
+            {step.kind === 'failed' && <RefusalNotice refused={step.refused} otherwise={t('failed')} />}
             {step.kind === 'hint' && <HintCard hint={step.hint} />}
             {step.kind === 'blocks' && (
                 <div className="space-y-1">
@@ -59,6 +70,7 @@ export function AttachmentView({
             {step.kind === 'lines' && (
                 <div className="space-y-1">
                     <p className="text-sm">{step.lines.length > 0 ? t('lines') : t('linesMissing')}</p>
+                    {step.leftOut && <InlineNotice variant="warning">{t('linesLeftOut')}</InlineNotice>}
                     <ul className="space-y-1">
                         {step.lines.map((line, i) => (
                             <li key={i}>
@@ -66,13 +78,15 @@ export function AttachmentView({
                                     variant="secondary"
                                     size="sm"
                                     text={[line.description ?? line.supplier ?? t('line', { n: i + 1 }), money(line.amount)].join(' · ')}
-                                    onClick={() => onLine(line)}
+                                    onClick={() => onLine(line, i)}
                                 />
+                                {opened.includes(i) && <span className="ml-2 text-xs text-content-muted">{t('opened')}</span>}
                             </li>
                         ))}
                     </ul>
                 </div>
             )}
+            {!waits && forms.length > 0 && <p className="text-xs text-content-subtle">{t('byButton')}</p>}
             {!waits && (
                 <div className="flex flex-wrap gap-tight">
                     {forms.map((form) => (

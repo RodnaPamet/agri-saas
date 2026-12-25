@@ -61,13 +61,13 @@ export function DocumentsClient({
     useEffect(() => {
         if (!mayUpload) return;
         const take = () => {
-            const file = takeFile('document', tenantSlug);
+            const file = takeFile('document');
             if (file) setUploading(file);
         };
         take();
         window.addEventListener(WAITING_FILE_EVENT, take);
         return () => window.removeEventListener(WAITING_FILE_EVENT, take);
-    }, [mayUpload, tenantSlug]);
+    }, [mayUpload]);
 
     const refresh = useCallback(() => {
         void list.mutate();

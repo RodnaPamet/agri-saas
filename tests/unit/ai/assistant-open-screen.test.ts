@@ -199,6 +199,16 @@ describe('filters', () => {
         expect(unknown.note).toContain('region');
     });
 
+    it('a crop in a block opens the tab that filters by it, and is reported for another tab', async () => {
+        const block = (filters: object) => go({ screen: 'map.open-block', name: 'Север', filters });
+        const one = await block({ crop: 'пшеница' });
+        expect(one.open?.web).toBe('/locations/loc1?crop=Wheat&tab=overview');
+        expect(one.note).toBeUndefined();
+        const map = await block({ crop: 'пшеница', tab: 'map' });
+        expect(map.open?.web).toBe('/locations/loc1?tab=map');
+        expect(map.note).toContain('crop');
+    });
+
     it('refuses a day the calendar does not have, a path and an unknown field', () => {
         for (const bad of [
             { screen: 'grain.costs', filters: { from: '2026-02-31' } },

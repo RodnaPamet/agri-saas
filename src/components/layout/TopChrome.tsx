@@ -238,6 +238,7 @@ export function TopChrome({
                             label={ta('open')}
                             aria-expanded={assistantOpen}
                             onClick={onAssistantClick}
+                            id="assistant-toggle"
                             data-testid="assistant-toggle"
                         />
                     )}

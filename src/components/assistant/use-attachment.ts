@@ -10,8 +10,10 @@
  */
 import { useCallback, useRef, useState } from 'react';
 import { sendPhotoHint, type PhotoHintView } from '@/components/ag/photo-hint-dialog';
-import { apiGet, parseApiError } from '@/lib/api-client';
+import type { Refused } from '@/components/assistant/RefusalNotice';
+import { apiGet, readRefusal } from '@/lib/api-client';
 import { readDailyForm, type DailyValues } from '@/lib/assistant/daily-forms';
+import { downscalePhoto } from '@/lib/image/downscale-photo';
 
 export type AttachedForm = 'invoice' | 'plant' | 'document' | 'boundaries';
 const ANSWERED: readonly AttachedForm[] = ['invoice', 'plant', 'document'];
@@ -21,25 +23,46 @@ export type AttachmentStep =
     /** What it was taken for, or null: the person is asked. */
     | { readonly kind: 'known'; readonly taken: AttachedForm | null }
     | { readonly kind: 'reading' }
-    | { readonly kind: 'lines'; readonly lines: readonly DailyValues<'cost'>[] }
+    /** `leftOut`: some of the invoice's lines are not among them. */
+    | { readonly kind: 'lines'; readonly lines: readonly DailyValues<'cost'>[]; readonly leftOut: boolean }
     | { readonly kind: 'hint'; readonly hint: PhotoHintView }
     | { readonly kind: 'blocks'; readonly blocks: readonly { id: string; name: string }[] }
-    /** The server's sentence, or null when it sent none. */
-    | { readonly kind: 'failed'; readonly message: string | null };
+    /** Not one of the pictures that can be read. */
+    | { readonly kind: 'unreadable' }
+    | { readonly kind: 'too-large' }
+    /** The server's refusal, or null when none came. */
+    | { readonly kind: 'failed'; readonly refused: Refused | null };
 
 export interface Attachment {
     readonly id: string;
+    /** As it was attached, for «Документи». */
     readonly file: File;
+    /** The same made smaller, for what is read: a phone's photo is larger than the server takes. */
+    readonly small: File;
     readonly forms: readonly AttachedForm[];
     readonly step: AttachmentStep;
+    /** The invoice's lines already opened, so the same one is not saved twice. */
+    readonly opened: readonly number[];
 }
 
-/** What the server looks at (`FILE_KIND_MAX_BYTES`). A larger file is asked about. */
-const MAX_BYTES = 10 * 1024 * 1024;
+/** The largest file the server reads (`FILE_KIND_MAX_BYTES`), and photo of a plant (`PHOTO_HINT_MAX_BYTES`). */
+export const MAX_READ_MB = 10;
+export const MAX_PHOTO_MB = 8;
+const tooLarge = (file: File, form?: AttachedForm) =>
+    file.size > (form === 'plant' ? MAX_PHOTO_MB : MAX_READ_MB) * 1024 * 1024;
+
+/** What an iPhone takes. Safari can turn it into a JPEG, and the server reads none. */
+const isHeic = (file: File) => /\.(heic|heif)$/i.test(file.name) || /^image\/hei[cf]/.test(file.type);
+
+/** What can be attached. No HEIC in it, so an iPhone gives a JPEG by itself. */
+export const ACCEPTED =
+    'image/jpeg,image/png,image/webp,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.kml,.kmz,.geojson,.json,.zip';
 
 /** What a file can be by its type alone. */
 export function possibleForms(file: File): readonly AttachedForm[] {
-    if (/\.(kml|kmz|geojson|json|zip)$/i.test(file.name)) return ['boundaries', 'document'];
+    // «Документи» does not take the first three.
+    if (/\.(kml|kmz|geojson)$/i.test(file.name)) return ['boundaries'];
+    if (/\.(json|zip)$/i.test(file.name)) return ['boundaries', 'document'];
     if (/^image\/(jpeg|png|webp)$/.test(file.type)) return ['invoice', 'plant', 'document'];
     if (file.type === 'application/pdf') return ['invoice', 'document'];
     return ['document'];
@@ -60,14 +83,21 @@ export function linesOf(body: unknown): DailyValues<'cost'>[] {
     });
 }
 
-export function useAttachment(farmSlug: string, ensure: () => Promise<boolean>) {
+/** `mayUse` says which of the forms this person has on this farm. */
+export function useAttachment(
+    farmSlug: string,
+    ensure: () => Promise<boolean>,
+    mayUse: (form: AttachedForm) => boolean = () => true,
+) {
     const [attachment, setAttachment] = useState<Attachment | null>(null);
     const current = useRef<string | null>(null);
+    /** The invoice already read, and the farm's copy of it: a second reading would keep a second one. */
+    const scan = useRef<{ id: string; fileId?: string; lines?: AttachmentStep } | null>(null);
     const farm = `/api/t/${farmSlug}`;
 
     /** Only while the same file is still there: an answer can come late. */
-    const step = useCallback((id: string, to: AttachmentStep, forms?: readonly AttachedForm[]) => {
-        setAttachment((now) => (now?.id === id ? { ...now, step: to, forms: forms ?? now.forms } : now));
+    const step = useCallback((id: string, to: AttachmentStep, more?: Partial<Attachment>) => {
+        setAttachment((now) => (now?.id === id ? { ...now, ...more, step: to } : now));
     }, []);
 
     const remove = useCallback(() => {
@@ -81,32 +111,46 @@ export function useAttachment(farmSlug: string, ensure: () => Promise<boolean>) 
             if (form === 'boundaries') {
                 step(id, { kind: 'reading' });
                 try {
-                    const blocks = await apiGet<{ id: string; name: string }[]>(`${farm}/locations`);
+                    const blocks = await apiGet<{ id: string; name: string }[]>(`${farm}/locations?kind=FIELD`);
                     step(id, { kind: 'blocks', blocks });
                 } catch {
-                    step(id, { kind: 'failed', message: null });
+                    step(id, { kind: 'failed', refused: null });
                 }
                 return;
             }
-            if (form === 'document' || !(await ensure())) return;
+            if (form === 'document') return;
+            const before = scan.current?.id === id ? scan.current : null;
+            if (form === 'invoice' && before?.lines) return step(id, before.lines);
+            if (tooLarge(file, form)) return step(id, { kind: 'too-large' });
+            if (!(await ensure())) return;
             step(id, { kind: 'reading' });
             if (form === 'plant') {
                 const outcome = await sendPhotoHint(farmSlug, `${farm}/photo-hint`, file);
-                step(id, outcome.kind === 'shown' ? { kind: 'hint', hint: outcome.hint } : { kind: 'failed', message: outcome.message });
+                step(id, outcome.kind === 'shown' ? { kind: 'hint', hint: outcome.hint } : { kind: 'failed', refused: outcome.refused ?? null });
                 return;
             }
             try {
                 const body = new FormData();
-                body.append('file', file);
+                if (before?.fileId) body.append('fileId', before.fileId);
+                else body.append('file', file);
                 const res = await fetch(`${farm}/grain/costs/invoice-scan`, {
                     method: 'POST',
                     body,
                     signal: AbortSignal.timeout(120_000),
                 });
-                if (!res.ok) return step(id, { kind: 'failed', message: (await parseApiError(res)).message });
-                step(id, { kind: 'lines', lines: linesOf(await res.json()) });
+                if (!res.ok) {
+                    const refused = await readRefusal(res);
+                    // Kept, though it could not be read: the next try reads that one.
+                    if (refused.params?.invoiceFileId) scan.current = { id, fileId: String(refused.params.invoiceFileId) };
+                    return step(id, { kind: 'failed', refused });
+                }
+                const read = (await res.json()) as { lines?: unknown[]; warnings?: unknown[] };
+                const lines = linesOf(read);
+                const leftOut = (read.warnings?.length ?? 0) > 0 || lines.length < (read.lines?.length ?? 0);
+                scan.current = { id, lines: { kind: 'lines', lines, leftOut } };
+                step(id, { kind: 'lines', lines, leftOut });
             } catch {
-                step(id, { kind: 'failed', message: null });
+                step(id, { kind: 'failed', refused: null });
             }
         },
         [ensure, farm, farmSlug, step],
@@ -116,15 +160,28 @@ export function useAttachment(farmSlug: string, ensure: () => Promise<boolean>) 
         async (file: File, words: string): Promise<AttachedForm | null> => {
             const id = crypto.randomUUID();
             current.current = id;
-            const possible = possibleForms(file);
-            const known = possible[0] === 'boundaries' || possible.length === 1 ? possible[0] : null;
-            const ask = known === null && file.size <= MAX_BYTES;
-            setAttachment({ id, file, forms: possible, step: ask ? { kind: 'recognising' } : { kind: 'known', taken: known } });
+            setAttachment({ id, file, small: file, forms: [], step: { kind: 'recognising' }, opened: [] });
+            const small = await downscalePhoto(file);
+            const heic = isHeic(file);
+            if (heic && isHeic(small)) {
+                step(id, { kind: 'unreadable' });
+                return null;
+            }
+            const possible = possibleForms(small);
+            const forms = possible.filter(mayUse);
+            const known = possible[0] === 'boundaries' || possible.length === 1 ? (forms[0] ?? null) : null;
+            const ask = known === null && forms.length > 0 && !tooLarge(small);
+            step(id, ask ? { kind: 'recognising' } : { kind: 'known', taken: known }, {
+                small,
+                forms,
+                // «Документи» does not take a HEIC either.
+                ...(heic ? { file: small } : {}),
+            });
             let taken = known;
             if (ask && (await ensure())) {
                 try {
                     const body = new FormData();
-                    body.append('file', file);
+                    body.append('file', small);
                     body.append('words', words.slice(0, 500));
                     const res = await fetch(`${farm}/assistant/file-kind`, {
                         method: 'POST',
@@ -135,7 +192,7 @@ export function useAttachment(farmSlug: string, ensure: () => Promise<boolean>) 
                         const answer = (await res.json()) as { kind: string; opens: string[] };
                         const opens = ANSWERED.filter((form) => answer.opens.includes(form));
                         taken = opens.find((form) => form === answer.kind) ?? null;
-                        step(id, { kind: 'known', taken }, opens.length > 0 ? opens : possible);
+                        step(id, { kind: 'known', taken }, { forms: opens });
                     }
                 } catch {
                     // Not recognised: they know what they attached.
@@ -143,18 +200,26 @@ export function useAttachment(farmSlug: string, ensure: () => Promise<boolean>) 
             }
             if (current.current !== id) return null;
             if (taken === null) step(id, { kind: 'known', taken: null });
-            else await prepare(id, file, taken);
+            else await prepare(id, small, taken);
             return current.current === id ? taken : null;
         },
-        [ensure, farm, prepare, step],
+        [ensure, farm, mayUse, prepare, step],
     );
 
     const choose = useCallback(
         async (form: AttachedForm) => {
-            if (attachment) await prepare(attachment.id, attachment.file, form);
+            if (attachment) await prepare(attachment.id, attachment.small, form);
         },
         [attachment, prepare],
     );
 
-    return { attachment, take, choose, remove };
+    /** Not taken where it goes by itself: the person presses the button. */
+    const hold = useCallback(() => {
+        if (current.current !== null) step(current.current, { kind: 'known', taken: null });
+    }, [step]);
+    const markOpened = useCallback((line: number) => {
+        setAttachment((now) => (now ? { ...now, opened: [...now.opened, line] } : now));
+    }, []);
+
+    return { attachment, take, choose, hold, markOpened, remove };
 }

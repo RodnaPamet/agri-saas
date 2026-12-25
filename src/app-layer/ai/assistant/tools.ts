@@ -57,7 +57,7 @@ import {
 } from '@/app-layer/usecases/parcel-risk';
 import { getPriceTrends } from '@/app-layer/usecases/trends';
 import { getGrainNetWorth } from '@/app-layer/usecases/grain-net-worth';
-import { assertCanRead } from '@/app-layer/policies/common';
+import { assertCanRead, isWithheld } from '@/app-layer/policies/common';
 import { enforceApiKeyScope } from '@/lib/auth/api-key-auth';
 import { forbidden } from '@/lib/errors/types';
 import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
@@ -65,6 +65,7 @@ import { buildCalculatorPayload } from '@/lib/grain/calculator-payload';
 import { resolveRequestLocale } from '@/lib/i18n/request-locale';
 import { TREND_CHARTABLE, TrendRange } from '@/app-layer/schemas/trends.schemas';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
+import { isDailyForm } from '@/lib/assistant/daily-forms';
 import { enumLabel } from '@/lib/assistant/enum-labels';
 import { PAGE_FORMS, type PageFormName } from '@/lib/assistant/page-forms';
 import { ASSISTANT_SCREENS, type AssistantScreen } from '@/lib/assistant/screens';
@@ -89,7 +90,7 @@ import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
 import { cropValue, weedValue } from './catalogue-words';
 import { CHANGE_SUBJECTS, type ChangeSubject } from './change-draft';
 import { prepareChange, proposeChangeDef, ProposeChangeToolArgs } from './changes';
-import { formsOf, pageFormDef, type PageFormTool, preparePageForm } from './farm-drafts';
+import { formsOf, NO_FORM_FOR_THEM, pageFormDef, type PageFormTool, preparePageForm } from './farm-drafts';
 import {
     prepareInsurance,
     prepareListing,
@@ -2928,7 +2929,13 @@ export async function runTool(
         // the model as a FAILED TOOL, so it can say it cannot see that data,
         // rather than killing a stream that has already sent a 200.
         if (tool.module) await assertModuleEnabled(ctx, tool.module);
-        const result = await tool.run(ctx, check.data, access);
+        // Someone who may only look has none of these forms on their page. A
+        // page form says so itself, in `preparePageForm`.
+        const noForm =
+            tool.proposes !== undefined &&
+            isDailyForm(tool.proposes) &&
+            (!ctx.permissions.canWrite || (tool.proposes === 'task' && isWithheld(ctx, 'tasks.create')));
+        const result = noForm ? { prepared: false, note: NO_FORM_FOR_THEM } : await tool.run(ctx, check.data, access);
         // A propose tool's validated draft, lifted onto the outcome so the
         // loop can attach it to the answer. Re-validated rather than trusted
         // from `result`: one source of truth for what a draft may contain.

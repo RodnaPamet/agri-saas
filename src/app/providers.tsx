@@ -69,6 +69,9 @@ function FormTelemetrySink() {
  */
 const MOBILE_TOAST_BOTTOM_OFFSET = 'calc(3.5rem + env(safe-area-inset-bottom) + 1rem)';
 
+/** Sonner's own 24px, and clear of the assistant beside the page (`AssistantPanel`). */
+const DESKTOP_TOAST_OFFSET = { right: 'calc(24px + var(--assistant-dock, 0px))' };
+
 export function ResponsiveToaster() {
     const [isMdUp, setIsMdUp] = useState(true);
     useEffect(() => {
@@ -82,7 +85,7 @@ export function ResponsiveToaster() {
         <Toaster
             theme="dark"
             position={isMdUp ? 'top-right' : 'bottom-center'}
-            offset={isMdUp ? undefined : { bottom: MOBILE_TOAST_BOTTOM_OFFSET }}
+            offset={isMdUp ? DESKTOP_TOAST_OFFSET : { bottom: MOBILE_TOAST_BOTTOM_OFFSET }}
             mobileOffset={{ bottom: MOBILE_TOAST_BOTTOM_OFFSET }}
             richColors
             closeButton

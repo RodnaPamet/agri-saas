@@ -417,10 +417,13 @@ async function applyFilters(screen: AssistantScreen, filters: Filters): Promise<
         // The market filters by the canonical slug, the farm's own lists by
         // the crop picker's value, which has fewer crops.
         const value = slug === null ? '' : screen.key === 'market.exchange' ? slug : cropPickerValueFor(slug);
-        if (slug === null || value === '') left.push('crop');
+        // A block opens on its map, and only its overview filters by crop.
+        const block = screen.key === 'map.open-block';
+        if (slug === null || value === '' || (block && tab && tab !== 'overview')) left.push('crop');
         else {
             params.crop = slug;
             query.set(screen.key === 'market.exchange' ? 'commodity' : 'crop', value);
+            if (block) query.set('tab', 'overview');
             words.push(await translateFor(LABEL_LOCALE, `trends.commodities.${slug}`));
         }
     }

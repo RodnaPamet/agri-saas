@@ -402,22 +402,14 @@ describe('a Bulgarian reader gets Bulgarian (#1918 batch 1)', () => {
         },
     );
 
-    it('FILE_TOO_LARGE names the cap, because a NUMBER may be interpolated', async () => {
-        // The one code in batch 2 whose sentence carries a param, and the
-        // exception `localize.ts`'s rule makes explicit: a NUMBER or a name
-        // the person typed may be interpolated; an enum on the wire may not.
-        //
-        // The cap was inside the English template and NOT on the wire, so a
-        // catalogue entry could not have named it. `ingest.ts` and
-        // `journal.ts` pass `maxBytes` now, which is what makes the Bulgarian
-        // as informative as the English it replaces.
+    it('FILE_TOO_LARGE has no number in it', async () => {
+        // The cap travels in bytes, «8388608 байта» is no size to a farmer, and
+        // most sites send none at all, which left «{maxBytes}» in the sentence.
         getRequestContext.mockReturnValue({ requestId: 'r1', startTime: 0, uiLanguage: 'bg' });
         const p = payload('FILE_TOO_LARGE', 'File exceeds the maximum size of 5242880 bytes');
-        p.error.params = { maxBytes: '5242880' };
         await localizeErrorPayload(p);
         expect(p.error.message).toMatch(/[А-Яа-я]/);
-        expect(p.error.message).toContain('5242880');
-        expect(p.error.message).not.toMatch(/\{\w+\}/);
+        expect(p.error.message).not.toMatch(/[\d{]/);
     });
 
     it('FILE_TYPE_NOT_ALLOWED reads in Bulgarian, and a CALLER can still be specific', async () => {

@@ -8666,7 +8666,7 @@
         "FILE_REQUIRED": "No file was included in the form data.",
         "FILE_SCAN_PENDING": "That file has not been scanned for viruses yet. Try again shortly, or upload it again.",
         "FILE_SCAN_REJECTED": "That file was flagged by antivirus scanning and cannot be opened.",
-        "FILE_TOO_LARGE": "File exceeds the maximum size of {maxBytes} bytes",
+        "FILE_TOO_LARGE": "The file is too large. Choose a smaller one.",
         "FILE_TYPE_NOT_ALLOWED": {
             "declared": "That file type is not accepted.",
             "content": "The file's content does not match its declared type, so it is not accepted.",
@@ -9561,7 +9561,11 @@
         "send": "Ask",
         "intro": "Ask about tasks, the diary, expenses, stock, contracts and prices. Agrent opens pages and fills in forms. You check them and save.",
         "youAsked": "You asked:",
-        "answered": "Agrent answered: {text}",
+        "answered": "The answer is ready.",
+        "opening": "Opening…",
+        "stop": "Stop",
+        "held": "The page did not open by itself, so as not to interrupt your work. Open it with the button.",
+        "openedBefore": "You have already opened this form. If you saved it, do not save it a second time.",
         "state": {
             "thinking": "Thinking…",
             "reading": "Reading the farm's data…",
@@ -9569,7 +9573,14 @@
         },
         "failed": {
             "interrupted": "The connection dropped before Agrent finished. Try again.",
-            "no-answer": "Agrent has no answer to this question."
+            "no-answer": "Agrent has no answer to this question.",
+            "stopped": "You stopped the answer.",
+            "refused": "Agrent could not answer. Try again in a little while."
+        },
+        "refused": {
+            "signedOut": "You are signed out.",
+            "signIn": "Sign in again",
+            "tooMany": "Too many requests in a short time. Try again in {minutes} min."
         },
         "truncated": "The answer above uses part of the data: one of the lists was too long to use in full.",
         "partial": "The answer above is incomplete: some of your records could not be included.",
@@ -9589,13 +9600,19 @@
             "recognising": "Recognising…",
             "reading": "Reading the file…",
             "ask": "What should I do with the file?",
+            "byButton": "Choose with a button. When you write to me, I do not see the file.",
+            "mayNot": "You are not allowed to add a file like this on this farm.",
+            "heic": "This photo is in the HEIC format and I cannot open it. Save it as JPEG or PNG and attach it again.",
+            "tooLarge": "The file is too large for me to read. Choose one up to {mb} MB.",
             "failed": "The file could not be read. Try again.",
             "whichBlock": "Which block do the boundaries go to?",
             "blocksMissing": "The farm has no block yet. Make one and try again.",
             "lines": "The invoice's lines. Open each one, check it and save it.",
             "linesMissing": "I found no expense lines in the invoice.",
+            "linesLeftOut": "Some of the lines are not here, because I could not read them or they are not in euro. Compare with the invoice and enter the missing ones yourself.",
+            "opened": "Already opened",
             "line": "Line {n}",
-            "notStored": "Photos and PDF files are recognised with artificial intelligence. Recognising does not keep them.",
+            "notStored": "Photos and PDF files are recognised with artificial intelligence. I keep only the file read as an invoice, to attach it to the expense.",
             "forms": {
                 "invoice": "Invoice",
                 "plant": "Sick plant",
@@ -9628,7 +9645,7 @@
             "product": "Product",
             "member_invite": "Invitation",
             "member_certificates": "Certificates",
-            "evidence": "Document",
+            "evidence": "Document in Records",
             "article": "Article",
             "epord": "Notice to beekeepers",
             "rent_payment": "Rent payment",

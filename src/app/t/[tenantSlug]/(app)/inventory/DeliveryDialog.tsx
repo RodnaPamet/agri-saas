@@ -193,8 +193,21 @@ export function DeliveryDialog({
         setUnitId(null);
     };
 
-    // What the assistant heard, once the products are here to find it among.
+    // What the assistant heard.
     const [unitLeft, setUnitLeft] = useState<string[]>([]);
+    // At once, and not with the products: by then the person may have typed.
+    useFillOnce(
+        start,
+        true,
+        (said) => {
+            setQuantityText(String(said.quantity ?? ''));
+            setPriceText(String(said.totalCostAmount ?? said.unitCostAmount ?? ''));
+            setPricePer(said.totalCostAmount === undefined ? 'unit' : 'total');
+            setSupplier(said.supplier ?? '');
+            if (said.receivedAt) setReceivedOn(parseYMD(said.receivedAt));
+        },
+        NOTHING,
+    );
     useFillOnce(
         start,
         products !== undefined && units.length > 0,
@@ -205,11 +218,6 @@ export function DeliveryDialog({
             const heard = units.find((u) => u.key === said.unitLabel);
             if (heard && (known === undefined || canConvert(heard.key, known.defaultUnit.key))) setUnitId(heard.id);
             else if (said.unitLabel) setUnitLeft([heard?.symbol ?? said.unitLabel]);
-            setQuantityText(String(said.quantity ?? ''));
-            setPriceText(String(said.totalCostAmount ?? said.unitCostAmount ?? ''));
-            setPricePer(said.totalCostAmount === undefined ? 'unit' : 'total');
-            setSupplier(said.supplier ?? '');
-            if (said.receivedAt) setReceivedOn(parseYMD(said.receivedAt));
         },
         NOTHING,
     );

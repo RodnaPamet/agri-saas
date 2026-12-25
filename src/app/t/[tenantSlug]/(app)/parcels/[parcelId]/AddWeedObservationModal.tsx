@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
 import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { DailyValues } from '@/lib/assistant/daily-forms';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
-import { apiPost } from '@/lib/api-client';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { localizedWeedOptions } from '@/lib/agriculture/weed-options';
 
 /**
@@ -42,6 +42,9 @@ export function AddWeedObservationModal({
 }) {
     const t = useTranslations('ag.parcelHistory');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
+    /** When «now» was first sent: the same press again has to be the same record. */
+    const now = useRef<Date | null>(null);
     const listed = (weed: string) => options.some((o) => o.value === weed);
     const [picked, setPicked] = useState<string[]>(start?.weeds?.filter(listed) ?? []);
     const [other, setOther] = useState(start?.weeds?.filter((weed) => !listed(weed)).join(', ') ?? '');
@@ -62,11 +65,12 @@ export function AddWeedObservationModal({
         setSaving(true);
         setErr(null);
         try {
-            await apiPost(buildUrl(`/agro/parcels/${parcelId}/weed-observations`), {
-                observedAt: (observedOn ?? new Date()).toISOString(),
+            await writeKey.post(buildUrl(`/agro/parcels/${parcelId}/weed-observations`), {
+                observedAt: (observedOn ?? (now.current ??= new Date())).toISOString(),
                 weeds,
                 ...(notes.trim() ? { notes: notes.trim() } : {}),
             });
+            now.current = null;
             setOpen(false);
             setPicked([]);
             setOther('');

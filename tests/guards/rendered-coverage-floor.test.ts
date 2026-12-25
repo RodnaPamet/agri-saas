@@ -638,7 +638,10 @@ const RENDERED_TEST_FLOOR = 353;
 //
 // 67 → 68: `mobile/trace-evidence.spec.ts` — the season label stays inside its
 // card at 360 px in Bulgarian. jsdom has no layout, so only a browser can say.
-const E2E_SPEC_FLOOR = 68;
+//
+// 68 → 69 (#3903): `assistant-panel.spec.ts` — the assistant beside the page,
+// an unsaved form in a window, and the sheet of a phone.
+const E2E_SPEC_FLOOR = 69;
 const REGISTRY_FLOOR = 5;
 
 /** Max a live count may exceed its floor before the floor must rise. */

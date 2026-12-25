@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Heading } from '@/components/ui/typography';
 import { NucleoPhoto, ImageIcon } from '@/components/ui/icons/nucleo';
-import { parseApiError } from '@/lib/api-client';
+import { readRefusal, type ApiRefusal } from '@/lib/api-client';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { recordUsageEvent } from '@/lib/telemetry/usage-client';
@@ -41,7 +41,7 @@ export interface PhotoHintView {
 export type PhotoHintOutcome =
     | { kind: 'shown'; hint: PhotoHintView }
     /** `message` is the server's localised refusal, or null for "try again". */
-    | { kind: 'error'; message: string | null };
+    | { kind: 'error'; message: string | null; refused?: ApiRefusal };
 
 /**
  * One photo → one hint, through `POST …/photo-hint`. Shared by this dialog and
@@ -62,7 +62,8 @@ export async function sendPhotoHint(
         if (!res.ok) {
             // The server localises a coded refusal (budget, unverified
             // farm, not configured) into the reader's language.
-            return { kind: 'error', message: (await parseApiError(res)).message };
+            const refused = await readRefusal(res);
+            return { kind: 'error', message: refused.message, refused };
         }
         const body = (await res.json().catch(() => null)) as PhotoHintView | null;
         if (!body || !('verdict' in body)) return { kind: 'error', message: null };

@@ -5,6 +5,7 @@
  * out of the answer, and that has to be shown too (#2649).
  */
 import type { AssistantAnswerEvent, AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
+import type { Refused } from '@/components/assistant/RefusalNotice';
 
 export interface AssistantTurn {
     readonly id: string;
@@ -16,8 +17,14 @@ export interface AssistantTurn {
     /** Why there is no answer, or why the one above is not whole. */
     readonly notes: readonly string[];
     readonly halted?: string;
-    /** It ended with neither an answer nor a reason. */
-    readonly failed?: 'interrupted' | 'no-answer';
+    /** It ended with neither an answer nor a reason, or the person ended it. */
+    readonly failed?: 'interrupted' | 'no-answer' | 'stopped';
+    /** The server did not take the question. */
+    readonly refused?: Refused;
+    /** Its page was not opened by itself: the button waits for the person. */
+    readonly held?: boolean;
+    /** The prepared forms already opened, so the same one is not saved twice. */
+    readonly opened?: readonly string[];
 }
 
 export const newTurn = (id: string, question: string): AssistantTurn => ({
