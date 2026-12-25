@@ -18,7 +18,7 @@
  * `tests/rendered/inventory-trace-evidence.test.tsx`.
  */
 import { test, expect } from './fixtures';
-import { agPrisma, resolveUnits, createProduct, createLot } from './ag-fixtures';
+import { agPrisma, resolveUnits, createProduct, createLot, seedSprayScenario } from './ag-fixtures';
 
 test('inventory: the lot modal opens a read-only trace page with its evidence labels', async ({ authedPage, isolatedTenant }) => {
     const slug = isolatedTenant.tenantSlug;
@@ -57,11 +57,14 @@ test('inventory: the lot modal opens a read-only trace page with its evidence la
         const main = authedPage.getByRole('main');
         await expect(main.locator('#trace-evidence-title')).toHaveText('Trace of HARV-NEW-A3');
         await expect(main.locator('#trace-status-upstream')).toHaveText(
-            'Upstream: complete — every lot this one derives from was read.',
+            'Upstream: every recorded link to the lots this one comes from was followed.',
         );
         await expect(main.locator('#trace-status-downstream')).toHaveText(
-            'Downstream: complete — every lot produced from this one was read.',
+            'Downstream: every recorded link to the lots made from this one was followed.',
         );
+        // The new harvest carries the season marker and no field, so its inputs are not known.
+        await expect(main.locator('#trace-harvest-without-field')).toContainText('HARV-NEW-A3');
+        await expect(main.locator('#trace-harvest-without-field')).not.toContainText('HARV-OLD-A3');
         // Nothing was cut, so no direction says lots were not reached.
         await expect(main.locator('#trace-upstream-not-reached')).toHaveCount(0);
         await expect(main.locator('#trace-downstream-not-reached')).toHaveCount(0);
@@ -79,6 +82,54 @@ test('inventory: the lot modal opens a read-only trace page with its evidence la
         await expect(main.locator('#trace-witness-one-path')).toContainText(
             'shows one path to each lot, not every path',
         );
+    } finally {
+        await prisma.$disconnect();
+    }
+});
+
+/**
+ * The web's way to put a harvest in stock: the entry exists (the planting board
+ * posts exactly this body), and its edit form names the product, amount and field.
+ */
+test('journal: a harvest put in stock from its entry traces to its field and what was used there', async ({ authedPage, isolatedTenant }) => {
+    const { tenantSlug: slug, tenantId, ownerUserId } = isolatedTenant;
+    const api = authedPage.request;
+    const prisma = agPrisma();
+    try {
+        const spray = await seedSprayScenario(api, prisma, slug, tenantId, ownerUserId, { lotCode: 'GLY-FIELD' });
+        const job = await (await api.get(`/api/t/${slug}/field-operations/${spray.taskId}`)).json();
+        for (const line of job.lines as Array<{ id: string }>) {
+            const done = await api.patch(`/api/t/${slug}/field-operations/${spray.taskId}/parcels/${line.id}`, {
+                data: { status: 'DONE' },
+            });
+            expect(done.ok(), `mark done: ${done.status()}`).toBeTruthy();
+        }
+        await prisma.item.create({
+            data: { tenantId, name: 'Milling wheat', category: 'HARVESTED_PRODUCE', defaultUnitId: spray.units.kg },
+        });
+        const created = await api.post(`/api/t/${slug}/journal`, {
+            data: { type: 'HARVEST', status: 'DONE', title: 'Harvest 1', occurredAt: new Date().toISOString() },
+        });
+        const entry = await created.json();
+
+        await authedPage.goto(`/t/${slug}/journal/${entry.id}`);
+        await authedPage.locator('#edit-journal-btn').click();
+        const section = authedPage.locator('#journal-harvest-section');
+        await section.getByRole('combobox', { name: 'Harvested item' }).click();
+        await authedPage.getByRole('option', { name: 'Milling wheat' }).click();
+        await section.locator('#journal-harvest-qty').fill('4000');
+        await section.getByRole('combobox', { name: 'Parcel' }).click();
+        await authedPage.getByRole('option', { name: /North 41/ }).click();
+        await authedPage.locator('#journal-entry-submit').click();
+        await expect(section).toHaveCount(0);
+
+        const saved = await (await api.get(`/api/t/${slug}/journal/${entry.id}`)).json();
+        await authedPage.goto(`/t/${slug}/inventory/lots/${saved.harvestLot.id}/trace`);
+        const main = authedPage.getByRole('main');
+        await expect(main.locator('#trace-evidence-title')).toHaveText(`Trace of ${saved.harvestLot.lotCode}`);
+        await expect(main.getByText('GLY-FIELD', { exact: true }).first()).toBeVisible();
+        await expect(main.getByText('North 41', { exact: true })).toBeVisible();
+        await expect(main.locator('#trace-harvest-without-field')).toHaveCount(0);
     } finally {
         await prisma.$disconnect();
     }

@@ -28,7 +28,7 @@ jest.mock('@/lib/db-context', () => ({
 const getLotsByIds = jest.fn();
 const listParentLinks = jest.fn();
 const listChildLinks = jest.fn();
-const findConsumptionParcels = jest.fn();
+const findConsumptionFields = jest.fn();
 const hasUnvisitedParent = jest.fn();
 const hasUnvisitedChild = jest.fn();
 jest.mock('@/app-layer/repositories/InventoryRepository', () => ({
@@ -36,7 +36,7 @@ jest.mock('@/app-layer/repositories/InventoryRepository', () => ({
         getLotsByIds,
         listParentLinks,
         listChildLinks,
-        findConsumptionParcels,
+        findConsumptionFields,
         hasUnvisitedParent,
         hasUnvisitedChild,
     },
@@ -76,6 +76,7 @@ function lot(id: string) {
         lotCode: id.toUpperCase(),
         quantityOnHand: 0,
         attributesJson: null,
+        withdrawnAt: null,
         receivedAt: null,
         item: { id: `item-${id}`, name: `Item ${id}`, category: 'SEED' },
         unit: { id: 'u', symbol: 'kg' },
@@ -136,7 +137,7 @@ beforeEach(() => {
     seq = 0;
     fakeDb.parcel.findMany.mockResolvedValue([]);
     getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) => ids.map(lot));
-    findConsumptionParcels.mockResolvedValue([]);
+    findConsumptionFields.mockResolvedValue({ pairs: [], truncated: false });
 });
 
 const complete = { status: 'COMPLETE', reasons: [] };
@@ -240,6 +241,62 @@ describe('traceLot completeness — width', () => {
     });
 });
 
+describe('traceLot completeness — a harvest that linked fewer lots than its season held', () => {
+    const cutHarvest = (id: string) => (_db: unknown, _ctx: unknown, ids: string[]) =>
+        ids.map((x) => ({
+            ...lot(x),
+            attributesJson:
+                x === id
+                    ? { harvestedFromParcelId: 'p1', derivationWindow: { version: 2, previousHarvestAt: null, truncated: true } }
+                    : null,
+        }));
+
+    it('is TRUNCATED by DERIVATION, upstream only, at no extra read', async () => {
+        installGraph([link('H', 'R'), link('S', 'H')]);
+        getLotsByIds.mockImplementation(cutHarvest('H'));
+        const r = await traceLot(ctx, 'R');
+        expect(r.completeness).toEqual({ upstream: truncated('DERIVATION'), downstream: complete });
+        expect(reads()).toEqual({ parentLevels: 3, childLevels: 1, parentProbes: 0, childProbes: 0 });
+    });
+
+    it('does not make the walk DOWN from an input incomplete: every harvest it reached is listed', async () => {
+        installGraph([link('R', 'H')]);
+        getLotsByIds.mockImplementation(cutHarvest('H'));
+        const r = await traceLot(ctx, 'R');
+        expect(r.completeness).toEqual({ upstream: complete, downstream: complete });
+    });
+});
+
+describe('traceLot — whether a harvest named its field', () => {
+    it('says no only for a harvest recorded without one, and nothing for a lot no harvest is known to have made', async () => {
+        const window = { version: 2, previousHarvestAt: null };
+        const attributes: Record<string, unknown> = {
+            R: { derivationWindow: window },
+            H: { harvestedFromParcelId: 'p1', derivationWindow: window },
+        };
+        installGraph([link('H', 'R'), link('S', 'H')]);
+        getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) =>
+            ids.map((id) => ({ ...lot(id), attributesJson: attributes[id] ?? null })),
+        );
+        const r = await traceLot(ctx, 'R');
+        expect(r.root.harvestFieldRecorded).toBe(false);
+        expect(Object.fromEntries(r.ancestors.map((a) => [a.id, a.harvestFieldRecorded]))).toEqual({ H: true, S: null });
+    });
+});
+
+describe('traceLot — the field list says when it was cut', () => {
+    it('fieldsTruncated is the repository’s fact, and never touches lot completeness', async () => {
+        installGraph(upFan(1));
+        findConsumptionFields.mockResolvedValue({ pairs: [{ lotId: 'R', parcelId: 'f1' }], truncated: true });
+        fakeDb.parcel.findMany.mockResolvedValue([{ id: 'f1', name: 'North', locationId: 'l1' }]);
+        const r = await traceLot(ctx, 'R');
+        expect(r.fieldsTruncated).toBe(true);
+        expect(r.root.fields.map((f) => f.id)).toEqual(['f1']);
+        expect(r.completeness).toEqual({ upstream: complete, downstream: complete });
+        expect(findConsumptionFields).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('traceLot completeness — the measured rates', () => {
     it('false-complete rate on the four cut fixtures is 0% (was 100%)', async () => {
         const cutFixtures = [upChain(13), downChain(13), upFan(501), downFan(501)];
@@ -278,7 +335,7 @@ describe('traceLot — a cut is reported to the operator (A5)', () => {
         installGraph([...upChain(13), ...downFan(501)]);
         await traceLot(ctx, 'R');
         expect(cutLines()).toEqual([
-            ['lot trace cut', { component: 'inventory', lotId: 'R', upstream: 'DEPTH', downstream: 'WIDTH' }],
+            ['lot trace cut', { component: 'inventory', lotId: 'R', upstream: 'DEPTH', downstream: 'WIDTH', fields: 'COMPLETE' }],
         ]);
         expect(mockTraceTruncated.mock.calls).toEqual([
             [{ direction: 'upstream', reason: 'DEPTH' }],
@@ -290,9 +347,19 @@ describe('traceLot — a cut is reported to the operator (A5)', () => {
         installGraph(upFan(501));
         await traceLot(ctx, 'R');
         expect(cutLines()).toEqual([
-            ['lot trace cut', { component: 'inventory', lotId: 'R', upstream: 'WIDTH', downstream: 'COMPLETE' }],
+            ['lot trace cut', { component: 'inventory', lotId: 'R', upstream: 'WIDTH', downstream: 'COMPLETE', fields: 'COMPLETE' }],
         ]);
         expect(mockTraceTruncated).toHaveBeenCalledTimes(1);
+    });
+
+    it('a cut field list is logged on its own, and counts no direction', async () => {
+        installGraph(upFan(1));
+        findConsumptionFields.mockResolvedValue({ pairs: [], truncated: true });
+        await traceLot(ctx, 'R');
+        expect(cutLines()).toEqual([
+            ['lot trace cut', { component: 'inventory', lotId: 'R', upstream: 'COMPLETE', downstream: 'COMPLETE', fields: 'CUT' }],
+        ]);
+        expect(mockTraceTruncated).not.toHaveBeenCalled();
     });
 
     it('a whole trace says nothing, at either bound', async () => {
@@ -369,8 +436,8 @@ describe('traceLot — witness paths (A2)', () => {
         expect(x.witness).toEqual({
             lotIds: ['R', 'B', 'X'],
             steps: [
-                { linkId: toB.id, type: 'DERIVATION', parentLotId: 'B', childLotId: 'R', seasonBounded: false },
-                { linkId: bx.id, type: 'DERIVATION', parentLotId: 'X', childLotId: 'B', seasonBounded: false },
+                { linkId: toB.id, type: 'DERIVATION', parentLotId: 'B', childLotId: 'R', seasonBounded: false, seasonState: 'NOT_BOUNDED' },
+                { linkId: bx.id, type: 'DERIVATION', parentLotId: 'X', childLotId: 'B', seasonBounded: false, seasonState: 'NOT_BOUNDED' },
             ],
         });
         expect(r.root.witness).toBeUndefined();
@@ -417,9 +484,11 @@ describe('traceLot — witness paths (A2)', () => {
         );
         const r = await traceLot(ctx, 'R');
         const s = r.ancestors.find((a) => a.id === 'S')!.witness!;
-        expect(s.steps.map((st) => [st.childLotId, st.seasonBounded])).toEqual([
-            ['R', true],
-            ['H0', false],
+        // R has no earlier harvest on record: bounded by the rule, but the
+        // trace says what that leaves open (agr-trace-3).
+        expect(s.steps.map((st) => [st.childLotId, st.seasonBounded, st.seasonState])).toEqual([
+            ['R', true, 'NO_EARLIER_HARVEST'],
+            ['H0', false, 'NOT_BOUNDED'],
         ]);
         expect(r.ancestors.find((a) => a.id === 'B1')!.witness!.steps[0].seasonBounded).toBeNull();
     });

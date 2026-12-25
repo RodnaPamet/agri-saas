@@ -17,6 +17,13 @@ export const PATCH = withApiErrorHandling(withValidatedBody(UpdateOperationParce
     // means "no row yet", refused to reuse it. One strict parser now serves
     // all three locked routes.
     const expectedVersion = parseIfMatch(req.headers.get('If-Match'));
-    const result = await markOperationParcel(ctx, params.taskId, params.lineId, body.status, body.note ?? undefined, expectedVersion);
+    // A mark queued in the field replays later: the work keeps the time it was
+    // done, not the time the signal came back. It is a device's clock, so it
+    // goes in as a claim the usecase checks, never as a stated date.
+    const claimedAt = body.status === 'DONE' && body.occurredAt ? new Date(body.occurredAt) : null;
+    const result = await markOperationParcel(
+        ctx, params.taskId, params.lineId, body.status, body.note ?? undefined, expectedVersion,
+        claimedAt ? { claimedAt } : undefined,
+    );
     return jsonResponse(result);
 }));

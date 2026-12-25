@@ -176,7 +176,10 @@ export function OfflineFieldPanel({
                 const result = await submit({
                     url: buildUrl(`/field-operations/${taskId}/parcels/${line.id}`),
                     method: 'PATCH',
-                    body: { status },
+                    // The mark may leave this phone hours later: the work keeps
+                    // the time it was done, which dates the diary and decides
+                    // which harvest the applied lot is linked to.
+                    body: status === 'DONE' ? { status, occurredAt: new Date().toISOString() } : { status },
                     label,
                     // Optimistic lock — send the version we saw; a stale replay
                     // 409s instead of clobbering a supervisor's later edit.

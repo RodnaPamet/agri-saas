@@ -10,6 +10,7 @@ import type { RequestContext } from '../types';
 import type { PrismaTx } from '@/lib/db-context';
 import { JournalRepository } from '../repositories/JournalRepository';
 import { logEvent } from '../events/audit';
+import { farmDayOf } from '@/lib/inventory/harvest-season';
 
 /**
  * Create a LogEntry AND write its CREATE audit event — the single seam both
@@ -63,3 +64,41 @@ export async function createLogEntryWithAudit(
     return entry;
 }
 
+/**
+ * Move the record of a line that was reopened and completed again to the day of
+ * the new completion. The line's first entry stays its only one: a second would
+ * say the work was done twice.
+ *
+ * Within one farm day only the hour moves, so two operators marking one line a
+ * second apart are not a correction: no version, no audit row. Returns whether
+ * the entry moved to another day.
+ */
+export async function redateReopenedEntry(
+    db: PrismaTx,
+    ctx: RequestContext,
+    entry: { id: string; occurredAt: Date },
+    occurredAt: Date,
+): Promise<boolean> {
+    const otherDay = farmDayOf(occurredAt) !== farmDayOf(entry.occurredAt);
+    await db.logEntry.updateMany({
+        where: { id: entry.id, tenantId: ctx.tenantId },
+        data: { occurredAt, ...(otherDay ? { version: { increment: 1 } } : {}) },
+    });
+    if (!otherDay) return false;
+    await logEvent(db, ctx, {
+        action: 'UPDATE',
+        entityType: 'LogEntry',
+        entityId: entry.id,
+        details: 'Journal entry re-dated: its line was reopened and completed again',
+        detailsJson: {
+            category: 'entity_lifecycle',
+            entityName: 'LogEntry',
+            operation: 'updated',
+            changedFields: ['occurredAt'],
+            before: { occurredAt: entry.occurredAt.toISOString() },
+            after: { occurredAt: occurredAt.toISOString() },
+            summary: 'Journal entry re-dated to the day its line was completed again',
+        },
+    });
+    return true;
+}

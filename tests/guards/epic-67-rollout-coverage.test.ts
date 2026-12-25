@@ -270,6 +270,14 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
      */
     const EXEMPT: ReadonlyArray<{ file: string; reason: string }> = [
         {
+            file: 'src/app/t/[tenantSlug]/(app)/inventory/InventoryClient.tsx',
+            reason:
+                'Withdrawing a harvest asks first, in a dialog of its own that says it ' +
+                'cannot be undone and will not submit without a written reason, which goes ' +
+                'on the stock movement and in the audit trail. ConfirmDialog has no field ' +
+                'for one, and five seconds is no time to notice a wrong stock write-off.',
+        },
+        {
             file: 'src/components/trust-safety/BlockPersonButton.tsx',
             reason:
                 'Its only DELETE is an UN-BLOCK — `DELETE /api/social/blocks` removes a ' +

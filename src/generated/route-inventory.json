@@ -2280,6 +2280,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/inventory/lots/{lotId}/withdraw",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/inventory/receipts",
       "status": "live",
       "documented": true

@@ -75,6 +75,14 @@ export const STOCK_ACTIONS: readonly AssistantAction[] = [
         covers: ['POST /api/t/[tenantSlug]/inventory/lots/[lotId]/adjust'],
     },
     {
+        key: 'stock.harvest-withdraw',
+        title: 'Оттегли реколтата',
+        words: ['записах реколта по погрешка', 'тази реколта е от друго поле', 'махни грешната реколта от склада'],
+        way: 'SCREEN',
+        web: '/t/[tenantSlug]/inventory',
+        covers: ['POST /api/t/[tenantSlug]/inventory/lots/[lotId]/withdraw'],
+    },
+    {
         key: 'stock.move',
         title: 'Премести партида',
         words: ['премести партидата', 'сложи я в другия склад'],
