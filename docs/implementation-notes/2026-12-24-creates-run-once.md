@@ -43,6 +43,13 @@ ones.
 - Products: the name is unique in a farm already.
 - Tasks: `clientMutationId`.
 - Data streams: the answer carries a secret shown once, which cannot be repeated.
-- Inquiries and promotion leads: they send a message to somebody else and need
-  their own rule.
+- Inquiries and offer requests: a farm has one per listing and one per offer
+  (unique in the database), and the message goes out after the record is made.
+  A second send makes nothing and sends nothing; it answers 409 «already sent».
 - Evidence files: step 8 of the plan (#3894).
+
+## Added 2026-12-25
+
+Articles, promotions and events. The last two belong to no farm; the platform
+farm that sends them keeps the key. The keyed door for events
+(`/api/admin/agri-events`) has no farm, so it takes no key.

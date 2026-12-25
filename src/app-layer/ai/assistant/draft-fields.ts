@@ -84,3 +84,10 @@ export const ChosenParcel = z.object({ id: z.string().min(1), label: z.string().
  * the model gets only the words back and the form shows the rest by the id.
  */
 export const FoundBySaying = z.object({ id: z.string().min(1), said: z.string().min(1).max(200) }).strict();
+
+/**
+ * The units a stock quantity can be said in: the KEYS of the global unit
+ * catalogue (`scripts/import-units.ts`), which is the same on every farm. A
+ * bag or a pack is not among them, because the catalogue has no such unit.
+ */
+export const STOCK_UNIT_KEYS = ['kg', 'g', 't', 'l', 'ml', 'each'] as const;

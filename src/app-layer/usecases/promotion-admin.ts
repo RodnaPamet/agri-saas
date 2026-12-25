@@ -18,6 +18,7 @@ import { farmTodayFloor, dayKeyInTz, dayKeyToInstant, FARM_TIME_ZONE } from '@/l
 import { readContentPerTenant, readableOrNull } from '@/lib/db/per-tenant-content';
 import prisma from '@/lib/prisma';
 import { logEvent } from '../events/audit';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { runInTenantContext } from '@/lib/db-context';
 import { badRequest, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { FileRepository } from '../repositories/FileRepository';
@@ -174,10 +175,21 @@ function assertWindowOrdered(from: string | null | undefined, to: string | null 
  * explicitly publishes, so a half-finished ad typed from an email cannot reach
  * a farmer's feed by accident.
  */
-export async function createPromotion(ctx: RequestContext, input: PromotionWriteInput) {
+export async function createPromotion(
+    ctx: RequestContext,
+    input: PromotionWriteInput,
+    idempotencyKey?: string | null,
+) {
     assertWindowOrdered(input.validFrom, input.validTo);
 
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'promotion',
+        body: { ...input },
+        read: (db, id) =>
+            db.promotion.findUnique({ where: { id }, include: { company: { select: { name: true } } } }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const companyId = input.companyId
             ? input.companyId
             : (await findOrCreateCompany(db, ctx, input.companyName ?? '')).id;

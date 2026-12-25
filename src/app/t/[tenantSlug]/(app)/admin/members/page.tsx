@@ -45,7 +45,10 @@ import { InlineNotice } from '@/components/ui/inline-notice';
 import { cn } from '@/lib/cn';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
-import { useToastWithUndo } from '@/components/ui/hooks';
+import { useToast, useToastWithUndo } from '@/components/ui/hooks';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startRecordId, startText } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 
 // ─── Types ───
 
@@ -221,6 +224,7 @@ export default function MembersAdminPage() {
     // vocabulary for both, so the phone and the web cannot drift into two
     // wordings the way crop names did.
     const tEnum = useTranslations('authEnums');
+    const tCommon = useTranslations('common');
     /** Enum → label, degrading to the raw value rather than a key path. */
     const roleLabel = (r: string) => (tEnum.has(`role.${r}`) ? tEnum(`role.${r}`) : r);
     const statusLabel = (v: string) =>
@@ -267,6 +271,22 @@ export default function MembersAdminPage() {
     const [inviteRole, setInviteRole] = useState<string>('READER');
     const [inviting, setInviting] = useState(false);
 
+    // An invitation the assistant prepared (#3891). The page itself is the
+    // administrator's, so whoever is here may send it.
+    const [inviteFilled, setInviteFilled] = useState(false);
+    const { start: inviteStart, done: forgetInviteStart } = useFormStart('member_invite', true);
+    useFillOnce(
+        inviteStart,
+        true,
+        (inviteStart) => {
+            setInviteEmail(startText(inviteStart.values, 'email') ?? '');
+            setInviteRole(startText(inviteStart.values, 'role') ?? 'READER');
+            setInviteFilled(true);
+            setShowInvite(true);
+        },
+        forgetInviteStart,
+    );
+
     // Role change
     const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
     const [pendingRole, setPendingRole] = useState<string>('');
@@ -292,6 +312,7 @@ export default function MembersAdminPage() {
     const [certAgronomistName, setCertAgronomistName] = useState('');
     const [certAgronomistNo, setCertAgronomistNo] = useState('');
     const [savingCerts, setSavingCerts] = useState(false);
+    const [certsFilled, setCertsFilled] = useState(false);
 
     // ─── Data fetching ───
     const fetchMembers = useCallback(async () => {
@@ -387,6 +408,7 @@ export default function MembersAdminPage() {
             );
             setInviteEmail('');
             setInviteRole('READER');
+            setInviteFilled(false);
             setShowInvite(false);
             await fetchMembers();
         } catch (err) {
@@ -575,7 +597,32 @@ export default function MembersAdminPage() {
         setCertApplicator(member.applicatorCertNo ?? '');
         setCertAgronomistName(member.agronomistName ?? '');
         setCertAgronomistNo(member.agronomistCertNo ?? '');
+        setCertsFilled(false);
     }, []);
+
+    // Certificates the assistant prepared (#3891): they wait for the list, so
+    // what was not said stays as it is saved.
+    const { start: certsStart, done: forgetCertsStart } = useFormStart('member_certificates', true);
+    const { error: sayError } = useToast();
+    useFillOnce(
+        certsStart,
+        !loading,
+        (certsStart) => {
+            const said = certsStart.values;
+            const userId = startRecordId(said, 'chosenMember');
+            const member = members.find((m) => m.userId === userId && m.status === 'ACTIVE');
+            if (member === undefined) {
+                sayError(tCommon('startRecordMissing'));
+            } else {
+                openCertsModal(member);
+                setCertApplicator((saved) => startText(said, 'applicatorCertNo') ?? saved);
+                setCertAgronomistName((saved) => startText(said, 'agronomistName') ?? saved);
+                setCertAgronomistNo((saved) => startText(said, 'agronomistCertNo') ?? saved);
+                setCertsFilled(true);
+            }
+        },
+        forgetCertsStart,
+    );
 
     const closeCertsModal = useCallback(() => {
         setCertsModalMember(null);
@@ -999,6 +1046,7 @@ export default function MembersAdminPage() {
             {showInvite && (
                 <div className={cn(cardVariants(), 'border border-[var(--brand-default)]/30')} id="invite-form">
                     <Heading level={3} className="mb-4">{t('inviteNewMember')}</Heading>
+                    <FilledByAssistant shown={inviteFilled} />
                     <div className="flex gap-compact items-end flex-wrap">
                         <div className="flex-1 min-w-[200px]">
                             <label className="text-xs text-content-muted uppercase tracking-wider mb-1 block">
@@ -1039,7 +1087,7 @@ export default function MembersAdminPage() {
                         </Button>
                         <Button
                             variant="secondary"
-                            onClick={() => { setShowInvite(false); setInviteEmail(''); }}
+                            onClick={() => { setShowInvite(false); setInviteEmail(''); setInviteFilled(false); }}
                         >
                             {t('cancel')}
                         </Button>
@@ -1206,6 +1254,7 @@ export default function MembersAdminPage() {
                 />
                 <Modal.Body>
                     <div className="space-y-default">
+                        <FilledByAssistant shown={certsFilled} />
                         <FormField
                             label={t('certApplicatorLabel')}
                             description={t('certApplicatorHint')}

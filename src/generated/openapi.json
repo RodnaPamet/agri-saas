@@ -88252,7 +88252,7 @@
       "post": {
         "operationId": "createKnowledgeArticle",
         "summary": "Author an article",
-        "description": "Only `title` is required.\n\n**Supplying `content` creates the article AND its first version in one call.** Omitting it leaves an article with no version, which cannot be published until `POST /{id}/versions` gives it one — so a draft with no text is a legitimate state rather than an error.\n\nEither way the article starts `DRAFT` with `currentVersionId` null: creating text is not releasing it.\n\n`ownerUserId` must name an ACTIVE member of this farm.",
+        "description": "Only `title` is required.\n\n**Supplying `content` creates the article AND its first version in one call.** Omitting it leaves an article with no version, which cannot be published until `POST /{id}/versions` gives it one — so a draft with no text is a legitimate state rather than an error.\n\nEither way the article starts `DRAFT` with `currentVersionId` null: creating text is not releasing it.\n\n`ownerUserId` must name an ACTIVE member of this farm.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Knowledge"
         ],
@@ -88328,6 +88328,16 @@
           },
           "404": {
             "description": "`TARGET_USER_NOT_IN_TENANT` — `ownerUserId` is not an ACTIVE member of this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -104692,7 +104702,7 @@
       "post": {
         "operationId": "createAdminPromotion",
         "summary": "Create a promotion — always as a DRAFT",
-        "description": "`publishedAt` is written null unconditionally, so a half-finished ad typed from an email cannot reach a farm by accident. Publishing is a separate, deliberate call (`PUT …/{id}`).\n\nIdentify the supplier by EITHER `companyId` (picked from `GET /admin/companies`) OR `companyName` (typed fresh, then find-or-created) — **exactly one**, because accepting both would let a create-if-missing path silently ignore a picked company.",
+        "description": "`publishedAt` is written null unconditionally, so a half-finished ad typed from an email cannot reach a farm by accident. Publishing is a separate, deliberate call (`PUT …/{id}`).\n\nIdentify the supplier by EITHER `companyId` (picked from `GET /admin/companies`) OR `companyName` (typed fresh, then find-or-created) — **exactly one**, because accepting both would let a create-if-missing path silently ignore a picked company.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Promotions"
         ],
@@ -104753,6 +104763,16 @@
           },
           "404": {
             "description": "`assertPlatformSupport` refused — this is not the platform-support tenant, or `PLATFORM_TENANT_SLUG` is unset. **404 and not 403 deliberately**, so the console does not announce itself; it is therefore indistinguishable from a nonexistent path. Decide whether to show this screen from `platformAdmin` on `/api/auth/me`, not by probing.\n\nOn the `{id}` routes this status ALSO carries `PROMOTION_NOT_FOUND` for an id naming nothing — a coded refusal, so the two are distinguishable by `code` even though they share the status."
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
@@ -107803,7 +107823,7 @@
       "post": {
         "operationId": "createAgriEventConsole",
         "summary": "Add an event to the global catalogue",
-        "description": "Owner ruling 2026-12-20: events are entered by hand by the owner or the moderation deputy. Free text is sanitised at the usecase. The event appears in every farm's calendar and, once upcoming, in the next nightly channel EVENT card.\n\n**Platform-admin only.** `AgriEvent` has no tenant — every farm's calendar and the channel EVENT cards read it — so `admin.manage` alone (which every farm's admin holds) is not enough: the handler adds the platform-support tenant check and 404s elsewhere. The decision is attributed to the SESSION (`user:<id>`), never to a body field. Scripts use the keyed `/api/admin/agri-events`.",
+        "description": "Owner ruling 2026-12-20: events are entered by hand by the owner or the moderation deputy. Free text is sanitised at the usecase. The event appears in every farm's calendar and, once upcoming, in the next nightly channel EVENT card.\n\n**Platform-admin only.** `AgriEvent` has no tenant — every farm's calendar and the channel EVENT cards read it — so `admin.manage` alone (which every farm's admin holds) is not enough: the handler adds the platform-support tenant check and 404s elsewhere. The decision is attributed to the SESSION (`user:<id>`), never to a body field. Scripts use the keyed `/api/admin/agri-events`.\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the record the first one made, as it is now, and creates nothing. The key is bound to the body: with a different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is remembered for at least 90 days.",
         "tags": [
           "Admin"
         ],
@@ -107942,6 +107962,16 @@
           },
           "404": {
             "description": "Not the platform-support tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.",
             "content": {
               "application/json": {
                 "schema": {
