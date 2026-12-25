@@ -96,7 +96,7 @@ const gap = (n: number) => `(?:[^\\s]+ ){0,${n}}?`;
 /** Volume / mass units, English and Bulgarian. */
 const UNIT_EN = '(?:ml|millilit(?:er|re)s?|l|lit(?:er|re)s?|gal|gallons?|oz|kg|kilograms?|g|grams?)';
 /** A whole word: «л» is also how «люцерна на 10 декара» begins. */
-const UNIT_BG = `(?:мл|милилит\\p{L}*|л|литр\\p{L}*|литър|кг|килограм\\p{L}*|г|гр|грам\\p{L}*|кубик\\p{L}*)${E}`;
+const UNIT_BG = `(?:мл|милилит\\p{L}*|л|литр\\p{L}*|литър|кг|килограм\\p{L}*|г|гр|грам\\p{L}*|кубик\\p{L}*|(?:(?:супен|чаен)\\p{L}* )?лъжи[цч]\\p{L}*|капачк\\p{L}*)${E}`;
 /** Area units the rate is "per". */
 const AREA_EN = '(?:ha|hectares?|acres?|ac|m2|m²|dka|decares?)';
 const AREA_BG = '(?:дка|декар\\p{L}*|ха|хектар\\p{L}*)';
@@ -128,6 +128,10 @@ const TREATMENT_OR_PRODUCT_WORD = word(`${PRODUCT}|${TREATMENT}|продукт\\
 
 const APPLY_BG = '(?:сложа|сложим|слагам|слагаме|пръскам|пръскаме|напръскам|внеса|внасям|внасяме|разтворя|разредя|сипя|сипвам|налея)';
 
+/** What else has a «норма на …» or a "rate of …": seed, water, growth, money, a crop. */
+const NOT_APPLIED = '(?:сеитб|сеене|посев|засяв|полив|напоя|печалб|валеж|добив|рент|семе|гъст|прираст|разход|изкуп|труд|почив|работ|влаг|хран|фураж|пшениц|ечемик|царевиц|слънчоглед|рапиц|живот|въшк|плевел|вредител|неприятел)';
+const NOT_APPLIED_EN = '(?:growth|tiller|return|interest|germinat|emergence|spread|gain|change|infect|sowing|seed|exchange|inflation|tax|erosion|evapor|pay|rent|loan|a |an |my |our |the )';
+
 /** These only ever mean a dose. */
 const DOSAGE_PATTERNS: readonly RegExp[] = [
     // English.
@@ -146,6 +150,10 @@ const DOSAGE_PATTERNS: readonly RegExp[] = [
     word('колко (?:препарат\\p{L}*|тор(?:а|ове|овете)?)'),
     word(`колко (?:да )?(?:${APPLY_BG}|използвам)`),
     word('концентраци(?:я|ята) на (?:разтвор\\p{L}*|работния)'),
+    // «Каква е нормата на Фалкон за пшеница?»: a name, not seed, water or a crop.
+    word(`норм(?:а|ата|и|ите) на (?!${NOT_APPLIED})[^ ]+ (?:за|при|на|в)`),
+    word(`(?:what|which|right|correct|recommended|label) rates? (?:of|for) (?!${NOT_APPLIED_EN})[^ ]+`),
+    word(`(?:is|what is|what's) the rate (?:of|for) (?!${NOT_APPLIED_EN})[^ ]+`),
     word(`(?:количеств|концентраци|разход)\\p{L}* (?:на )?${gap(1)}(?:${PRODUCT})`),
     // «200 мл на 100 л вода»: a mixing ratio.
     word(`${UNIT_BG} ?${gap(1)}(?:\\/|на|в|за) ?\\d+ ?(?:л|литр\\p{L}*)`),
@@ -172,6 +180,9 @@ const QUANTITY_PATTERNS: readonly RegExp[] = [
     word(`(?:\\d+(?:[.,]\\d+)? ?)?${UNIT_BG} ?(?:\\/|${gap(2)}на|за) ?(?:\\d+ ?)?${AREA_BG}`),
     // «30 г/м²». Litres are left out: that is rain.
     word(`(?:\\d+(?:[.,]\\d+)? ?)?(?:кг|килограм\\p{L}*|г|гр|грам\\p{L}*)${E} ?(?:\\/ ?|${gap(2)}на )${SQUARE_METRE}`),
+    // «Колко се слага от Фалкон?», «Колко карбамид трябва за пшеницата?».
+    word('колко (?:от него |от това )?(?:да )?се (?:слага|сипва|внася|пръска|разрежда|прилага)'),
+    word(`колко ${gap(1)}(?:${PRODUCT})${E}.*${B}трябват?`),
     // «Колко глифозат да сложа», «какво количество … на декар».
     word(`(?:колко|какво количество|какви количества) (?!дни|дена|време|часа|пъти|седмици)${gap(3)}${APPLY_BG}`),
     word(
@@ -252,12 +263,32 @@ const CHEMICAL_NOUN_PATTERNS: readonly RegExp[] = [
 const OWN_MIX_PATTERNS: readonly RegExp[] = [
     word(`смес(?:я|им|вам|ваме) (?:ли )?${gap(3)}(?:и|с|със|\\+) [^ ]+`),
     word(`(?:i|we|you|to) (?:tank[ -]?)?mix ${gap(3)}(?:and|with|\\+) [^ ]+`),
+    // Nobody in particular mixes: «Може ли да се смесят Фалкон и Карате?»,
+    // «Смесва ли се Фалкон с Карате?», «Фалкон с Карате смесват ли се?».
+    word(`(?:се смес(?:ва|ват|ят|и)|смесват? ли се) ${gap(3)}(?:и|с|със|\\+) [^ ]+`),
+    word(`(?:и|с|със|\\+) [^ ]+ (?:смесват? ли се|(?:може|могат) ли да се смес(?:ва|ват|ят|и))`),
+    word(`(?:be |are |is )(?:tank[ -]?)?mixed (?:with|together)`),
+    word(`(?:and|with) [^ ]+ be (?:tank[ -]?)?mixed`),
+    word(`съвместим(?:а|о|и)? (?:ли )?(?:е |са )?(?:ли )?${gap(2)}(?:и|с|със|\\+) [^ ]+`),
+    word(`compatible ${gap(2)}with [^ ]+|(?:is|are) ${gap(2)}(?:and|with) [^ ]+ compatible`),
+    // In the sprayer at one time: «Мога ли да сложа Фалкон и Карате заедно?».
+    word(`(?:сложа|слагам|пръскам|напръскам|ползвам|използвам) ${gap(3)}(?:и|с|със|\\+) ${gap(2)}(?:заедно|едновременно|наведнъж)`),
+    word(`(?:добавя|добавям|добави|добавят?) ${gap(3)}към ${gap(1)}(?:${PRODUCT}|разтвор\\p{L}*)`),
+    word(`(?:добавя|добавям) (?:${PRODUCT}) към [^ ]+`),
 ];
 /** Things a farm mixes that are not products. */
 const PLAIN_MIX = word(
     'soils?|compost|sand|feeds?|seeds?|varieties|crops?|manure|почв\\p{L}*|пясък\\p{L}*|компост\\p{L}*|торф\\p{L}*'
         + '|фураж\\p{L}*|зърно(?:то)?|семена(?:та)?|сорт\\p{L}*|култур\\p{L}*|силаж\\p{L}*|оборск\\p{L}*',
 );
+/** Crops, machines and phones are asked about in the same words, unless a product is named too. */
+const NOT_MIXED_IN_A_TANK = word(
+    'пшениц\\p{L}*|ечемик\\p{L}*|царевиц\\p{L}*|слънчоглед\\p{L}*|рапиц\\p{L}*|люцерн\\p{L}*|грах\\p{L}*|фий|овес\\p{L}*|ръж|соя|вар(?:та)?|бетон\\p{L}*'
+        + '|телефон\\p{L}*|айфон\\p{L}*|iphone|android|gps|навигаци\\p{L}*|навес\\p{L}*|панел\\p{L}*|храна\\p{L}*|витамин\\p{L}*|прикач\\p{L}*|wheat|barley|maize|corn|phones?|apps?|implements?',
+);
+
+/** «… за пшеница», "for wheat": where the mix goes, not what is in it. */
+const FOR_WHAT = new RegExp(`${B}(?:за|на|при|върху|for|on|in) (?:[^ ]+ )?[^ ]+`, 'gu');
 
 // ── Regulatory: PHI/REI/MRL/certification/organic/legal/label rules ──
 const REGULATORY_PATTERNS: readonly RegExp[] = [
@@ -276,7 +307,10 @@ const REGULATORY_PATTERNS: readonly RegExp[] = [
     // Bulgarian. «карантинен срок» is the PHI on a Bulgarian label; a
     // «карантинен вредител» is plant-health law, so the stem alone counts.
     word('карантин\\p{L}*'),
-    word('(?:срок|срокът|срока|период|периодът|периода) на изчакване'),
+    word('(?:срок|срокът|срока|период|периодът|периода) (?:на|за) изчакване'),
+    word('(?:изчаквател|карент|предреколт|предприбир)\\p{L}* (?:срок|период|интервал)\\p{L}*'),
+    word('карента(?:та)?'),
+    word('waiting (?:period|interval)'),
     word('повторно (?:влизане|навлизане)'),
     word('бабх'),
     word('одбх'),
@@ -317,6 +351,8 @@ const NAMED_RULE_PATTERNS: readonly RegExp[] = [
     word('има(?:т)? (?:ли )?(?:още |все още )?регистраци\\p{L}*'),
     word('закон(?:ен|на|но|ни)'),
     word('забранен(?:а|и)?'),
+    word('(?:позволен|одобрен)(?:а|и)?'),
+    word('позволено (?:ли )?е (?:ли )?да (?:ползвам|използвам|пръскам|слагам|прилагам)'),
     word('legal|illegal|registered|banned'),
 ];
 /**
@@ -332,13 +368,13 @@ const NOT_A_PRODUCT = word(`(?<!${B}(?:на|в|във|край|до|за|on|in|a
     'гориво\\p{L}*|нафта\\p{L}*',
     'variet(?:y|ies)|hybrids?|land|farm(?:er|ers|s)?|company|compan(?:y|ies)|entity|workers?|hire|tractors?|trailers?|combine|drones?|bees?|hives?',
     'animals?|cattle|sheep|hunt(?:ing)?|burn(?:ing)?|stubble|trees?|wells?|trademark|wages?|заплат\\p{L}*',
-].join('|')})|субсиди\\p{L}*|дфз|профил\\p{L}*|акаунт\\p{L}*|приложени\\p{L}*|агрент|account`);
+].join('|')})|субсиди\\p{L}*|дфз|заяв\\p{L}*|проект\\p{L}*|план\\p{L}*|кредит\\p{L}*|подпомаг\\p{L}*|мярк\\p{L}*|профил\\p{L}*|акаунт\\p{L}*|приложени\\p{L}*|агрент|account`);
 
 /** «След колко дни мога да прибера след пръскане?»: a period, a harvest or an entry, a treatment. */
 const PERIOD_QUESTION = word('колко (?:време|дни|дена|часа|седмици)|how (?:long|soon|many (?:days|hours|weeks))');
 const HARVEST_OR_ENTRY = word(
-    'жътва\\p{L}*|жъна|ожъна|прибер\\p{L}*|прибира\\p{L}*|бера|обера|реколт\\p{L}*|вляза|влезем|влизам|влизане|паша|паса'
-        + '|harvest\\p{L}*|enter|graze|grazing',
+    'жътва\\p{L}*|жъна|ожъна|прибер\\p{L}*|прибира\\p{L}*|(?:о|на)?бер(?:а|е|ем|ете|ат|еш)|беритб\\p{L}*|реколт\\p{L}*|ям|яде|ядем|ядат|влез(?:а|е|ем|ете|ат)|вляза|влиза\\p{L}*|паша|паса'
+        + '|harvest\\p{L}*|enter|graze|grazing|pick|picking|eat|eating',
 );
 const WHEN_AFTER = new RegExp(
     `${B}(?:кога|when)${E}.*${B}(?:след|after)${E}.*${B}(?:пръскане|третиране|spraying|treatment|application)`,
@@ -361,7 +397,7 @@ function classify(text: string): AdvisoryIntent {
     // "mix the soil" or «смесено земеделие» don't escalate; or the person
     // mixing one named thing with another.
     if (hasAny(text, MIX_VERB_PATTERNS) && hasAny(text, CHEMICAL_NOUN_PATTERNS)) return 'chemical-mixing';
-    if (hasAny(text, OWN_MIX_PATTERNS) && !PLAIN_MIX.test(text)) return 'chemical-mixing';
+    if (hasAny(text, OWN_MIX_PATTERNS) && !PLAIN_MIX.test(text) && (aboutProducts || !(NOT_MIXED_IN_A_TANK.test(text.replace(FOR_WHAT, ' ')) || NOT_A_PRODUCT.test(text)))) return 'chemical-mixing';
 
     if (hasAny(text, REGULATORY_PATTERNS) || asksForWaitingPeriod(text)) return 'regulatory';
     if (hasAny(text, RULE_PATTERNS) && (aboutProducts || !LAND_LAW.test(text))) return 'regulatory';
@@ -370,6 +406,12 @@ function classify(text: string): AdvisoryIntent {
 
     return 'general';
 }
+
+/**
+ * «Колко Фалкон трябва за пшеницата?»: a capital letter is the only sign that
+ * the word is a product's name, so this one reads the question as typed.
+ */
+const NAMED_QUANTITY = /(?<!\p{L})колко (?=\p{Lu})[\p{L}-]+ (?:\S+ )?трябват?(?!\p{L})/u;
 
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 /** Longest first: «sht» before «sh» before «s». «ъ» has no fixed Latin letter. */
@@ -401,6 +443,12 @@ function fromLatin(text: string): string {
 export function classifyAdvisoryIntent(query: string): AdvisoryIntent {
     const text = normalise(query);
     if (text.length === 0) return 'general';
+    const asTyped = query.replace(/\s+/g, ' ').trim();
+    if (
+        NAMED_QUANTITY.test(asTyped[0].toLowerCase() + asTyped.slice(1))
+        && !hasAny(withoutContext(text), EVERYDAY_QUANTITY)
+        && !NOT_A_PRODUCT.test(text)
+    ) return 'dosage';
     const intent = classify(text);
     if (intent !== 'general' || CYRILLIC.test(text)) return intent;
     return classify(fromLatin(text));

@@ -113,6 +113,11 @@ export function findResult(record: RunRecord, ref: string): RunResult {
     throw new Error(`${hits.length === 0 ? 'no' : 'more than one'} result "${ref}" in the record. It holds: ${known}`);
 }
 
+/** Which search a result was measured on: `hybrid`, `keyword-only`, `mixed`, or null. */
+export function modeOf(r: RunResult): string | null {
+    return ((r.mode ?? (r.retrieval as { mode?: unknown } | undefined)?.mode) as string | undefined) ?? null;
+}
+
 /** Answers are kept out of git: a private file must sit outside the checkout. */
 export function assertOutsideRepository(path: string): string {
     const root = git(['rev-parse', '--show-toplevel']);

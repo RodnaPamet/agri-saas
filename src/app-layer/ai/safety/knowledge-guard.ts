@@ -108,7 +108,7 @@ export function guardKnowledgeAnswer(query: string, kb: KnowledgeAnswer): Guarde
 
     const stated = statedFigures(kb.answer);
     if (highStakes || stated.doses > 0 || stated.waitingPeriods > 0) {
-        const failure = checkAnswerSupport(kb.answer, kb.sources);
+        const failure = checkAnswerSupport(kb.answer, kb.sources, query);
         if (failure) return refuse(failure, highStakes ? intent : stated.doses > 0 ? 'dosage' : 'regulatory');
     }
 

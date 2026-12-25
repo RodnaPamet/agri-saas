@@ -105,8 +105,8 @@ that changed here:
 
 ## The registers
 
-`docs/reasoning/Review.csv` marked every step PASS, decided by the agent that built
-it. Each row was decided again. A PASS now needs the named checks run on a merge
+`docs/reasoning/Review.csv` marked every step but A4.G PASS, decided by the agent that
+built it. Each row was decided again. A PASS now needs the named checks run on a merge
 commit and an independent review; a missing measurement is BLOCKED and says what it
 waits for; a PASS the review broke is OVERTURNED, with the finding and the pull
 request that repaired it. #3947 merged after the first writing, so the rows it

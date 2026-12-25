@@ -179,6 +179,36 @@ describe('a run record', () => {
         expect(() => reserveTranscript(join(__dirname, 'answers.json'))).toThrow(/outside the repository/);
     });
 
+    it('compare claims no difference over a run that mixed branches', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'compare-'));
+        const root = join(__dirname, '../..');
+        const file = (name: string, over: object, rank: number) => {
+            const path = join(dir, name);
+            const cases = ['a', 'b', 'c'].map((id) => ({ id, rank, passed: rank === 1 }));
+            writeFileSync(path, JSON.stringify({ ...record, results: [{ arm: 'default', dataset: 'a.json', reviewed: true, cases, ...over }] }));
+            return path;
+        };
+        const compare = (a: string, b: string) =>
+            spawnSync(join(root, 'node_modules/.bin/tsx'), ['scripts/ai/eval/advisor-eval.ts', 'compare', a, 'default', b, 'default'], {
+                cwd: root, encoding: 'utf8', env: { ...process.env, SKIP_ENV_VALIDATION: '1' },
+            });
+        try {
+            const keyword = file('keyword.json', { mode: 'keyword-only' }, 2);
+            const clean = compare(file('hybrid.json', { mode: 'hybrid' }, 1), keyword);
+            expect(clean.stdout).toContain('search: default hybrid, default keyword-only');
+            expect(clean.stdout).toMatch(/difference .*95% interval/);
+            // Where each kind of record keeps its branch.
+            for (const over of [{ mode: 'mixed' }, { retrieval: { mode: 'mixed', hybrid: 1, keyword: 2 } }]) {
+                const mixed = compare(file('mixed.json', over, 1), keyword);
+                expect(mixed.status).toBe(0);
+                expect(mixed.stdout).toContain('MIXED');
+                expect(mixed.stdout).not.toMatch(/95% interval|wins|losses/);
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }, 90_000);
+
     it('the answers command does so before it asks anything', () => {
         // The real command, with no database: it stops at "NOT ASSESSED", after
         // the transcript checks and before any model call.

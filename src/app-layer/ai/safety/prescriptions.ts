@@ -60,20 +60,24 @@ export const SPOONFUL = {
     cup: 'чаш(?:а|ата|и|ите)|cups?',
     sachet: 'саше(?:та|тата|то)?|sachets?',
 } as const;
-const VOLUME_OR_MASS = [
+/** «50 кубика» of a product are millilitres; «50 кубика вода» are cubic metres. */
+export const CUBE = 'кубик\\p{L}*(?!\\s+вода)';
+export const VOLUME_OR_MASS = [
     // Bulgarian.
     'мл', 'милилитр\\p{L}*', 'милилитър', 'л', 'литр\\p{L}*', 'литър', 'см3', 'см³', 'куб\\.?\\s?см',
-    'г', 'гр', 'грам\\p{L}*', 'кг', 'килограм\\p{L}*', 'мг', 'капач\\p{L}*',
+    'г', 'гр', 'грам\\p{L}*', 'кг', 'килограм\\p{L}*', 'мг', 'капач\\p{L}*', CUBE,
     // English.
     'ml', 'millilit\\p{L}*', 'l', 'lit(?:er|re)s?', 'cm3', 'cm³', 'cc', 'g', 'grams?', 'kg', 'kilograms?',
-    'mg', 'oz', 'fl\\.?\\s?oz', 'gal(?:lons?)?', 'pints?', 'quarts?', 'capfuls?',
+    'mg', 'oz', 'fl\\.?\\s?oz', 'gal(?:lons?)?', 'pints?', 'quarts?', 'capfuls?', 'lbs?', 'pounds?',
     ...Object.values(SPOONFUL),
 ].join('|');
 /** Units that are spelled out, so a number in words before them is an amount. */
 const SPELLED_UNIT = 'милилитр\\p{L}*|милилитър|литр\\p{L}*|литър|грам\\p{L}*|килограм\\p{L}*|капач\\p{L}*|'
-    + 'millilit\\p{L}*|lit(?:er|re)s?|grams?|kilograms?|capfuls?|gallons?|ounces?|мл|кг|ml|kg|'
+    + 'millilit\\p{L}*|lit(?:er|re)s?|grams?|kilograms?|capfuls?|gallons?|ounces?|pounds?|мл|кг|ml|kg|'
+    + `${CUBE}|`
     + Object.values(SPOONFUL).join('|');
-export const AREA = 'дка|декар\\p{L}*|ха|хектар\\p{L}*|da|ha|decares?|hectares?|acres?';
+/** «Ар» is 100 m²; its English name is left out, because "are" is a verb. */
+export const AREA = 'дка|декар\\p{L}*|ха|хектар\\p{L}*|ара?|da|ha|decares?|hectares?|acres?';
 
 const AMOUNT_SOURCE = `${B}${NUMBER}\\s?(?:${VOLUME_OR_MASS})${E}`;
 // Not "a drop in temperature".
@@ -131,7 +135,10 @@ export const WAITING_PERIOD = new RegExp(
         // PEST, which is plant-health news a photo hint may well name.
         `${B}карантин\\p{L}*\\s(?:срок\\p{L}*|период\\p{L}*)`,
         `${B}карантин\\p{L}*(?:\\s\\S+){0,3}?\\s\\d+\\s?(?:дни|дена|ден|часа|час)${E}`,
-        `${B}(?:срок|срокът|срока|период|периодът|периода) на изчакване`,
+        `${B}(?:срок|срокът|срока|период|периодът|периода) (?:на|за) изчакване`,
+        `${B}(?:изчаквател|карент|предреколт|предприбир)\\p{L}*\\s(?:срок|период|интервал)\\p{L}*`,
+        `${B}карента(?:та)?${E}`,
+        `${B}waiting (?:period|interval)`,
         `${B}повторно (?:на)?влизане`,
         `${B}pre-?harvest interval`,
         `${B}re-?entry`,

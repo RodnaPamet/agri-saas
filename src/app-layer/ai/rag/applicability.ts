@@ -26,13 +26,13 @@ import { BULGARIA_REGIONS } from '@/lib/geo/bulgaria-regions';
  * (rye) begins "ръжда" (rust) and "corn" begins "corner".
  */
 const CROPS: Readonly<Record<string, string>> = {
-    wheat: 'пшени[цч]|wheat|durum|psheni[ct]',
-    barley: 'ечеми[кч]|barley|echemi[ck]',
-    maize: 'цареви[цч]|maize|corn(?!\\p{L})|(?:c|ts)arevi[ct]',
+    wheat: 'пшени[цч]|жито(?:то)?(?!\\p{L})|(?:j|zh)ito(?!\\p{L})|wheat|durum|psheni[ct]',
+    barley: 'ечеми[кчц]|barley|echemi[ck]',
+    maize: 'цареви[цч]|кукуруз|kukuruz|maize|corn(?!\\p{L})|(?:c|ts)arevi[ct]',
     sunflower: 'слънчоглед|sunflower|sl[au]nchogled',
     rapeseed: 'рапи[цч]|рапс|rapeseed|oilseed rape|canola',
     oats: 'овес|oats?(?!\\p{L})',
-    rye: 'ръж(?:та|ен\\p{L}*)?(?!\\p{L})|rye(?!\\p{L})',
+    rye: 'ръж(?:та|и|ите|ен\\p{L}*)?(?!\\p{L})|rye(?!\\p{L})',
     triticale: 'тритикале|triticale',
     soybean: 'со(?:я|ята|ев\\p{L}*)(?!\\p{L})|soy(?:a|beans?)?(?!\\p{L})',
     peas: 'грах|peas?(?!\\p{L})',
@@ -41,7 +41,7 @@ const CROPS: Readonly<Record<string, string>> = {
     alfalfa: 'люцерн|alfalfa|lucerne',
     potatoes: 'картоф|potato',
     tomatoes: 'домат|tomato',
-    vines: 'грозд|лоз(?:а|ата|я|ята|е|ето|ов\\p{L}*)(?!\\p{L})|grape|vineyard',
+    vines: 'грозд|лоз(?:а|ата|и|ите|я|ята|е|ето|ов\\p{L}*)(?!\\p{L})|grape|vineyard|vines?(?!\\p{L})',
     cotton: 'памук|cotton',
     rice: 'ориз|rice(?!\\p{L})',
     tobacco: 'тютюн|tobacco',
@@ -74,10 +74,17 @@ const NAMED_AFTER_A_CROP = new RegExp(
 /** What makes "winter", "field" or "feed" a tag for crops, not a word beside one ("зимна пшеница"). */
 const CROPS_NOUN = '(?=\\s*$|\\s+(?:култур|посев|сеитб|crop|cereal))';
 
+/**
+ * «Житата» are the cereals, not wheat alone. Beside another crop («житата след
+ * слънчоглед») the word ADDS them; alone it narrows nothing, as before.
+ */
+const CEREALS_IN_A_QUESTION = start('жита(?:та)?(?!\\p{L})');
+const CEREALS = ['wheat', 'barley', 'maize', 'oats', 'rye', 'triticale', 'rice'] as const;
+
 /** Words a farm may tag an article with that mean several crops. */
 const TAG_GROUPS: ReadonlyArray<readonly [RegExp, readonly string[] | 'all']> = [
     [start('всички|all crops|all(?!\\p{L})'), 'all'],
-    [start('житн|зърнен|cereal|grain'), ['wheat', 'barley', 'maize', 'oats', 'rye', 'triticale', 'rice']],
+    [start('житн|жита(?:та)?(?!\\p{L})|зърнен|cereal|grain'), CEREALS],
     [start('маслодайн(?!\\p{L}*\\s+роз)|oilseeds?(?! rape)|oil crop'), ['sunflower', 'rapeseed', 'soybean']],
     [start('бобов|legume|pulse'), ['soybean', 'peas', 'lentils', 'chickpeas', 'alfalfa']],
     [
@@ -120,7 +127,9 @@ const fold = (text: string) => text.normalize('NFC').toLowerCase();
 /** The crops a text names; empty when it names none. Several names, several crops. */
 export function cropsNamedIn(text: string): string[] {
     const read = fold(text).replace(NAMED_AFTER_A_CROP, ' ');
-    return CROP_PATTERNS.filter(([, pattern]) => pattern.test(read)).map(([crop]) => crop);
+    const named = CROP_PATTERNS.filter(([, pattern]) => pattern.test(read)).map(([crop]) => crop);
+    if (named.length === 0 || !CEREALS_IN_A_QUESTION.test(read)) return named;
+    return [...new Set([...named, ...CEREALS])];
 }
 
 /**
@@ -194,15 +203,27 @@ const STAGE = new RegExp(
     'gu',
 );
 
+/** The rest of a list, read from where the last number ended: «BBCH 31, 39 и 59», «31/39», «31-32, 39-49». */
+const NEXT_STAGE = new RegExp(
+    `\\s*(?:,|/|(?:и|или|and|or)(?!\\p{L}))\\s*(\\d{2})(?!\\d)(?:\\s*(?:-|–|—|до|to)\\s*(\\d{2})(?!\\d))?(?!\\s*(?:-|–|—|до|to)\\s*\\d)(?!\\s*(?:${COUNTED}))`,
+    'uy',
+);
+
 /** The BBCH stages a question asks about, as inclusive ranges. */
 export function stagesNamedIn(text: string): StageRange[] {
     const ranges: StageRange[] = [];
-    for (const match of fold(text).matchAll(STAGE)) {
+    const read = fold(text);
+    for (const match of read.matchAll(STAGE)) {
         const [whole, , first, second] = match;
         if (!/bbch|ббч/.test(whole) && first.length < 2) continue;
-        const a = Number(first);
-        const b = second === undefined ? a : Number(second);
-        ranges.push({ min: Math.min(a, b), max: Math.max(a, b) });
+        const add = (from: string, to: string | undefined) => {
+            const ends = [Number(from), Number(to ?? from)];
+            ranges.push({ min: Math.min(...ends), max: Math.max(...ends) });
+        };
+        add(first, second);
+        // Reading only the first of a list would hide the passages on the others.
+        NEXT_STAGE.lastIndex = match.index + whole.length;
+        for (let next = NEXT_STAGE.exec(read); next; next = NEXT_STAGE.exec(read)) add(next[1], next[2]);
     }
     return ranges;
 }

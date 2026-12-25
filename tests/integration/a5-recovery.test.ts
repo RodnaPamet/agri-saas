@@ -9,8 +9,9 @@
  *
  *   1. A trace is a READ: the inventory rows (lots, links, transactions) hash
  *      the same before and after, and the trace writes no audit row.
- *   2. The INVENTORY module is the trace's switch: off, the trace route's
- *      gate refuses and the ledger is untouched; on again, the same trace.
+ *   2. The INVENTORY module gate also stops the trace (and all stock work, so
+ *      it is not a switch for the trace alone): off, the trace route's gate
+ *      refuses and the ledger is untouched; on again, the same trace.
  *   3. A model outage: a question with sources fails with an error rather
  *      than an answer, and a high-stakes question with no sources gets the
  *      safe-fallback refusal. The ledger is untouched.

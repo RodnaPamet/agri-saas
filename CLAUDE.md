@@ -1586,12 +1586,20 @@ of `docs/deployment.md`** for the full operator runbook.
 cited, and that is asked at READ time** (`CITABLE_SQL` in `retrieve.ts`). An
 article's passages are written in the transaction that changes the article
 (`syncArticleChunks`), so a lost `reindex-knowledge-article` job cannot leave
-the old text in an answer; the job and the hourly sweep only add vectors, and
-only to `sourceType = 'KB'` rows. **A passage tagged for another crop, growth
+the old text in an answer; the job and the hourly sweep add vectors, and
+only to `sourceType = 'KB'` rows. **No text of an article is dropped**
+(`ai/rag/chunk.ts`): text with no block tags (Markdown) divides at blank lines, and
+a block over `MAX_CHUNK_CHARS` becomes several passages. That limit is 3999, not
+4000, because a stored passage of exactly 4000 characters is one the old code cut:
+`runKnowledgeResync`, first in the hourly sweep, finds published articles by it, and
+those with no passage at all, and writes them again. Anything that inserts a
+published article calls `syncArticleChunks` in the same transaction, as
+`importKnowledge` does. **A passage tagged for another crop, growth
 stage or region never grounds an answer about the one asked**
 (`ai/rag/applicability.ts`); an untagged passage applies to every one, and so does
 one whose tags ALL name no crop we know, because hiding a farm's own article for
-its wording would be silent. A new tag, crop word or pest named after a crop
+its wording would be silent. «Жита» in a question beside another crop means the
+cereals; alone it narrows nothing. A new tag, crop word or pest named after a crop
 («памукова нощенка») joins the vocabulary there, with its near miss in the test.
 `/knowledge/ask` answers `searchMode` (`hybrid` | `keyword`), which is what the
 search DID rather than what is configured.
@@ -1603,9 +1611,10 @@ embedding service, so it is measured by hand: `npm run eval:advisor`, one JSON
 record per run in `docs/reasoning/runs/`, the commands and the spending stop in
 [`docs/runbooks/advisor-evaluation.md`](docs/runbooks/advisor-evaluation.md). A
 report names the branch each question really took; a run that mixed branches has
-no delta, and a half-embedded corpus is NOT ASSESSED. Answer grading never reads
+no delta (`compare` says so and prints none), and a half-embedded corpus is NOT ASSESSED. Answer grading never reads
 the response cache, and judges an answer against the passages it CITES. The
-80-question set is a second development set: decisions were made on it. A set
+80-question set is a second development set: decisions were made on it. So is the
+44-question `fresh` set since 2026-12-25; the next search decision needs a new one. A set
 marked draft prints UNREVIEWED and decides nothing until the owner reviews it.
 
 **Every knowledge answer goes through the safety guard, and no flag turns it
@@ -1616,7 +1625,10 @@ left for it is read by nothing). `/knowledge/ask` calls `askAdvisor`, never
 returned with NO sources, a dose, mixing or regulatory answer must cite one, and
 any amount or waiting period an answer states must be in a passage it cites
 (`ai/safety/answer-support.ts`), or the farmer gets the safe fallback and an
-`AI_ADVISORY_REFUSED` row naming why. For the same reason a caller that wants
+`AI_ADVISORY_REFUSED` row naming why. What an amount is PER is part of it, with its
+count («На десет декара са нужни 300 мл» is 30 мл/дка), an unknown "per" counts only
+against the same words, and a length of time is supported only by one for the same
+purpose (a respray interval is not a waiting period). For the same reason a caller that wants
 passages ABOUT something says so in the query's `where` (`retrieve()`'s
 `cropNames`), never by trusting the top results. A new question pattern in
 `classify-intent.ts` adds a row to BOTH tables in its test: what must match and

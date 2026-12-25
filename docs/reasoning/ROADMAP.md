@@ -30,8 +30,9 @@ for whom.
   answered by words alone. A passage tagged for another crop, growth stage or oblast, or from an article that is not
   published, is left out. `ai.keyword-only-retrieval` turns the search by meaning off within 30 seconds.
 - **Measuring.** `npm run eval:advisor` ([runbook](../runbooks/advisor-evaluation.md)). The CI tests hold the search by
-  words to fixed floors over the real corpus. 124 reviewed Bulgarian questions exist, and 84 more are drafts: a new
-  holdout of 44, 20 in English and 20 with no answer in the corpus.
+  words to fixed floors over the real corpus. 124 reviewed Bulgarian questions exist, and 84 more are drafts: 44
+  Bulgarian ones, 20 in English and 20 with no answer in the corpus. The 44 were written as a holdout and were run once,
+  by keyword alone, on 25 December 2026, so a later decision about search needs a new set.
 - **Not known.** How often a trace is cut, or a farmer asks something the corpus cannot answer. On 22 December 2026
   production held one lot, no link and no recorded knowledge answer.
 
@@ -269,7 +270,7 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   | On a tie, keep the simpler method | Not followed: the owner kept vectors (22 December 2026) |
   | Measure before enabling | Not followed: vectors went live on 21 December 2026 and answers were measured on the 22nd |
 
-  The owner decided on the first and fifth clauses knowing the figures. Nothing records that he was told the English
+  The owner decided on the first and fifth clauses knowing the figures. Nothing records that they were told the English
   and refusal clauses had never been measured, so they are not waived. The questions for both exist now, as drafts.
 - **A5 · release each feature independently.** Released by the owner's decision (2026-12-22), without the pilot the plan
   asked for and with A4's gate not met. Both features were already live for every farm when
@@ -334,7 +335,7 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
 
 ## What the review of 24 December 2026 overturned
 
-Every gate on this roadmap had been marked PASS by the agent that built it, with no reviewer. On 23 and 24 December other
+Every gate on this roadmap but A4.G had been marked PASS by the agent that built it, with no reviewer. On 23 and 24 December other
 agents reviewed the finished work, tried to break it, and did. Their repairs were reviewed again before merging.
 
 | What had passed | What was wrong | Repaired in |
@@ -349,6 +350,18 @@ agents reviewed the finished work, tried to break it, and did. Their repairs wer
 
 All four pull requests are merged, #3947 last, on 25 December 2026. One more fault of this kind is repaired in the pull
 request that carries this text: a trace dropped a linked lot whose record is missing and still said "complete".
+
+**A final review on 25 December 2026**, of the merged work and of this pull request together, confirmed 28 more faults,
+6 of them wrong sentences in these documents. All are repaired in this pull request ([the note](../implementation-notes/2026-12-25-final-review.md)). The ones that
+matter most:
+
+| What had passed | What was wrong |
+|---|---|
+| No dose is shown that a cited passage does not hold | «На 10 декара са нужни 300 мл» was read as 300 мл per one decare, so a tenfold rate was shown and the right one refused |
+| Nor a waiting period | One worded «изчаквателен период», «карентен срок» or «берете 7 дни след пръскането» was not checked |
+| A question about a crop finds that crop's passages | «Жито» was not read as wheat, so a question naming it beside another crop lost every wheat passage |
+| Every published article can be found | An article in Markdown lost everything after its first 4,000 characters, and the demo guides had no passages at all |
+| A harvest is in stock or the farmer is told | One saved with a product that no longer exists kept the entry and dropped the stock |
 
 ## What replaced what, and did the owner agree
 
@@ -384,10 +397,11 @@ request that carries this text: a trace dropped a linked lot whose record is mis
 | One evaluation command with committed records | Done | |
 | Grade cited answers again, with vectors and without, and publish tokens and refusals | Can be done now. Approved, not made | A scratch embedding service and a model key. The owner approved up to $50 on 24 December for Inkquisitor and Agrent together, and Agrent's go first |
 | 20 refusals and 20 English answers | Can be done now, but the result stays UNREVIEWED | The same run. Then the owner, to read the draft questions |
-| The 44 new holdout questions | Blocked | The owner, to read them. They are run once, for the next search decision |
+| The 44 newer questions | Run once, by keyword alone, on 25 December 2026, for the crop filter: 32 / 42 / 44 right in the first one, three and five, unreviewed | The owner, to read them |
+| A new holdout | Not written | The next decision about search needs one: the 44 have been used |
 | Trace user test | Blocked | The owner, to choose five people |
 | Two people grading the same answers | Blocked | The paid run, then two people |
 | Confirm the vectors release, knowing two clauses were never measured | Blocked | The owner, best after the paid run |
 | Questions about sources the corpus does not hold yet | Blocked | The owner, to approve new corpus texts |
 | How often a trace is cut and a question has no answer; a pilot | Blocked | Farms that record harvests and ask questions |
-| Trace export, documents on lots | Not planned | The owner, if he wants them |
+| Trace export, documents on lots | Not planned | The owner, if they want them |

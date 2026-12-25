@@ -23,7 +23,7 @@ one until the owner has reviewed the set. After the review, set `reviewStatus`
 |---|---|---|
 | `dev` | `retrieval-recall.json`, 44 Bulgarian questions | Reviewed. Tune on this one |
 | `dev2` | `retrieval-recall-holdout.json`, 80 Bulgarian questions | Reviewed. Called a holdout until 2026-12-24, but two decisions were made on it, so it is a second development set |
-| `fresh` | `retrieval-fresh-holdout.json`, 44 Bulgarian questions | **Draft.** The holdout. Run it ONCE per decision, after the choice is made |
+| `fresh` | `retrieval-fresh-holdout.json`, 44 Bulgarian questions | **Draft.** Was the holdout. Run once, by keyword alone, on 25 December 2026, for the crop filter. The next decision about search needs a new set |
 | `english` | `retrieval-english.json`, 20 English questions with reference answers | **Draft** |
 | | `unanswerable.json`, 20 Bulgarian questions with no answer in the corpus | **Draft** |
 | | `farm-articles.json`, 12 articles of an invented farm | **Draft** |
@@ -92,13 +92,15 @@ that describes production; `mixed` means some questions got no vector.
 
 ### The language bonus
 
-Tune on `dev`, then confirm the one chosen value on `fresh`.
+Tune on `dev`, then confirm the one chosen value on a set nobody has run: `fresh`
+was used on 25 December 2026. Write a new one the same way, have it reviewed, and
+add it to `SETS` in `advisor-eval.ts` (`new-holdout` below stands for it).
 
 ```bash
 npm run eval:advisor -- retrieval --arms bonus-0,bonus-0.03,bonus-0.05,bonus-0.15 --sets dev,english
 npm run eval:advisor -- conflicts --scratch-database agrent_eval --bonuses 0,0.03,0.05,0.15
 # Once, with the chosen value (0.15 is what ships):
-npm run eval:advisor -- retrieval --arms default,bonus-0.05 --sets fresh
+npm run eval:advisor -- retrieval --arms default,bonus-0.05 --sets new-holdout
 ```
 
 `conflicts` counts the pairs in which the English passage that answers comes
