@@ -1,131 +1,114 @@
 /**
  * The harvest genealogy read is BATCHED and BOUNDED (#3504).
  *
- * `findInputLotsConsumedOnParcel` finds a harvest's DERIVATION parents in two
- * queries whatever the number of lots: the field's previous harvest, then the
- * distinct lots consumed in the window after it. This file pins that shape on
- * a fake client, DB-free, so a refactor that loops a query per lot, drops the
- * window, forgets to net a returned movement, or loses the read-one-past-the-cap
- * fails here. The queries are raw SQL (the ledger has no relation to LogEntry),
- * so what is read here is their text and their bound values. The behaviour
- * against real rows is
- * `tests/integration/harvest-provenance-season-window.test.ts` and
- * `tests/integration/stock-returns-on-delete.test.ts`.
+ * A harvest's DERIVATION parents are found in two queries whatever the number
+ * of lots: the field's harvests, then the uses in the season after the previous
+ * one. This file pins that shape on a fake client, DB-free, so a refactor that
+ * loops a query per lot, drops the window, or loses the read-one-past-the-cap
+ * fails here. The rule itself is `tests/unit/harvest-season.test.ts`; the SQL
+ * against real rows is `tests/integration/harvest-lineage-corrections.test.ts`.
+ *
+ * Rewritten 2026-12-24: it pinned `findInputLotsConsumedOnParcel`, whose window
+ * began at the previous LOAD (so a second trailer lost its seed) and ended at
+ * the harvest's midnight. Those reads are gone; the batching they were pinned
+ * for is not.
  */
+import type { Prisma } from '@prisma/client';
 import { makeRequestContext } from '../helpers/make-context';
-import { InventoryRepository, HARVEST_DERIVATION_PARENT_CAP } from '@/app-layer/repositories/InventoryRepository';
+import {
+    FIELD_CONSUMPTION_CAP,
+    InventoryRepository,
+    TRACE_FIELD_PAIR_CAP,
+} from '@/app-layer/repositories/InventoryRepository';
+import { HARVEST_DERIVATION_PARENT_CAP } from '@/lib/inventory/harvest-season';
+import { USE_REVERSAL_PREFIX } from '@/lib/inventory/use-keys';
+import { findHarvestParents } from '@/app-layer/usecases/harvest-lineage';
 import type { PrismaTx } from '@/lib/db-context';
 
-const queryRaw = jest.fn();
-const db = { $queryRaw: queryRaw } as unknown as PrismaTx;
+const $queryRaw = jest.fn();
+const db = { $queryRaw } as unknown as PrismaTx;
 const ctx = makeRequestContext('EDITOR', { userId: 'u1', tenantId: 't1', tenantSlug: 'acme' });
 
 const H = new Date('2026-08-01T00:00:00.000Z');
 const P = new Date('2025-08-01T00:00:00.000Z');
-const input = { parcelId: 'parcel-1', harvestedAt: H, logEntryId: 'entry-h2' };
+const input = { parcelId: 'parcel-1', itemId: 'wheat', harvestedAt: H };
+const previous = [{ day: '2025-08-01', itemId: 'wheat', at: P }];
+const uses = (n: number) => Array.from({ length: n }, (_, i) => ({ lotId: `lot-${i}`, at: new Date('2026-05-01T00:00:00Z') }));
+const sent = (call: number) => $queryRaw.mock.calls[call][0] as Prisma.Sql;
 
-/** Call `n` as `text with $1…` plus its values, whitespace folded. */
-function sent(n: number): { text: string; values: unknown[] } {
-    const q = queryRaw.mock.calls[n][0] as { text: string; values: unknown[] };
-    return { text: q.text.replace(/\s+/g, ' '), values: q.values };
-}
-/** The value bound right after `before` in the statement. */
-function boundAfter(q: { text: string; values: unknown[] }, before: string): unknown {
-    const at = q.text.indexOf(before);
-    if (at < 0) return undefined;
-    const m = /^\$(\d+)/.exec(q.text.slice(at + before.length));
-    return m ? q.values[Number(m[1]) - 1] : undefined;
-}
+beforeEach(() => $queryRaw.mockReset());
 
-const answer = (previous: Date | null, lots: string[]) => {
-    queryRaw
-        .mockResolvedValueOnce(previous ? [{ occurredAt: previous }] : [])
-        .mockResolvedValueOnce(lots.map((lotId) => ({ lotId })));
-};
-const lots = (n: number) => Array.from({ length: n }, (_, i) => `lot-${i}`);
-
-beforeEach(() => queryRaw.mockReset());
-
-describe('findInputLotsConsumedOnParcel — two queries, a season window, a visible cap', () => {
-    it('reads the previous harvest once and the window once, however many lots there are', async () => {
-        answer(P, lots(40));
-
-        const res = await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, input);
-
-        expect(queryRaw).toHaveBeenCalledTimes(2);
+describe('findHarvestParents — two queries, a season window, a visible cap', () => {
+    it('reads the field’s harvests once and its uses once, however many lots there are', async () => {
+        $queryRaw.mockResolvedValueOnce(previous).mockResolvedValueOnce(uses(40));
+        const res = await findHarvestParents(db, ctx, input);
+        expect($queryRaw).toHaveBeenCalledTimes(2);
+        expect(res).toMatchObject({ truncated: false, previousHarvestAt: P });
         expect(res.lotIds).toHaveLength(40);
-        expect(res.truncated).toBe(false);
-        expect(res.previousHarvestAt).toEqual(P);
     });
 
-    it('the previous harvest is strictly earlier, from this field, and never this harvest itself', async () => {
-        answer(null, []);
-
-        await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, input);
-
-        const q = sent(0);
-        expect(q.text).toContain(`st."type" = 'HARVEST_IN'`);
-        expect(boundAfter(q, 'st."tenantId" = ')).toBe('t1');
-        expect(boundAfter(q, 'le."id" <> ')).toBe('entry-h2');
-        expect(boundAfter(q, 'le."occurredAt" < ')).toBe(H.toISOString());
-        // Both places a harvest's field is recorded count.
-        expect(boundAfter(q, `l."attributesJson"->>'harvestedFromParcelId' = `)).toBe('parcel-1');
-        expect(boundAfter(q, 'OR op."parcelId" = ')).toBe('parcel-1');
-        // A harvest taken back in full bounds no season.
-        expect(q.text).toContain('HAVING SUM(st."quantityDelta") > 0');
-        expect(q.text).toContain('ORDER BY le."occurredAt" DESC, le."id" DESC LIMIT 1');
+    it('asks for the uses after the previous harvest and before the end of this harvest’s farm day', async () => {
+        $queryRaw.mockResolvedValueOnce(previous).mockResolvedValueOnce([]);
+        await findHarvestParents(db, ctx, input);
+        // Every value is bound, never spliced, and the tenant is one of them.
+        expect(sent(1).values).toEqual(expect.arrayContaining(['t1', 'parcel-1', P.toISOString(), '2026-08-01T21:00:00.000Z']));
+        expect(sent(1).values.at(-1)).toBe(FIELD_CONSUMPTION_CAP + 1);
     });
 
-    it('bounds the consumption window as (previous, this] when there is a previous harvest', async () => {
-        answer(P, []);
-
-        await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, input);
-
-        const q = sent(1);
-        expect(q.text).toContain(`st."type" = 'CONSUMPTION'`);
-        expect(boundAfter(q, 'st."tenantId" = ')).toBe('t1');
-        expect(boundAfter(q, 'op."parcelId" = ')).toBe('parcel-1');
-        expect(boundAfter(q, 'le."occurredAt" <= ')).toBe(H.toISOString());
-        expect(boundAfter(q, 'le."occurredAt" > ')).toBe(P.toISOString());
-        expect(boundAfter(q, 'LIMIT ')).toBe(HARVEST_DERIVATION_PARENT_CAP + 1);
-    });
-
-    it('counts distinct lots, and not one whose consumption was given back', async () => {
-        answer(P, []);
-
-        await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, input);
-
-        const q = sent(1);
-        expect(q.text).toContain('GROUP BY st."lotId", le."id" HAVING SUM(st."quantityDelta") < 0');
-        // The LIMIT applies after this grouping, so it counts LOTS.
-        expect(q.text).toMatch(/GROUP BY used\."lotId" ORDER BY MAX\(used\."occurredAt"\) DESC, used\."lotId" DESC LIMIT/);
-    });
-
-    it('a first harvest takes everything up to its instant — no lower bound', async () => {
-        answer(null, ['a']);
-
-        const res = await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, input);
-
-        expect(boundAfter(sent(1), 'le."occurredAt" <= ')).toBe(H.toISOString());
-        expect(sent(1).text).not.toContain('le."occurredAt" > ');
+    it('a first harvest takes everything up to its day — no lower bound', async () => {
+        $queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce(uses(1));
+        const res = await findHarvestParents(db, ctx, input);
+        expect(sent(1).values.filter((v) => /^\d{4}-\d\d-\d\dT/.test(String(v)))).toEqual(['2026-08-01T21:00:00.000Z']);
         expect(res.previousHarvestAt).toBeNull();
     });
 
-    it('reports a cut instead of hiding it, and returns at most the cap', async () => {
-        answer(null, lots(HARVEST_DERIVATION_PARENT_CAP + 1));
-
-        const res = await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, input);
-
-        expect(res.truncated).toBe(true);
-        expect(res.lotIds).toHaveLength(HARVEST_DERIVATION_PARENT_CAP);
+    it('leaves out a harvest that was taken back and a use that was given back', async () => {
+        $queryRaw.mockResolvedValueOnce(previous).mockResolvedValueOnce([]);
+        await findHarvestParents(db, ctx, input);
+        const text = (n: number) => sent(n).sql.replace(/\s+/g, ' ');
+        // A reversal is a row of the same type with the other sign.
+        expect(text(0)).toContain(`st."type" = 'HARVEST_IN' AND st."quantityDelta" > 0`);
+        expect(text(1)).toContain(`st."type" = 'CONSUMPTION' AND st."quantityDelta" < 0`);
+        expect(text(1)).toContain('back."taken" IS NULL');
+        expect(sent(1).values).toContain(USE_REVERSAL_PREFIX);
     });
 
-    it('exactly the cap is not a cut', async () => {
-        answer(null, lots(HARVEST_DERIVATION_PARENT_CAP));
+    it('reports a cut instead of hiding it, and returns at most the cap', async () => {
+        $queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce(uses(HARVEST_DERIVATION_PARENT_CAP + 1));
+        const over = await findHarvestParents(db, ctx, input);
+        expect(over.truncated).toBe(true);
+        expect(over.lotIds).toHaveLength(HARVEST_DERIVATION_PARENT_CAP);
 
-        const res = await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, input);
+        $queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce(uses(HARVEST_DERIVATION_PARENT_CAP));
+        expect(await findHarvestParents(db, ctx, input)).toMatchObject({ truncated: false });
+    });
 
-        expect(res.truncated).toBe(false);
-        expect(res.lotIds).toHaveLength(HARVEST_DERIVATION_PARENT_CAP);
+    it('a cut read of the uses is a cut, even when few lots came back', async () => {
+        const many = Array.from({ length: FIELD_CONSUMPTION_CAP + 1 }, (_, i) => ({
+            lotId: 'one',
+            at: new Date(Date.UTC(2026, 4, 1, 0, 0, i)),
+        }));
+        $queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce(many);
+        expect(await findHarvestParents(db, ctx, input)).toMatchObject({ lotIds: ['one'], truncated: true });
+    });
+});
+
+describe('findConsumptionFields — one query, and a cut is a fact', () => {
+    const pairs = (n: number) => Array.from({ length: n }, (_, i) => ({ lotId: 'R', parcelId: `p${i}` }));
+
+    it('reads one past the cap', async () => {
+        $queryRaw.mockResolvedValueOnce(pairs(TRACE_FIELD_PAIR_CAP + 1));
+        const res = await InventoryRepository.findConsumptionFields(db, ctx, ['R'], 'R');
+        expect(res.truncated).toBe(true);
+        expect(res.pairs).toHaveLength(TRACE_FIELD_PAIR_CAP);
+        expect(sent(0).values.at(-1)).toBe(TRACE_FIELD_PAIR_CAP + 1);
+
+        $queryRaw.mockResolvedValueOnce(pairs(TRACE_FIELD_PAIR_CAP));
+        expect((await InventoryRepository.findConsumptionFields(db, ctx, ['R'], 'R')).truncated).toBe(false);
+    });
+
+    it('asks nothing for no lots', async () => {
+        expect(await InventoryRepository.findConsumptionFields(db, ctx, [], 'R')).toEqual({ pairs: [], truncated: false });
+        expect($queryRaw).not.toHaveBeenCalled();
     });
 });

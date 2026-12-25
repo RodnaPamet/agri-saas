@@ -339,7 +339,14 @@ async function lotsOf(
 ): Promise<Map<string, CountedLot[]>> {
     const unitKeyOf = new Map(items.map((i) => [i.id, i.defaultUnit.key]));
     const rows = await db.inventoryLot.findMany({
-        where: { tenantId: ctx.tenantId, itemId: { in: [...unitKeyOf.keys()] }, deletedAt: null, isSampleData: false },
+        where: {
+            tenantId: ctx.tenantId,
+            itemId: { in: [...unitKeyOf.keys()] },
+            deletedAt: null,
+            // A withdrawn harvest takes no more stock: what is on the shelf is not from it.
+            withdrawnAt: null,
+            isSampleData: false,
+        },
         select: {
             id: true,
             itemId: true,

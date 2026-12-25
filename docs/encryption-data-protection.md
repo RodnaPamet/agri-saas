@@ -380,6 +380,9 @@ Evidence → retention elapsed → Archived (isArchived=true)
 
 All jobs support `dryRun: true` for preview without side effects.
 
+A deleted **Task** with a stock movement that was not given back is not purged. Its lines are the only record of the
+field each lot was used on, which a food-safety recall needs. The run counts such tasks as `stillReferenced`.
+
 ---
 
 ## Cleanup Status

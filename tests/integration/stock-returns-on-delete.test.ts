@@ -40,6 +40,7 @@ import {
 import { recordFarmActivity } from '@/app-layer/usecases/farm-activity';
 import { correctFarmActivity } from '@/app-layer/usecases/farm-activity-correction';
 import { adjustStock, reconcileStockLedger, traceLot } from '@/app-layer/usecases/inventory';
+import { findHarvestParents } from '@/app-layer/usecases/harvest-lineage';
 import { reverseInputConsumption } from '@/app-layer/usecases/stock-consumption';
 import { InventoryRepository } from '@/app-layer/repositories/InventoryRepository';
 
@@ -485,44 +486,35 @@ describeFn('a deleted harvest takes its stock back (DB-backed)', () => {
             .findFirstOrThrow({ where: { tenantId, logEntryId: entryId, type: 'HARVEST_IN' } })
             .then((t) => prisma.inventoryLot.findUniqueOrThrow({ where: { id: t.lotId } }));
 
-    it('takes back only what is still on hand when some was sold', async () => {
+    /** Refused, with the entry, its stock and its lot exactly as they were. */
+    async function expectStays(entryId: string, lotId: string) {
+        const before = [await onHand(lotId), (await movements(lotId)).length];
+        await expect(deleteLogEntry(ctx(), entryId)).rejects.toMatchObject({
+            code: 'JOURNAL_HARVEST_HAS_LOT', status: 409, details: { lotId },
+        });
+        expect([await onHand(lotId), (await movements(lotId)).length]).toEqual(before);
+        expect(await prisma.logEntry.count({ where: { id: entryId } })).toBe(1);
+        expect((await prisma.inventoryLot.findUniqueOrThrow({ where: { id: lotId } })).deletedAt).toBeNull();
+        await expectLedgerHealthy();
+    }
+
+    // Changed 2026-12-25. These three pinned a deletion that took back what was
+    // left and kept the lot. The stock came out right and the trace did not: a
+    // recall starts from grain that left the farm, and with the entry gone no
+    // later correction reaches its lot, and the field's next harvest reaches
+    // back past it (`takeBackHarvest`).
+    it.each([['some', 300], ['all', 500]])('refuses a harvest when %s of it was sold', async (_what, sold) => {
         const entry = await harvest(parcelB, `S-${randomUUID().slice(0, 8)}`);
         const lot = await lotOf(entry.id);
         await runInTenantContext(ctx(), (db) =>
             appendStockTransaction(db, ctx(), {
-                lotId: lot.id, type: 'SALE_OUT', quantityDelta: -300, unitId: unitKgId,
+                lotId: lot.id, type: 'SALE_OUT', quantityDelta: -sold, unitId: unitKgId,
             }),
         );
-
-        await deleteLogEntry(ctx(), entry.id);
-
-        // 500 in, 300 sold, 200 taken back — not 500, which would leave −300.
-        expect(await onHand(lot.id)).toBe(0);
-        const back = (await movements(lot.id)).pop()!;
-        expect(back).toMatchObject({ type: 'HARVEST_IN', reason: 'DIARY_RECORD_DELETED' });
-        expect(Number(back.quantityDelta)).toBe(-200);
-        // The sale is history, so the lot stays for it to belong to.
-        expect((await prisma.inventoryLot.findUniqueOrThrow({ where: { id: lot.id } })).deletedAt).toBeNull();
-        await expectLedgerHealthy();
+        await expectStays(entry.id, lot.id);
     });
 
-    it('takes back nothing when everything was sold', async () => {
-        const entry = await harvest(parcelB, `S-${randomUUID().slice(0, 8)}`);
-        const lot = await lotOf(entry.id);
-        await runInTenantContext(ctx(), (db) =>
-            appendStockTransaction(db, ctx(), {
-                lotId: lot.id, type: 'SALE_OUT', quantityDelta: -500, unitId: unitKgId,
-            }),
-        );
-
-        await deleteLogEntry(ctx(), entry.id);
-
-        expect(await movements(lot.id)).toHaveLength(2);
-        expect(await onHand(lot.id)).toBe(0);
-        await expectLedgerHealthy();
-    });
-
-    it('keeps the lot when another lot was derived from it, so a trace still passes through', async () => {
+    it('refuses a harvest another lot was derived from, and the trace still passes through', async () => {
         const entry = await harvest(parcelB, `P-${randomUUID().slice(0, 8)}`);
         const lot = await lotOf(entry.id);
         const next = await createLogEntry(ctx(), {
@@ -531,12 +523,12 @@ describeFn('a deleted harvest takes its stock back (DB-backed)', () => {
             harvest: { itemId: produceId, quantity: 10, lotCode: `C-${randomUUID().slice(0, 8)}`, sourceLotIds: [lot.id] },
         });
         const child = await lotOf(next.id);
-
-        await deleteLogEntry(ctx(), entry.id);
-
-        expect(await onHand(lot.id)).toBe(0);
-        expect((await prisma.inventoryLot.findUniqueOrThrow({ where: { id: lot.id } })).deletedAt).toBeNull();
+        await expectStays(entry.id, lot.id);
         expect((await traceLot(ctx(), child.id)).ancestors.map((a) => a.id)).toEqual([lot.id]);
+        // The child deleted, nothing rests on the parent any more.
+        await deleteLogEntry(ctx(), next.id);
+        await deleteLogEntry(ctx(), entry.id);
+        expect(await onHand(lot.id)).toBe(0);
         await expectLedgerHealthy();
     });
 
@@ -562,13 +554,13 @@ describeFn('a returned consumption leaves no trace of use (DB-backed)', () => {
         const lotId = await pricedLot();
         const { entryId } = await sprayThroughTask(parcelA);
         const fields = () =>
-            runInTenantContext(ctx(), (db) => InventoryRepository.findConsumptionParcels(db, ctx(), [lotId]));
+            runInTenantContext(ctx(), (db) => InventoryRepository.findConsumptionFields(db, ctx(), [lotId], lotId)).then((r) => r.pairs);
         const parents = () =>
             runInTenantContext(ctx(), (db) =>
-                InventoryRepository.findInputLotsConsumedOnParcel(db, ctx(), {
+                findHarvestParents(db, ctx(), {
                     parcelId: parcelA,
+                    itemId: produceId,
                     harvestedAt: new Date(Date.now() + 60_000),
-                    logEntryId: 'none',
                 }),
             ).then((r) => r.lotIds.includes(lotId));
         return { lotId, entryId, fields, parents };
@@ -577,7 +569,7 @@ describeFn('a returned consumption leaves no trace of use (DB-backed)', () => {
     it('the lot no longer names the field, and a harvest no longer derives from it', async () => {
         const { lotId, entryId, fields, parents } = await reversedSpray();
         // The control: before the reversal both reads do find it.
-        expect(await fields()).toEqual([{ lotId, parcelId: parcelA, parcelName: `A ${TAG}` }]);
+        expect(await fields()).toEqual([{ lotId, parcelId: parcelA }]);
         expect(await parents()).toBe(true);
 
         await runInTenantContext(ctx(), (db) =>

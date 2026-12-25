@@ -33,6 +33,11 @@
  * crop's cost follows, but the store does not: `countStands` answers each such
  * movement with one more.
  *
+ * ## What it changes beside the stock
+ *
+ * The harvests of the fields it touched are read again (`harvest-lineage.ts`):
+ * a use is what links a product to the harvest that followed it.
+ *
  * ## Why a line says what happened to it
  *
  * `OperationParcel.stockNote` holds the reason nothing was posted. It is what
@@ -53,6 +58,7 @@ import { appliesAProduct } from '@/lib/operations/line-kind';
 import { appliedQuantityInUnit } from '@/lib/units/applied-quantity';
 import { convert } from '@/lib/units/unit-conversion';
 import { logEvent } from '../events/audit';
+import { relinkFieldHarvests } from './harvest-lineage';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import {
     AUDIT_LOT_CAP,
@@ -62,6 +68,7 @@ import {
     perLot,
     reversalOf,
     splitByCount,
+    standsBecause,
     useKey,
     movementsOfUse,
     type StockReversalReason,
@@ -114,6 +121,7 @@ export interface StockUseSyncOptions {
 
 const lineSelect = {
     id: true,
+    parcelId: true,
     status: true,
     completedAt: true,
     productItemId: true,
@@ -212,7 +220,7 @@ async function sync(
         }),
         db.logEntry.findMany({
             where: { tenantId: ctx.tenantId, operationParcelId: { in: lineIds }, type: 'INPUT_APPLICATION' },
-            select: { id: true, operationParcelId: true, recordedInDiary: true },
+            select: { id: true, operationParcelId: true, recordedInDiary: true, occurredAt: true },
             // guardrail-allow: unbounded — one entry per line being changed.
         }),
         db.tenant.findUniqueOrThrow({ where: { id: ctx.tenantId }, select: { stockUseFrom: true } }),
@@ -222,8 +230,9 @@ async function sync(
     const lineOfEntry = new Map(entries.map((e) => [e.id, e.operationParcelId!]));
     const uses = await movementsOfUse(db, ctx, { logEntryIds: entries.map((e) => e.id), lineIds });
     const usesOf = new Map<string, UseMovement[]>();
+    const lineOfUse = (use: UseMovement) => (use.logEntryId && lineOfEntry.get(use.logEntryId)) || use.lineId;
     for (const use of uses) {
-        const lineId = (use.logEntryId && lineOfEntry.get(use.logEntryId)) || use.lineId;
+        const lineId = lineOfUse(use);
         if (lineId) usesOf.set(lineId, [...(usesOf.get(lineId) ?? []), use]);
     }
 
@@ -314,7 +323,7 @@ async function sync(
     // 3 — write it: one append for everything, then the lines' notes.
     const appended = await appendStockTransactions(db, ctx, [
         ...returned.map((u) => reversalOf(u, opts.reason)),
-        ...counted.map((u) => countStands(reversalOf(u, opts.reason))),
+        ...counted.map((u) => countStands(reversalOf(u, opts.reason), standsBecause(u))),
         ...posting.flatMap((p) => (p.beforeCount ? [p.row, countStands(p.row)] : [p.row])),
     ]);
     // A spent key would leave the use off the ledger and say nothing.
@@ -333,9 +342,47 @@ async function sync(
         line.posted.push({ ...share, unitKey: lots.byId.get(share.lotId)!.unit.key });
         line.overdrawn ||= !beforeCount && Number(appended.onHand.get(share.lotId)) < 0;
     }
+    await relinkHarvests(db, ctx, opts, {
+        lines,
+        entryOf,
+        moved: [
+            ...returned.map((use) => ({ lineId: lineOfUse(use), at: use.occurredAt })),
+            ...posting.map((p) => ({ lineId: p.lineId, at: p.row.occurredAt! })),
+        ],
+    });
     report(ctx, opts, result);
     await audit(db, ctx, opts, result);
     return result;
+}
+
+/**
+ * A use that appeared, changed or went is an input of the field's harvests that
+ * day or later, however late it is recorded: by hand, by a delivery typed after
+ * the work, or by the farm's first count. This is the one place all of them pass.
+ */
+async function relinkHarvests(
+    db: PrismaTx,
+    ctx: RequestContext,
+    opts: StockUseSyncOptions,
+    changed: {
+        lines: Array<{ id: string; parcelId: string }>;
+        entryOf: ReadonlyMap<string, { occurredAt: Date }>;
+        moved: Array<{ lineId: string | null; at: Date }>;
+    },
+): Promise<void> {
+    if (changed.moved.length === 0) return;
+    const ids = new Set(changed.moved.map((m) => m.lineId));
+    // The entry's day is the one a season is read by, and somebody may have
+    // corrected it apart from the use's own.
+    const days = [
+        ...changed.moved.map((m) => m.at.getTime()),
+        ...[...ids].flatMap((id) => (id && changed.entryOf.get(id)?.occurredAt.getTime()) || []),
+    ];
+    await relinkFieldHarvests(db, ctx, {
+        parcelIds: changed.lines.filter((l) => ids.has(l.id)).map((l) => l.parcelId),
+        since: new Date(days.reduce((a, b) => Math.min(a, b))),
+        reason: `stock_use:${opts.reason}`,
+    });
 }
 
 /** The lots of every product in play, and the ones earlier uses came off. */
@@ -363,6 +410,7 @@ async function lotsFor(
             receivedAt: true,
             createdAt: true,
             deletedAt: true,
+            withdrawnAt: true,
             isSampleData: true,
         },
         // guardrail-allow: unbounded — a cut would hide a lot and post the use
@@ -371,7 +419,8 @@ async function lotsFor(
     type Lot = (typeof rows)[number];
     const ofItem = new Map<string, LotToUse[]>();
     for (const lot of rows) {
-        if (lot.deletedAt !== null || lot.isSampleData) continue;
+        // A withdrawn harvest never happened: nothing can be used from it.
+        if (lot.deletedAt !== null || lot.withdrawnAt !== null || lot.isSampleData) continue;
         ofItem.set(lot.itemId, [...(ofItem.get(lot.itemId) ?? []), { ...lot, unitKey: lot.unit.key }]);
     }
     // Asked once per line and lot; formatting a date in a time zone is slow.

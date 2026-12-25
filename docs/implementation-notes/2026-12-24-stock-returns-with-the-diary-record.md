@@ -23,7 +23,7 @@ entry goes:
 
 ```
 CONSUMPTION −20 L, 50 €   →  CONSUMPTION +20 L, −50 €   spray-rev:<id>
-HARVEST_IN  +500 kg       →  HARVEST_IN −(what is on hand)  harvest-rev:<id>
+HARVEST_IN  +500 kg       →  HARVEST_IN −(what is on hand)  harvest-rev:<id>  (or the delete is refused)
 YieldRecord minted by it  →  soft-deleted
 ```
 
@@ -69,10 +69,14 @@ entry that had moved stock.
 - **A reversal keeps the original's type.** The cost rollups count CONSUMPTION
   only. An ADJUSTMENT would return the litres and leave the cost on the crop.
 - **A movement with no price comes back with no price**, not with 0.
-- **A harvest is taken back only as far as it is still on hand.** What was sold
-  left the farm. A lot that nothing else ever moved, and no other lot was
-  derived from, is archived and its code freed, so the harvest can be typed
-  again under the same code. A trace leaves it out; its genealogy rows stay.
+- **A harvest goes whole or not at all** (changed 2026-12-25). Its lot is emptied
+  and archived and its code freed, so the harvest can be typed again under the
+  same code. A trace leaves it out; its genealogy rows stay. A harvest whose lot
+  gave something out, or (for an item the count covers, which harvested produce
+  is not) that the farm counted since, is refused: 409
+  `JOURNAL_HARVEST_HAS_LOT`. This first took back what was left and kept the lot,
+  which broke the trace of the grain that had gone
+  (`2026-12-24-trace-correctness.md`, "Merged with main's stock work").
 - **An image rollback needs the rollback script.** The previous image does not
   return stock. It relied on the keys to refuse the delete, and on the new
   schema that delete succeeds and loses the stock without an error.

@@ -1377,6 +1377,11 @@ export const CreateFieldOperationSchema = z.object({
 export const UpdateOperationParcelSchema = z.object({
     status: z.enum(['PENDING', 'DONE', 'SKIPPED']),
     note: z.string().max(2000).nullable().optional(),
+    occurredAt: instantTimestamp().optional().openapi({
+        description:
+            'When “Done” was pressed, by the device’s clock: a mark made offline can arrive hours or days later. Used with `DONE` only; omitted means now, and so does a time that cannot be right — later than the server’s, or earlier than the job was created. '
+            + 'It dates the line, its journal entry, and so which harvest the applied lot is linked to in the lot trace.',
+    }),
 }).strip().openapi('OperationParcelUpdateRequest', {
     description: 'Operator updates one per-parcel prescription line. The job auto-resolves when every line is DONE or SKIPPED.',
 });
@@ -1942,7 +1947,7 @@ export const CreateLogEntrySchema = z.object({
     harvest: HarvestLotPayloadSchema.optional().nullable(),
     plantingLinks: z.array(LogPlantingLinkSchema).max(100).optional(),
 }).strip().openapi('LogEntryCreateRequest', {
-    description: 'Create a field-journal entry (LogEntry). title is sanitized as plain text; notes is sanitized as rich-text HTML (TipTap). quantities carry the farmOS measure+value+unit lines (an INPUT_APPLICATION entry records the applied amount); locationIds / equipmentIds link the entry to field blocks and equipment. occurredAt defaults to now. plantingLinks record plan-vs-actual: each links the entry to a Planting + lifecycle stage (SOW/TRANSPLANT/HARVEST), writing a LogPlanting row (the entry becomes the ACTUAL for that milestone) and advancing the Planting status. On a HARVEST entry, an optional harvest payload mints a HARVEST_IN inventory lot of the harvested item and records lot genealogy (the input lots consumed on parcelId become DERIVATION parents).',
+    description: 'Create a field-journal entry (LogEntry). title is sanitized as plain text; notes is sanitized as rich-text HTML (TipTap). quantities carry the farmOS measure+value+unit lines (an INPUT_APPLICATION entry records the applied amount); locationIds / equipmentIds link the entry to field blocks and equipment. occurredAt defaults to now. plantingLinks record plan-vs-actual: each links the entry to a Planting + lifecycle stage (SOW/TRANSPLANT/HARVEST), writing a LogPlanting row (the entry becomes the ACTUAL for that milestone) and advancing the Planting status. On a HARVEST entry, an optional harvest payload mints a HARVEST_IN inventory lot of the harvested item and records lot genealogy: the input lots consumed on `harvest.parcelId` during this harvest’s season become DERIVATION parents. The season runs from the field’s previous recorded harvest up to the end of this entry’s farm day (Europe/Sofia), so `occurredAt` decides which lots are linked; loads of the same item from the same field, each within 30 days of the load before it, are ONE harvest and share the season’s inputs. Without `harvest.parcelId` the field of `operationParcelId` is used, when the entry has one. With no field and no `harvest.sourceLotIds` nothing is linked and a trace of the lot can name no input. The payload needs a DONE entry: on a PLANNED one it is refused with 400 `HARVEST_OUTPUT_NEEDS_DONE` and nothing is written.',
 });
 
 export const UpdateLogEntrySchema = z.object({
@@ -1957,8 +1962,9 @@ export const UpdateLogEntrySchema = z.object({
     operationParcelId: z.string().optional().nullable(),
     costAmount: z.coerce.number().nonnegative().max(MAX_MONEY).optional().nullable(),
     costCurrency: z.string().max(8).optional().nullable(),
+    harvest: HarvestLotPayloadSchema.optional().nullable(),
 }).strip().openapi('LogEntryUpdateRequest', {
-    description: 'Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape).',
+    description: 'Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape). A `harvest` payload puts a finished harvest in stock ONCE, exactly as it does on create, for an entry made without it (from the planting board, or as a field activity). The entry must be a HARVEST that is DONE once this edit is applied, else 400 `HARVEST_OUTPUT_NEEDS_DONE`; an entry that already made a lot answers 409 `JOURNAL_HARVEST_LOT_EXISTS`, and nothing of the edit is written. Omit it to leave stock alone. Correcting `occurredAt`, `type`, `status` or `operationParcelId` re-reads the lot genealogy of the harvests it affects: missing source lots are linked, and links that no longer belong to the season are labelled in the lot trace (they are append-only and stay).',
 });
 
 export const AttachLogEntryFileSchema = z.object({

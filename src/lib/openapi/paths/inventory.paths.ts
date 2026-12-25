@@ -59,6 +59,7 @@ import {
     ReceiveSchema,
     AdjustSchema,
     LedgerQuerySchema,
+    WithdrawHarvestSchema,
 } from '@/app-layer/schemas/inventory.schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
@@ -146,6 +147,12 @@ const LotDetailSchema = z
         unitCostAmount: z.number().nullable().openapi({ description: LOT_PRICE }),
         supplier: z.string().nullable().openapi({
             description: 'Who the delivery came from, as typed. Null when nobody said.',
+        }),
+        isHarvest: z.boolean().openapi({
+            description: 'A recorded harvest made this lot, so `POST …/withdraw` applies to it (unless `withdrawnAt` is set).',
+        }),
+        withdrawnAt: z.string().datetime().nullable().openapi({
+            description: 'When the harvest behind this lot was withdrawn as recorded by mistake; null otherwise.',
         }),
         /** The RECENT page, inline. Deep history is the /ledger route. */
         ledger: z.array(LedgerEntrySchema),
@@ -246,14 +253,17 @@ const MovementAckSchema = z
 const TraceDirectionCompletenessSchema = z
     .object({
         status: z.enum(['COMPLETE', 'TRUNCATED']),
-        reasons: z.array(z.enum(['DEPTH', 'WIDTH'])),
+        reasons: z.array(z.enum(['DEPTH', 'WIDTH', 'DERIVATION'])),
     })
     .openapi('TraceDirectionCompleteness', {
         description:
             'Whether one direction of the walk read every lot reachable from the root through recorded links. '
+            + 'It says nothing about links that were never recorded: a field input is linked to a harvest only when it was taken from a stock lot and the harvest named its field. '
             + '`COMPLETE` is a statement about LOTS and carries no reasons. `TRUNCATED` names each bound that cut the walk, at most once each: '
             + '`DEPTH` — the walk stopped at its 12-level bound and at least one lot on its last level has a further parent (upstream) or child (downstream) it never visited; '
-            + '`WIDTH` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed. '
+            + '`WIDTH` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed; '
+            + '`DERIVATION` — upstream only: a harvest in this direction (or the traced lot itself) had more input lots than the 500 one harvest links, so the oldest uses were never linked. '
+            + 'Read a reason you do not know as a cut. '
             + 'A last level whose neighbours were all visited already is COMPLETE, not cut. '
             + 'At the depth bound the links between that last level and lots already visited are not read, so `edges` lists exactly the links the walk read.',
     });
@@ -266,8 +276,19 @@ const TraceWitnessStepSchema = z
         childLotId: z.string(),
         seasonBounded: z.boolean().nullable().openapi({
             description:
-                'For a `DERIVATION` step: `true` when the harvest (child) lot was recorded under the season window, so its parents are only the inputs consumed on its field since that field’s previous harvest; '
-                + '`false` when the harvest predates the window, so its parents may include inputs from earlier seasons. `null` for a `MERGE` or `SPLIT` step, where no season applies.',
+                'For a `DERIVATION` step: `true` when the harvest (child) lot was recorded under the season rule and this link still belongs to it; '
+                + '`false` when the harvest predates the rule, or a later correction left this link outside the season. `null` for a `MERGE` or `SPLIT` step, where no season applies. '
+                + '`true` does NOT say an earlier harvest was found to start the season from: read `seasonState` for that.',
+        }),
+        seasonState: z.string().nullable().optional().openapi({
+            description:
+                'What may be said about this one `DERIVATION` link; `null` for a `MERGE` or `SPLIT` step, absent from servers that predate it. '
+                + '`BOUNDED` — an input consumed on the harvest’s field during its season (since the previous harvest there; loads of one item within 30 days of each other are one harvest). '
+                + '`NO_EARLIER_HARVEST` — no earlier harvest is recorded for that field, so the link may be from ANY season before this one. '
+                + '`OUTSIDE_SEASON` — linked before a date was corrected or a record reopened, and no longer in the season; links are append-only, so it stays and is labelled. '
+                + '`CHOSEN` — a person named this source on the harvest. '
+                + '`NOT_BOUNDED` — the harvest was recorded before the season rule, so its sources may include earlier seasons. '
+                + 'Treat a value you do not know as unbounded.',
         }),
     })
     .openapi('TraceWitnessStep', {
@@ -297,6 +318,14 @@ const TraceNodeSchema = z
         quantityOnHand: z.number(),
         /** Parcels this lot was consumed on, plus a harvest lot's source field. */
         fields: z.array(z.object({ id: z.string(), name: z.string() })),
+        harvestFieldRecorded: z.boolean().nullable().optional().openapi({
+            description:
+                'For a lot a harvest made: `false` when that harvest named no field, so nothing could be linked to it and having no sources listed does NOT mean none were used. `true` when it named one; null when no harvest is known to have made the lot. `fields` cannot answer this, because it also lists fields the lot was later used on. Absent from servers that predate it.',
+        }),
+        withdrawnAt: z.string().datetime().nullable().optional().openapi({
+            description:
+                'When the harvest that made this lot was withdrawn as recorded by mistake; null otherwise. The lot stays in the trace, because its links and movements are append-only: show it as withdrawn, not as grain to look for. Absent from servers that predate it.',
+        }),
         depth: z.number().int().min(0).optional().openapi({
             description:
                 'Levels from the traced lot at first visit, counted in this node’s own direction: the root is 0, a direct parent or child 1. Where two paths reach one lot it is the shorter. Absent from servers that predate it.',
@@ -467,7 +496,7 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         summary: 'Receive stock into a lot',
         description:
             'Appends a RECEIPT to the ledger. `quantity` must be POSITIVE — receiving a negative amount is an adjustment, and it has its own route so that the reason is required.' +
-            '\n\nRefusal code: `LOT_NOT_FOUND` (404).' +
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404), `LOT_WITHDRAWN` (409 — the harvest behind the lot was withdrawn).' +
             '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Inventory'],
         params: LotParams,
@@ -483,12 +512,47 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         description:
             'Appends a signed ADJUSTMENT. `delta` may not be ZERO and `reason` is required — the ledger is append-only, so an adjustment of nothing would be a permanent record that someone touched the stock and changed nothing. ' +
             '\n\nCorrections are new entries, never edits: there is no route that rewrites history because the database blocks it.' +
-            '\n\nRefusal code: `LOT_NOT_FOUND` (404).' +
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404), `LOT_WITHDRAWN` (409 — the harvest behind the lot was withdrawn).' +
             '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Inventory'],
         params: LotParams,
         body: AdjustSchema,
         success: { status: 200, description: 'The new balance and chain head.', schema: MovementAckSchema },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/inventory/lots/{lotId}/withdraw',
+        operationId: 'withdrawHarvestLot',
+        summary: 'Withdraw a harvest recorded by mistake',
+        description:
+            'For a lot a harvest made (`isHarvest` on `GET /lots/{lotId}`) when that harvest never happened, or happened on another field. Nothing is deleted, because the ledger and the genealogy are append-only: the stock still on hand is written off with an ADJUSTMENT carrying `reason`, the lot is stamped `withdrawnAt`, and it stops ending its field’s season — so harvests recorded after it are linked at once to the inputs it had cut them off from. ' +
+            '\n\nStock that already left the lot stays as recorded. The journal entry stays too; it can be deleted only when nothing had left the lot (else 409 `JOURNAL_HARVEST_WITHDRAWN`). A withdrawn lot takes no more stock: `receive` and `adjust` answer 409 `LOT_WITHDRAWN`.' +
+            '\n\nNeeds write access, like `adjust`. **Safe to repeat**: a second call changes nothing and answers `alreadyWithdrawn: true`.' +
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404), `LOT_NOT_A_HARVEST` (409), `WITHDRAW_REASON_REQUIRED` (400 — a reason that is empty once trimmed).',
+        tags: ['Inventory'],
+        params: LotParams,
+        body: WithdrawHarvestSchema,
+        success: {
+            status: 200,
+            description: 'What the withdrawal left behind.',
+            schema: z
+                .object({
+                    id: z.string(),
+                    withdrawnAt: z.string().datetime(),
+                    quantityOnHand: z.number(),
+                    /** How much stock THIS call wrote off; 0 on a repeat. */
+                    writtenOff: z.number(),
+                    alreadyWithdrawn: z.boolean(),
+                    yieldRecordId: z.string().nullable().openapi({
+                        description:
+                            'The yield record made from the same harvest, when there is one. It is NOT removed: the farm’s production total still counts it until somebody deletes it.',
+                    }),
+                })
+                .openapi('InventoryHarvestWithdrawal', {
+                    description: 'The result of withdrawing a harvest: the lot’s final balance, what was written off, and what still counts it.',
+                }),
+        },
     });
 
     op(registry, {
@@ -517,7 +581,7 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         description:
             'The FOOD-SAFETY RECALL query. Walks the genealogy graph up to the seed and input lots this one derives from, and down to the harvest lots derived from it, annotating every node with the fields it touched. ' +
             '\n\n"Given this seed lot, which fields and which harvest lots are implicated?" — and its inverse, "given this harvest, what went into it?". `edges` carries the parent/child links so a client can draw the graph rather than infer it from the arrays.' +
-            '\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`). A cut trace is a partial recall, and a client must not present it as the whole one.' +
+            '\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`, `DERIVATION`). A cut trace is a partial recall, and a client must not present it as the whole one. `fieldsTruncated` says the same about the `fields` lists.' +
             '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
         tags: ['Inventory'],
         params: LotParams,
@@ -548,6 +612,10 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                             description:
                                 'Per direction, whether the walk read every reachable lot. Always sent by this server; ABSENT from servers that predate it, which a client must read as UNKNOWN — never as complete.',
                         }),
+                    fieldsTruncated: z.boolean().optional().openapi({
+                        description:
+                            '`true` when more than 5,000 (lot, field) pairs were recorded across the traced lots, so some `fields` lists are short; the traced lot’s own come first. `completeness` is about lots and says nothing about fields. Absent from servers that predate it, which a client must read as UNKNOWN.',
+                    }),
                 })
                 .openapi('TraceLotResult', {
                     description:
