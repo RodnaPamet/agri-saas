@@ -10,28 +10,21 @@ name: Assistant evals
 #     AGRENT_EVAL_ANTHROPIC_KEY secret. With the secret absent the job says so
 #     and passes — a green run then means "did not run", which the first step
 #     writes into the summary so nobody reads it as a pass.
-#   - Runs nightly, on demand, and on any PR that changes what the model sees:
-#     the assistant, the AI routing and redaction, or the history window.
+#   - Runs weekly and on demand, before an assistant release (#3904). Not on
+#     every PR: the cases grew to some eighty conversations, and one run costs
+#     a few dollars.
 #   - NOT a required check. A model's answer varies run to run, so one red run
-#     is a reason to look, not a verdict; a case red on two nights running is a
+#     is a reason to look, not a verdict; a case red on two runs is a
 #     regression.
-#   - Cost: 17 conversations, ~40 model calls, about USD 0.55 a run on Sonnet
-#     (estimated from the first six at USD 0.20).
+#   - Cost: estimated at USD 2 to 4 a run on Sonnet, from USD 0.20 for the first
+#     six conversations. No run has been measured: the key has never been set.
 
 on:
     schedule:
-        # 04:40 UTC daily — clear of the backup snapshot (~02:30) and the
+        # 04:40 UTC on Mondays — clear of the backup snapshot (~02:30) and the
         # erasure sweep (04:15).
-        - cron: "40 4 * * *"
+        - cron: "40 4 * * 1"
     workflow_dispatch:
-    pull_request:
-        paths:
-            - "src/app-layer/ai/**"
-            - "src/lib/security/ai-redaction.ts"
-            - "src/app-layer/usecases/assistant-conversation.ts"
-            - "src/app/api/t/*/assistant/**"
-            - "tests/evals/**"
-            - ".github/workflows/assistant-evals.yml"
 
 permissions:
     contents: read
@@ -44,7 +37,7 @@ jobs:
     journal:
         name: Assistant journal evals
         runs-on: ubuntu-latest
-        timeout-minutes: 20
+        timeout-minutes: 45
         steps:
             - name: Skip when the eval key is not configured
               id: key

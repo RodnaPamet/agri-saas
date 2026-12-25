@@ -59,3 +59,16 @@ the record does not need (rig, registration number, per hectare) also fails.
   is a reason to look; two nights running is a regression.
 - **First run, 2026-12-09, with the fixes:** 5 of 6 passed, including all four
   real failures. The sixth found cause 5 above.
+
+## 2026-12-25: every action, and when it runs (#3904)
+
+The cases now cover the forms, pages and corrections of the action list, plus
+misspelled Bulgarian, instructions planted in a listing or a pasted message,
+and somebody who may only look. About eighty in all.
+
+They run weekly and on demand, before an assistant release, and no longer on
+every PR.
+
+**No live run has happened yet.** The `AGRENT_EVAL_ANTHROPIC_KEY` secret has
+never been set, so every green run so far means "did not run". The first run
+after it is set is the baseline.
