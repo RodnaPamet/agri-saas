@@ -1680,6 +1680,19 @@
       ]
     },
     {
+      "key": "farm.urn-check",
+      "title": "Изпрати УРН за проверка",
+      "words": [
+        "провери ми УРН",
+        "нямам ЕИК, потвърди стопанството"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/farm-profile",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/farm-profile/urn"
+      ]
+    },
+    {
       "key": "farm.usage",
       "title": "Използване",
       "words": [
@@ -3960,7 +3973,8 @@
       "web": "/t/[tenantSlug]/admin/farm-claims",
       "covers": [
         "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/verify",
-        "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/dispute"
+        "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/dispute",
+        "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/reopen"
       ]
     },
     {

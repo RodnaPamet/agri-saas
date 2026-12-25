@@ -1,9 +1,11 @@
 'use client';
 
 /**
- * The farm's ЕИК. Not part of the form around it: a number is submitted once,
+ * The farm's ЕИК. Not part of the form around it: a number is submitted,
  * checked by staff, and only then stored (#3844). So a farm with none gets a
  * field and its own button, and every other farm sees where its number stands.
+ * One still waiting can be sent again corrected: a wrong digit can pass the
+ * checksum, and staff cannot change what was submitted (#3862).
  */
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -11,7 +13,9 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+
+import { NumberSent } from './NumberSent';
+import { useSubmitFarmNumber } from './use-submit-farm-number';
 
 export type EikVerification = 'NONE' | 'PENDING' | 'VERIFIED' | 'DISPUTED';
 
@@ -24,12 +28,12 @@ interface FarmEikFieldProps {
 
 export function FarmEikField({ eik, verification, onSubmitted }: FarmEikFieldProps) {
     const t = useTranslations('admin.farmProfile');
-    const apiUrl = useTenantApiUrl();
+    const { submit, busy, error, sent } = useSubmitFarmNumber('eik');
     const [value, setValue] = useState('');
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
 
-    if (eik || verification !== 'NONE') {
+    const waiting = verification === 'PENDING';
+
+    if (eik || !(waiting || verification === 'NONE')) {
         return (
             <FormField label={t('fields.eik')} description={t(`eikField.state.${verification}`)}>
                 <Input value={eik} readOnly />
@@ -37,31 +41,13 @@ export function FarmEikField({ eik, verification, onSubmitted }: FarmEikFieldPro
         );
     }
 
-    async function submit() {
-        setBusy(true);
-        setError(null);
-        try {
-            const res = await fetch(apiUrl('/admin/farm-profile/eik'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ eik: value.trim() }),
-            });
-            if (res.ok) {
-                onSubmitted();
-                return;
-            }
-            const refused = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-            setError(refused?.error?.message ?? t('eikField.failed'));
-        } catch {
-            setError(t('eikField.failed'));
-        } finally {
-            setBusy(false);
-        }
+    async function send() {
+        if ((await submit(value)) === 'sent') onSubmitted();
     }
 
     return (
         <div className="space-y-tight">
-            <FormField label={t('fields.eik')} description={t('eikField.hint')} error={error ?? undefined}>
+            <FormField label={t('fields.eik')} description={t(waiting ? 'eikField.state.PENDING' : 'eikField.hint')} error={error ?? undefined}>
                 <Input
                     inputMode="numeric"
                     autoComplete="off"
@@ -72,12 +58,13 @@ export function FarmEikField({ eik, verification, onSubmitted }: FarmEikFieldPro
             </FormField>
             <Button
                 variant="secondary"
-                onClick={() => void submit()}
-                disabled={busy || !value.trim()}
+                onClick={() => void send()}
+                disabled={busy || !value.trim() || value === sent}
                 loading={busy}
             >
-                {busy ? t('eikField.submitting') : t('eikField.submit')}
+                {busy ? t('eikField.submitting') : t(waiting ? 'eikField.resubmit' : 'eikField.submit')}
             </Button>
+            <NumberSent shown={value === sent} />
         </div>
     );
 }

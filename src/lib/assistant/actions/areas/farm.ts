@@ -76,6 +76,14 @@ export const FARM_ACTIONS: readonly AssistantAction[] = [
         covers: ['POST /api/t/[tenantSlug]/admin/farm-profile/eik'],
     },
     {
+        key: 'farm.urn-check',
+        title: 'Изпрати УРН за проверка',
+        words: ['провери ми УРН', 'нямам ЕИК, потвърди стопанството'],
+        way: 'FORM',
+        web: '/t/[tenantSlug]/admin/farm-profile',
+        covers: ['POST /api/t/[tenantSlug]/admin/farm-profile/urn'],
+    },
+    {
         key: 'farm.logo',
         title: 'Качи лого',
         words: ['сложи логото на фермата', 'смени логото'],

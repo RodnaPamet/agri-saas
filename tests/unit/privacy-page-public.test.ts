@@ -17,6 +17,7 @@ import * as path from 'node:path';
 
 const ROOT = path.resolve(__dirname, '../..');
 import { isPublicPath } from '../../src/lib/auth/guard';
+import { blankNonCode } from '../helpers/blank-non-code';
 
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
@@ -47,4 +48,14 @@ describe('the privacy notice is publicly reachable', () => {
         const page = read('src/app/privacy/page.tsx');
         expect(page).not.toMatch(/useTenantContext|getTenantCtx|tenantSlug/);
     });
+
+    it.each([['bg', /изтриваме имейла/, /ЕГН не събираме/], ['en', /delete the email/, /do not collect the ЕГН/]])(
+        'says what happens to a document emailed about a УРН (%s, #3862)', (loc, deleted, noEgn) => {
+            expect(blankNonCode(read('src/app/privacy/page.tsx'), { strings: false })).toMatch(/'collectFarmNumber'/);
+            const text = JSON.parse(read(`messages/${loc}/app.json`)).privacy.collectFarmNumber as string;
+            expect(text).toMatch(/УРН/);
+            expect(text).toMatch(deleted);
+            expect(text).toMatch(noEgn);
+        },
+    );
 });

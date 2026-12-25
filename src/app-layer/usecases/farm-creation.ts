@@ -26,7 +26,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ownedFarmBySlugEnding } from '@/app-layer/usecases/my-farms';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
 import { toSlug } from '@/lib/bg-transliterate';
+import { fileUrnClaim } from '@/app-layer/usecases/farm-identity-claim';
 import { assertUsableEik } from '@/lib/farm-identity/eik-input';
+import { usableUrn } from '@/lib/farm-identity/urn-input';
 import { hashForLookup } from '@/lib/security/encryption';
 import { runInTenantContext } from '@/lib/db-context';
 import { codedBadRequest } from '@/lib/errors/types';
@@ -66,7 +68,8 @@ export interface FarmCreator {
 }
 
 /**
- * How the caller's ЕИК was handled. Three states, and each is load-bearing.
+ * How the caller's ЕИК and УРН were handled, one answer for whatever was given.
+ * Three states, and each is load-bearing.
  *
  * `pending_review` covers a claim that landed PENDING **and** one that landed
  * DISPUTED, deliberately. P3.4 requires byte-identical responses for a free, a
@@ -86,6 +89,8 @@ export interface CreateFarmInput {
     name: string;
     /** Optional: «Земеделски стопанин — физическо лице» supplies none. */
     eik?: string | null;
+    /** Optional, beside the ЕИК or instead of it (OD76). */
+    urn?: string | null;
     /** The caller's own name for this creation; every retry of it sends the same. */
     idempotencyKey?: string | null;
 }
@@ -175,6 +180,7 @@ export async function createFarmForUser(
     // Validated BEFORE it is hashed or stored; `assertUsableEik` says why.
     const eik = input.eik?.trim() || null;
     if (eik !== null) assertUsableEik(eik);
+    const urn = input.urn?.trim() ? usableUrn(input.urn) : null;
 
     const base = toSlug(name);
     // `toSlug` returns null when nothing survives transliteration — a name of
@@ -237,15 +243,15 @@ export async function createFarmForUser(
     }
 
     const farm = created.tenant;
-    const identityVerification = eik === null
+    const identityVerification = eik === null && urn === null
         ? 'not_requested'
-        : await fileIdentityClaim(creator, farm.id, eik);
+        : await fileIdentityClaims(creator, farm.id, { eik, urn });
 
     return { farm: { id: farm.id, slug: farm.slug, name: farm.name }, identityVerification };
 }
 
 /**
- * File the PENDING claim, in a SEPARATE transaction from the farm.
+ * File the PENDING claims, in a SEPARATE transaction from the farm.
  *
  * ## Creation NEVER produces a DISPUTED row, and that is not an omission
  *
@@ -278,10 +284,10 @@ export async function createFarmForUser(
  * an unrecorded ЕИК is recoverable from settings, a farm that was never created
  * is not.
  */
-async function fileIdentityClaim(
+async function fileIdentityClaims(
     creator: FarmCreator,
     tenantId: string,
-    eik: string,
+    { eik, urn }: { eik: string | null; urn: string | null },
 ): Promise<IdentityVerificationState> {
     // OWNER, because the creator IS the owner of the farm just made. The role
     // and permissions are type-only here — `runInTenantContext` reads just
@@ -304,10 +310,12 @@ async function fileIdentityClaim(
 
     try {
         await runInTenantContext(claimCtx, async (db) => {
+            if (urn !== null) await fileUrnClaim(db, { tenantId, userId: creator.userId }, urn);
+            if (eik === null) return;
             // `submitFarmEik`'s lock and rule, one number per farm: a retried
             // creation may find the claim its first attempt filed.
             await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`farm-eik:${tenantId}`}))`;
-            if ((await db.farmIdentityClaim.count({ where: { tenantId } })) > 0) return;
+            if ((await db.farmIdentityClaim.count({ where: { tenantId, kind: 'EIK' } })) > 0) return;
             await db.farmIdentityClaim.create({
                 data: {
                     tenantId,

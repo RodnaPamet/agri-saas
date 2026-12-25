@@ -92,6 +92,7 @@ const ADMIN_ONLY_ROUTES = [
     'admin/farm-claims/route.ts',
     'admin/farm-claims/[claimId]/verify/route.ts',
     'admin/farm-claims/[claimId]/dispute/route.ts',
+    'admin/farm-claims/[claimId]/reopen/route.ts',
     // #3095 — the agro calendar's override console, session door. Same
     // two-gate shape as farm-claims: the table is tenantless, so the handler
     // adds assertPlatformSupport on top of admin.manage.
@@ -165,6 +166,7 @@ const ADMIN_ONLY_ROUTES = [
     // БАБХ farm-record — one-per-tenant farm identity block
     'admin/farm-profile/route.ts',
     'admin/farm-profile/eik/route.ts',
+    'admin/farm-profile/urn/route.ts',
     'admin/scim/route.ts',
     'admin/integrations/route.ts',
     'admin/integrations/diagnostics/route.ts',

@@ -129,3 +129,12 @@ export const SubmitFarmEikSchema = z
         eik: z.string().trim().min(1).max(32),
     })
     .strip();
+
+/** `POST /t/{tenantSlug}/admin/farm-profile/urn` — the farm's УРН, for a staff check. */
+export const SubmitFarmUrnSchema = z
+    .object({
+        // As long as the profile field, which is wider than any УРН: what is
+        // wrong with it is said by a code, not by a length.
+        urn: z.string().trim().min(1).max(40),
+    })
+    .strip();

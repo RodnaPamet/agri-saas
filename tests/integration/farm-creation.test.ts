@@ -428,10 +428,12 @@ describeFn('P3.6 createFarmForUser', () => {
             // Not stored on the profile: only the staff check does that.
             expect(await getFarmProfile(as('ADMIN', farm))).toMatchObject({ eik: null, eikVerification: 'PENDING' });
 
-            await expect(submitFarmEik(as('ADMIN', farm), { eik: validEik(42) })).rejects.toMatchObject({
-                code: 'FARM_EIK_ALREADY_SUBMITTED', status: 409,
-            });
-            expect(await claimsOf(farm)).toHaveLength(1);
+            // A mistyped number can pass the checksum, so a waiting one can be
+            // corrected, in the same claim (#3862).
+            await submitFarmEik(as('ADMIN', farm), { eik: validEik(42) });
+            expect(await claimsOf(farm)).toEqual([
+                { status: 'PENDING', eikHash: hashForLookup(validEik(42), 'eik'), claimedByUserId: CREATOR_ID },
+            ]);
         });
 
         it('and staff can then confirm it, which is what stores the number', async () => {
@@ -442,6 +444,10 @@ describeFn('P3.6 createFarmForUser', () => {
 
             expect(await verifyFarmClaim({ claimId: id, eik, reviewedBy: 'user:test' })).toEqual({ result: 'VERIFIED' });
             expect(await getFarmProfile(as('OWNER', farm))).toMatchObject({ eik, eikVerification: 'VERIFIED' });
+            // After that it is staff's to change.
+            await expect(submitFarmEik(as('OWNER', farm), { eik: validEik(52) })).rejects.toMatchObject({
+                code: 'FARM_EIK_ALREADY_SUBMITTED', status: 409,
+            });
         });
 
         it('with the same answer and the same row when another farm holds the number', async () => {
@@ -463,10 +469,7 @@ describeFn('P3.6 createFarmForUser', () => {
 
         it('one claim when two people press at once', async () => {
             const farm = await farmWithout('Едновременно');
-            const results = await Promise.allSettled(
-                [46, 47, 48].map((n) => submitFarmEik(as('OWNER', farm), { eik: validEik(n) })),
-            );
-            expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+            await Promise.all([46, 47, 48].map((n) => submitFarmEik(as('OWNER', farm), { eik: validEik(n) })));
             expect(await claimsOf(farm)).toHaveLength(1);
         });
 
