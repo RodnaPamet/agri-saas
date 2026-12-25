@@ -29,6 +29,7 @@ jest.mock('next-intl', () => {
 
 import { CountDialog, type StockCount } from '@/app/t/[tenantSlug]/(app)/inventory/CountDialog';
 import { ApiClientError } from '@/lib/api-client';
+import { restoreViewport, setViewport } from './viewport';
 
 const KG = { id: 'u-kg', symbol: 'кг' };
 const COUNT: StockCount = {
@@ -48,7 +49,12 @@ const CATALOGUE = [
 ];
 
 const onSave = jest.fn();
-beforeEach(() => onSave.mockReset().mockResolvedValue(undefined));
+beforeEach(() => {
+    // The computer's dialog; the phone app has its own count.
+    setViewport('desktop');
+    onSave.mockReset().mockResolvedValue(undefined);
+});
+afterEach(() => restoreViewport());
 
 const show = (count: Partial<StockCount> = {}) =>
     render(
