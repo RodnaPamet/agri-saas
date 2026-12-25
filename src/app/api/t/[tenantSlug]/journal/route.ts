@@ -26,6 +26,8 @@ const JournalQuerySchema = z.object({
     locationId: z.string().optional(),
     // Scope to a crop plan's plantings (plan-detail Journal tab).
     cropPlanId: z.string().optional(),
+    // One record as the list shows it; read with `limit`, like every page.
+    entry: z.string().max(64).optional(),
 }).strip();
 
 export const GET = withApiErrorHandling(async (req: NextRequest, { params: paramsPromise }: { params: Promise<{ tenantSlug: string }> }) => {
@@ -44,9 +46,10 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
         crop: query.crop,
         locationId: query.locationId,
         cropPlanId: query.cropPlanId,
+        entryId: query.entry,
     };
 
-    const hasPagination = query.limit || query.cursor;
+    const hasPagination = query.limit || query.cursor || query.entry;
     if (hasPagination) {
         const result = await listLogEntriesPaginated(ctx, {
             limit: query.limit,

@@ -23,7 +23,7 @@ import path from 'node:path';
 
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
-import { PROPOSAL_KIND_ROUTE } from '../helpers/proposal-kind-routes';
+import { routesOfKind, UNGATED_KINDS } from '../helpers/proposal-kind-routes';
 
 const TOOLS = 'src/app-layer/ai/assistant/tools.ts';
 
@@ -207,13 +207,17 @@ describe('assistant tools go through usecases (#2578)', () => {
         // form posts to asks for: the draft must not open on a farm where
         // saving it is refused.
         for (const kind of [...CODE.matchAll(/\bproposes:\s*'([a-z_]+)'/g)].map((m) => m[1])) {
-            const route = path.join(
-                REPO_ROOT, 'src/app/api/t/[tenantSlug]', PROPOSAL_KIND_ROUTE[kind] ?? `no-route-for-${kind}`, 'route.ts',
-            );
-            const gates = [...readFileSync(route, 'utf8').matchAll(/assertModuleEnabled\(\s*ctx\s*,\s*'([A-Z_]+)'\s*\)/g)];
-            // None would let the kind through unread.
-            if (gates.length === 0) required.add(`no module gate on ${PROPOSAL_KIND_ROUTE[kind]}`);
-            for (const m of gates) required.add(m[1]);
+            const routes = routesOfKind(kind);
+            if (routes.length === 0) required.add(`no route recorded for the kind «${kind}»`);
+            for (const [name, posted] of routes) {
+                const route = path.join(REPO_ROOT, 'src/app/api/t/[tenantSlug]', posted, 'route.ts');
+                const gates = [...readFileSync(route, 'utf8').matchAll(/assertModuleEnabled\(\s*ctx\s*,\s*'([A-Z_]+)'\s*\)/g)];
+                // None would let the kind through unread, unless that is recorded.
+                if ((gates.length === 0) !== name in UNGATED_KINDS) {
+                    required.add(`${posted} has ${gates.length} module gate(s); see UNGATED_KINDS`);
+                }
+                for (const m of gates) required.add(m[1]);
+            }
         }
         const declared = new Set(
             [...CODE.matchAll(/\bmodule:\s*'([A-Z_]+)'/g)].map((m) => m[1]),

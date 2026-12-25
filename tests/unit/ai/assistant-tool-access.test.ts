@@ -8,6 +8,7 @@
  * words in the consent text cover it. A farm tool the text does not name
  * would send data the person was never told about.
  */
+import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS, toolDefs } from '@/app-layer/ai/assistant/tools';
 import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
@@ -36,6 +37,12 @@ const COVERED_BY: Record<string, readonly [string, string]> = {
     list_exchange_listings: ['обявите в „Борса“', 'listings in “Exchange”'],
     list_blocks: ['блокове и складове', 'blocks and stores'],
     propose_treatment: ['блокове', 'blocks'],
+    propose_change: ['дневник, задачи, разходи, блокове и складове', 'diary, tasks, costs, blocks and stores'],
+    propose_task: ['блокове', 'blocks'],
+    propose_task_close: ['задачи', 'tasks'],
+    propose_field_note: ['блокове', 'blocks'],
+    propose_weeds: ['блокове', 'blocks'],
+    propose_crop_season: ['блокове', 'blocks'],
     analyze_block_risk: ['рисковете за полетата', 'field risks'],
     parcel_risk_trend: ['рисковете за полетата', 'field risks'],
     grain_calculator: ['„Калкулатор“', '“Calculator”'],
@@ -53,7 +60,7 @@ describe('without the second switch', () => {
     });
 
     it('with it, toolDefs offers every registered tool', () => {
-        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(names);
+        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(names);
     });
 });
 

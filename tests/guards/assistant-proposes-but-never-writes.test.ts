@@ -49,7 +49,7 @@ import ts from 'typescript';
 
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
-import { PROPOSAL_KIND_ROUTE } from '../helpers/proposal-kind-routes';
+import { routesOfKind } from '../helpers/proposal-kind-routes';
 
 const PROPOSE = 'src/app-layer/ai/assistant/propose.ts';
 
@@ -73,13 +73,18 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'assistant-conversation#neutraliseFence', // text in, text out
     'assistant-conversations-control#RECALL_MAX_EXCERPTS', // a constant
     'assistant-conversations-control#searchPastConversations',
+    'catalog#listItems',
     'channels#listChannels',
+    'cost-entry#getCostEntry',
     'cost-entry#listCostEntries',
     'crop-planning#listCropPlans',
     'diary-treatment#getDiaryTreatment',
+    'diary-treatment#getDiaryTreatmentDefinition',
     'exchange#listActiveListings',
+    'farm-activity-correction#getFarmActivityDefinition',
     'grain-bin#listBins',
     'grain-net-worth#getGrainNetWorth',
+    'inventory#listLots',
     'journal#listLogEntriesPaginated',
     'knowledge#getSoilSection',
     'library#listBooks',
@@ -99,7 +104,9 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'promotions#hasVisiblePromotions',
     'promotions#listPromotionsForAssistant',
     'search#getUnifiedSearch',
+    'task#getTask',
     'task#listTasks',
+    'tenant-admin#listAssignableUsers',
     'trends#getPriceTrends',
 ]);
 
@@ -319,7 +326,6 @@ describe('the assistant proposes but never writes (#2578)', () => {
         // So: for each kind, the route it drafts for must be posted by a
         // component that some PAGE mounts. `existing-is-not-mounted`, applied
         // to a form rather than a route.
-        const KIND_ROUTE = PROPOSAL_KIND_ROUTE;
         /**
          * Kinds with NO web form, each with the reason — this repo can only
          * see the web, and the phone is a different repository.
@@ -331,6 +337,8 @@ describe('the assistant proposes but never writes (#2578)', () => {
          * the direction that keeps the list honest.
          */
         const NO_WEB_FORM: Record<string, string> = {
+            field_note: 'Phone-only. The web lists the comments of a parcel and has no box to write one in (measured 2026-12-24); agrent-ios posts them from the parcel screen.',
+            'change.diary_record': 'Phone-only. The web shows a recorded treatment or activity and can delete it, but has no form that corrects one (measured 2026-12-24); agrent-ios has both, «Коригирай» on the record.',
             activity: 'Phone-only. No web component posts /journal/activities — measured 2026-11-01. agrent-ios has the form (its ActivityKind is PRUNE/CULTIVATE/HARVEST); the web shows such a proposal as text until it grows one.',
         };
         // Strings intact, for the reason the sibling test records.
@@ -343,17 +351,24 @@ describe('the assistant proposes but never writes (#2578)', () => {
 
         const clients = collectSourceFiles({ roots: ['src/app', 'src/components'], floor: 200 });
         const readings: string[] = [];
-        for (const kind of kinds) {
-            const route = KIND_ROUTE[kind];
-            // A kind with no recorded route is itself the failure: somebody
-            // added one without saying which form opens it.
-            expect({ kind, hasRoute: Boolean(route) }).toEqual({ kind, hasRoute: true });
+        // A kind with no recorded route is itself the failure: somebody added
+        // one without saying which form opens it.
+        expect(kinds.filter((k) => routesOfKind(k).length === 0)).toEqual([]);
+        for (const [kind, route] of kinds.flatMap(routesOfKind)) {
 
             // Components that POST that route.
+            // A `[segment]` is an interpolation in the client's code. The end
+            // is anchored for these, or `…/comments` would match a longer path.
+            const posted = new RegExp(
+                route
+                    .split(/\[[^\]]+\]/)
+                    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+                    .join('\\$\\{[^}]+\\}'),
+            );
             const posters = clients.filter((f) => {
                 if (!/\.tsx$/.test(f)) return false;
                 const c = blankNonCode(readFileSync(f, 'utf8'), { strings: false });
-                return c.includes(route);
+                return posted.test(c);
             });
             // …and of those, the ones some page MOUNTS, or that are a page.
             const mounted = posters.filter((f) => {

@@ -178,6 +178,17 @@ export type AssistantStreamEvent =
            */
           readonly proposal?: { readonly kind: string; readonly draft: Record<string, unknown> };
           /**
+           * EVERY prepared draft of the answer, in order (#3890), and only for
+           * an app that names `several` in `X-Agrent-Proposals`. `proposal`
+           * above is still sent and repeats the last one. Each is confirmed and
+           * saved on its own, under its own `id`.
+           */
+          readonly proposals?: readonly {
+              readonly id: string;
+              readonly kind: string;
+              readonly draft: Record<string, unknown>;
+          }[];
+          /**
            * A ДНЕВНИК PDF the person may download — agri-saas#3158, owner
            * ruling 2026-11-17. Nothing was generated: the client calls the
            * document's own route under the person's session when they tap,

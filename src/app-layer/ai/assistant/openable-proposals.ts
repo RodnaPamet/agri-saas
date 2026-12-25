@@ -14,6 +14,7 @@
  * and not run if the model asks anyway (`runTool`), the same treatment a farm
  * tool gets while the second AI switch is off.
  */
+import { CHANGE_SUBJECTS, type ChangeSubject } from '@/app-layer/ai/assistant/change-draft';
 import { PROPOSAL_KINDS, type ProposalKind } from '@/app-layer/ai/assistant/propose';
 
 export const OPENABLE_PROPOSALS_HEADER = 'X-Agrent-Proposals';
@@ -24,6 +25,12 @@ export const OPENABLE_PROPOSALS_HEADER = 'X-Agrent-Proposals';
  * default is for would be offered a form they do not have.
  */
 export const KINDS_BEFORE_THE_HEADER: readonly ProposalKind[] = ['treatment', 'activity', 'cost'];
+
+/**
+ * The word in the same header that says the app shows EVERY prepared form of
+ * an answer (#3890), not only the last. Never the name of a kind.
+ */
+export const SEVERAL_FORMS = 'several';
 
 /** Longer than every kind this could ever name; the rest is not read. */
 const MAX_HEADER_CHARS = 500;
@@ -36,11 +43,31 @@ const MAX_HEADER_CHARS = 500;
  */
 export function openableProposals(header: string | null): readonly ProposalKind[] {
     if (header === null) return KINDS_BEFORE_THE_HEADER;
-    const named = new Set(
+    const named = namesIn(header);
+    return PROPOSAL_KINDS.filter((kind) => named.has(kind));
+}
+
+/**
+ * The records whose edit form the app can open filled: `change.task`,
+ * `change.expense` (#3891). Named one by one, because an app gets those forms
+ * one by one; the bare word `change` names none.
+ */
+export function openableChanges(header: string | null): readonly ChangeSubject[] {
+    if (header === null) return [];
+    const named = namesIn(header);
+    return CHANGE_SUBJECTS.filter((subject) => named.has(`change.${subject}`));
+}
+
+/** Whether the app shows every prepared form of an answer, or only the last. */
+export function opensSeveralForms(header: string | null): boolean {
+    return header !== null && namesIn(header).has(SEVERAL_FORMS);
+}
+
+function namesIn(header: string): ReadonlySet<string> {
+    return new Set(
         header
             .slice(0, MAX_HEADER_CHARS)
             .split(',')
             .map((part) => part.trim().toLowerCase()),
     );
-    return PROPOSAL_KINDS.filter((kind) => named.has(kind));
 }

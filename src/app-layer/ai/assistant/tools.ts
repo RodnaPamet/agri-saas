@@ -83,7 +83,14 @@ import { SOIL_SECTION_IDS, soilLanguage } from '@/lib/knowledge/soil-guide';
 import type { RequestContext } from '@/app-layer/types';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import type { AiToolDef } from '@/app-layer/ai/provider/types';
-import { oneCropProblem, resolvePlace } from './place';
+import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
+import { cropValue, weedValue } from './catalogue-words';
+import { CHANGE_SUBJECTS, type ChangeSubject } from './change-draft';
+import { prepareChange, proposeChangeDef, ProposeChangeToolArgs } from './changes';
+import { resolvePerson } from './people';
+import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
+import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
+import { openTaskById, resolveOpenTask } from './task-words';
 import { buildDiaryOffer, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, type DiaryDocumentOffer } from './documents';
 import { linksFromPages, linksFromRows, type AssistantLink, type LinkShape } from './links';
 import { answerAgrentServices } from './agrent-services';
@@ -97,6 +104,7 @@ import {
     type ScreenTarget,
 } from './open-screen';
 import { KINDS_BEFORE_THE_HEADER } from './openable-proposals';
+import type { ScreenClient } from './openable-screens';
 import {
     ACTIVITY_KIND_VALUES,
     COST_CATEGORY_VALUES,
@@ -108,6 +116,13 @@ import {
     missingStockItems,
     missingTreatmentItems,
     ProposeStockReceiptArgs,
+    missingParcelRecordItems,
+    missingTaskItems,
+    ProposeCropSeasonToolArgs,
+    ProposeFieldNoteToolArgs,
+    ProposeTaskCloseToolArgs,
+    ProposeTaskToolArgs,
+    ProposeWeedsToolArgs,
     STOCK_CATEGORY_VALUES,
     STOCK_UNIT_KEYS,
     TREATMENT_KIND_VALUES,
@@ -784,6 +799,43 @@ const AGRENT_SERVICES_PARAMETERS: AiToolDef['parameters'] = {
     },
     additionalProperties: false,
 };
+
+/** How the three parcel records name their field, in the words of each description. */
+const ONE_PARCEL_RULE =
+    'One record is about one parcel: for several, call once for each. Name it in WORDS, by '
+    + 'parcelNumber, blockName or both. While the result has `prepared: false` it lists `missing` and '
+    + '`unresolved` items: ask for exactly those, in one short question, offering the `candidates`, '
+    + 'then call again with everything. Never send an id; never invent a value the person did not say.';
+
+const ONE_PARCEL_PROPERTIES = {
+    blockName: { type: 'string', description: 'The block as the person named it, «Север».' },
+    parcelNumber: { type: 'string', description: 'The parcel\'s name or cadastral number, «Парцел 3».' },
+};
+
+type ParcelRecordWords = { blockName?: string; parcelNumber?: string } & Record<string, unknown>;
+
+/** A record posted under one parcel: its words resolved, then drafted or asked about. */
+async function prepareParcelRecord(
+    ctx: RequestContext,
+    kind: 'field_note' | 'weeds' | 'crop_season',
+    said: ParcelRecordWords,
+): Promise<unknown> {
+    const { blockName, parcelNumber, ...fields } = said;
+    const { parcel, unresolved } = await resolveOneParcel(ctx, { block: blockName, parcel: parcelNumber });
+    const chosenParcel = parcel ? { id: parcel.id, label: parcel.label } : undefined;
+    const missing = missingParcelRecordItems(kind, { ...fields, chosenParcel });
+    if (missing.length > 0) {
+        return {
+            prepared: false,
+            missing,
+            unresolved,
+            understood: { ...fields, ...(chosenParcel ? { field: chosenParcel.label } : {}) },
+        };
+    }
+    const outcome = proposeDraft(kind, { ...fields, chosenParcel });
+    if (!outcome.ok) throw new Error(outcome.message);
+    return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
+}
 
 export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     /*
@@ -2212,6 +2264,260 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
         proposes: 'stock_receipt',
     },
+    propose_task: {
+        keyScopes: ['locations'],
+        farmData: true,
+        def: {
+            name: 'propose_task',
+            description:
+                'PREPARE a task («Нова задача») for the person to confirm. Writes NOTHING: when it is '
+                + 'known what is to be done, it returns a draft the app opens as a filled form, which '
+                + 'the person checks and saves. Use it for work still TO BE done: «трябва да», «запиши '
+                + 'ми да», «напомни ми да», «кажи на Иван да». Work already done is propose_treatment '
+                + 'or propose_activity. While the result has `prepared: false` it lists `missing` and '
+                + '`unresolved` items: ask for exactly those, in one short question, then call again '
+                + 'with everything. The day, the field and the person are optional: pass them when said '
+                + 'and do not ask for them. An `unresolved` person did not match one member of the '
+                + 'farm: ask for the full name, or call again without the person. Never send an id; '
+                + 'never invent a value the person did not say.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    title: { type: 'string', description: 'What is to be done, short, in the person\'s words: «Проверка на помпата».' },
+                    farmTaskType: {
+                        type: 'string',
+                        enum: [...FARM_TASK_TYPE_KEYS],
+                        description: 'The type of work the task is. OTHER when none fits; do not ask for it.',
+                    },
+                    description: { type: 'string', description: 'Anything else that was said about the work.' },
+                    dueOn: { type: 'string', description: 'The day it is due, YYYY-MM-DD. Omit when no day was said.' },
+                    blockName: { type: 'string', description: 'The block as the person named it, «Север».' },
+                    parcelNumbers: {
+                        type: 'array',
+                        items: { type: 'string' },
+                        description: 'Parcel names or cadastral numbers, when only some parcels were named.',
+                    },
+                    crop: { type: 'string', description: 'A crop, «пшеница», when the task is for every parcel growing it.' },
+                    assigneeName: { type: 'string', description: 'Who is to do it, as said: «Иван».' },
+                    forMe: { type: 'boolean', description: 'true when the person said they will do it themselves.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: ProposeTaskToolArgs,
+        run: async (ctx, args) => {
+            const { blockName, parcelNumbers, crop, assigneeName, forMe, ...fields } = ProposeTaskToolArgs.parse(args) as {
+                blockName?: string;
+                parcelNumbers?: string[];
+                crop?: string;
+                assigneeName?: string;
+                forMe?: boolean;
+            } & Record<string, unknown>;
+            const place = await resolvePlace(ctx, { block: blockName, parcels: parcelNumbers, crop });
+            const person = forMe
+                ? ctx.userId
+                : assigneeName === undefined ? null : await resolvePerson(ctx, assigneeName);
+            // Without the names it might have been: see `people.ts`.
+            const unresolved = [
+                ...place.unresolved,
+                ...(assigneeName !== undefined && person === null
+                    ? [{ said: assigneeName, candidates: [], what: 'person' }]
+                    : []),
+            ];
+            const missing = missingTaskItems(fields);
+            if (missing.length > 0 || unresolved.length > 0) {
+                return {
+                    prepared: false,
+                    missing,
+                    unresolved,
+                    understood: { ...fields, fields: place.parcels.map((p) => p.label) },
+                };
+            }
+            const outcome = proposeDraft('task', {
+                ...fields,
+                ...(place.parcels.length > 0
+                    ? { chosenParcels: place.parcels.map(({ id, label }) => ({ id, label })) }
+                    : {}),
+                ...(person ? { assignee: { id: person, said: forMe ? null : (assigneeName ?? null) } } : {}),
+            });
+            if (!outcome.ok) throw new Error(outcome.message);
+            return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
+        },
+        proposes: 'task',
+    },
+    propose_field_note: {
+        keyScopes: ['locations'],
+        farmData: true,
+        def: {
+            name: 'propose_field_note',
+            description:
+                'PREPARE a note about ONE parcel for the person to confirm. Writes NOTHING. Use it when '
+                + 'the person tells you something they saw or want remembered about a field («запиши, че '
+                + 'в парцел 3 има вода»), and it is neither work done, nor work to do, nor weeds. '
+                + ONE_PARCEL_RULE,
+            parameters: {
+                type: 'object',
+                properties: {
+                    ...ONE_PARCEL_PROPERTIES,
+                    body: { type: 'string', description: 'The note, in the person\'s own words.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: ProposeFieldNoteToolArgs,
+        run: async (ctx, args) => prepareParcelRecord(ctx, 'field_note', ProposeFieldNoteToolArgs.parse(args)),
+        proposes: 'field_note',
+    },
+    propose_weeds: {
+        keyScopes: ['locations'],
+        farmData: true,
+        def: {
+            name: 'propose_weeds',
+            description:
+                'PREPARE a record of the weeds seen on ONE parcel for the person to confirm. Writes '
+                + 'NOTHING. Weeds are kept on the parcel, never as a task or a note. Spraying against '
+                + 'them is propose_treatment. '
+                + ONE_PARCEL_RULE,
+            parameters: {
+                type: 'object',
+                properties: {
+                    ...ONE_PARCEL_PROPERTIES,
+                    weeds: {
+                        type: 'array',
+                        items: { type: 'string' },
+                        description:
+                            'Each weed by its name in the singular. Listed: Балур, Кокоше просо, Зелена '
+                            + 'кощрява, Див овес, Троскот, Паламида, Полска поветица, Бяла лобода, '
+                            + 'Обикновен щир, Полски синап, Дива ряпа, Полски мак, Лепка. Any other '
+                            + 'weed as the person said it.',
+                    },
+                    observedOn: { type: 'string', description: 'The day they were seen, YYYY-MM-DD. Omit for today.' },
+                    notes: { type: 'string', description: 'Anything else that was said about them.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: ProposeWeedsToolArgs,
+        run: async (ctx, args) => {
+            const { weeds, ...said } = ProposeWeedsToolArgs.parse(args) as { weeds?: string[] } & ParcelRecordWords;
+            const named = weeds && [...new Set(await Promise.all(weeds.map(weedValue)))];
+            return prepareParcelRecord(ctx, 'weeds', { ...said, ...(named ? { weeds: named } : {}) });
+        },
+        proposes: 'weeds',
+    },
+    propose_crop_season: {
+        keyScopes: ['locations'],
+        farmData: true,
+        def: {
+            name: 'propose_crop_season',
+            description:
+                'PREPARE a line in the crop history of ONE parcel for the person to confirm: which crop '
+                + 'was harvested there in a year, and its yield. Writes NOTHING. Use it for the '
+                + 'history («през 2023 на парцел 3 имаше пшеница»). Sowing or harvesting done now is '
+                + 'propose_treatment or propose_activity. '
+                + ONE_PARCEL_RULE,
+            parameters: {
+                type: 'object',
+                properties: {
+                    ...ONE_PARCEL_PROPERTIES,
+                    year: { type: 'integer', description: 'The year of the HARVEST. Wheat sown in October 2022 is 2023.' },
+                    cropType: { type: 'string', description: 'The crop, «пшеница».' },
+                    yieldKgPerDca: {
+                        type: 'number',
+                        description: 'The yield in kg per decare. Tonnes per hectare times 100. Never work it out from a total.',
+                    },
+                    sownOn: { type: 'string', description: 'The day it was sown, YYYY-MM-DD, if said.' },
+                    harvestedOn: { type: 'string', description: 'The day it was harvested, YYYY-MM-DD, if said.' },
+                    notes: { type: 'string', description: 'Anything else that was said about it.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: ProposeCropSeasonToolArgs,
+        run: async (ctx, args) => {
+            const { cropType, ...said } = ProposeCropSeasonToolArgs.parse(args) as { cropType?: string } & ParcelRecordWords;
+            return prepareParcelRecord(ctx, 'crop_season', {
+                ...said,
+                ...(cropType ? { cropType: await cropValue(cropType) } : {}),
+            });
+        },
+        proposes: 'crop_season',
+    },
+    propose_task_close: {
+        keyScopes: ['tasks'],
+        farmData: true,
+        def: {
+            name: 'propose_task_close',
+            description:
+                'PREPARE the closing of ONE open task for the person to confirm. Writes NOTHING. Use '
+                + 'it when the person says a task is finished («готов съм с помпата», «затвори '
+                + 'задачата за оранта»). The form asks three things: whether it was done '
+                + 'successfully, which weeds were seen, and a comment. Pass only what was said and do '
+                + 'NOT ask for the rest, the form does. While the result has `prepared: false`, ask '
+                + 'which task it is, offering the `candidates`, then call again. Never send an id; '
+                + 'never invent a value the person did not say.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    taskName: { type: 'string', description: 'A word or two from the title of the task, as said: «помпата».' },
+                    onScreen: ON_SCREEN_ARG,
+                    completed: { type: 'boolean', description: 'Whether the work was done successfully. Only when said.' },
+                    weeds: { type: 'array', items: { type: 'string' }, description: 'Weeds seen while doing it, names in the singular.' },
+                    noWeeds: { type: 'boolean', enum: [true], description: 'true only when the person said there were no weeds.' },
+                    comment: { type: 'string', description: 'Anything else that was said about the work.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: ProposeTaskCloseToolArgs,
+        run: async (ctx, args, access) => {
+            const { taskName, onScreen, weeds, noWeeds, ...said } = ProposeTaskCloseToolArgs.parse(args) as {
+                taskName?: string;
+                onScreen?: true;
+                weeds?: string[];
+                noWeeds?: true;
+                completed?: boolean;
+                comment?: string;
+            };
+            const shown = access.openRecord?.kind === 'task' ? access.openRecord.id : undefined;
+            const { task, unresolved } = onScreen && shown !== undefined
+                ? await openTaskById(ctx, shown)
+                : taskName === undefined
+                    ? { task: null, unresolved: [] }
+                    : await resolveOpenTask(ctx, taskName);
+            if (!task) return { prepared: false, missing: ['which open task'], unresolved, understood: said };
+            // Weeds and «no weeds» together answer nothing, so the form asks.
+            const named = weeds && !noWeeds ? [...new Set(await Promise.all(weeds.map(weedValue)))] : null;
+            const outcome = proposeDraft('task_close', {
+                ...said,
+                ...(named ? { weeds: named } : {}),
+                ...(noWeeds && !weeds ? { noWeeds } : {}),
+                chosenTask: task,
+            });
+            if (!outcome.ok) throw new Error(outcome.message);
+            return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
+        },
+        proposes: 'task_close',
+    },
+    propose_change: {
+        keyScopes: ['tasks', 'journal', 'grain', 'inventory'],
+        farmData: true,
+        // No `module` here: each record's own is asked for by `prepareChange`.
+        def: proposeChangeDef(CHANGE_SUBJECTS),
+        args: ProposeChangeToolArgs,
+        run: async (ctx, args, access) => {
+            const said = ProposeChangeToolArgs.parse(args);
+            if (!access.changes?.includes(said.subject)) {
+                return { prepared: false, note: 'This version of the app has no form for that correction.' };
+            }
+            const result = await prepareChange(ctx, said, access.openRecord);
+            if (!result.prepared) return result;
+            const outcome = proposeDraft('change', result.draft);
+            if (!outcome.ok) throw new Error(outcome.message);
+            return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
+        },
+        proposes: 'change',
+    },
     offer_diary_document: {
         keyScopes: ['journal', 'locations'],
         farmData: true,
@@ -2262,7 +2568,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         args: OpenScreenArgs,
         opensScreen: true,
         run: async (ctx, args, access) =>
-            openScreen(ctx, OpenScreenArgs.parse(args), { farmData: access.farmData }),
+            openScreen(ctx, OpenScreenArgs.parse(args), { farmData: access.farmData, opens: access.opens }),
     },
 };
 
@@ -2285,17 +2591,31 @@ export interface ToolAccess {
      * a caller that forgets it must not offer a form nobody can open.
      */
     readonly proposals?: readonly ProposalKind[];
+    /** The records the app can open for a correction (`openableChanges`). Absent ⇒ none. */
+    readonly changes?: readonly ChangeSubject[];
+    /** The record open on the person's screen (`openRecordOf`), for a tool told `onScreen`. */
+    readonly openRecord?: OpenRecord;
+    /** Whether the app shows every prepared form of an answer (`opensSeveralForms`). */
+    readonly severalForms?: boolean;
     /**
      * The screens to offer (`screensToName`), when the calling app said it can
      * open them. Absent ⇒ `open_screen` is not offered at all.
      */
     readonly screens?: readonly AssistantScreen[];
+    /** Which of them this app can open (`screenClient`). The rest are answered with where they are. */
+    readonly opens?: ScreenClient;
+}
+
+/** Whether a tool prepares a form, so a turn may call it more often than a read (#3890). */
+export function preparesForm(name: string): boolean {
+    return Object.hasOwn(ASSISTANT_TOOLS, name) && ASSISTANT_TOOLS[name]?.proposes !== undefined;
 }
 
 /** Whether a tool exists at all for this request. */
 function isOffered(tool: AssistantTool, access: ToolAccess): boolean {
     if (tool.farmData && !access.farmData) return false;
     if (tool.opensScreen) return (access.screens?.length ?? 0) > 0;
+    if (tool.proposes === 'change') return (access.changes?.length ?? 0) > 0;
     return !tool.proposes || (access.proposals ?? KINDS_BEFORE_THE_HEADER).includes(tool.proposes);
 }
 
@@ -2309,6 +2629,7 @@ export function toolDefs(access: ToolAccess): AiToolDef[] {
         .filter((t) => isOffered(t, access))
         .map((t) => {
             if (t.opensScreen) return openScreenDef(access.screens ?? []);
+            if (t.proposes === 'change') return proposeChangeDef(access.changes ?? []);
             return access.farmData ? t.def : (t.basicDef ?? t.def);
         });
 }

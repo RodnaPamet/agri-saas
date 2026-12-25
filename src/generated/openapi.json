@@ -36993,6 +36993,17 @@
           {
             "schema": {
               "type": "string",
+              "maxLength": 64,
+              "description": "One record, by the id of any of its entries: a page with the row it folds into, `treatment` included, or an empty page. `GET …/journal/{id}` answers without `treatment`."
+            },
+            "required": false,
+            "description": "One record, by the id of any of its entries: a page with the row it folds into, `treatment` included, or an empty page. `GET …/journal/{id}` answers without `treatment`.",
+            "name": "entry",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "description": "Comma-separated `Parcel.cropType` values. Matches through the entry's operation LINE, so a free-hand entry with no line never matches — the intended agronomic-only scope, not an omission."
             },
             "required": false,
@@ -152375,22 +152386,22 @@
           {
             "schema": {
               "type": "string",
-              "description": "The `proposal.kind` values this app has a form for, comma-separated in any order. The assistant offers to prepare only these, so an `answer` never carries a proposal the app cannot open. A name this server does not know is ignored. Without the header the server assumes the kinds that shipped before it: `treatment, activity, cost`.",
+              "description": "The `proposal.kind` values this app has a form for, comma-separated in any order. The assistant offers to prepare only these, so an `answer` never carries a proposal the app cannot open. A name this server does not know is ignored. Without the header the server assumes the kinds that shipped before it: `treatment, activity, cost`. An app that shows every prepared form of an answer adds the word `several` and gets `proposals`, a list of `{ id, kind, draft }` in order. Each is saved on its own, with its `id` as the idempotency key. `proposal` still repeats the last one. Without the word only `proposal` is sent.",
               "example": "treatment, activity, cost"
             },
             "required": false,
-            "description": "The `proposal.kind` values this app has a form for, comma-separated in any order. The assistant offers to prepare only these, so an `answer` never carries a proposal the app cannot open. A name this server does not know is ignored. Without the header the server assumes the kinds that shipped before it: `treatment, activity, cost`.",
+            "description": "The `proposal.kind` values this app has a form for, comma-separated in any order. The assistant offers to prepare only these, so an `answer` never carries a proposal the app cannot open. A name this server does not know is ignored. Without the header the server assumes the kinds that shipped before it: `treatment, activity, cost`. An app that shows every prepared form of an answer adds the word `several` and gets `proposals`, a list of `{ id, kind, draft }` in order. Each is saved on its own, with its `id` as the idempotency key. `proposal` still repeats the last one. Without the word only `proposal` is sent.",
             "name": "X-Agrent-Proposals",
             "in": "header"
           },
           {
             "schema": {
               "type": "string",
-              "description": "Says that this app opens a screen the assistant names: `web` for the web app, and no other value yet. An `answer` may then carry `open` (`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of the same, when several records match. `mode: \"now\"` opens as the answer arrives, `\"tap\"` is a button. `web` is relative to the farm's own pages unless `outsideFarm` is true. Without the header neither is ever sent.",
-              "example": "web"
+              "description": "Which screens the assistant may open in this app: `web` for the web app, which has them all, or the screen keys the app can open, comma-separated in any order. A key this server does not know is ignored. A screen left out is answered with where it is instead of being opened. An `answer` may then carry `open` (`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of the same, when several records match. `mode: \"now\"` opens as the answer arrives, `\"tap\"` is a button. `web` is relative to the farm's own pages unless `outsideFarm` is true. Without the header neither is ever sent.",
+              "example": "diary.open, tasks.open-one, map.open-block"
             },
             "required": false,
-            "description": "Says that this app opens a screen the assistant names: `web` for the web app, and no other value yet. An `answer` may then carry `open` (`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of the same, when several records match. `mode: \"now\"` opens as the answer arrives, `\"tap\"` is a button. `web` is relative to the farm's own pages unless `outsideFarm` is true. Without the header neither is ever sent.",
+            "description": "Which screens the assistant may open in this app: `web` for the web app, which has them all, or the screen keys the app can open, comma-separated in any order. A key this server does not know is ignored. A screen left out is answered with where it is instead of being opened. An `answer` may then carry `open` (`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of the same, when several records match. `mode: \"now\"` opens as the answer arrives, `\"tap\"` is a button. `web` is relative to the farm's own pages unless `outsideFarm` is true. Without the header neither is ever sent.",
             "name": "X-Agrent-Actions",
             "in": "header"
           }

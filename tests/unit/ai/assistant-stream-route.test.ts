@@ -8,6 +8,7 @@
  */
 import { NextRequest } from 'next/server';
 import { makeRequestContext } from '../../helpers/make-context';
+import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
 
@@ -641,6 +642,36 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
         expect(screen).toContain('selected: 1 row(s)');
     });
 
+    /**
+     * «Приключи тази задача» (#909). The model learns that a task is open and
+     * nothing that identifies it; the id stays with the tools.
+     */
+    it('an open task is named by its kind, and its id does not leave', async () => {
+        completeWithRouting.mockResolvedValue({ text: 'ок' });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        await POST(
+            ...ask({
+                question: 'приключи тази задача',
+                pageContext: { route: '/t/[tenantSlug]/farm-tasks/[taskId]', selectedIds: ['task-7'] },
+            }),
+        );
+        const [, , opts] = completeWithRouting.mock.calls[0] as [unknown, unknown, { messages: { role: string; content: string }[] }];
+        const screen = opts.messages.map((m) => m.content).join('\n');
+        expect(screen).toContain('openRecord: task');
+        expect(screen).not.toContain('task-7');
+    });
+
+    it('several ticked rows, and any other page, are not one open record', async () => {
+        const { openRecordOf, OPEN_RECORD_ROUTES } = await import('@/app-layer/ai/assistant/open-record');
+        const { PAGE_ROUTE_TEMPLATE_SET } = await import('@/lib/assistant/generated/page-routes');
+        const [route] = OPEN_RECORD_ROUTES as [string];
+        expect(openRecordOf({ route, selectedIds: ['a'] })).toEqual({ kind: 'task', id: 'a' });
+        expect(openRecordOf({ route, selectedIds: ['a', 'b'] })).toBeUndefined();
+        expect(openRecordOf({ route })).toBeUndefined();
+        expect(openRecordOf({ route: '/t/[tenantSlug]/farm-tasks', selectedIds: ['a'] })).toBeUndefined();
+        for (const served of OPEN_RECORD_ROUTES) expect(PAGE_ROUTE_TEMPLATE_SET.has(served)).toBe(true);
+    });
+
     it('PARCEL_DETAIL_ROUTE still names a route this app serves', async () => {
         const { PARCEL_DETAIL_ROUTE } = await import('@/app-layer/schemas/assistant');
         const { PAGE_ROUTE_TEMPLATE_SET } = await import('@/lib/assistant/generated/page-routes');
@@ -943,7 +974,10 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
                 question: 'Какво пръскахме миналата седмица?',
                 pageContext: { route: '/t/[tenantSlug]/journal', filters: { status: 'DRAFT' } },
             },
-            { 'X-Agrent-Proposals': PROPOSAL_KINDS.join(', '), 'X-Agrent-Actions': 'web' },
+            {
+                'X-Agrent-Proposals': [...PROPOSAL_KINDS, ...CHANGE_SUBJECTS.map((s) => `change.${s}`)].join(', '),
+                'X-Agrent-Actions': 'web',
+            },
         );
 
     beforeEach(() => {
