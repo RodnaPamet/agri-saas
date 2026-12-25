@@ -46,13 +46,15 @@ cp -R "$ROOT/deploy/postgres" "$SRC/deploy/postgres"
 # The FALLBACK when the default regional pool has no quota in this project:
 # a private pool in the same region, named by a repository variable, so the
 # switch is configuration rather than a code change.
+# Expanded with `+` below: under `set -u`, bash before 4.4 (macOS ships 3.2)
+# calls an empty array unbound, and the drill is tested on a Mac as well.
 POOL_ARGS=()
 if [ -n "${WORKER_POOL:-}" ]; then
     POOL_ARGS=(--worker-pool="projects/${PROJECT_ID}/locations/${DRILL_REGION}/workerPools/${WORKER_POOL}")
 fi
 
 BUILD_ID="$("$GCLOUD" builds submit "$SRC" \
-    "${POOL_ARGS[@]}" \
+    ${POOL_ARGS[@]+"${POOL_ARGS[@]}"} \
     --project="$PROJECT_ID" \
     --region="$DRILL_REGION" \
     --config="$SRC/infra/restore-drill/cloudbuild.yaml" \

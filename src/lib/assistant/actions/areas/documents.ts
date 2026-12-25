@@ -55,7 +55,7 @@ export const DOCUMENTS_ACTIONS: readonly AssistantAction[] = [
         key: 'documents.evidence-add',
         title: 'Добави доказателство',
         words: ['добави линк като доказателство', 'запиши доказателство'],
-        way: 'FORM',
+        way: 'SCREEN',
         web: '/t/[tenantSlug]/evidence',
         covers: ['POST /api/t/[tenantSlug]/evidence'],
     },

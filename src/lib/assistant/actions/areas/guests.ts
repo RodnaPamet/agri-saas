@@ -22,7 +22,7 @@ export const GUESTS_ACTIONS: readonly AssistantAction[] = [
         key: 'guests.farm-page-report',
         title: 'Подай сигнал за публична страница',
         words: ['тази страница е фалшива', 'докладвай фермата'],
-        way: 'FORM',
+        way: 'SCREEN',
         web: '/f/[handle]',
         covers: ['POST /api/public/notices'],
     },

@@ -738,6 +738,7 @@
 [data-theme="light"] {
   /* ── Surfaces ──────────────────────────────────────────────────── */
   --bg-page:      #F4F2ED;  /* warm off-white — app background */
+  --grad-page: none;  /* flat ground, «Слънце» too: left out, the dark gradient would show through */
   --bg-default:   #F8F6F3;  /* warm off-white — cards, panels, modals */
   --bg-muted:     #F0EDE7;  /* warm light gray — hover, pressed */
   --bg-subtle:    rgba(139, 130, 118, 0.07);  /* warm taupe @ 7% — selection, faint tints */

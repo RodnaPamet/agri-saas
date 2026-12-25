@@ -17,6 +17,10 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { SkeletonInput } from '@/components/ui/skeleton';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { cn } from '@/lib/cn';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { DCA_PER_HA } from '@/lib/agro/rate-calc';
+import { startNumber, startText } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 
 import { FarmEikField, type EikVerification } from './FarmEikField';
 import { FarmLogoField } from './FarmLogoField';
@@ -78,6 +82,8 @@ export default function AdminFarmProfilePage() {
     // read failed cannot save its blanks over a stored profile.
     const [version, setVersion] = useState(0);
     const [loading, setLoading] = useState(true);
+    // Whether the saved details arrived, not only whether the wait is over.
+    const [loaded, setLoaded] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
@@ -105,6 +111,7 @@ export default function AdminFarmProfilePage() {
                 setSizeHa(data?.sizeHa == null ? '' : String(data.sizeHa));
                 setGrainProduced((data?.grainProduced ?? []).join(', '));
                 setVersion(data?.version ?? 0);
+                setLoaded(true);
             }
         } catch {
             setError(t('loadFailed'));
@@ -121,6 +128,29 @@ export default function AdminFarmProfilePage() {
 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the setState lands after an await, in a later task, so this is not the synchronous render cascade the rule is about; the loader is an async useCallback whose deps cannot change while mounted, so it runs once
     useEffect(() => { fetchProfile(); }, [fetchProfile]);
+
+    // What the assistant left for this page (#3891): only what was said, over
+    // the saved details. Saving sends the whole form, so nothing is filled in
+    // until those details are here; over an empty form the rest would be lost.
+    const { start: detailsStart, done: forgetStart } = useFormStart('farm_details', true);
+    const [filled, setFilled] = useState(false);
+    useFillOnce(
+        detailsStart,
+        loaded,
+        (detailsStart) => {
+            const said = detailsStart.values;
+            setProfile((saved) =>
+                PROFILE_FIELDS.reduce((acc, k) => ({ ...acc, [k]: startText(said, k) ?? saved[k] }), saved),
+            );
+            const sizeDca = startNumber(said, 'sizeDca');
+            if (sizeDca !== undefined) setSizeHa(String(Number((sizeDca / DCA_PER_HA).toFixed(4))));
+            const produced = startText(said, 'grainProduced');
+            if (produced !== undefined) setGrainProduced(produced);
+            setSuccess(null);
+            setFilled(true);
+        },
+        forgetStart,
+    );
 
     /**
      * Staff settled a number while this page was open. Only the numbers are read
@@ -183,6 +213,7 @@ export default function AdminFarmProfilePage() {
             setSizeHa(updated?.sizeHa == null ? '' : String(updated.sizeHa));
             setGrainProduced((updated?.grainProduced ?? []).join(', '));
             setVersion(updated?.version ?? 0);
+            setFilled(false);
             setSuccess(t('saved'));
             setTimeout(() => setSuccess(null), 3000);
         } catch (err) {
@@ -238,6 +269,8 @@ export default function AdminFarmProfilePage() {
 
             {error && <InlineNotice variant="error">{error}</InlineNotice>}
             {success && <InlineNotice variant="success">{success}</InlineNotice>}
+
+            <FilledByAssistant shown={filled} />
 
             {/* The phone's gold «Дом» button shows it (#3634). */}
             <FarmLogoField />

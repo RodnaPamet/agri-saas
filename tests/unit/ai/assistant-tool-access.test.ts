@@ -27,6 +27,7 @@ const BASIC: Record<string, string> = {
     propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
     propose_listing: 'a draft built from the question alone; it reads no listing',
     propose_offer_request: 'the platform catalogue of offers, the same for every farm',
+    propose_staff_form: 'what Agrent\'s own staff publish to every farm, and only on the platform farm; it reads no farm',
     open_screen: 'the app\'s own screens; without the switch it looks up only books and channels, the same for every farm',
 };
 
@@ -53,6 +54,11 @@ const COVERED_BY: Record<string, readonly [string, string]> = {
     propose_machine_form: ['блокове', 'blocks'],
     propose_grain_form: ['блокове', 'blocks'],
     propose_planning_form: ['блокове', 'blocks'],
+    propose_rent_form: ['блокове', 'blocks'],
+    propose_farm_form: ['блокове', 'blocks'],
+    propose_product_form: ['складове', 'stores'],
+    propose_document_form: ['записите на стопанството', 'farm\'s records'],
+    propose_diary_form: ['дневник', 'diary'],
     analyze_block_risk: ['рисковете за полетата', 'field risks'],
     parcel_risk_trend: ['рисковете за полетата', 'field risks'],
     grain_calculator: ['„Калкулатор“', '“Calculator”'],
@@ -64,7 +70,7 @@ const farmTools = names.filter((n) => ASSISTANT_TOOLS[n]!.farmData);
 describe('without the second switch', () => {
     it('toolDefs offers exactly the reviewed basic tools', () => {
         expect(names.length).toBeGreaterThanOrEqual(18);
-        const offered = toolDefs({ farmData: false, proposals: PROPOSAL_KINDS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort();
+        const offered = toolDefs({ farmData: false, proposals: PROPOSAL_KINDS, pageForms: PAGE_FORMS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort();
         expect(offered).toEqual(Object.keys(BASIC).sort());
         for (const reason of Object.values(BASIC)) expect(reason.length).toBeGreaterThan(20);
     });

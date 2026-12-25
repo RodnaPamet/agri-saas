@@ -84,7 +84,7 @@ case "$1 $2" in
   "builds submit") echo "$*" > "$d/submit.args"; echo "$STUB_BUILD_ID" ;;
   "builds describe")
     line="$(head -1 "$d/statuses" 2>/dev/null || true)"
-    if [ "$(wc -l < "$d/statuses")" -gt 1 ]; then sed -i 1d "$d/statuses"; fi
+    if [ "$(wc -l < "$d/statuses")" -gt 1 ]; then sed -i.bak 1d "$d/statuses"; fi
     if [ "$line" = "ERR" ]; then exit 1; fi
     echo "$line" ;;
   "builds cancel") touch "$d/cancelled" ;;

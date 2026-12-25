@@ -44,7 +44,9 @@ describe('runIsolated', () => {
         });
         expect(out.kind).toBe('ok');
         const answer = JSON.parse((out as { output: Buffer }).output.toString());
-        expect(answer).toEqual({ input: 'abc', env: [], max: 10 });
+        // macOS writes this one into every process it starts; nobody passed it.
+        const env = (answer.env as string[]).filter((name) => !(process.platform === 'darwin' && name === '__CF_USER_TEXT_ENCODING'));
+        expect({ ...answer, env }).toEqual({ input: 'abc', env: [], max: 10 });
         // The control: this process does have an environment to leak.
         expect(Object.keys(process.env).length).toBeGreaterThan(0);
     });

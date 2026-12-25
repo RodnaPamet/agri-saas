@@ -30,6 +30,7 @@ jest.mock('@/components/ui/hooks', () => {
     };
 });
 
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
@@ -106,9 +107,11 @@ function mount(upcoming: unknown[], past: unknown[] = []) {
         mutate,
     }));
     return { mutate, ...render(
-            <TooltipProvider delayDuration={0}>
-                <AgriEventsConsoleClient tenantSlug="platform" />
-            </TooltipProvider>,
+            <QueryClientProvider client={new QueryClient()}>
+                <TooltipProvider delayDuration={0}>
+                    <AgriEventsConsoleClient tenantSlug="platform" />
+                </TooltipProvider>
+            </QueryClientProvider>,
         ) };
 }
 

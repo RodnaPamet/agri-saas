@@ -34,7 +34,7 @@ export const KINDS_BEFORE_THE_HEADER: readonly ProposalKind[] = ['treatment', 'a
 export const SEVERAL_FORMS = 'several';
 
 /** Longer than every kind this could ever name; the rest is not read. */
-const MAX_HEADER_CHARS = 1000;
+const MAX_HEADER_CHARS = 2000;
 
 /**
  * Parse the header. Unknown names are ignored rather than refused: a newer app
