@@ -46,8 +46,15 @@ describe('conflict banner', () => {
         expect(onResolve).toHaveBeenCalledWith('i1', 'keep-mine');
     });
 
+    it('an ordinary conflict on an edit that carries a harvest says what «use server» would discard', () => {
+        show({ ...parked('STALE_DATA', { currentVersion: 2 }), body: { title: 'x', harvest: { quantity: 4 } } } as OutboxItem);
+        expect(screen.getByRole('alert')).toHaveTextContent(copy.harvestInside);
+        expect(copy.harvestInside).toContain(`“${copy.takeServer}”`);
+    });
+
     it('an ordinary conflict reads as before', () => {
         show(parked('STALE_DATA', { currentVersion: 2 }));
+        expect(screen.queryByText(copy.harvestInside)).toBeNull();
         expect(screen.getByText(copy.title)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: copy.keepMine })).toBeInTheDocument();
     });

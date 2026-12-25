@@ -331,3 +331,78 @@ describe('two offline edits of one entry, one of them with its harvest', () => {
         expect(items[0].body).toEqual({ ...body, title, harvest });
     });
 });
+
+/**
+ * The form cannot show the harvest its edit carries, so a refusal of that harvest
+ * was a refusal nobody could explain, repeated at every save.
+ */
+describe('an online edit while the entry’s harvest still waits in the queue', () => {
+    const body = { type: 'HARVEST', status: 'DONE' };
+    const harvest = { itemId: 'wheat', quantity: 400 };
+    const plain = { ...EDIT, ifMatch: 4, body: { ...body, title: 'corrected' }, supersedes: 'journal-entry:e1' as const };
+    const refusal = (status: number, code: string, details = {}) => ({
+        ok: false, status, json: async () => ({ error: { code, message: code, details } }),
+    });
+    const landed = { ok: true, status: 200, json: async () => ({}) };
+    let queuedId: string;
+    beforeEach(async () => {
+        store.items = [];
+        setOnline(true);
+        const item = await outbox.enqueue(store, {
+            ...EDIT, body: { ...body, title: 'stocked', harvest }, supersedes: 'journal-harvest:e1',
+        });
+        queuedId = item.id;
+    });
+    const save = async (edit: outbox.EnqueueInput, answer: (sent: { harvest: boolean; replay: boolean }) => unknown) => {
+        const order: string[] = [];
+        global.fetch = jest.fn(async (_url: string, init: RequestInit) => {
+            const sent = JSON.parse(init.body as string);
+            const replay = (init.headers as Record<string, string>)['Idempotency-Key'] === queuedId;
+            order.push(replay ? 'replay' : 'harvest' in sent ? `${sent.title}+harvest` : sent.title);
+            return answer({ harvest: 'harvest' in sent, replay });
+        }) as never;
+        const { result } = renderHook(() => useOfflineSync());
+        let outcome: unknown;
+        await act(async () => {
+            outcome = await result.current.submit(edit).catch((e) => e);
+        });
+        return { order, outcome, result };
+    };
+
+    it('CONTROL: takes the harvest along, and one write is all there is', async () => {
+        const { order, outcome } = await save(plain, () => landed);
+        expect([order, outcome]).toEqual([['corrected+harvest'], 'sent']);
+        expect(await store.all()).toEqual([]);
+    });
+
+    it('the harvest landed and its answer was lost: it is recognised, and the edit lands without it', async () => {
+        const { order, outcome } = await save(plain, ({ harvest: has, replay }) =>
+            has && !replay ? refusal(409, 'JOURNAL_HARVEST_LOT_EXISTS', { lotCode: 'WHEAT-1' }) : landed,
+        );
+        expect([order, outcome]).toEqual([['corrected+harvest', 'replay', 'corrected'], 'sent']);
+        expect(await store.all()).toEqual([]);
+    });
+
+    it('a form that knows the lot sends the queue first and never carries', async () => {
+        const { order, outcome } = await save({ ...plain, harvestMade: true }, () => landed);
+        expect([order, outcome]).toEqual([['replay', 'corrected'], 'sent']);
+        expect(await store.all()).toEqual([]);
+    });
+
+    it('the harvest’s product is gone: the edit lands, and the harvest is shown as refused, not lost', async () => {
+        const { order, outcome, result } = await save(plain, ({ harvest: has }) =>
+            has ? refusal(404, 'PRODUCT_NOT_FOUND') : landed,
+        );
+        expect([order, outcome]).toEqual([['corrected+harvest', 'corrected'], 'sent']);
+        expect(result.current.refused).toEqual([
+            expect.objectContaining({ id: queuedId, refusedStatus: 404, body: expect.objectContaining({ harvest }) }),
+        ]);
+    });
+
+    it('an edit that is itself refused says so, and leaves the harvest waiting', async () => {
+        const { outcome, result } = await save(plain, () => refusal(400, 'JOURNAL_TITLE_REQUIRED'));
+        expect(outcome).toMatchObject({ message: 'Request failed (400)' });
+        expect(result.current.refused).toEqual([]);
+        expect((await store.all()).map((i: { id: string }) => i.id)).toEqual([queuedId]);
+    });
+});

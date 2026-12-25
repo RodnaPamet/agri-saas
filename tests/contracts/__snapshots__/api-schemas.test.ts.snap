@@ -20804,14 +20804,14 @@ exports[`API contract — per-schema snapshots schema: LogEntryDetail 1`] = `
         "lotCode",
         "withdrawnAt"
       ],
-      "description": "The stock lot this entry’s harvest made; null when it made none, in which case a DONE harvest may still be put in stock with \`harvest\` on the update. Absent from servers that predate it: do not offer that then."
+      "description": "The stock lot this entry’s harvest made; null when it made none. When it is null, or withdrawn (\`withdrawnAt\`), a DONE harvest may still be put in stock with \`harvest\` on the update. Absent from servers that predate it: do not offer that then."
     },
     "harvestParcelId": {
       "type": [
         "string",
         "null"
       ],
-      "description": "The field this harvest is known to come from, by the operation or the planting it records. Used when \`harvest.parcelId\` is absent, so offer it as the selected field. Null when neither names one field, when the entry is no harvest, and once its lot exists."
+      "description": "The field this harvest is known to come from, by the operation or the planting it records. Used when \`harvest.parcelId\` is absent, so offer it as the selected field. Null when neither names one field, when the entry is no harvest, and while its lot is in stock."
     },
     "mayEdit": {
       "type": "boolean",
@@ -21172,7 +21172,7 @@ exports[`API contract — per-schema snapshots schema: LogEntryUpdateRequest 1`]
       ]
     }
   },
-  "description": "Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape). A \`harvest\` payload puts a finished harvest in stock ONCE, exactly as it does on create, for an entry made without it (from the planting board, or as a field activity). The entry must be a HARVEST that is DONE once this edit is applied, else 400 \`HARVEST_OUTPUT_NEEDS_DONE\`; an entry that already made a lot answers 409 \`JOURNAL_HARVEST_LOT_EXISTS\`, and nothing of the edit is written. Omit it to leave stock alone. A \`type\` or \`status\` that makes the entry something other than a DONE HARVEST is refused with 409 \`JOURNAL_HARVEST_LOT_STANDS\` while its lot is in stock: withdraw the harvest on that lot first. Correcting \`occurredAt\` also moves the date of the yield record made from the entry, unless somebody changed that date. Correcting \`occurredAt\`, \`type\`, \`status\` or \`operationParcelId\` re-reads the lot genealogy of the harvests it affects: missing source lots are linked, and links that no longer belong to the season are labelled in the lot trace (they are append-only and stay)."
+  "description": "Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape). A \`harvest\` payload puts a finished harvest in stock ONCE, exactly as it does on create, for an entry made without it (from the planting board, or as a field activity). The entry must be a HARVEST that is DONE once this edit is applied, else 400 \`HARVEST_OUTPUT_NEEDS_DONE\`; an entry whose lot is in stock answers 409 \`JOURNAL_HARVEST_LOT_EXISTS\`, and nothing of the edit is written. Once that lot is withdrawn the real harvest may be sent: it gets its own lot (numbered \`-2\` when it asks for the same \`lotCode\`), and with \`recordYield\` its yield replaces the one the withdrawn harvest left. Omit it to leave stock alone. A \`type\` or \`status\` that makes the entry something other than a DONE HARVEST is refused with 409 \`JOURNAL_HARVEST_LOT_STANDS\` while its lot is in stock and the farm has INVENTORY on: withdraw the harvest on that lot first. Correcting \`occurredAt\` also moves the date of the yield record made from the entry, unless somebody changed that date. Correcting \`occurredAt\`, \`type\`, \`status\` or \`operationParcelId\` re-reads the lot genealogy of the harvests it affects: missing source lots are linked, and links that no longer belong to the season are labelled in the lot trace (they are append-only and stay)."
 }"
 `;
 

@@ -125,13 +125,13 @@ const LogEntryDetail = z
             .optional()
             .openapi({
                 description:
-                    'The stock lot this entry\u2019s harvest made; null when it made none, in which case a DONE harvest may still be put in stock with `harvest` on the update. Absent from servers that predate it: do not offer that then.',
+                    'The stock lot this entry\u2019s harvest made; null when it made none. When it is null, or withdrawn (`withdrawnAt`), a DONE harvest may still be put in stock with `harvest` on the update. Absent from servers that predate it: do not offer that then.',
             }),
         harvestParcelId: z.string().nullable().optional().openapi({
             description:
                 'The field this harvest is known to come from, by the operation or the planting it records. '
                 + 'Used when `harvest.parcelId` is absent, so offer it as the selected field. Null when neither names '
-                + 'one field, when the entry is no harvest, and once its lot exists.',
+                + 'one field, when the entry is no harvest, and while its lot is in stock.',
         }),
         mayEdit: z.boolean().openapi({
             description:
@@ -1725,7 +1725,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             success: { status: 200, description: 'The updated entry.', schema: z.object({ success: z.literal(true), entry: LogEntryLike }) },
             extraResponses: {
                 409: {
-                    description: '`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry already made a lot (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.\n\n`JOURNAL_HARVEST_LOT_STANDS` — the edit changes `type` or `status` so that the entry is no longer a `DONE` `HARVEST`, while its lot is in stock (`details.lotId`, `details.lotCode`). Nothing was written. Withdraw the harvest first with `POST /inventory/lots/{lotId}/withdraw`; the same edit then lands.',
+                    description: '`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry\'s harvest is in stock already (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.\n\n`JOURNAL_HARVEST_LOT_STANDS` — the edit changes `type` or `status` so that the entry is no longer a `DONE` `HARVEST`, while its lot is in stock (`details.lotId`, `details.lotCode`). Nothing was written. Withdraw the harvest first with `POST /inventory/lots/{lotId}/withdraw`; the same edit then lands, and the real harvest may be recorded on the entry later. Not asked of a farm with INVENTORY off.',
                     content: { 'application/json': { schema: StaleDataError } },
                 },
             },

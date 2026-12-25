@@ -97,6 +97,72 @@ describeFn('an entry whose harvest is in stock stays a finished harvest', () => 
     });
 });
 
+describeFn('a farm that has switched stock off', () => {
+    it('may change the entry: it could not withdraw the lot it would be sent to', async () => {
+        const farm = await makeFarm('stockoff');
+        const h = await recordHarvest(farm, '2025-08-01T00:00:00Z', 'OFF');
+        await prisma.tenantModuleSettings.create({ data: { tenantId: farm.tenantId, enabledModules: ['JOURNAL'] } });
+        await expect(updateLogEntry(ctxOf(farm), h.entryId, { status: 'PLANNED' })).resolves.toMatchObject({ status: 'PLANNED' });
+        expect(await onHand(h.lotId)).toBe(100);
+    });
+});
+
+describeFn('after a harvest is withdrawn, the entry can record the real one', () => {
+    let farm: Farm;
+    beforeAll(async () => {
+        farm = await makeFarm('realone');
+    });
+    const real = (over: Record<string, unknown> = {}) => ({
+        status: 'DONE' as const,
+        harvest: { itemId: farm.produceItemId, quantity: 500, ...over },
+    });
+    const yields = (where: Record<string, unknown>) =>
+        prisma.yieldRecord.findMany({ where: { tenantId: farm.tenantId, ...where }, orderBy: { createdAt: 'asc' } });
+
+    it('also from Planned: one new lot in stock, once, and its yield in place of the withdrawn one', async () => {
+        const wrong = await recordHarvest(farm, '2025-08-01T00:00:00Z', 'R', { recordYield: true });
+        const code = (await getLogEntry(ctxOf(farm), wrong.entryId)).harvestLot!.lotCode;
+        await withdrawHarvestLot(ctxOf(farm), wrong.lotId, 'Not harvested yet');
+        await updateLogEntry(ctxOf(farm), wrong.entryId, { status: 'PLANNED' });
+        const [old] = await yields({ logEntryId: wrong.entryId });
+        await updateYieldRecord(ctxOf(farm), old.id, { moisturePct: 18 });
+
+        // The same number typed again is the usual case, and the withdrawn lot still has it.
+        await updateLogEntry(ctxOf(farm), wrong.entryId, real({ lotCode: code, recordYield: true }));
+        const { harvestLot } = await getLogEntry(ctxOf(farm), wrong.entryId);
+        expect(harvestLot).toMatchObject({ lotCode: `${code}-2`, withdrawnAt: null });
+        expect([await onHand(harvestLot!.id), await onHand(wrong.lotId)]).toEqual([500, 0]);
+
+        const live = await yields({ deletedAt: null });
+        expect(live).toHaveLength(1);
+        expect(live[0]).toMatchObject({ logEntryId: wrong.entryId, moisturePct: null });
+        expect(Number(live[0].grossTonnes)).toBe(0.5);
+        expect(await yields({ id: old.id })).toMatchObject([{ logEntryId: null, deletedAt: expect.any(Date) }]);
+
+        await expect(updateLogEntry(ctxOf(farm), wrong.entryId, real())).rejects.toMatchObject({
+            code: 'JOURNAL_HARVEST_LOT_EXISTS',
+            details: { lotId: harvestLot!.id },
+        });
+        await expect(updateLogEntry(ctxOf(farm), wrong.entryId, { status: 'PLANNED' })).rejects.toMatchObject({
+            code: 'JOURNAL_HARVEST_LOT_STANDS',
+            details: { lotId: harvestLot!.id },
+        });
+    });
+
+    it('a yield nobody asked to replace stays, and a lot with no number of its own gets one', async () => {
+        const e = await createLogEntry(ctxOf(farm), {
+            type: 'HARVEST', title: 'Default code',
+            harvest: { itemId: farm.produceItemId, quantity: 100, recordYield: true },
+        });
+        const first = (await getLogEntry(ctxOf(farm), e.id)).harvestLot!;
+        const [kept] = await yields({ logEntryId: e.id });
+        await withdrawHarvestLot(ctxOf(farm), first.id, 'Wrong amount');
+        await updateLogEntry(ctxOf(farm), e.id, real());
+        expect((await getLogEntry(ctxOf(farm), e.id)).harvestLot!.lotCode).toBe(`${first.lotCode}-2`);
+        expect(await yields({ logEntryId: e.id, deletedAt: null })).toMatchObject([{ id: kept.id }]);
+    });
+});
+
 describeFn('the yield made from a harvest follows its corrected date', () => {
     let farm: Farm;
     beforeAll(async () => {

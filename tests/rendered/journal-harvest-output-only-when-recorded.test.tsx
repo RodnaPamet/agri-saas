@@ -46,7 +46,7 @@ jest.mock('@/lib/offline/use-offline-sync', () => ({
 }));
 
 const mount = (initial?: Record<string, unknown>, props: Record<string, unknown> = {}) => {
-    const offlineSubmit = jest.fn(async (_req: { body: Record<string, unknown>; supersedes?: string }) => 'sent' as const);
+    const offlineSubmit = jest.fn(async (_req: { body: Record<string, unknown>; supersedes?: string; untouched?: string[]; harvestMade?: boolean }) => 'sent' as const);
     render(
         <NextIntlClientProvider locale="en" messages={messages}>
             <JournalEntryModal
@@ -233,8 +233,41 @@ describe.each<[Viewport]>([['mobile'], ['desktop']])('harvest output in the entr
         cleanup();
 
         mount({ ...HARVEST, harvestLot: { lotCode: 'WHEAT-1', withdrawnAt: '2026-08-02T00:00:00.000Z' } });
+        // The way back: the real harvest may be recorded here.
+        expect(note()).toHaveTextContent(MODAL.harvestLotWithdrawn.replace('{code}', 'WHEAT-1'));
+        expect(document.getElementById('journal-harvest-section')).not.toBeNull();
         await plan();
-        expect(note()).toHaveTextContent('This harvest made lot WHEAT-1.');
+        expect(note()).toHaveTextContent(MODAL.harvestOnlyWhenDone);
+        cleanup();
+
+        // With no stock kept the server lets it go, so nothing is asked.
+        mount({ ...HARVEST, harvestLot: { lotCode: 'WHEAT-1', withdrawnAt: null } }, { inventoryEnabled: false });
+        await plan();
+        expect(note()).not.toHaveTextContent(MODAL.harvestLotStands.replace('{code}', 'WHEAT-1'));
+    });
+
+    it('tells the outbox what the person left alone, and whether the harvest is in stock', async () => {
+        const u = userEvent.setup({ pointerEventsCheck: 0 });
+        const sent = async (initial: Record<string, unknown>, props = {}, act = async () => {}) => {
+            const submit = mount({ ...HARVEST, status: 'PLANNED', harvestLot: null, ...initial }, props);
+            fireEvent.change(document.getElementById('journal-entry-title')!, { target: { value: 'Corrected' } });
+            await act();
+            fireEvent.submit(document.getElementById('journal-entry-form') as HTMLFormElement);
+            await waitFor(() => expect(submit).toHaveBeenCalled());
+            const { untouched, harvestMade } = submit.mock.calls[0][0];
+            cleanup();
+            return { untouched, harvestMade };
+        };
+        expect(await sent({})).toEqual({ untouched: ['type', 'status', 'occurredAt'], harvestMade: false });
+        const chooseDone = async () => {
+            await u.click(screen.getByRole('combobox', { name: 'Status' }));
+            await u.click(await screen.findByRole('option', { name: 'Done' }));
+        };
+        expect((await sent({}, {}, chooseDone)).untouched).toEqual(['type', 'occurredAt']);
+        // What the assistant filled in was asked for, though nobody touched the box.
+        expect((await sent({}, { filled: true })).untouched).toEqual([]);
+        expect((await sent({ status: 'DONE', harvestLot: { lotCode: 'W', withdrawnAt: null } })).harvestMade).toBe(true);
+        expect((await sent({ harvestLot: { lotCode: 'W', withdrawnAt: '2026-08-02' } })).harvestMade).toBe(false);
     });
 
     it('a lot made meanwhile: says so, drops the section, and saves the rest', async () => {

@@ -12,6 +12,7 @@ import {
 } from '../repositories/JournalRepository';
 import { FileRepository } from '../repositories/FileRepository';
 import { InventoryRepository } from '../repositories/InventoryRepository';
+import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { assertNotPastDueRestricted, assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { recordHarvestLot } from './inventory';
 import { lockEntryRows, undoEntryEffects } from './stock-consumption';
@@ -20,6 +21,7 @@ import { assertModuleEnabled } from './modules';
 import { relinkFieldHarvests } from './harvest-lineage';
 import { lockStockLedger } from '@/lib/inventory/stock-ledger';
 import { harvestedFromParcelId } from '@/lib/inventory/harvest-season';
+import { resolveEnabledModules } from '@/lib/modules';
 import { moveHarvestYieldDates, recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
 import { advancePlantingStatusForLinks } from './crop-planning';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
@@ -239,13 +241,15 @@ export async function getLogEntry(ctx: RequestContext, id: string) {
             : null;
 
         // The lot this entry's harvest made, so a client knows whether to ask for one.
+        // A withdrawn one may stand beside the lot of the real harvest: that one first.
         const harvested = await db.stockTransaction.findFirst({
             where: { tenantId: ctx.tenantId, logEntryId: id, type: 'HARVEST_IN', quantityDelta: { gt: 0 } },
             select: { lot: { select: { id: true, lotCode: true, withdrawnAt: true } } },
+            orderBy: [{ lot: { withdrawnAt: { sort: 'desc', nulls: 'first' } } }, { id: 'asc' }],
         });
         // The field it would be stocked from when the farmer picks none.
         const harvestParcelId =
-            entry.type === 'HARVEST' && !harvested
+            entry.type === 'HARVEST' && (!harvested || harvested.lot.withdrawnAt)
                 ? await harvestFieldOf(db, ctx, entry.operationParcelId, await harvestedPlantingIds(db, ctx, id))
                 : null;
 
@@ -449,6 +453,7 @@ async function recordHarvestOutput(
     entry: { id: string; occurredAt: Date; operationParcelId: string | null },
     harvest: HarvestPayload,
     plantingIds: string[],
+    replacesWithdrawn = false,
 ): Promise<HarvestYieldResult | null> {
     if (harvest.parcelId) {
         // Checked like every other linked id. Stored unread, one that names no
@@ -487,6 +492,7 @@ async function recordHarvestOutput(
         parcelId,
         plantingIds,
         occurredAt: entry.occurredAt,
+        replacesWithdrawn,
     });
 }
 
@@ -631,10 +637,26 @@ async function relinkAfterEntryChange(
     });
 }
 
+/** The entry's harvest that is in stock now: its lot is neither withdrawn nor undone. */
+function standingHarvest(db: PrismaTx, ctx: RequestContext, logEntryId: string) {
+    return db.stockTransaction.findFirst({
+        where: {
+            tenantId: ctx.tenantId,
+            logEntryId,
+            type: 'HARVEST_IN',
+            quantityDelta: { gt: 0 },
+            lot: { is: { withdrawnAt: null, deletedAt: null } },
+        },
+        select: { lotId: true, lot: { select: { lotCode: true } } },
+    });
+}
+
 /**
  * A harvest entry made without its stock (from the planting board, or as a field
- * activity) gets it here, once. The caller has just written the entry's row, so
- * a second request for the same entry waits for this one and then finds the lot.
+ * activity) gets it here, once, and so does one whose recorded harvest was
+ * withdrawn: withdrawing is how a wrong one is undone, so the real one must have
+ * somewhere to go. The caller has just written the entry's row, so a second
+ * request for the same entry waits for this one and then finds the lot.
  */
 async function putHarvestInStock(
     db: PrismaTx,
@@ -652,10 +674,7 @@ async function putHarvestInStock(
     }
     // New stock is new work, like a new entry (#1325).
     await assertNotPastDueRestricted(ctx, 'journal.create', db);
-    const made = await db.stockTransaction.findFirst({
-        where: { tenantId: ctx.tenantId, logEntryId: entry.id, type: 'HARVEST_IN', quantityDelta: { gt: 0 } },
-        select: { lotId: true, lot: { select: { lotCode: true } } },
-    });
+    const made = await standingHarvest(db, ctx, entry.id);
     if (made) {
         throw codedConflict(
             'JOURNAL_HARVEST_LOT_EXISTS',
@@ -666,7 +685,16 @@ async function putHarvestInStock(
             { lotId: made.lotId, lotCode: made.lot.lotCode, currentVersion: entryVersion },
         );
     }
-    await recordHarvestOutput(db, ctx, entry, harvest, await harvestedPlantingIds(db, ctx, entry.id));
+    const withdrawn = await db.stockTransaction.findFirst({
+        where: {
+            tenantId: ctx.tenantId,
+            logEntryId: entry.id,
+            type: 'HARVEST_IN',
+            lot: { is: { withdrawnAt: { not: null } } },
+        },
+        select: { id: true },
+    });
+    await recordHarvestOutput(db, ctx, entry, harvest, await harvestedPlantingIds(db, ctx, entry.id), !!withdrawn);
 }
 
 /**
@@ -687,17 +715,11 @@ async function assertHarvestLotMayGo(
     const status = data.status ?? entry.status;
     if (type === entry.type && status === entry.status) return;
     if (type === 'HARVEST' && status === 'DONE') return;
-    const standing = await db.stockTransaction.findFirst({
-        where: {
-            tenantId: ctx.tenantId,
-            logEntryId: entry.id,
-            type: 'HARVEST_IN',
-            quantityDelta: { gt: 0 },
-            lot: { is: { withdrawnAt: null, deletedAt: null } },
-        },
-        select: { lotId: true, lot: { select: { lotCode: true } } },
-    });
+    const standing = await standingHarvest(db, ctx, entry.id);
     if (!standing) return;
+    // With INVENTORY off the lot cannot be withdrawn, and the farm keeps no stock
+    // for the entry to disagree with. Creating a harvest treats it the same way.
+    if (!resolveEnabledModules(await ModuleSettingsRepository.get(db, ctx)).includes('INVENTORY')) return;
     throw codedConflict(
         'JOURNAL_HARVEST_LOT_STANDS',
         'This harvest has a lot in stock. Withdraw the harvest on that lot first, then change the type or the status of the entry.',

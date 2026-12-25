@@ -24,6 +24,7 @@ import {
     outboxHeaders,
     responseSatisfiesExpectation,
     carryQueuedHarvest,
+    queuedHarvestOf,
     supersedeQueuedWrites,
     type EnqueueInput,
     type EnqueuePhotoInput,
@@ -39,6 +40,7 @@ import {
     refreshOutboxState,
     runExclusiveFlush,
     subscribeToOutbox,
+    whenFlushEnds,
 } from './outbox-state';
 import { getCurrentUserId } from './current-user';
 import { resolveWhoami } from './whoami';
@@ -48,6 +50,13 @@ import { haptic } from '@/lib/haptics';
 
 function isTerminalClientError(status: number): boolean {
     return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/** The server refused this write for good. A type, so the status is not read back out of the message. */
+class RequestRefusedError extends Error {
+    constructor(public readonly status: number) {
+        super(`Request failed (${status})`);
+    }
 }
 
 /**
@@ -346,11 +355,11 @@ export function useOfflineSync(): OfflineSync {
         };
     }, [flush, refresh]);
 
-    const submit = useCallback(
-        async (asked: EnqueueInput): Promise<'sent' | 'queued' | 'conflict'> => {
+    /** Send or queue ONE write, exactly as given. `submit` decides what it carries. */
+    const deliver = useCallback(
+        async (input: EnqueueInput): Promise<'sent' | 'queued' | 'conflict'> => {
             const offline = typeof navigator !== 'undefined' && !navigator.onLine;
             const store = getOutboxStore();
-            const input = await carryQueuedHarvest(store, asked);
             // #924 — minted HERE, before the first attempt, and reused by every
             // enqueue below so the attempt that may already have reached the
             // server and its replays carry ONE Idempotency-Key.
@@ -444,13 +453,12 @@ export function useOfflineSync(): OfflineSync {
                         return settle('conflict');
                     }
                     if (isTerminalClientError(res.status)) {
-                        throw new Error(`Request failed (${res.status})`);
+                        throw new RequestRefusedError(res.status);
                     }
                     // transient (5xx/408/429) → fall through to queue
                 } catch (err) {
                     // A thrown terminal error propagates; a network throw queues.
-                    if (err instanceof HarvestLotError) throw err;
-                    if (err instanceof Error && err.message.startsWith('Request failed (4')) throw err;
+                    if (err instanceof HarvestLotError || err instanceof RequestRefusedError) throw err;
                 }
             }
             // `enqueued` guards a path that only exists because the id is now
@@ -476,6 +484,42 @@ export function useOfflineSync(): OfflineSync {
             return settle('queued');
         },
         [refresh],
+    );
+
+    const submit = useCallback(
+        async (asked: EnqueueInput): Promise<'sent' | 'queued' | 'conflict'> => {
+            const store = getOutboxStore();
+            const drain = async () => {
+                await flush();
+                await whenFlushEnds();
+            };
+            // The harvest landed and its answer was lost. Replayed first, it is
+            // recognised as delivered; after this edit it would be a conflict.
+            if (asked.harvestMade && navigator.onLine && (await queuedHarvestOf(store, asked))) await drain();
+
+            const input = await carryQueuedHarvest(store, asked);
+            if (input === asked) return deliver(asked);
+            try {
+                return await deliver(input);
+            } catch (refusal) {
+                // The form does not show the harvest it carried, so a refusal of
+                // that harvest must not hold up what the person did type. The
+                // harvest answers for itself, in the banners.
+                if (refusal instanceof HarvestLotError) {
+                    await drain();
+                    return deliver(asked);
+                }
+                if (!(refusal instanceof RequestRefusedError)) throw refusal;
+                const outcome = await deliver(asked);
+                const harvest = outcome === 'sent' ? await queuedHarvestOf(store, asked) : undefined;
+                if (harvest) {
+                    await store.update({ ...harvest, blocked: 'refused', refusedStatus: refusal.status });
+                    await refresh();
+                }
+                return outcome;
+            }
+        },
+        [deliver, flush, refresh],
     );
 
     const submitPhoto = useCallback(

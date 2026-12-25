@@ -27,6 +27,7 @@ import {
     carryQueuedHarvest,
     enqueue,
     supersedeQueuedWrites,
+    type EnqueueInput,
     type OutboxItem,
     type OutboxStore,
     type SupersedeTarget,
@@ -204,7 +205,7 @@ describe('an edit that puts a harvest in stock, and an ordinary one of the same 
     const HARVEST_KEY = 'journal-harvest:e1' as SupersedeTarget;
     const entry = (over: Record<string, unknown> = {}) => ({ type: 'HARVEST', status: 'DONE', title: 'x', ...over });
     const harvest = { itemId: 'wheat', quantity: 400 };
-    const put = async (store: OutboxStore, input: ReturnType<typeof editInput>) => {
+    const put = async (store: OutboxStore, input: EnqueueInput) => {
         const sent = await carryQueuedHarvest(store, input);
         const item = await enqueue(store, sent);
         await supersedeQueuedWrites(store, sent.supersedes!, item.id);
@@ -244,6 +245,40 @@ describe('an edit that puts a harvest in stock, and an ordinary one of the same 
             expect(await bodies()).toEqual([entry({ harvest }), entry(change)]);
         },
     );
+
+    // The flow the app itself asks for: the entry was PLANNED, the farmer sets it
+    // Done with the amount, and a later form is still filled from the server's row.
+    describe('when the harvest was planned until the queued write', () => {
+        const stale = { status: 'PLANNED', occurredAt: '2026-08-01' };
+        const done = entry({ title: 'first', occurredAt: '2026-08-05', harvest });
+        beforeEach(async () => {
+            await put(store, { ...editInput(done), supersedes: HARVEST_KEY });
+        });
+
+        it('a correction of the title keeps the status, the date and the harvest of the queued one', async () => {
+            const input = editInput(entry({ title: 'second', ...stale }));
+            await put(store, { ...input, untouched: ['type', 'status', 'occurredAt'] });
+            expect(await bodies()).toEqual([{ ...done, title: 'second' }]);
+        });
+
+        it('what the person did change is theirs', async () => {
+            const input = editInput(entry({ title: 'second', status: 'PLANNED', occurredAt: '2026-08-07' }));
+            await put(store, { ...input, untouched: ['type', 'status'] });
+            expect(await bodies()).toEqual([{ ...done, title: 'second', occurredAt: '2026-08-07' }]);
+        });
+
+        it('a status they set themselves is still a contradiction, and nothing is carried', async () => {
+            const input = editInput(entry({ title: 'second', ...stale }));
+            await put(store, { ...input, untouched: ['type', 'occurredAt'] });
+            expect(await bodies()).toEqual([done, entry({ title: 'second', ...stale })]);
+        });
+    });
+
+    it('carries nothing when the form knows the harvest is in stock already', async () => {
+        await put(store, { ...editInput(entry({ harvest })), supersedes: HARVEST_KEY });
+        await put(store, { ...editInput(entry({ title: 'later' })), harvestMade: true });
+        expect(await bodies()).toEqual([entry({ harvest }), entry({ title: 'later' })]);
+    });
 
     it('never takes over a harvest that waits for a decision', async () => {
         const parked = await put(store, { ...editInput(entry({ harvest })), supersedes: HARVEST_KEY });

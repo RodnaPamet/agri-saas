@@ -415,6 +415,12 @@ export interface HarvestYieldInput {
     plantingIds?: string[];
     /** The entry's occurrence date — the harvest date. */
     occurredAt: Date;
+    /**
+     * The entry's earlier harvest was withdrawn. The yield that one minted gives
+     * way to this one: a withdrawal leaves it for a person to settle, and asking
+     * for the real harvest to be counted settles it.
+     */
+    replacesWithdrawn?: boolean;
 }
 
 export interface HarvestYieldResult {
@@ -478,9 +484,9 @@ export async function recordYieldFromHarvest(
     // guarantee; this read turns the collision into a clean no-op.
     const existing = await db.yieldRecord.findFirst({
         where: { logEntryId: input.logEntryId, tenantId: ctx.tenantId },
-        select: { id: true, grossTonnes: true },
+        select: { id: true, grossTonnes: true, deletedAt: true },
     });
-    if (existing) {
+    if (existing && !input.replacesWithdrawn) {
         return {
             ...empty,
             yieldRecordId: existing.id,
@@ -537,6 +543,19 @@ export async function recordYieldFromHarvest(
         locationId = parcel?.locationId ?? null;
     }
 
+    // One entry holds one yield, deleted ones included, so the old row lets go of
+    // it. It is kept, deleted, rather than written over: what somebody typed on
+    // it (moisture, area) was measured on another harvest.
+    if (existing) {
+        await db.yieldRecord.updateMany({
+            where: { id: existing.id, tenantId: ctx.tenantId },
+            data: {
+                logEntryId: null,
+                ...(existing.deletedAt ? {} : { deletedAt: new Date(), deletedByUserId: ctx.userId ?? null }),
+            },
+        });
+    }
+
     const commodity = sanitizePlainText(item.name);
     const record = await db.yieldRecord.create({
         data: {
@@ -570,7 +589,13 @@ export async function recordYieldFromHarvest(
             category: 'entity_lifecycle',
             entityName: 'YieldRecord',
             operation: 'created',
-            after: { commodity, grossTonnes, seasonId, logEntryId: input.logEntryId },
+            after: {
+                commodity,
+                grossTonnes,
+                seasonId,
+                logEntryId: input.logEntryId,
+                ...(existing ? { replacedYieldRecordId: existing.id } : {}),
+            },
             summary: `Recorded ${grossTonnes} t of ${commodity} from a journal harvest`,
             source: 'journal_harvest',
         },

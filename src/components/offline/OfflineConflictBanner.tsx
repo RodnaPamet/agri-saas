@@ -13,11 +13,14 @@
  * Or the edit says there was no harvest while its lot is in stock: it says to
  * withdraw that harvest first, and «keep» sends the same edit again.
  *
+ * An ordinary conflict on an edit that also puts a harvest in stock says so: the
+ * label names only the edit, and «use server» would discard the harvest unseen.
+ *
  * Renders nothing when there are no conflicts, so the happy path is invisible.
  */
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
-import type { OutboxItem } from '@/lib/offline/outbox';
+import { isPhotoItem, type OutboxItem } from '@/lib/offline/outbox';
 import { HarvestLotExistsError, harvestLotRefusal } from '@/lib/offline/harvest-lot-exists';
 import type { ConflictResolution } from '@/lib/offline/use-offline-sync';
 
@@ -26,6 +29,9 @@ export interface OfflineConflictBannerProps {
     onResolve: (id: string, resolution: ConflictResolution) => void;
     busyId?: string | null;
 }
+
+const carriesHarvest = (item: OutboxItem) =>
+    !isPhotoItem(item) && !!(item.body as { harvest?: unknown } | null | undefined)?.harvest;
 
 export function OfflineConflictBanner({ conflicts, onResolve, busyId }: OfflineConflictBannerProps) {
     const t = useTranslations('offline.conflict');
@@ -53,6 +59,9 @@ export function OfflineConflictBanner({ conflicts, onResolve, busyId }: OfflineC
                                       ? t('harvestDescription', { label: c.label, code: lot.lotCode })
                                       : t('harvestStandsDescription', { label: c.label, code: lot.lotCode })}
                             </p>
+                            {!lot && carriesHarvest(c) && (
+                                <p className="mt-1 text-sm text-content-muted">{t('harvestInside')}</p>
+                            )}
                         </div>
                         <div className="flex flex-wrap gap-tight">
                             <Button

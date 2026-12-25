@@ -137,8 +137,8 @@ export interface JournalEntryInitial {
     costAmount?: number | string | null;
     costCurrency?: string | null;
     /**
-     * The lot this entry's harvest made; null when it made none, and then it may
-     * still be put in stock here. Undefined (an older cached payload) offers
+     * The lot this entry's harvest made; null when it made none. Then, and once
+     * that lot is withdrawn, it may still be put in stock here. Undefined (an older cached payload) offers
      * nothing, because the answer is not known.
      */
     harvestLot?: { lotCode: string; withdrawnAt?: string | null } | null;
@@ -377,29 +377,35 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
     }, [type, grainEnabled, items, harvestItemId, harvestQty]);
 
     // Stock is recorded ONCE, for a FINISHED harvest: the server refuses it on a
-    // planned entry and on one that already made its lot. Offering the fields
-    // there took the farmer's figures and dropped them.
+    // planned entry and on one whose lot stands. Offering the fields there took
+    // the farmer's figures and dropped them. A withdrawn lot leaves room for the
+    // real harvest.
     const harvestLot = lotMadeMeanwhile ?? initial?.harvestLot;
-    const mayRecordHarvest = type === 'HARVEST' && inventoryEnabled && (!isEdit || harvestLot === null);
+    const standingLot = harvestLot && !harvestLot.withdrawnAt ? harvestLot : null;
+    const mayRecordHarvest =
+        type === 'HARVEST' && inventoryEnabled && (!isEdit || (harvestLot !== undefined && !standingLot));
     const recordsHarvestOutput = mayRecordHarvest && status === 'DONE';
     // The server refuses this until the lot is withdrawn. Said while the farmer
-    // is choosing, and left to the server to decide: this page may be old.
+    // is choosing, and left to the server to decide: this page may be old. A farm
+    // that keeps no stock is not asked for it.
     const leavesStandingLot =
         isEdit &&
-        !!harvestLot &&
-        !harvestLot.withdrawnAt &&
+        inventoryEnabled &&
+        !!standingLot &&
         !(type === 'HARVEST' && status === 'DONE') &&
         (type !== initial?.type || status !== initial?.status);
     const harvestStockNote =
-        harvestLot && leavesStandingLot
-            ? t('harvestLotStands', { code: harvestLot.lotCode })
+        standingLot && leavesStandingLot
+            ? t('harvestLotStands', { code: standingLot.lotCode })
             : type !== 'HARVEST'
               ? null
-              : harvestLot
-                ? t('harvestLotExists', { code: harvestLot.lotCode })
+              : standingLot
+                ? t('harvestLotExists', { code: standingLot.lotCode })
                 : mayRecordHarvest && !recordsHarvestOutput
                   ? t('harvestOnlyWhenDone')
-                  : null;
+                  : recordsHarvestOutput && harvestLot
+                    ? t('harvestLotWithdrawn', { code: harvestLot.lotCode })
+                    : null;
 
     // Every field of the farm, by name: the same lightweight list the lease
     // form picks from. Read only once a harvest asks for it.
@@ -507,6 +513,19 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                     supersedes: harvestPayload
                         ? (`journal-harvest:${initial.id}` as const)
                         : (`journal-entry:${initial.id}` as const),
+                    // What the person left alone is only what this page last
+                    // read, and a queued harvest may have moved it since.
+                    // Values the assistant filled in were asked for.
+                    untouched: filled
+                        ? []
+                        : ([
+                              type === initial.type && 'type',
+                              status === initial.status && 'status',
+                              !!initial.occurredAt &&
+                                  occurredAt?.getTime() === new Date(initial.occurredAt).getTime() &&
+                                  'occurredAt',
+                          ] as const).filter((f) => f !== false),
+                    harvestMade: !!standingLot,
                 });
                 // A REFUSED edit must not close the modal. `submit` parks a 409
                 // in the outbox, and every drain skips a parked item until an

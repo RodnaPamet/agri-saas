@@ -424,6 +424,15 @@ export interface EnqueueInput {
     supersedes?: SupersedeTarget;
     /** What a 2xx must say before this counts as delivered — see {@link CompletionExpectation}. */
     completeWhen?: CompletionExpectation;
+    /**
+     * Fields of an entry's edit the person left as the form showed them. The
+     * form is filled from the entry the server knows, so for these a harvest
+     * still in the queue is the later word. Read by {@link carryQueuedHarvest},
+     * never stored.
+     */
+    untouched?: ReadonlyArray<'type' | 'status' | 'occurredAt'>;
+    /** The form was told this entry's harvest is in stock, so none is carried. Never stored. */
+    harvestMade?: boolean;
 }
 
 /**
@@ -556,18 +565,32 @@ function isReplaceable(i: OutboxItem): boolean {
  * refused against the operator's own first. The later form cannot show the
  * harvest: it is filled from the entry the server knows.
  *
- * Only while the entry is still a finished harvest. An edit that says otherwise
- * contradicts the harvest, and which one is right is the operator's to say.
+ * What the person did not touch comes from the queued harvest too: the usual
+ * harvest was PLANNED until the queued write, so the later form still says so.
+ *
+ * Only while the entry is then a finished harvest. An edit in which the person
+ * said otherwise contradicts the harvest, and which is right is theirs to say.
  */
 export async function carryQueuedHarvest(store: OutboxStore, input: EnqueueInput): Promise<EnqueueInput> {
-    if (!input.supersedes?.startsWith(ENTRY_KEY)) return input;
-    const body = input.body as { type?: string; status?: string } | null;
-    if (body?.type !== 'HARVEST' || body.status !== 'DONE') return input;
-    const key = `journal-harvest:${input.supersedes.slice(ENTRY_KEY.length)}` as const;
+    if (input.harvestMade) return input;
+    const waiting = await queuedHarvestOf(store, input);
+    const queued = waiting?.body as Record<string, unknown> | null | undefined;
+    if (!waiting || !queued?.harvest) return input;
+    const body = { ...(input.body as Record<string, unknown>) };
+    for (const field of input.untouched ?? []) if (field in queued) body[field] = queued[field];
+    if (body.type !== 'HARVEST' || body.status !== 'DONE') return input;
+    return { ...input, body: { ...body, harvest: queued.harvest }, supersedes: waiting.supersedes };
+}
+
+/** This operator's harvest of the entry `input` edits, still waiting to be sent. */
+export async function queuedHarvestOf(
+    store: OutboxStore,
+    input: EnqueueInput,
+): Promise<MutationOutboxItem | undefined> {
+    if (!input.supersedes?.startsWith(ENTRY_KEY)) return undefined;
+    const key = `${HARVEST_KEY}${input.supersedes.slice(ENTRY_KEY.length)}`;
     const waiting = (await store.all()).filter((i) => i.supersedes === key && isReplaceable(i)).at(-1);
-    const harvest =
-        waiting && !isPhotoItem(waiting) ? (waiting.body as { harvest?: unknown } | null)?.harvest : undefined;
-    return harvest ? { ...input, body: { ...body, harvest }, supersedes: key } : input;
+    return waiting && !isPhotoItem(waiting) ? waiting : undefined;
 }
 
 export interface EnqueuePhotoInput {
