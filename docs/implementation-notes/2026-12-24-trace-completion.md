@@ -103,6 +103,18 @@ that changed here:
   after `ANALYZE`.
 - **Advice has no routing flag any more**, so the removed-member test has one case.
 
+## The registers
+
+`docs/reasoning/Review.csv` marked every step PASS, decided by the agent that built
+it. Each row was decided again. A PASS now needs the named checks run on a merge
+commit and an independent review; a missing measurement is BLOCKED and says what it
+waits for; a PASS the review broke is OVERTURNED, with the finding and the pull
+request that repaired it. `ROADMAP.md` says first what is true now, then what
+replaced each thing the plan asked for and whether the owner agreed, and ends with
+what is done, what can be done and what is blocked. `REVIEW.md` carries the
+corrected text of Inkquisitor's copy. CLAUDE.md has the rule the silent caps broke:
+one row past the cap, a stated order, a named reason, checked in the SQL sent.
+
 ## Files
 
 | File | Role |

@@ -2372,6 +2372,19 @@ plus an in-memory map, or (for an intentional bounded-loop
 idempotency check) add `// guardrail-allow: n+1` or a
 `KNOWN_N_PLUS_ONE` entry with a reason.
 
+**A `take:` whose cut nobody reports is a wrong answer.** «Bounded» is half
+the rule. The lot trace read 500 links a level and stopped, and a cut trace
+looked exactly like a whole one. So a read that can hit its cap does four
+things: it asks for **one row past the cap**, so a cut is seen rather than
+guessed; it states **a deterministic order** that ends in a unique column, and
+one that says which rows a cut drops; it **names the reason** to whoever reads
+the result (the caller's return value, then the screen), and never calls a cut
+result complete or concludes «none» from it; and the order is **checked in the
+SQL Prisma sends**, not in the source. Prisma 7 adds `ORDER BY id` to a `take`
+that declares no order, and with `distinct` it may send no `LIMIT` at all.
+`src/lib/inventory/trace-walk.ts` is the worked example. No guard holds this:
+D2 counts a missing `take:`, not a silent one.
+
 All exempt/baseline maps carry a written reason per entry and a
 "no stale entries" test — when a real index lands or an N+1 is
 fixed, delete the entry in the same diff.
