@@ -5,7 +5,7 @@ export const MARKET_ACTIONS: readonly AssistantAction[] = [
     {
         key: 'market.exchange',
         title: 'Борса',
-        words: ['кой купува пшеница', 'обяви за царевица', 'покажи борсата'],
+        words: ['кой купува пшеница', 'обяви за царевица', 'покажи борсата', 'намери стопанство в Плевен'],
         way: 'COMMAND',
         web: '/t/[tenantSlug]/exchange',
         covers: [],

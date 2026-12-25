@@ -109,6 +109,12 @@ describe('Structural Guard: Tenant Isolation Conventions', () => {
             // used under that farm's context. Renders farm names and nothing
             // else. `share-target` is a route, not a page.
             'share',
+            // #3861 — where «Пиши» on a farm's public page leads. A
+            // conversation is between two people and has no farm, and the
+            // public page cannot know which of the visitor's farms to name in
+            // a /t/ path. Reads that person's own memberships and a PUBLISHED
+            // profile, nothing else.
+            'social',
             // Epic O-4 — hub-and-spoke org layer. Pages under /org/[orgSlug]
             // resolve OrgContext (NOT RequestContext) and operate above the
             // tenant scope. Drill-down navigations from the portfolio still

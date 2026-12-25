@@ -224,6 +224,7 @@ const ROOT_PAGE_SENDERS: Readonly<Record<string, string>> = {
     '/privacy': 'Linked from the consent checkbox, `/terms`, `/dsa-contact` and the offer modal. Public by legal duty.',
     '/terms': 'Linked from the shared consent control, which is why it must stay public: a login wall there would mean the only way to read the terms is to already hold the account you need them for.',
     '/dsa-contact': 'Linked from `/terms`. DSA Art 11/12 wants the contact point FINDABLE by an authority or a court — none of whom are signed in.',
+    '/social/message/[handle]': 'Linked from «Пиши» on a farm\'s public page, `/f/[handle]` (#3861), while `social.direct-messages` is on. That page is anonymous, so the Edge sends a signed-out visitor through `/login` and back.',
     '/share': 'EXTERNAL: Android\'s share sheet (P11.5). The manifest\'s `share_target` POSTs to `/share-target`, which `public/sw.js` answers on the device with a 303 here; the server fallback at `src/app/share-target/route.ts` redirects here too. No screen in the product links it, and none should: without a shared photo there is nothing for it to show.',
     '/': 'EXTERNAL: somebody typing the domain, or any inbound link from outside the product. It IS the origin, so there is no path for a screen to link, which is why the reachability check skips it — see the docblock on index routes.',
 };

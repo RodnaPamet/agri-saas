@@ -516,7 +516,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // saves nothing by itself, and keeps what a correction did not name.
 // 329 → 330 (#3864): `for-you-dates-follow-the-language` — «За Вас» dates its
 // rows in the reader's language.
-const RENDERED_TEST_FLOOR = 336;
+// 330 → 332 (#3861): `exchange-farm-search` and `message-farm` — farms above the
+// offers, and «Пиши» opening a conversation only when pressed.
+const RENDERED_TEST_FLOOR = 338;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

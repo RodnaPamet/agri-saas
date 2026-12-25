@@ -1,4 +1,17 @@
 {
+    "messageFarm": {
+        "write": "Write",
+        "writeTo": "Write to {farm}",
+        "writeToFarm": "Write to the farm",
+        "explain": "This opens a conversation with the farm's owner. They will see it once you send your first message.",
+        "fromFarm": "Which farm are you writing from?",
+        "ownFarm": "This is your own farm, so you cannot write to it.",
+        "backToFarm": "To the farm's page",
+        "failed": "The conversation could not be opened.",
+        "limit": "You started many conversations in a short time. Try again in {minutes} min.",
+        "limitNoTime": "You started many conversations in a short time. Try again later.",
+        "offline": "No internet connection. Try again once you have one."
+    },
     "launchRollbackAlert": {
         "rolled_back": {
             "subject": "Agrent — the launch went back to cohort ({mode})",
@@ -4352,6 +4365,16 @@
         }
     },
     "exchange": {
+        "farms": {
+            "heading": "Farms",
+            "loading": "Searching for farms…",
+            "loadError": "The farms could not be loaded.",
+            "retry": "Try again",
+            "empty": "No farms found. A farm appears here once it publishes its page.",
+            "publishLink": "Your farm's public page",
+            "showAll": "Show all ({count})",
+            "partial": "There may be more farms. Narrow the search."
+        },
         "email": {
             "intro": "Another farm expressed interest in your {side} listing for {commodity}.",
             "messageLabel": "Message:",
@@ -4379,6 +4402,7 @@
             "newOffer": "Offer",
             "fabLabel": "New offer",
             "searchPlaceholder": "Search offers…",
+            "searchPlaceholderWithFarms": "Search offers and farms…",
             "couldntLoad": "Couldn't load offers",
             "loadingOffers": "Loading offers…",
             "offerCount": "{count, plural, one {# offer} other {# offers}}",
