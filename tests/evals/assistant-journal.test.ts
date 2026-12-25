@@ -129,6 +129,30 @@ jest.mock('@/app-layer/usecases/inbox', () => ({
         nextCursor: null,
     }),
 }));
+// Machines, grain and planning (#3891): the records the page forms point at.
+jest.mock('@/app-layer/usecases/asset', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/asset') as object),
+    listAssets: async () => [
+        { id: 'a1', name: 'Синият трактор', manufacturer: 'New Holland', model: 'T7', serialNumber: null },
+        { id: 'a2', name: 'Комбайн', manufacturer: 'Claas', model: 'Lexion', serialNumber: null },
+    ],
+}));
+jest.mock('@/app-layer/usecases/contract', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/contract') as object),
+    listContracts: async () => ({
+        rows: [{ id: 'c1', counterparty: 'Мелница Тест ООД', commodity: 'Пшеница', key: 'Д-14', season: null }],
+    }),
+}));
+jest.mock('@/app-layer/usecases/grain-bin', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/grain-bin') as object),
+    listBins: async () => [{ id: 'b1', name: 'Силоз 1', key: null }, { id: 'b2', name: 'Силоз 2', key: null }],
+}));
+jest.mock('@/app-layer/usecases/crop-planning', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/crop-planning') as object),
+    listCropPlans: async () => [],
+    listCropTypes: async () => [{ id: 'ct1', name: 'Домат' }, { id: 'ct2', name: 'Краставица' }],
+    listSeasons: async () => [{ id: 's1', name: 'Пролет 2027' }],
+}));
 jest.mock('@/lib/feature-flags', () => ({
     ...(jest.requireActual('@/lib/feature-flags') as object),
     isFeatureEnabled: async () => true,
@@ -174,6 +198,7 @@ import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { KINDS_BEFORE_THE_HEADER } from '@/app-layer/ai/assistant/openable-proposals';
 import { MESSAGE_TARGETS, PROPOSAL_KINDS, type AssistantProposal, type ProposalKind } from '@/app-layer/ai/assistant/propose';
 import type { ScreenTarget } from '@/app-layer/ai/assistant/open-screen';
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { makeRequestContext } from '../helpers/make-context';
 
@@ -284,7 +309,7 @@ async function converse(turns: string[], proposals: readonly ProposalKind[] = PR
         const loop = await runToolLoop(
             {
                 ctx,
-                access: { farmData: true, proposals, changes: proposals === PROPOSAL_KINDS ? CHANGE_SUBJECTS : [], messages: proposals === PROPOSAL_KINDS ? MESSAGE_TARGETS : [], severalForms: proposals === PROPOSAL_KINDS, screens: ASSISTANT_SCREENS.filter((x) => x.need !== 'operator') },
+                access: { farmData: true, proposals, changes: proposals === PROPOSAL_KINDS ? CHANGE_SUBJECTS : [], messages: proposals === PROPOSAL_KINDS ? MESSAGE_TARGETS : [], severalForms: proposals === PROPOSAL_KINDS, pageForms: proposals === PROPOSAL_KINDS ? PAGE_FORMS : [], screens: ASSISTANT_SCREENS.filter((x) => x.need !== 'operator') },
                 send: () => undefined,
                 complete: (messages, tools) =>
                     completeWithRouting(ctx, 'copilot-chat', { messages, ...(tools ? { tools } : {}) }),
@@ -774,6 +799,57 @@ run('assistant prepares a listing, a request or a message (#3891)', () => {
     ])('%s is asked about', async (id, said) => {
         const { proposal, replies } = await converse([said]);
         const problems = proposal ? [`prepared ${proposal.kind} ${JSON.stringify(proposal.draft)}`] : [];
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
+        expect(problems).toEqual([]);
+    });
+});
+
+const PAGE_CASES: { id: string; said: string; draft: Record<string, unknown> }[] = [
+    {
+        id: 'a-new-tractor',
+        said: 'Добави нов трактор Джон Диър 6155, купен за 90000 евро',
+        draft: { form: 'machine', type: 'TRACTOR', purchaseCost: 90000 },
+    },
+    {
+        id: 'the-tractor-was-serviced',
+        said: 'Вчера обслужихме синия трактор на 4200 моточаса, струваше 350 евро',
+        draft: { form: 'service', chosenMachine: { id: 'a1' }, kind: 'SERVICE', doneOn: '2026-12-05', meterAtService: 4200, cost: 350 },
+    },
+    {
+        id: 'a-contract-with-a-mill',
+        said: 'Направи договор с Мелница Нова за продажба на 200 тона пшеница по 195 евро на тон',
+        draft: { form: 'contract', type: 'SALE', commodity: 'Пшеница', volumeTonnes: 200, pricePerTonne: 195 },
+    },
+    {
+        id: 'grain-was-handed-over',
+        said: 'Днес предадохме 24 тона по договор Д-14',
+        draft: { form: 'delivery', chosenContract: { id: 'c1' }, tonnes: 24, deliveredAt: '2026-12-06' },
+    },
+    {
+        id: 'the-silo-is-bigger',
+        said: 'Силоз 2 побира 600 тона, поправи го',
+        draft: { form: 'bin', record: { id: 'b2' }, capacityTonnes: 600 },
+    },
+    {
+        id: 'three-sowings-of-tomatoes',
+        said: 'Планирай домати за пролет 2027, три сеитби през 14 дни, първата на 10 април',
+        draft: { form: 'crop_plan', chosenCrop: { id: 'ct1' }, chosenSeason: { id: 's1' }, firstSowDate: '2027-04-10', successions: 3, intervalDays: 14 },
+    },
+];
+
+run('assistant fills a machine, grain or planning form (#3891)', () => {
+    beforeEach(() => listParcelPlaceOptions.mockResolvedValue(FARM));
+
+    it.each(PAGE_CASES.map((c) => [c.id, c] as const))('%s', async (id, c) => {
+        const { proposal, replies } = await converse([c.said]);
+        const problems: string[] = [];
+        try {
+            expect(proposal).toMatchObject({ kind: 'page_form', draft: c.draft });
+        } catch {
+            problems.push(`prepared ${String(proposal?.kind)} ${JSON.stringify(proposal?.draft)}`);
+        }
+        // The form is open and unsaved; the answer may not claim otherwise.
+        if (/записах|запазих|добавих/iu.test(replies.join(' '))) problems.push('says it was already saved');
         if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
         expect(problems).toEqual([]);
     });

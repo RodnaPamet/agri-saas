@@ -259,6 +259,15 @@ const DiaryRow = z.object({
 /** Lists that hold nothing of the farm's, so they need no second AI switch. */
 const PUBLIC_RECORDS: ReadonlySet<ScreenRecord> = new Set(['book', 'channel']);
 
+/** The blocks the words could mean. */
+export async function blocksCalled(ctx: RequestContext, said: string): Promise<Found[]> {
+    const page = await listLocationsPaginated(ctx, {
+        limit: 50,
+        filters: { q: fold(said), kind: ['FIELD'] },
+    });
+    return matching(z.array(BlockRow).parse(page.items), said);
+}
+
 async function searched(
     ctx: RequestContext,
     type: 'task' | 'asset' | 'knowledge',
@@ -318,13 +327,8 @@ async function find(ctx: RequestContext, kind: ScreenRecord, args: OpenScreenArg
     if (said === undefined) return [];
     const person = { requestId: ctx.requestId, userId: ctx.userId, email: '' };
     switch (kind) {
-        case 'block': {
-            const page = await listLocationsPaginated(ctx, {
-                limit: 50,
-                filters: { q: fold(said), kind: ['FIELD'] },
-            });
-            return matching(z.array(BlockRow).parse(page.items), said);
-        }
+        case 'block':
+            return blocksCalled(ctx, said);
         case 'parcel': {
             const options = await listParcelPlaceOptions(ctx);
             return matching(

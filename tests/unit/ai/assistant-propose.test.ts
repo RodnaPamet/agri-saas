@@ -174,7 +174,7 @@ describe('the proposal registry', () => {
     it('the kind set is closed and every kind has a schema', () => {
         expect([...PROPOSAL_KINDS]).toEqual([
             'treatment', 'activity', 'cost', 'stock_receipt', 'task', 'field_note', 'weeds', 'crop_season', 'task_close',
-            'change', 'listing', 'insurance', 'offer_request', 'message',
+            'change', 'listing', 'insurance', 'offer_request', 'message', 'page_form',
         ]);
         for (const kind of PROPOSAL_KINDS) {
             expect(PROPOSAL_SCHEMAS[kind]).toBeDefined();
@@ -220,7 +220,7 @@ describe('the proposal registry', () => {
         // `change` is no body of its own: `assistant-changes` holds each of
         // its fields against the body that record is saved with. `message` is
         // one text for four composers, each with its own body: held below.
-        expect([...pairs.map(([kind]) => kind), 'change', 'message'].sort()).toEqual([...PROPOSAL_KINDS].sort());
+        expect([...pairs.map(([kind]) => kind), 'change', 'message', 'page_form'].sort()).toEqual([...PROPOSAL_KINDS].sort());
         for (const [kind, draftShape, prodShape] of pairs) {
             const draftKeys = Object.keys(draftShape);
             expect(draftKeys.length).toBeGreaterThan(0);

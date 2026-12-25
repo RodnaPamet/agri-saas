@@ -512,7 +512,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // beside what was counted, and says from which day the diary deducts.
 // 333 → 334: `farm-profile-stale-save` — the farm profile is saved against the
 // version it was filled from, and a stale one says so instead of overwriting.
-const RENDERED_TEST_FLOOR = 334;
+// 334 → 335: `assistant-form-start` — a form the assistant filled says so,
+// saves nothing by itself, and keeps what a correction did not name.
+const RENDERED_TEST_FLOOR = 335;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

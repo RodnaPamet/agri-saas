@@ -66,6 +66,16 @@ import {
 } from '@/app-layer/schemas/parcel-history.schemas';
 import { CreatePromotionLeadSchema } from '@/app-layer/schemas/promotions.schemas';
 import { ChangeDraftSchema } from './change-draft';
+import {
+    CalendarDay,
+    ChosenParcel,
+    FoundBySaying,
+    fieldsFrom,
+    isCalendarDay,
+    saidField,
+    saidFieldsFrom,
+} from './draft-fields';
+import { PageFormDraftSchema } from './page-form-draft';
 import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
 import { INSURANCE_PRODUCT_KEYS, MAX_AREA_DCA, MAX_SUM_INSURED_CENTS } from '@/lib/insurance';
 import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
@@ -85,7 +95,7 @@ import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
  * A kind added here reaches only an app that says it has the form
  * (`openable-proposals.ts`): a phone stays on an old version for weeks.
  */
-export const PROPOSAL_KINDS = ['treatment', 'activity', 'cost', 'stock_receipt', 'task', 'field_note', 'weeds', 'crop_season', 'task_close', 'change', 'listing', 'insurance', 'offer_request', 'message'] as const;
+export const PROPOSAL_KINDS = ['treatment', 'activity', 'cost', 'stock_receipt', 'task', 'field_note', 'weeds', 'crop_season', 'task_close', 'change', 'listing', 'insurance', 'offer_request', 'message', 'page_form'] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
 export interface AssistantProposal {
@@ -187,43 +197,6 @@ const COST_DRAFT_FIELDS = ['category', 'amount', 'incurredOn', 'supplier', 'desc
  */
 const STOCK_DRAFT_FIELDS = ['quantity', 'unitCostAmount', 'totalCostAmount', 'supplier', 'receivedAt'] as const;
 
-/**
- * Lift named fields off a production schema's shape, refusing an unknown one.
- *
- * `.pick()` is what this would obviously be, and it does not work here:
- * `RecordDiaryTreatmentSchema` carries `.superRefine(refineParcelAreaList)`,
- * and zod throws `.pick() cannot be used on object schemas containing
- * refinements`. Worth recording how that was nearly missed — a probe asking
- * `typeof schema.pick === 'function'` answers TRUE, because the method exists;
- * only CALLING it fails. A probe that checks for a method rather than
- * performing the operation has no discriminating power.
- *
- * Reading the shape is better than `.pick()` would have been anyway: a field
- * that no longer exists on the real body throws AT MODULE LOAD naming itself,
- * rather than yielding a draft whose extra key the form silently ignores. That
- * loud failure is the whole reason to derive from production instead of
- * retyping the fields.
- */
-function fieldsFrom(
-    shape: Record<string, z.ZodTypeAny>,
-    keys: readonly string[],
-    schemaName: string,
-): Record<string, z.ZodTypeAny> {
-    const out: Record<string, z.ZodTypeAny> = {};
-    for (const key of keys) {
-        const field = shape[key];
-        if (!field) {
-            throw new Error(
-                `propose.ts: "${key}" is not a field of ${schemaName}. The production body `
-                    + `changed; update the draft field list in the same change rather than `
-                    + `dropping the field, which would silently stop prefilling it.`,
-            );
-        }
-        out[key] = field;
-    }
-    return out;
-}
-
 export const ProposeTreatmentArgs = z
     .object(
         fieldsFrom(
@@ -281,26 +254,6 @@ export const ProposeCostArgs = z
 export const ProposeCostToolArgs = ProposeCostArgs.omit({ commodityCanonical: true })
     .extend({ crop: z.string().min(1).max(64).optional() })
     .strict();
-
-/**
- * A production field as a draft may carry it: present, or left out. The body
- * also takes `null` for «none», and a draft holding one would tell the form
- * the person said there is no price when they only did not mention it.
- */
-function saidField(field: z.ZodTypeAny): z.ZodTypeAny {
-    let inner = field;
-    while (inner instanceof z.ZodOptional || inner instanceof z.ZodNullable) {
-        inner = inner.unwrap() as z.ZodTypeAny;
-    }
-    return inner;
-}
-
-/** A day that exists: `new Date('2026-02-31')` parses, and means 3 March. */
-function isCalendarDay(value: unknown): boolean {
-    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-    const day = new Date(value);
-    return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
-}
 
 /**
  * The units a stock quantity can be said in: the KEYS of the global unit
@@ -371,21 +324,6 @@ const TASK_DRAFT_FIELDS = ['title', 'description'] as const;
 const FIELD_NOTE_DRAFT_FIELDS = ['body'] as const;
 const WEEDS_DRAFT_FIELDS = ['weeds', 'notes'] as const;
 const CROP_SEASON_DRAFT_FIELDS = ['year', 'cropType', 'yieldKgPerDca', 'notes'] as const;
-
-/** A body's fields as a draft holds them: sent when said, never null. */
-function saidFieldsFrom(
-    schema: { readonly shape: unknown },
-    keys: readonly string[],
-    schemaName: string,
-): Record<string, z.ZodTypeAny> {
-    const fields = fieldsFrom(schema.shape as Record<string, z.ZodTypeAny>, keys, schemaName);
-    return Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, saidField(field)]));
-}
-
-export const CalendarDay = z.string().refine(isCalendarDay, 'Use a calendar day, YYYY-MM-DD');
-
-/** The one parcel a field record is about, as the server resolved it. */
-const ChosenParcel = z.object({ id: z.string().min(1), label: z.string().min(1) }).strict();
 
 /** The person's own words for one parcel. */
 const ONE_PARCEL_WORDS = {
@@ -533,13 +471,6 @@ const INSURANCE_SAID = {
 };
 export const ProposeInsuranceToolArgs = z.object({ ...INSURANCE_SAID, ...ONE_PARCEL_WORDS }).partial().strict();
 export const InsuranceDraftSchema = z.object({ ...INSURANCE_SAID, chosenParcel: ChosenParcel }).partial().strict();
-
-/**
- * A record found by the person's own words, and those words. What it is called
- * is somebody else's text (an advertiser's title, another person's name), so
- * the model gets only the words back and the form shows the rest by the id.
- */
-const FoundBySaying = z.object({ id: z.string().min(1), said: z.string().min(1).max(200) }).strict();
 
 /**
  * A question to the company behind an offer in «Оферти». The consent to share
@@ -739,6 +670,7 @@ export const PROPOSAL_SCHEMAS: Readonly<Record<ProposalKind, z.ZodType<unknown>>
     insurance: InsuranceDraftSchema,
     offer_request: OfferRequestDraftSchema,
     message: MessageDraftSchema,
+    page_form: PageFormDraftSchema,
 };
 
 /**

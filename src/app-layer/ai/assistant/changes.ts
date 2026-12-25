@@ -43,12 +43,13 @@ import { MAX_STOCK_QUANTITY } from '@/lib/schemas/column-limits';
 
 import type { ChangeDraft, ChangeField, ChangeSubject, FieldChange } from './change-draft';
 import { CHANGE_SUBJECTS } from './change-draft';
+import { CalendarDay } from './draft-fields';
 import { listingLabel } from './market-drafts';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
 import { matching } from './open-screen';
 import { resolvePerson } from './people';
 import { fold, resolveAgainst, type Unresolved } from './place';
-import { ACTIVITY_KIND_VALUES, CalendarDay, COST_CATEGORY_VALUES, TREATMENT_KIND_VALUES } from './propose';
+import { ACTIVITY_KIND_VALUES, COST_CATEGORY_VALUES, TREATMENT_KIND_VALUES } from './propose';
 
 const LABEL_LOCALE = 'bg';
 /** How far back a record is looked for, newest first. */

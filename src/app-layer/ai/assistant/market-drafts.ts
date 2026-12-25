@@ -29,49 +29,24 @@ import { listActivePromotions } from '@/app-layer/usecases/promotions';
 import { toPublicListing } from '@/lib/exchange/public-listing';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { localizedRegionName, regionCodesMatchingName } from '@/lib/geo/bulgaria-regions';
-import { translateFor } from '@/lib/i18n/server-messages';
 import { productForCrop } from '@/lib/insurance/products';
-import { commodityLabel } from '@/lib/market/commodity-label';
 import type { z } from 'zod';
 
 import { matching } from './open-screen';
 import { cropOf, resolveOneParcel, type Unresolved } from './place';
+import { cropName, LABEL_LOCALE, MAX_CHOICES, type PrepareResult, prepared, theOne, type OneOf } from './prepare-result';
 import {
     missingInsuranceItems,
     missingListingItems,
-    proposeDraft,
     type MessageTarget,
-    type ProposalKind,
     type ProposeInsuranceToolArgs,
     type ProposeListingToolArgs,
     type ProposeMessageToolArgs,
     type ProposeOfferRequestToolArgs,
 } from './propose';
 
-/** The labels are read by a Bulgarian farmer in the form, whatever the app's language. */
-const LABEL_LOCALE = 'bg';
-
-/** How many candidates are worth reading out. */
-const MAX_CHOICES = 5;
-
 /** How far back a conversation or a listing is looked for. */
 const LOOKBACK = 50;
-
-export type MarketResult =
-    | { readonly prepared: true; readonly kind: ProposalKind; readonly draft: unknown }
-    | {
-        readonly prepared: false;
-        readonly missing?: readonly string[];
-        readonly unresolved?: readonly Unresolved[];
-        readonly understood?: Readonly<Record<string, unknown>>;
-        readonly note?: string;
-    };
-
-function prepared(kind: ProposalKind, draft: Record<string, unknown>): MarketResult {
-    const outcome = proposeDraft(kind, draft);
-    if (!outcome.ok || !outcome.proposal) throw new Error(outcome.message);
-    return { prepared: true, kind: outcome.proposal.kind, draft: outcome.proposal.draft };
-}
 
 // ── The words of a listing ─────────────────────────────────────────
 
@@ -92,12 +67,7 @@ function regionOf(said: string): { code: string } | { unresolved: Unresolved } {
     };
 }
 
-async function cropName(slug: string): Promise<string> {
-    const label = await translateFor(LABEL_LOCALE, `trends.commodities.${slug}`);
-    return commodityLabel((key) => (key === slug ? label : key), slug);
-}
-
-export async function prepareListing(said: z.infer<typeof ProposeListingToolArgs>): Promise<MarketResult> {
+export async function prepareListing(said: z.infer<typeof ProposeListingToolArgs>): Promise<PrepareResult> {
     const { commodity: cropSaid, region: regionSaid, ...fields } = said;
     const unresolved: Unresolved[] = [];
     const commodity = cropSaid === undefined ? null : cropOf(cropSaid);
@@ -123,7 +93,7 @@ export async function prepareListing(said: z.infer<typeof ProposeListingToolArgs
 export async function prepareInsurance(
     ctx: RequestContext,
     said: z.infer<typeof ProposeInsuranceToolArgs>,
-): Promise<MarketResult> {
+): Promise<PrepareResult> {
     const { blockName, parcelNumber, ...fields } = said;
     const { parcel, unresolved } = await resolveOneParcel(ctx, { block: blockName, parcel: parcelNumber });
     // With neither a product nor a question said, the crop on the parcel names
@@ -149,36 +119,10 @@ export async function prepareInsurance(
 
 // ── One of several things of other people ──────────────────────────
 
-interface Found {
-    readonly id: string;
-    /** Only for what is told apart by choices from a list, never by a person's text. */
-    readonly label?: string;
-}
-
-/** The one that was meant, or the question that would settle it. */
-function theOne(
-    found: readonly Found[],
-    said: string,
-    ask: string,
-    nothing: string,
-): { id: string } | { refusal: MarketResult } {
-    const [only] = found;
-    if (only !== undefined && found.length === 1) return { id: only.id };
-    if (only === undefined) return { refusal: { prepared: false, unresolved: [{ said, candidates: [] }], note: nothing } };
-    const candidates = found.slice(0, MAX_CHOICES).flatMap((f) => (f.label === undefined ? [] : [f.label]));
-    return {
-        refusal: {
-            prepared: false,
-            unresolved: [{ said, candidates }],
-            note: `${found.length} fit these words. ${ask}`,
-        },
-    };
-}
-
 export async function prepareOfferRequest(
     ctx: RequestContext,
     said: z.infer<typeof ProposeOfferRequestToolArgs>,
-): Promise<MarketResult> {
+): Promise<PrepareResult> {
     const { offerName, message } = said;
     const understood = message === undefined ? {} : { message };
     if (offerName === undefined) return { prepared: false, missing: ['which offer (the company or its title)'], understood };
@@ -206,8 +150,8 @@ export async function listingLabel(row: { commodity: string; regionCode: string 
 }
 
 type Lookup =
-    | { readonly found: readonly Found[]; readonly ask: string; readonly nothing: string }
-    | { readonly refusal: MarketResult };
+    | { readonly found: readonly OneOf[]; readonly ask: string; readonly nothing: string }
+    | { readonly refusal: PrepareResult };
 
 const off = (note: string): Lookup => ({ refusal: { prepared: false, note } });
 
@@ -324,7 +268,7 @@ export async function prepareMessage(
     ctx: RequestContext,
     said: MessageWords,
     targets: readonly MessageTarget[],
-): Promise<MarketResult> {
+): Promise<PrepareResult> {
     const { target, text } = said;
     if (target === undefined) return { prepared: false, missing: ['whether it is about a listing, to a person or in a channel'] };
     if (!targets.includes(target)) {

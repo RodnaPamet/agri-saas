@@ -66,6 +66,7 @@ import { resolveRequestLocale } from '@/lib/i18n/request-locale';
 import { TREND_CHARTABLE, TrendRange } from '@/app-layer/schemas/trends.schemas';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { enumLabel } from '@/lib/assistant/enum-labels';
+import { PAGE_FORMS, type PageFormName } from '@/lib/assistant/page-forms';
 import { ASSISTANT_SCREENS, type AssistantScreen } from '@/lib/assistant/screens';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { INSURANCE_PRODUCT_KEYS } from '@/lib/insurance/products';
@@ -88,6 +89,7 @@ import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
 import { cropValue, weedValue } from './catalogue-words';
 import { CHANGE_SUBJECTS, type ChangeSubject } from './change-draft';
 import { prepareChange, proposeChangeDef, ProposeChangeToolArgs } from './changes';
+import { formsOf, pageFormDef, type PageFormTool, preparePageForm } from './farm-drafts';
 import {
     prepareInsurance,
     prepareListing,
@@ -95,6 +97,11 @@ import {
     prepareOfferRequest,
     proposeMessageDef,
 } from './market-drafts';
+import {
+    GrainFormToolArgs,
+    MachineFormToolArgs,
+    PlanningFormToolArgs,
+} from './page-form-draft';
 import { resolvePerson } from './people';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
@@ -902,6 +909,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             answerAgrentServices(ctx, (args as z.infer<typeof AgrentServicesArgs>).names, {
                 perFarm: access.farmData,
                 proposals: access.proposals,
+                pageForms: access.pageForms,
             }),
     },
     /*
@@ -2634,6 +2642,32 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             prepareMessage(ctx, ProposeMessageToolArgs.parse(args), access.messages ?? []),
         proposes: 'message',
     },
+    propose_machine_form: {
+        keyScopes: ['assets'],
+        farmData: true,
+        def: pageFormDef('propose_machine_form', formsOf('propose_machine_form', PAGE_FORMS)),
+        args: MachineFormToolArgs,
+        run: async (ctx, args, access) => preparePageForm(ctx, MachineFormToolArgs.parse(args), access.pageForms ?? []),
+        proposes: 'page_form',
+    },
+    propose_grain_form: {
+        keyScopes: ['grain', 'locations'],
+        farmData: true,
+        module: 'GRAIN',
+        def: pageFormDef('propose_grain_form', formsOf('propose_grain_form', PAGE_FORMS)),
+        args: GrainFormToolArgs,
+        run: async (ctx, args, access) => preparePageForm(ctx, GrainFormToolArgs.parse(args), access.pageForms ?? []),
+        proposes: 'page_form',
+    },
+    propose_planning_form: {
+        keyScopes: ['planning', 'locations'],
+        farmData: true,
+        module: 'PLANNING',
+        def: pageFormDef('propose_planning_form', formsOf('propose_planning_form', PAGE_FORMS)),
+        args: PlanningFormToolArgs,
+        run: async (ctx, args, access) => preparePageForm(ctx, PlanningFormToolArgs.parse(args), access.pageForms ?? []),
+        proposes: 'page_form',
+    },
     offer_diary_document: {
         keyScopes: ['journal', 'locations'],
         farmData: true,
@@ -2711,6 +2745,8 @@ export interface ToolAccess {
     readonly changes?: readonly ChangeSubject[];
     /** The messages the app can open filled (`openableMessages`). Absent ⇒ none. */
     readonly messages?: readonly MessageTarget[];
+    /** The web forms the app can open filled (`openablePageForms`). Absent ⇒ none. */
+    readonly pageForms?: readonly PageFormName[];
     /** The record open on the person's screen (`openRecordOf`), for a tool told `onScreen`. */
     readonly openRecord?: OpenRecord;
     /** Whether the app shows every prepared form of an answer (`opensSeveralForms`). */
@@ -2729,12 +2765,18 @@ export function preparesForm(name: string): boolean {
     return Object.hasOwn(ASSISTANT_TOOLS, name) && ASSISTANT_TOOLS[name]?.proposes !== undefined;
 }
 
+/** The forms of a page-form tool that this app opens. */
+function pageFormsOffered(tool: AssistantTool, access: ToolAccess): readonly PageFormName[] {
+    return formsOf(tool.def.name as PageFormTool, access.pageForms ?? []);
+}
+
 /** Whether a tool exists at all for this request. */
 function isOffered(tool: AssistantTool, access: ToolAccess): boolean {
     if (tool.farmData && !access.farmData) return false;
     if (tool.opensScreen) return (access.screens?.length ?? 0) > 0;
     if (tool.proposes === 'change') return (access.changes?.length ?? 0) > 0;
     if (tool.proposes === 'message') return (access.messages?.length ?? 0) > 0;
+    if (tool.proposes === 'page_form') return pageFormsOffered(tool, access).length > 0;
     return !tool.proposes || (access.proposals ?? KINDS_BEFORE_THE_HEADER).includes(tool.proposes);
 }
 
@@ -2750,6 +2792,9 @@ export function toolDefs(access: ToolAccess): AiToolDef[] {
             if (t.opensScreen) return openScreenDef(access.screens ?? []);
             if (t.proposes === 'change') return proposeChangeDef(access.changes ?? []);
             if (t.proposes === 'message') return proposeMessageDef(access.messages ?? []);
+            if (t.proposes === 'page_form') {
+                return pageFormDef(t.def.name as PageFormTool, pageFormsOffered(t, access));
+            }
             return access.farmData ? t.def : (t.basicDef ?? t.def);
         });
 }

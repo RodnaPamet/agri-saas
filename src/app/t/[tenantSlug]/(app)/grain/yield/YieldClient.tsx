@@ -25,6 +25,8 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { buildYieldFilters, YIELD_FILTER_KEYS } from './filter-defs';
 import { YieldFormModal } from './YieldFormModal';
+import { useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
 
 // ─── Types ───
 // YieldRecordDto — plain numbers + a computed tPerHa.
@@ -153,6 +155,18 @@ function YieldPageInner({
         [recordsQuery.data],
     );
     const loading = recordsQuery.isLoading && !recordsQuery.data;
+
+    // What the assistant left for this page: a new record, or a correction (#3891).
+    const yieldStart = useFormStart('yield', permissions.canWrite);
+    const startRecord = useStartRecord<YieldRow>({
+        id: yieldStart.start?.record?.id,
+        rows: rawRecords,
+        url: useCallback((id: string) => apiUrl(`/grain/yield-records/${id}`), [apiUrl]),
+        onMissing: yieldStart.done,
+    });
+    const yieldFilled =
+        yieldStart.start !== null &&
+        (yieldStart.start.record === undefined || startRecord !== null);
 
     // A failed list read must surface as an error, not as the empty
     // state (which claims zero rows). Gated on having nothing to show so
@@ -465,10 +479,11 @@ function YieldPageInner({
         >
             {permissions.canWrite && (
                 <YieldFormModal
-                    open={isCreateOpen}
-                    setOpen={setIsCreateOpen}
+                    open={isCreateOpen || yieldFilled}
+                    setOpen={yieldStart.closing(setIsCreateOpen)}
                     tenantSlug={tenantSlug}
-                    record={editing}
+                    record={yieldFilled ? yieldStart.start?.record && startRecord : editing}
+                    starting={yieldFilled ? yieldStart.start?.values : undefined}
                     onSaved={refetch}
                 />
             )}

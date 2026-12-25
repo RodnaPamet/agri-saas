@@ -36,6 +36,15 @@ export const PROPOSAL_KIND_ROUTE: Record<string, string> = {
     'message.thread': 'exchange/threads/[threadId]/messages',
     'message.conversation': '/social/conversations/[conversationId]/messages',
     'message.channel': '/social/channels/[channelId]/posts',
+    'page_form.machine': 'assets',
+    'page_form.service': 'assets/[id]/maintenance',
+    'page_form.contract': 'grain/contracts',
+    'page_form.delivery': 'grain/contracts/[contractId]/deliveries',
+    'page_form.bin': 'grain/bins',
+    'page_form.yield': 'grain/yield-records',
+    'page_form.season': 'planning/seasons',
+    'page_form.crop_plan': 'planning/crop-plans',
+    'page_form.variety': 'planning/crop-varieties',
 };
 
 /**
@@ -74,4 +83,6 @@ export const UNGATED_KINDS: Readonly<Record<string, string>> = {
     'message.thread': 'POST …/messages: a conversation already going is answered even after «Борса» is switched off.',
     'message.conversation': 'Personal messages belong to the person; a feature flag guards them, no module.',
     'message.channel': 'Channels belong to the person; a feature flag guards them, no module.',
+    'page_form.machine': 'POST /assets: the machines are part of every farm, whatever its modules.',
+    'page_form.service': 'POST …/maintenance: a machine\'s services are part of every farm, as the machine is.',
 };

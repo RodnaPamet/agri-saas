@@ -16,6 +16,7 @@
  */
 import { CHANGE_SUBJECTS, type ChangeSubject } from '@/app-layer/ai/assistant/change-draft';
 import { MESSAGE_TARGETS, PROPOSAL_KINDS, type MessageTarget, type ProposalKind } from '@/app-layer/ai/assistant/propose';
+import { PAGE_FORMS, type PageFormName } from '@/lib/assistant/page-forms';
 
 export const OPENABLE_PROPOSALS_HEADER = 'X-Agrent-Proposals';
 
@@ -33,7 +34,7 @@ export const KINDS_BEFORE_THE_HEADER: readonly ProposalKind[] = ['treatment', 'a
 export const SEVERAL_FORMS = 'several';
 
 /** Longer than every kind this could ever name; the rest is not read. */
-const MAX_HEADER_CHARS = 500;
+const MAX_HEADER_CHARS = 1000;
 
 /**
  * Parse the header. Unknown names are ignored rather than refused: a newer app
@@ -71,6 +72,13 @@ export function openableMessages(header: string | null): readonly MessageTarget[
 /** Whether the app shows every prepared form of an answer, or only the last. */
 export function opensSeveralForms(header: string | null): boolean {
     return header !== null && namesIn(header).has(SEVERAL_FORMS);
+}
+
+/** The web forms the app can open filled: `page_form.machine`, `page_form.contract` (#3891). */
+export function openablePageForms(header: string | null): readonly PageFormName[] {
+    if (header === null) return [];
+    const named = namesIn(header);
+    return PAGE_FORMS.filter((form) => named.has(`page_form.${form}`));
 }
 
 function namesIn(header: string): ReadonlySet<string> {

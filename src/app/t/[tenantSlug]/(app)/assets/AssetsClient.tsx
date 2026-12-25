@@ -34,6 +34,7 @@ import { NewAssetModal } from './NewAssetModal';
 import { DeletedAssetsView } from './DeletedAssetsView';
 import { useTenantContext } from '@/lib/tenant-context-provider';
 import type { StatusBadgeVariant } from '@/components/ui/status-badge';
+import { useFormStart } from '@/lib/hooks/use-form-start';
 
 // B7 — status badge tone; IN_MAINTENANCE gets its own amber tone.
 const ASSET_STATUS_TONE: Record<string, StatusBadgeVariant> = {
@@ -89,6 +90,7 @@ function AssetsPageInner({ initialAssets, initialFilters, tenantSlug, permission
     // auto-opening on `?create=1` (the redirect target from
     // `/assets/new`). Matches the canonical NewVendorModal wiring.
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+    const machineStart = useFormStart('machine', permissions.canWrite);
     const searchParams = useSearchParams();
     const router = useRouter();
     useEffect(() => {
@@ -584,8 +586,10 @@ function AssetsPageInner({ initialAssets, initialFilters, tenantSlug, permission
             </ListPageShell.Body>
 
             <NewAssetModal
-                open={isCreateOpen}
-                setOpen={setIsCreateOpen}
+                key={machineStart.start ? 'filled' : 'empty'}
+                open={isCreateOpen || machineStart.start !== null}
+                setOpen={machineStart.closing(setIsCreateOpen)}
+                starting={machineStart.start?.values}
                 tenantSlug={tenantSlug}
                 labels={{
                     name: t.name,

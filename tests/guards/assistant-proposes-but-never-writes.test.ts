@@ -52,6 +52,7 @@ import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
 import { routesOfKind } from '../helpers/proposal-kind-routes';
 
 const PROPOSE = 'src/app-layer/ai/assistant/propose.ts';
+const PAGE_FORM_DRAFT = 'src/app-layer/ai/assistant/page-form-draft.ts';
 
 /**
  * The whole folder, not five named files: a new file in it is part of what the
@@ -73,11 +74,15 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'assistant-conversation#neutraliseFence', // text in, text out
     'assistant-conversations-control#RECALL_MAX_EXCERPTS', // a constant
     'assistant-conversations-control#searchPastConversations',
+    'asset#listAssets',
     'catalog#listItems',
     'channels#listChannels',
+    'contract#listContracts',
     'cost-entry#getCostEntry',
     'cost-entry#listCostEntries',
     'crop-planning#listCropPlans',
+    'crop-planning#listCropTypes',
+    'crop-planning#listSeasons',
     'diary-treatment#getDiaryTreatment',
     'diary-treatment#getDiaryTreatmentDefinition',
     'exchange#listActiveListings',
@@ -112,6 +117,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'task#listTasks',
     'tenant-admin#listAssignableUsers',
     'trends#getPriceTrends',
+    'yield-record#listYieldRecords',
 ]);
 
 /**
@@ -295,7 +301,9 @@ describe('the assistant proposes but never writes (#2578)', () => {
         // `cost` kind (owner, 2026-11-20) derives from `CreateCostEntrySchema`,
         // which lives in the second; counting only the first made a properly
         // derived kind read as one with no production schema.
-        const fromSchemas = namedImportsOf(PROPOSE)
+        // `page_form` has a file of its own: nine web forms, a schema each.
+        const fromSchemas = [PROPOSE, PAGE_FORM_DRAFT]
+            .flatMap((file) => namedImportsOf(file))
             .filter((g) => g.module === '@/lib/schemas' || g.module.startsWith('@/app-layer/schemas/'))
             .flatMap((g) => g.names);
         const kinds = (code.match(/PROPOSAL_KINDS = \[([^\]]*)\]/)?.[1] ?? '')

@@ -121,6 +121,7 @@ jest.mock('@/lib/billing/entitlements', () => ({
     assertNotPastDueRestricted: (...a: unknown[]) => assertNotPastDueRestricted(...a),
 }));
 
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { makeRequestContext } from '../../helpers/make-context';
 import { readCatalogue } from '../../helpers/catalogue';
@@ -135,7 +136,7 @@ import {
     TOOL_RESULT_MAX_CHARS,
 } from '@/app-layer/ai/assistant/tools';
 /** The second AI switch on: these suites test what the tools do once allowed. */
-const FULL_TOOL_ACCESS = { farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS } as const;
+const FULL_TOOL_ACCESS = { farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS, pageForms: PAGE_FORMS } as const;
 
 /** What each preparing tool needs before it runs at all. */
 const PROPOSE_ARGS: Record<string, string> = {
@@ -153,6 +154,9 @@ const PROPOSE_ARGS: Record<string, string> = {
     propose_insurance_request: JSON.stringify({ parcelNumber: '3', message: 'Каква е цената?' }),
     propose_offer_request: JSON.stringify({ offerName: 'семена', message: 'Имате ли?' }),
     propose_message: JSON.stringify({ target: 'channel', recipient: 'Пшеница', text: 'Здравейте' }),
+    propose_machine_form: JSON.stringify({ form: 'machine', name: 'Трактор' }),
+    propose_grain_form: JSON.stringify({ form: 'bin', name: 'Силоз 3' }),
+    propose_planning_form: JSON.stringify({ form: 'season', name: 'Есен 2026' }),
 };
 
 /**

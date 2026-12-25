@@ -31,6 +31,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import type { BinRow } from './BinsClient';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { onlySaid, startText, type FormStartValues } from '@/lib/assistant/form-start';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 const KIND_OPTIONS = ['BIN', 'STORAGE'] as const;
@@ -67,12 +69,24 @@ function textToNum(v: string | undefined): number | null {
     return Number.isFinite(n) ? n : null;
 }
 
+/** The fields of the form that were said, and only those. */
+function saidValues(starting: FormStartValues | undefined): Partial<FormValues> {
+    const kind = startText(starting, 'kind');
+    return onlySaid<FormValues>({
+        name: startText(starting, 'name'),
+        kind: kind === 'BIN' || kind === 'STORAGE' ? kind : undefined,
+        capacityTonnes: startText(starting, 'capacityTonnes'),
+    });
+}
+
 export interface BinFormModalProps {
     open: boolean;
     setOpen: Dispatch<SetStateAction<boolean>>;
     tenantSlug: string;
     /** When set, the modal edits this bin (PATCH); else it creates. */
     bin?: BinRow | null;
+    /** What the assistant filled in: over the empty form, or over the record being corrected. */
+    starting?: FormStartValues;
     onSaved?: () => void;
 }
 
@@ -81,6 +95,7 @@ export function BinFormModal({
     setOpen,
     tenantSlug,
     bin,
+    starting,
     onSaved,
 }: BinFormModalProps) {
     const t = useTranslations('grain.bins.form');
@@ -113,13 +128,14 @@ export function BinFormModal({
                     bin.capacityTonnes == null ? '' : String(bin.capacityTonnes),
                 key: bin.key ?? '',
                 description: bin.description ?? '',
+                ...saidValues(starting),
             });
         } else {
-            reset(DEFAULT_VALUES);
+            reset({ ...DEFAULT_VALUES, ...saidValues(starting) });
         }
         const t = setTimeout(() => setFocus('name'), 60);
         return () => clearTimeout(t);
-    }, [open, bin, reset, setFocus]);
+    }, [open, bin, starting, reset, setFocus]);
 
     const onSubmit = async (values: FormValues) => {
         try {
@@ -179,6 +195,7 @@ export function BinFormModal({
             <Modal.Header title={heading} description={description} />
             <Modal.Form onSubmit={handleSubmit(onSubmit)}>
                 <Modal.Body>
+                    <FilledByAssistant shown={starting !== undefined} />
                     {apiError && (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"
