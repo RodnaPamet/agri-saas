@@ -1,8 +1,20 @@
+import { KnowledgeArticleStatus } from '@prisma/client';
+import { z } from 'zod';
 import { getTenantCtx } from '@/app-layer/context';
 import { listArticles } from '@/app-layer/usecases/knowledge';
+import { readPageFilters } from '@/lib/filters/page-filters';
+import { normalizeQ } from '@/lib/filters/query-helpers';
+import { csvEnumField, csvIdField } from '@/lib/validation/query-params';
 import { KnowledgeClient } from './KnowledgeClient';
 
 export const dynamic = 'force-dynamic';
+
+/** What the first page is filtered by, read as the articles API reads it. */
+const Filters = z.object({
+    q: z.string().optional().transform(normalizeQ),
+    status: csvEnumField(z.nativeEnum(KnowledgeArticleStatus)),
+    category: csvIdField(),
+});
 
 // SSR fetch is capped so the initial HTML payload + DB query stay
 // bounded as tenants accumulate articles. The SWR client immediately
@@ -28,16 +40,9 @@ export default async function KnowledgePage({
     const ctx = await getTenantCtx({ tenantSlug });
 
     // Build filters from searchParams for the server-side data fetch.
-    const filters: Record<string, string> = {};
-    for (const key of ['q', 'status', 'category']) {
-        const val = sp[key];
-        if (typeof val === 'string' && val) filters[key] = val;
-    }
+    const { raw: filters, query } = readPageFilters(sp, Filters);
 
-    const articles = await listArticles(
-        ctx,
-        Object.keys(filters).length > 0 ? filters : undefined,
-    );
+    const articles = await listArticles(ctx, query);
 
     return (
         <KnowledgeClient
