@@ -136,7 +136,7 @@ describe('guardKnowledgeAnswer', () => {
             refusalReason: 'not-in-sources',
         });
         expect(guardKnowledgeAnswer('Кога да сея пшеницата?', kb)).toMatchObject({
-            answer: kb.answer,
+            answer: 'Нямам това в източниците си.',
             sources: [],
             intent: 'general',
             refused: false,
@@ -165,8 +165,12 @@ describe('guardKnowledgeAnswer', () => {
         });
         expect(out.refused).toBe(false);
         expect(out.intent).toBe('general');
-        expect(out.answer).toBe("I don't have that in my sources.");
+        // In the farmer's language: the model says it in English because code matches it.
+        expect(out.answer).toBe('Нямам това в източниците си.');
         expect(out.disclaimer).toBe(ADVISORY_DISCLAIMER_BG);
+
+        const english = guardKnowledgeAnswer('When do I sow wheat?', { answer: "I don't have that in my sources.", sources: [] });
+        expect(english.answer).toBe("I don't have that in my sources.");
     });
 
     it('English questions get English copy', () => {
