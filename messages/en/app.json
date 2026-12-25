@@ -4969,7 +4969,7 @@
                     "TARGET": "Charged to what it is attributed to, exactly as before.",
                     "HOLDING": "Split over every parcel by area, owned land included. Land with no crop keeps its share and is reported separately.",
                     "PARCEL_SUBSET": "Split by area over the parcels you choose, and nothing else.",
-                    "CROP": "The whole cost belongs to this crop. It is not spread across land, and it replaces the cost worked out from consumption for that crop and season."
+                    "CROP": "The whole cost is for this crop. It is not spread over land. It replaces only the stock of the same kind, fertiliser for example, used on this crop and season."
                 },
                 "allocationBasis": {
                     "TARGET": "Only what it is attributed to",
@@ -5134,7 +5134,14 @@
             "imputedLandChargeRefusedWhy": "You own land, but none of your leases sets a money rent to price it at. Record a lease with a money rent (€/dka) and this figure appears.",
             "unallocatedToCropLabel": "On land with no crop",
             "unallocatedToCropNote": "Spread cost and rent that landed on land with no crop — {count, plural, one {# parcel} other {# parcels}}, {area} ha in total. Not charged to any crop, so the cost above is short by exactly this.",
-            "costTypedCropLabel": "Typed per crop"
+            "costTypedCropLabel": "Typed per crop",
+            "stockUseLabel": "Used from the store",
+            "stockUseNote": "What left the store, at the price of its lot. The crop costs already include it. Do not add it to what was paid.",
+            "stockUseWithoutCrop": "On a parcel with no known crop",
+            "stockUseWithoutParcel": "No parcel",
+            "stockUseReplaced": "Replaced by a typed cost",
+            "stockUseUnpriced": "No price: {count}. Not in the total. Open the lot and check its price and unit.",
+            "stockUseOtherCurrencies": "In another currency: {currencies}. Not in the total."
         },
         "nav": {
             "ariaLabel": "Grain sections",

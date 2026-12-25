@@ -5463,6 +5463,37 @@ exports[`API contract — per-schema snapshots schema: CalculatorCashOutLine 1`]
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CalculatorCategoryAmount 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "category": {
+      "type": "string",
+      "enum": [
+        "PAYROLL",
+        "RENT",
+        "FERTILIZER",
+        "FUEL",
+        "SEED",
+        "PESTICIDE",
+        "SERVICE",
+        "CREDIT",
+        "DEPRECIATION",
+        "OTHER"
+      ]
+    },
+    "amount": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "category",
+    "amount"
+  ],
+  "description": "Money of one cost category, in the currency of the object that carries it."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CalculatorCostSlice 1`] = `
 "{
   "type": "object",
@@ -5566,6 +5597,9 @@ exports[`API contract — per-schema snapshots schema: CalculatorData 1`] = `
         "$ref": "#/components/schemas/CalculatorCashOutLine"
       }
     },
+    "stockUse": {
+      "$ref": "#/components/schemas/CalculatorStockUse"
+    },
     "unallocatedToCrop": {
       "type": "object",
       "properties": {
@@ -5610,6 +5644,7 @@ exports[`API contract — per-schema snapshots schema: CalculatorData 1`] = `
     "exclusions",
     "unvalued",
     "cashOut",
+    "stockUse",
     "unallocatedToCrop",
     "imputedLandCharge",
     "truncated"
@@ -6205,6 +6240,13 @@ exports[`API contract — per-schema snapshots schema: CalculatorRow 1`] = `
       "items": {
         "$ref": "#/components/schemas/CalculatorCostSlice"
       }
+    },
+    "stockUseByCategory": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CalculatorCategoryAmount"
+      },
+      "description": "The part of \`cashCostTotal\` that is stock used on this crop, by category, after a typed cost replaced its own category. It is already inside the \`field\` slice of \`costBreakdown\`: a composition, not a further term."
     }
   },
   "required": [
@@ -6237,9 +6279,182 @@ exports[`API contract — per-schema snapshots schema: CalculatorRow 1`] = `
     "costCurrencyCodes",
     "rentCurrencyUnknown",
     "showProduceRent",
-    "costBreakdown"
+    "costBreakdown",
+    "stockUseByCategory"
   ],
   "description": "One commodity’s net-worth answer. Figures are accompanied by an uncertainty state rather than presented bare: netUncertainty and costUncertainty say whether a number is exact, a floor, a ceiling, apportioned, partial or refused. A refused net worth carries a CODE to translate and English to fall back to."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: CalculatorStockUse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "total": {
+      "type": "number",
+      "description": "Everything used from the store that has a price, all harvest years, whether or not a crop carries it. Equals the sum of \`byCategory\`, and the sum of \`byCrop\` plus \`withoutParcel\`."
+    },
+    "currency": {
+      "type": "string"
+    },
+    "byCategory": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CalculatorCategoryAmount"
+      }
+    },
+    "byCrop": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "commodity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "wheat",
+              "maize",
+              "barley",
+              "sunflower",
+              "rapeseed",
+              "oats",
+              "rye",
+              "soybean",
+              "peas",
+              "lentils",
+              null
+            ]
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "commodity",
+          "amount"
+        ]
+      },
+      "description": "Per crop of the harvest year the work belongs to. \`commodity: null\` is stock used on a parcel with no crop recorded for that year, or with a crop this product has no name for."
+    },
+    "unpriced": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "number"
+        },
+        "products": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lotId": {
+                "type": "string"
+              },
+              "lotCode": {
+                "type": "string"
+              },
+              "productName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "lotId",
+              "lotCode",
+              "productName"
+            ]
+          }
+        }
+      },
+      "required": [
+        "count",
+        "products",
+        "lots"
+      ],
+      "description": "Uses with no price. They are in NO amount here, so a non-zero \`count\` makes \`total\` a floor. Typing a price on the lot puts them in on the next read."
+    },
+    "withoutParcel": {
+      "type": "number",
+      "description": "Used with no parcel recorded, so no crop can carry it."
+    },
+    "replacedByTyped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "commodity": {
+            "type": "string",
+            "enum": [
+              "wheat",
+              "maize",
+              "barley",
+              "sunflower",
+              "rapeseed",
+              "oats",
+              "rye",
+              "soybean",
+              "peas",
+              "lentils"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "PAYROLL",
+              "RENT",
+              "FERTILIZER",
+              "FUEL",
+              "SEED",
+              "PESTICIDE",
+              "SERVICE",
+              "CREDIT",
+              "DEPRECIATION",
+              "OTHER"
+            ]
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "commodity",
+          "category",
+          "amount"
+        ]
+      },
+      "description": "Used stock that is NOT in the crop costs, because the farmer typed a cost of the same category for the same crop and season. It IS in \`total\`, \`byCategory\` and \`byCrop\`."
+    },
+    "otherCurrencies": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Currencies whose uses are in no amount here. Nothing is converted."
+    },
+    "capped": {
+      "type": "boolean",
+      "description": "True when the read hit its limit and the figures cover part of the use."
+    }
+  },
+  "required": [
+    "total",
+    "currency",
+    "byCategory",
+    "byCrop",
+    "unpriced",
+    "withoutParcel",
+    "replacedByTyped",
+    "otherCurrencies",
+    "capped"
+  ],
+  "description": "What left the store as inputs, valued at the lot’s current price. It is a cost of USE and is already inside the crop costs (less \`replacedByTyped\`), so never add it to them, and never add it to \`cashOut\`, which is what was PAID."
 }"
 `;
 

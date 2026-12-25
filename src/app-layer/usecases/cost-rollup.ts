@@ -23,6 +23,11 @@ import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
  *      COST-BEARING stock transactions linked to those same LogEntries (via
  *      `StockTransaction.logEntryId`). See the movement-type policy below.
  *
+ * «Калкулатор» takes only (1) from here. A use reaches a planting through its
+ * journal entry alone, so on a farm that keeps its crop on the parcel (2) is
+ * always nothing; `stock-use-cost.ts` finds those too and prices them at the
+ * lot's price of today. Adding (2) to that read would bill every use twice.
+ *
  * ─── Movement-type policy ───────────────────────────────────────────
  *
  * Only `CONSUMPTION` counts as crop cost. The rollup used to sum EVERY
@@ -103,6 +108,10 @@ export interface PlantingCostRow {
     /** Distinct currencies the underlying costs were recorded in. Empty
      *  when nothing carried one. */
     currencies: string[];
+    /** The currencies of `logEntryCost` alone. The calculator takes that half
+     *  from here and the stock half from `stock-use-cost.ts`, so a currency
+     *  only a movement was stored in must not label what it takes. */
+    logEntryCurrencies: string[];
     /** True when costs in MORE THAN ONE currency were summed into this
      *  row. The total is then not a meaningful single figure and the UI
      *  must say so rather than print it with one of the labels. */
@@ -516,6 +525,7 @@ async function computePlantingCostRows(
             logCost: number;
             stockCost: number;
             currencies: Set<string>;
+            logCurrencies: Set<string>;
             unvaluedNoUnitCost: number;
             unvaluedUnitMismatch: number;
         }
@@ -527,6 +537,7 @@ async function computePlantingCostRows(
                 logCost: 0,
                 stockCost: 0,
                 currencies: new Set<string>(),
+                logCurrencies: new Set<string>(),
                 unvaluedNoUnitCost: 0,
                 unvaluedUnitMismatch: 0,
             };
@@ -546,6 +557,7 @@ async function computePlantingCostRows(
             const row = ensure(pid);
             row.logCost += share;
             addCurrency(row.currencies, resolvedCurrency(entry.costCurrency, n));
+            addCurrency(row.logCurrencies, resolvedCurrency(entry.costCurrency, n));
         }
     }
     for (const g of stockTxGroups) {
@@ -600,6 +612,7 @@ async function computePlantingCostRows(
             logCost: 0,
             stockCost: 0,
             currencies: new Set<string>(),
+            logCurrencies: new Set<string>(),
             unvaluedNoUnitCost: 0,
             unvaluedUnitMismatch: 0,
         };
@@ -621,6 +634,7 @@ async function computePlantingCostRows(
             stockCost,
             totalCost: Math.round((logEntryCost + stockCost) * 100) / 100,
             currencies: [...row.currencies].sort(),
+            logEntryCurrencies: [...row.logCurrencies].sort(),
             currencyMixed: row.currencies.size > 1,
             unvaluedNoUnitCost: row.unvaluedNoUnitCost,
             unvaluedUnitMismatch: row.unvaluedUnitMismatch,

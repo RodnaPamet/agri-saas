@@ -58,6 +58,8 @@ import type {
     FarmPerAreaOmissions,
 } from '@/lib/grain/farm-per-area';
 import type { ExclusionEntry } from '@/lib/grain/exclusion-labels';
+import type { CategoryAmount, StockUseSummary } from '@/lib/grain/stock-use';
+import { CostCategorySchema } from '@/app-layer/schemas/grain.schemas';
 import type { GrainImputedLandCharge } from '@/app-layer/usecases/grain-net-worth';
 // TYPE-only, so no component module is pulled into a server bundle.
 import type { StatusBreakdownVariant } from '@/components/ui/status-breakdown';
@@ -294,6 +296,66 @@ export const CalculatorCostSliceSchema = z
             'One labelled slice of the cost total, composed server-side. labelKey is an i18n key, not a rendered sentence.',
     });
 
+/** One kind of cost and its money. Pinned to `stock-use.ts`, which computes it. */
+export const CalculatorCategoryAmountSchema = z
+    .object({ category: CostCategorySchema, amount: z.number() })
+    .openapi('CalculatorCategoryAmount', {
+        description: 'Money of one cost category, in the currency of the object that carries it.',
+    });
+assertMirrors<Equals<z.infer<typeof CalculatorCategoryAmountSchema>, CategoryAmount>>();
+
+export const CalculatorStockUseSchema = z
+    .object({
+        total: z.number().openapi({
+            description:
+                'Everything used from the store that has a price, all harvest years, whether or not a crop carries it. Equals the sum of `byCategory`, and the sum of `byCrop` plus `withoutParcel`.',
+        }),
+        currency: z.string(),
+        byCategory: z.array(CalculatorCategoryAmountSchema),
+        byCrop: z
+            .array(z.object({ commodity: z.enum(CANONICAL_COMMODITIES).nullable(), amount: z.number() }))
+            .openapi({
+                description:
+                    'Per crop of the harvest year the work belongs to. `commodity: null` is stock used on a parcel with no crop recorded for that year, or with a crop this product has no name for.',
+            }),
+        unpriced: z
+            .object({
+                count: z.number(),
+                products: z.array(z.string()),
+                lots: z.array(z.object({ lotId: z.string(), lotCode: z.string(), productName: z.string() })),
+            })
+            .openapi({
+                description:
+                    'Uses with no price. They are in NO amount here, so a non-zero `count` makes `total` a floor. Typing a price on the lot puts them in on the next read.',
+            }),
+        withoutParcel: z.number().openapi({
+            description: 'Used with no parcel recorded, so no crop can carry it.',
+        }),
+        replacedByTyped: z
+            .array(
+                z.object({
+                    commodity: z.enum(CANONICAL_COMMODITIES),
+                    category: CostCategorySchema,
+                    amount: z.number(),
+                }),
+            )
+            .openapi({
+                description:
+                    'Used stock that is NOT in the crop costs, because the farmer typed a cost of the same category for the same crop and season. It IS in `total`, `byCategory` and `byCrop`.',
+            }),
+        otherCurrencies: z.array(z.string()).openapi({
+            description: 'Currencies whose uses are in no amount here. Nothing is converted.',
+        }),
+        capped: z.boolean().openapi({
+            description: 'True when the read hit its limit and the figures cover part of the use.',
+        }),
+    })
+    .openapi('CalculatorStockUse', {
+        description:
+            'What left the store as inputs, valued at the lot’s current price. It is a cost of USE and is already inside the crop costs (less `replacedByTyped`), so never add it to them, and never add it to `cashOut`, which is what was PAID.',
+    });
+assertMirrors<Equals<z.infer<typeof CalculatorStockUseSchema>, StockUseSummary>>();
+
 export const CalculatorRowSchema = z
     .object({
         /**
@@ -379,6 +441,10 @@ export const CalculatorRowSchema = z
         /** Whether the rent-in-grain term is part of this farm's arithmetic. */
         showProduceRent: z.boolean(),
         costBreakdown: z.array(CalculatorCostSliceSchema),
+        stockUseByCategory: z.array(CalculatorCategoryAmountSchema).openapi({
+            description:
+                'The part of `cashCostTotal` that is stock used on this crop, by category, after a typed cost replaced its own category. It is already inside the `field` slice of `costBreakdown`: a composition, not a further term.',
+        }),
     })
     .openapi('CalculatorRow', {
         description:
@@ -440,6 +506,8 @@ export const CalculatorDataSchema = z
          * money twice.
          */
         cashOut: z.array(CalculatorCashOutLineSchema),
+        /** What was USED, and so the other half of the rule above: never added to `cashOut`. */
+        stockUse: CalculatorStockUseSchema,
         /**
          * Cost that landed on land carrying no crop. Carried BECAUSE the rows
          * are short by exactly this: a spread conserves the amount across
