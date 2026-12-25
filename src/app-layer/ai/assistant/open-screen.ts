@@ -164,7 +164,6 @@ const NOT_AVAILABLE = 'This screen is not available for this farm at the moment.
 
 /** Null when the person may open it, otherwise the reason. */
 async function whyNot(ctx: RequestContext, screen: AssistantScreen): Promise<string | null> {
-    const flag = (key: Parameters<typeof isFeatureEnabled>[0]) => isFeatureEnabled(key, ctx.userId);
     // The layout above every «Администрация» page asks for the second one.
     const admin = ctx.permissions.canAdmin && !isWithheld(ctx, 'admin.view');
     switch (screen.need) {
@@ -184,7 +183,7 @@ async function whyNot(ctx: RequestContext, screen: AssistantScreen): Promise<str
             break;
         case 'public_page':
             if (!admin) return ADMINS_ONLY;
-            if (!(await flag('social.public-profile'))) return NOT_AVAILABLE;
+            if (!(await isFeatureEnabled('social.public-profile', ctx.userId))) return NOT_AVAILABLE;
             break;
         case 'operator':
             if (!isPlatformTenant(ctx.tenantSlug) || !admin) return NOT_AVAILABLE;
@@ -196,13 +195,13 @@ async function whyNot(ctx: RequestContext, screen: AssistantScreen): Promise<str
             if (isWithheld(ctx, 'tasks.view')) return SWITCHED_OFF;
             break;
         case 'channels':
-            if (!(await flag('social.channels'))) return NOT_AVAILABLE;
+            if (!(await isFeatureEnabled('social.channels', ctx.userId))) return NOT_AVAILABLE;
             break;
         case 'library':
-            if (!(await flag('library.enabled'))) return NOT_AVAILABLE;
+            if (!(await isFeatureEnabled('library.enabled', ctx.userId))) return NOT_AVAILABLE;
             break;
         case 'referrals':
-            if (!(await flag('social.referrals'))) return NOT_AVAILABLE;
+            if (!(await isFeatureEnabled('social.referrals', ctx.userId))) return NOT_AVAILABLE;
             break;
         case 'promotions':
             if (!(await hasVisiblePromotions())) return 'There are no offers published at the moment.';
