@@ -27,7 +27,7 @@ import type { RequestContext } from '../types';
 import type { StockCountSchema } from '../schemas/inventory.schemas';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
-import { countDay } from './stock-consumption';
+import { countDay, STOCK_REVERSAL_TX } from './stock-consumption';
 import { syncInputConsumption, type StockNote } from './stock-use-sync';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { dayKeyInTz, dayKeyToInstant, farmDayRange, FARM_TIME_ZONE, farmToday } from '@/lib/calendar-day-key';
@@ -240,7 +240,7 @@ export async function recordStockCount(
             },
         });
         return { stockUseFrom: input.from, products, settledUses };
-    });
+    }, STOCK_REVERSAL_TX);
 }
 
 // ─── What was typed ────────────────────────────────────────────────
@@ -339,7 +339,14 @@ async function lotsOf(
 ): Promise<Map<string, CountedLot[]>> {
     const unitKeyOf = new Map(items.map((i) => [i.id, i.defaultUnit.key]));
     const rows = await db.inventoryLot.findMany({
-        where: { tenantId: ctx.tenantId, itemId: { in: [...unitKeyOf.keys()] }, deletedAt: null, isSampleData: false },
+        where: {
+            tenantId: ctx.tenantId,
+            itemId: { in: [...unitKeyOf.keys()] },
+            deletedAt: null,
+            // A withdrawn harvest takes no more stock: what is on the shelf is not from it.
+            withdrawnAt: null,
+            isSampleData: false,
+        },
         select: {
             id: true,
             itemId: true,

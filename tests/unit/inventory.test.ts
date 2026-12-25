@@ -50,6 +50,7 @@ jest.mock('@/app-layer/repositories/ModuleSettingsRepository', () => ({
 
 jest.mock('@/lib/inventory/stock-ledger', () => ({
     appendStockTransaction: jest.fn(),
+    lockStockLedger: jest.fn(),
 }));
 
 jest.mock('@/app-layer/usecases/stock-use-sync', () => ({
@@ -61,6 +62,12 @@ jest.mock('@/app-layer/usecases/stock-use-sync', () => ({
         used: { movements: 0, lots: [] },
         returned: { movements: 0, lots: [] },
     })),
+}));
+
+// Re-reading the harvests on the field is its own subject
+// (tests/integration/harvest-lineage-corrections.test.ts).
+jest.mock('@/app-layer/usecases/harvest-lineage', () => ({
+    relinkFieldHarvests: jest.fn().mockResolvedValue({ lots: 0, linksAdded: 0 }),
 }));
 
 jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn() }));

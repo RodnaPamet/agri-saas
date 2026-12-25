@@ -151,6 +151,9 @@ export const AdjustSchema = z
     .object({ delta: z.number().min(-MAX_STOCK_QUANTITY).max(MAX_STOCK_QUANTITY).refine((n) => n !== 0, 'delta must be non-zero'), reason: z.string().min(1).max(500) })
     .strip();
 
+/** Withdrawing a harvest recorded by mistake. The reason goes on the ledger and the audit trail. */
+export const WithdrawHarvestSchema = z.object({ reason: z.string().min(1).max(500) }).strip();
+
 export const LedgerQuerySchema = z
     .object({
         limit: z.coerce.number().int().min(1).max(100).optional(),

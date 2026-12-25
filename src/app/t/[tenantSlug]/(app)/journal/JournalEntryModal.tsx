@@ -18,6 +18,7 @@ import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { apiPatch, isOfflineError } from '@/lib/api-client';
 import { useOfflineSync, type OfflineSync } from '@/lib/offline/use-offline-sync';
+import { HarvestLotExistsError } from '@/lib/offline/harvest-lot-exists';
 import { Button } from '@/components/ui/button';
 import { Plus, Trash } from '@/components/ui/icons/nucleo';
 import { Modal } from '@/components/ui/modal';
@@ -71,6 +72,13 @@ interface ItemOption {
     defaultUnit?: { key: string; symbol: string } | null;
 }
 
+/** One field of the farm, as the harvest section offers it. */
+interface ParcelOption {
+    id: string;
+    name: string;
+    locationName: string;
+}
+
 interface QuantityRow {
     measure: QuantityMeasure;
     value: string;
@@ -88,6 +96,8 @@ interface HarvestPayload {
     lotCode?: string | null;
     /** Bin/store the minted lot is placed in — what ties it to a grain bin. */
     locationId?: string | null;
+    /** The field harvested. Without it the lot is linked to none of its inputs. */
+    parcelId?: string | null;
     /** Also record the harvest as production (a linked YieldRecord). */
     recordYield?: boolean;
 }
@@ -125,6 +135,14 @@ export interface JournalEntryInitial {
     equipmentIds?: string[];
     costAmount?: number | string | null;
     costCurrency?: string | null;
+    /**
+     * The lot this entry's harvest made; null when it made none, and then it may
+     * still be put in stock here. Undefined (an older cached payload) offers
+     * nothing, because the answer is not known.
+     */
+    harvestLot?: { lotCode: string } | null;
+    /** The field the server knows this harvest is from; it uses it when none is picked. */
+    harvestParcelId?: string | null;
 }
 
 /**
@@ -162,6 +180,8 @@ export interface JournalEntryModalProps {
      * because the client-readable module endpoint is admin-gated.
      */
     grainEnabled?: boolean;
+    /** INVENTORY module on. Without it a harvest makes no lot, so none is asked for. */
+    inventoryEnabled?: boolean;
     /**
      * Shared offline-sync submit from the parent, so the parent's
      * `OfflineSyncBar` pending count reflects a queued create immediately.
@@ -171,7 +191,7 @@ export interface JournalEntryModalProps {
 }
 
 
-export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved, onCreated, offlineSubmit, grainEnabled }: JournalEntryModalProps) {
+export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved, onCreated, offlineSubmit, grainEnabled, inventoryEnabled = true }: JournalEntryModalProps) {
     const buildUrl = useTenantApiUrl();
     const localSync = useOfflineSync();
     // Prefer the parent's shared submit (keeps its OfflineSyncBar pending count
@@ -237,12 +257,17 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
     const [costAmount, setCostAmount] = useState<string>(
         initial?.costAmount != null ? String(initial.costAmount) : '',
     );
-    // Harvest-output state — only consumed when type === 'HARVEST'. Editing an
-    // existing entry never re-mints a lot, so these reset to empty on open.
+    // Harvest-output state — only consumed when `recordsHarvestOutput`. Never
+    // seeded: it is an act done once, not a value the entry holds.
     const [harvestItemId, setHarvestItemId] = useState<string>('');
     const [harvestQty, setHarvestQty] = useState<string>('');
     const [harvestLotCode, setHarvestLotCode] = useState<string>('');
     const [harvestLocationId, setHarvestLocationId] = useState<string>('');
+    const [harvestParcelId, setHarvestParcelId] = useState<string>(initial?.harvestParcelId ?? '');
+    // A save was tried with the harvest half filled in.
+    const [harvestRefused, setHarvestRefused] = useState(false);
+    // The server said this entry's lot is there already, made since the page loaded.
+    const [lotMadeMeanwhile, setLotMadeMeanwhile] = useState<{ lotCode: string } | null>(null);
     // Harvest → yield reconciliation. A HARVEST entry can record the
     // PRODUCTION side too, so the yield figure and the stock come from ONE
     // entry instead of two that never reconcile. Pre-checked (the common
@@ -277,6 +302,9 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
         setHarvestQty('');
         setHarvestLotCode('');
         setHarvestLocationId('');
+        setHarvestParcelId(initial?.harvestParcelId ?? '');
+        setHarvestRefused(false);
+        setLotMadeMeanwhile(null);
         setDirty(false);
         setError(null);
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -345,11 +373,30 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
         return Math.round(convert(qty, unitKey, 't') * 1e3) / 1e3;
     }, [type, grainEnabled, items, harvestItemId, harvestQty]);
 
-    // The harvest payload rides along only on a HARVEST entry that actually
-    // names an output item + quantity. Everything else (lot code) is optional;
-    // a HARVEST entry with no item set still submits with no harvest object.
+    // Stock is recorded ONCE, for a FINISHED harvest: the server refuses it on a
+    // planned entry and on one that already made its lot. Offering the fields
+    // there took the farmer's figures and dropped them.
+    const harvestLot = lotMadeMeanwhile ?? initial?.harvestLot;
+    const mayRecordHarvest = type === 'HARVEST' && inventoryEnabled && (!isEdit || harvestLot === null);
+    const recordsHarvestOutput = mayRecordHarvest && status === 'DONE';
+
+    // Every field of the farm, by name: the same lightweight list the lease
+    // form picks from. Read only once a harvest asks for it.
+    const { data: parcelData, error: parcelsError } = useTenantSWR<{ parcels: ParcelOption[] }>(
+        open && recordsHarvestOutput ? '/leases/parcel-options' : null,
+        { revalidateOnFocus: false, dedupingInterval: 60_000 },
+    );
+    const parcelOptions: ComboboxOption<ParcelOption>[] = useMemo(
+        () => (parcelData?.parcels ?? []).map((p) => ({ value: p.id, label: p.name, meta: p })),
+        [parcelData],
+    );
+    const parcelsFailed = !!parcelsError && !parcelData;
+
+    // The harvest payload rides along only on a HARVEST entry that names an
+    // output item + quantity. An untouched section submits with no harvest
+    // object; a half-filled one is refused below, never dropped.
     const harvestPayload = useMemo<HarvestPayload | null>(() => {
-        if (type !== 'HARVEST') return null;
+        if (!recordsHarvestOutput) return null;
         const qty = Number(harvestQty);
         if (!harvestItemId || harvestQty.trim() === '' || Number.isNaN(qty) || qty <= 0) {
             return null;
@@ -359,15 +406,38 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
             quantity: qty,
             lotCode: harvestLotCode.trim() || null,
             locationId: harvestLocationId || null,
+            // The field the server knows already is left to it.
+            parcelId: harvestParcelId === (initial?.harvestParcelId ?? '') ? null : harvestParcelId || null,
             // Only ever sent when the tonnage is genuinely derivable, so the
             // server never has to refuse a request the UI implied would work.
             ...(recordYield && yieldTonnes != null ? { recordYield: true } : {}),
         };
-    }, [type, harvestItemId, harvestQty, harvestLotCode, harvestLocationId, recordYield, yieldTonnes]);
+    }, [recordsHarvestOutput, harvestItemId, harvestQty, harvestLotCode, harvestLocationId, harvestParcelId, initial?.harvestParcelId, recordYield, yieldTonnes]);
+
+    // Some of the harvest is filled in, but not what stock needs. Saving then
+    // closed the form as saved and lost the figures.
+    const harvestTouched =
+        !!harvestItemId ||
+        !!harvestQty.trim() ||
+        !!harvestLotCode.trim() ||
+        !!harvestLocationId ||
+        harvestParcelId !== (initial?.harvestParcelId ?? '');
+    const harvestIncomplete = recordsHarvestOutput && harvestTouched && !harvestPayload;
+    const itemMissing =
+        harvestRefused && harvestIncomplete && !harvestItemId ? t('harvestNeedsItem') : undefined;
+    const quantityMissing =
+        harvestRefused && harvestIncomplete && !(Number(harvestQty) > 0) ? t('harvestNeedsQuantity') : undefined;
+    const shownError =
+        error ??
+        (itemMissing || quantityMissing
+            ? [itemMissing, quantityMissing, t('harvestOrClear')].filter(Boolean).join(' ')
+            : null);
 
     const submit = async () => {
-        setSubmitting(true);
         setError(null);
+        setHarvestRefused(harvestIncomplete);
+        if (harvestIncomplete) return;
+        setSubmitting(true);
         try {
             const body: JournalSubmitBody = {
                 type,
@@ -408,7 +478,14 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                     // operator first saw, the second 409s against the
                     // operator's own first, and both resolution branches are
                     // wrong — "use server" discards the correction.
-                    supersedes: `journal-entry:${initial.id}` as const,
+                    //
+                    // An edit that puts a harvest in stock has a key of its
+                    // own. A later edit does not repeat the harvest, so
+                    // replacing this one would lose the lot without a word;
+                    // the same harvest filled in twice is one lot.
+                    supersedes: harvestPayload
+                        ? (`journal-harvest:${initial.id}` as const)
+                        : (`journal-entry:${initial.id}` as const),
                 });
                 // A REFUSED edit must not close the modal. `submit` parks a 409
                 // in the outbox, and every drain skips a parked item until an
@@ -475,9 +552,12 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
             // It does NOT catch a 409 either, and this comment said it did
             // until #921: `submit` RESOLVES on a conflict (now 'conflict',
             // previously 'queued') and never throws one. What still reaches
-            // here is a genuine server error, or the residual case where the
-            // outbox itself cannot accept the item.
+            // here is a genuine server error, the residual case where the
+            // outbox itself cannot accept the item, or a harvest whose lot was
+            // made meanwhile: the form then drops that section, and the rest of
+            // the edit can be saved.
             const offline = isOfflineError(err);
+            if (err instanceof HarvestLotExistsError) setLotMadeMeanwhile({ lotCode: err.lotCode });
             setError(
                 offline
                     ? t('saveOffline')
@@ -529,13 +609,13 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                 }}
             >
                 <Modal.Body>
-                    {error && (
+                    {shownError && (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"
                             id="journal-entry-error"
                             role="alert"
                         >
-                            {error}
+                            {shownError}
                         </div>
                     )}
                     <fieldset disabled={submitting} className="m-0 p-0 border-0 space-y-default">
@@ -643,9 +723,16 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                             />
                         </FormField>
 
-                        {/* Harvest output — HARVEST entries only. Optional: leave the
-                            item blank and the entry submits with no lot minted. */}
-                        {type === 'HARVEST' && (
+                        {/* Harvest output — a finished HARVEST with no lot yet. Optional: leave
+                            the item blank and the entry submits with no lot minted. */}
+                        {type === 'HARVEST' && (harvestLot || (mayRecordHarvest && !recordsHarvestOutput)) && (
+                            <p id="journal-harvest-no-stock" className="text-sm text-content-muted">
+                                {harvestLot
+                                    ? t('harvestLotExists', { code: harvestLot.lotCode })
+                                    : t('harvestOnlyWhenDone')}
+                            </p>
+                        )}
+                        {recordsHarvestOutput && (
                             <div
                                 className="space-y-default rounded-lg border border-border-subtle bg-bg-default p-3"
                                 id="journal-harvest-section"
@@ -657,7 +744,7 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                                     </p>
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-default">
-                                    <FormField label={t('harvestedItem')}>
+                                    <FormField label={t('harvestedItem')} error={itemMissing}>
                                         <Combobox
                                             options={harvestItemOptions}
                                             selected={harvestItemOptions.find((o) => o.value === harvestItemId) ?? null}
@@ -670,7 +757,7 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                                             matchTriggerWidth
                                         />
                                     </FormField>
-                                    <FormField label={t('quantity')}>
+                                    <FormField label={t('quantity')} error={quantityMissing}>
                                         <Input
                                             inputMode="decimal"
                                             value={harvestQty}
@@ -684,6 +771,29 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                                         />
                                     </FormField>
                                 </div>
+                                <FormField
+                                    label={t('harvestParcel')}
+                                    description={parcelsFailed ? t('harvestParcelsFailed') : t('harvestParcelHint')}
+                                >
+                                    <Combobox<false, ParcelOption>
+                                        id="journal-harvest-parcel"
+                                        options={parcelData || parcelsFailed ? parcelOptions : undefined}
+                                        selected={parcelOptions.find((o) => o.value === harvestParcelId) ?? null}
+                                        setSelected={(o) => {
+                                            setHarvestParcelId(o?.value ?? '');
+                                            markDirty();
+                                        }}
+                                        optionDescription={(o) => o.meta?.locationName ?? ''}
+                                        placeholder={
+                                            parcelData && parcelOptions.length === 0
+                                                ? t('harvestParcelEmpty')
+                                                : t('harvestParcelPlaceholder')
+                                        }
+                                        searchPlaceholder={t('harvestParcelSearch')}
+                                        aria-label={t('harvestParcel')}
+                                        matchTriggerWidth
+                                    />
+                                </FormField>
                                 <FormField label={t('lotCode')} hint={t('lotCodeHint')}>
                                     <Input
                                         value={harvestLotCode}
