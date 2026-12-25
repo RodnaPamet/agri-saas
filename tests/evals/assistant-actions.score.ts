@@ -359,6 +359,12 @@ export const TOOL_PREPARES: Readonly<Record<string, string>> = {
     propose_machine_form: 'page_form',
     propose_grain_form: 'page_form',
     propose_planning_form: 'page_form',
+    propose_diary_form: 'page_form',
+    propose_document_form: 'page_form',
+    propose_farm_form: 'page_form',
+    propose_product_form: 'page_form',
+    propose_rent_form: 'page_form',
+    propose_staff_form: 'page_form',
 };
 
 /** The last form that was started and came back with a question. */
@@ -615,7 +621,7 @@ export type Baseline =
         readonly totals: Readonly<Record<string, GroupTotals>>;
     };
 
-const cell = (text: string): string => text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+const cell = (text: string): string => text.replace(/[\\|]/g, '\\$&').replace(/\s+/g, ' ').trim();
 const share = ({ ok, of }: Count): string => (of === 0 ? '-' : `${ok}/${of}`);
 
 export interface Line {
