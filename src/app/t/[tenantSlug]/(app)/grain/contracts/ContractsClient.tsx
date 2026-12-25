@@ -35,6 +35,9 @@ import {
 } from './ContractFulfilmentCell';
 import { ContractBookTotals } from './ContractBookTotals';
 import { DeliveriesSheet } from './DeliveriesSheet';
+import { startRecordId } from '@/lib/assistant/form-start';
+import { useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
 
 // ─── Types ───
 //
@@ -228,6 +231,28 @@ function ContractsPageInner({
     // contracts saw 500 and was told nothing, which is a wrong answer
     // delivered confidently. Say so.
     const truncated = contractsQuery.data?.truncated ?? false;
+
+    // What the assistant left for this page: a contract, new or to correct,
+    // or a delivery on one (#3891).
+    const contractStart = useFormStart('contract', permissions.canWrite);
+    const deliveryStart = useFormStart('delivery', permissions.canWrite);
+    const forgetContractStart = contractStart.done;
+    const forgetDeliveryStart = deliveryStart.done;
+    const startRecord = useStartRecord<ContractRow>({
+        id:
+            contractStart.start?.record?.id ??
+            startRecordId(deliveryStart.start?.values, 'chosenContract'),
+        rows: rawContracts,
+        url: useCallback((id: string) => apiUrl(`/grain/contracts/${id}`), [apiUrl]),
+        onMissing: useCallback(() => {
+            forgetContractStart();
+            forgetDeliveryStart();
+        }, [forgetContractStart, forgetDeliveryStart]),
+    });
+    const contractFilled =
+        contractStart.start !== null &&
+        (contractStart.start.record === undefined || startRecord !== null);
+    const deliveryFilled = deliveryStart.start !== null && startRecord !== null;
     const totalCount = contractsQuery.data?.totalCount ?? rawContracts.length;
     const loading = contractsQuery.isLoading && !contractsQuery.data;
 
@@ -614,10 +639,15 @@ function ContractsPageInner({
         >
             {permissions.canWrite && (
                 <ContractFormModal
-                    open={isCreateOpen}
-                    setOpen={setIsCreateOpen}
+                    open={isCreateOpen || contractFilled}
+                    setOpen={contractStart.closing(setIsCreateOpen)}
                     tenantSlug={tenantSlug}
-                    contract={editing}
+                    contract={
+                        contractFilled
+                            ? contractStart.start?.record && startRecord
+                            : editing
+                    }
+                    starting={contractFilled ? contractStart.start?.values : undefined}
                     onSaved={refetch}
                 />
             )}
@@ -625,11 +655,15 @@ function ContractsPageInner({
                 been delivered is a read, and the sheet gates its own
                 write affordances on `canWrite`. */}
             <DeliveriesSheet
-                open={deliveriesFor != null}
+                open={deliveriesFor != null || deliveryFilled}
                 onOpenChange={(next) => {
-                    if (!next) setDeliveriesFor(null);
+                    if (next) return;
+                    setDeliveriesFor(null);
+                    forgetDeliveryStart();
                 }}
-                contract={deliveriesFor}
+                key={deliveryFilled ? 'filled' : 'empty'}
+                contract={deliveryFilled ? startRecord : deliveriesFor}
+                starting={deliveryFilled ? deliveryStart.start?.values : undefined}
                 tenantSlug={tenantSlug}
                 canWrite={permissions.canWrite}
                 onChanged={refetch}

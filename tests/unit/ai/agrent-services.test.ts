@@ -19,6 +19,7 @@ jest.mock('@/app-layer/usecases/promotions', () => ({
     hasVisiblePromotions: () => hasVisiblePromotions(),
 }));
 
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import {
     AGRENT_SERVICE_NAMES,
     AGRENT_SERVICES,
@@ -71,7 +72,7 @@ describe('the guide matches the app', () => {
     it('the whole guide fits one tool result, so asking for all of it is never truncated', async () => {
         // With every sentence about what the assistant prepares, the longest it gets.
         const all = JSON.stringify(
-            await answerAgrentServices(ctx, undefined, { perFarm: true, proposals: PROPOSAL_KINDS }),
+            await answerAgrentServices(ctx, undefined, { perFarm: true, proposals: PROPOSAL_KINDS, pageForms: PAGE_FORMS }),
         );
         console.log(`[agrent-services] full guide ${all.length} of ${TOOL_RESULT_MAX_CHARS} chars`);
         expect(all.length).toBeLessThanOrEqual(TOOL_RESULT_MAX_CHARS);

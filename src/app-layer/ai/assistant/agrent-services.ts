@@ -5,6 +5,8 @@ import { hasVisiblePromotions } from '@/app-layer/usecases/promotions';
 import { isModuleAvailable } from '@/app-layer/usecases/modules';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 
+import type { PageFormName } from '@/lib/assistant/page-forms';
+
 import { KINDS_BEFORE_THE_HEADER } from './openable-proposals';
 import type { ProposalKind } from './propose';
 
@@ -66,7 +68,12 @@ export interface AgrentService {
      * What the assistant itself can prepare here. Said only to an app that can
      * open the form, or the guide would promise what the person cannot do.
      */
-    readonly prepares?: readonly { readonly kind: ProposalKind; readonly form: string }[];
+    readonly prepares?: readonly {
+        readonly kind: ProposalKind;
+        readonly form: string;
+        /** Which web form, for the kind that covers several (`page_form`). */
+        readonly page?: PageFormName;
+    }[];
 }
 
 /**
@@ -157,6 +164,11 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Планиране»',
         route: '/planning',
         gate: moduleOn('PLANNING'),
+        prepares: [
+            { kind: 'page_form', page: 'crop_plan', form: 'план' },
+            { kind: 'page_form', page: 'season', form: 'сезон' },
+            { kind: 'page_form', page: 'variety', form: 'сорт' },
+        ],
     },
     {
         name: 'Склад',
@@ -184,6 +196,12 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Договори», «Силози», «Добив»',
         route: '/grain/contracts',
         gate: moduleOn('GRAIN'),
+        prepares: [
+            { kind: 'page_form', page: 'contract', form: 'договор' },
+            { kind: 'page_form', page: 'delivery', form: 'доставка' },
+            { kind: 'page_form', page: 'bin', form: 'силоз' },
+            { kind: 'page_form', page: 'yield', form: 'добив' },
+        ],
     },
     {
         name: 'Разходи',
@@ -289,9 +307,11 @@ export async function listAgrentServices(
         }),
     );
     const openable = opts.proposals ?? KINDS_BEFORE_THE_HEADER;
+    const opensForm = (p: { kind: ProposalKind; page?: PageFormName }) =>
+        p.page ? (opts.pageForms ?? []).includes(p.page) : openable.includes(p.kind);
     return AGRENT_SERVICES.filter((_, i) => open[i]).map(({ name, what, where, route, prepares }) => ({
         name,
-        what: what + preparesSentence((prepares ?? []).filter((p) => openable.includes(p.kind)).map((p) => p.form)),
+        what: what + preparesSentence((prepares ?? []).filter(opensForm).map((p) => p.form)),
         where,
         ...(route ? { route } : {}),
     }));
@@ -316,6 +336,8 @@ export interface AgrentServicesScope {
     readonly perFarm: boolean;
     /** The forms the calling app can open, as `ToolAccess.proposals`; absent ⇒ the same default. */
     readonly proposals?: readonly ProposalKind[];
+    /** The web forms it can open, as `ToolAccess.pageForms`; absent ⇒ none. */
+    readonly pageForms?: readonly PageFormName[];
 }
 
 /** What `agrent_services` answers. */

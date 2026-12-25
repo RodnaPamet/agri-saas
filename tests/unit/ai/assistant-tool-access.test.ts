@@ -8,6 +8,7 @@
  * words in the consent text cover it. A farm tool the text does not name
  * would send data the person was never told about.
  */
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { MESSAGE_TARGETS, PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS, toolDefs } from '@/app-layer/ai/assistant/tools';
@@ -48,6 +49,10 @@ const COVERED_BY: Record<string, readonly [string, string]> = {
     propose_insurance_request: ['блокове', 'blocks'],
     // The crop and quantity of a listing; a person's name never comes back.
     propose_message: ['обявите в „Борса“', 'listings in “Exchange”'],
+    // Only the words that name a record come back, never another record's contents.
+    propose_machine_form: ['блокове', 'blocks'],
+    propose_grain_form: ['блокове', 'blocks'],
+    propose_planning_form: ['блокове', 'blocks'],
     analyze_block_risk: ['рисковете за полетата', 'field risks'],
     parcel_risk_trend: ['рисковете за полетата', 'field risks'],
     grain_calculator: ['„Калкулатор“', '“Calculator”'],
@@ -65,7 +70,7 @@ describe('without the second switch', () => {
     });
 
     it('with it, toolDefs offers every registered tool', () => {
-        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(names);
+        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS, pageForms: PAGE_FORMS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(names);
     });
 });
 

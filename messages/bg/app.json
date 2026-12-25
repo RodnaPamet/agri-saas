@@ -79,6 +79,8 @@
         "inviteFarmer": "Покани земеделец"
     },
     "common": {
+        "startRecordMissing": "Записът, който помощникът отвори, не можа да се зареди.",
+        "filledByAssistant": "Попълнено от помощника. Прегледайте полетата, преди да запазите.",
         "deletionPendingBannerLink": "Отмени изтриването",
         "deletionPendingBanner": "Профилът Ви е заявен за изтриване.",
         "filterGroups": {
@@ -310,6 +312,7 @@
         "maintDescription": "Какво е извършено",
         "maintCost": "Разход",
         "maintVendor": "Извършено от",
+        "maintDoneOn": "Дата на извършване",
         "maintNextDueAt": "Следващо (дата)",
         "maintNextDueMeter": "Следващо (моточасове)",
         "maintClose": "Затвори записа",

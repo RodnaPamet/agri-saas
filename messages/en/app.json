@@ -79,6 +79,8 @@
         "inviteFarmer": "Invite a farmer"
     },
     "common": {
+        "startRecordMissing": "The record the assistant opened could not be loaded.",
+        "filledByAssistant": "Filled in by the assistant. Check the fields before you save.",
         "deletionPendingBannerLink": "Cancel the deletion",
         "deletionPendingBanner": "Your account is scheduled for deletion.",
         "filterGroups": {
@@ -310,6 +312,7 @@
         "maintDescription": "What was done",
         "maintCost": "Cost",
         "maintVendor": "Performed by",
+        "maintDoneOn": "Done on",
         "maintNextDueAt": "Next due (date)",
         "maintNextDueMeter": "Next due (meter)",
         "maintClose": "Close record",

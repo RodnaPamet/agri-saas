@@ -39,6 +39,8 @@ export interface NewAssetFormReturn {
 }
 
 export interface UseNewAssetFormOptions {
+    /** Values to open with, over the empty form. Read once, at mount. */
+    starting?: Partial<NewAssetFormFields>;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     onSuccess: (asset: any) => void;
 }
@@ -61,12 +63,13 @@ const INITIAL: NewAssetFormFields = {
 };
 
 export function useNewAssetForm({
+    starting,
     onSuccess,
 }: UseNewAssetFormOptions): NewAssetFormReturn {
     const apiUrl = useTenantApiUrl();
     const zod = useZodForm({
         schema: NewAssetFormSchema,
-        initial: INITIAL,
+        initial: { ...INITIAL, ...starting },
         onSubmit: async (payload) => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const body: any = {

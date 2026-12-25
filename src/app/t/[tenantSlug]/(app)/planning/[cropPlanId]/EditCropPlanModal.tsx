@@ -21,6 +21,8 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
 
 interface VarietyOption {
     id: string;
@@ -48,11 +50,14 @@ export function EditCropPlanModal({
     open,
     setOpen,
     plan,
+    starting,
     onSaved,
 }: {
     open: boolean;
     setOpen: Dispatch<SetStateAction<boolean>>;
     plan: EditablePlan;
+    /** What the assistant filled in, over the plan as it is saved. */
+    starting?: FormStartValues;
     onSaved?: () => void;
 }) {
     const t = useTranslations('planning.newPlan');
@@ -96,20 +101,20 @@ export function EditCropPlanModal({
     /* eslint-disable react-hooks/set-state-in-effect -- intentional form re-seed on open. */
     useEffect(() => {
         if (!open) return;
-        setName(plan.name);
+        setName(startText(starting, 'name') ?? plan.name);
         setCropVarietyId(plan.variety?.id ?? '');
-        setMethod(plan.method);
-        setFirstSowDate(new Date(plan.firstSowDate));
-        setSuccessions(String(plan.successions));
-        setIntervalDays(String(plan.intervalDays));
+        setMethod(startText(starting, 'method') ?? plan.method);
+        setFirstSowDate(startDay(starting, 'firstSowDate') ?? new Date(plan.firstSowDate));
+        setSuccessions(startText(starting, 'successions') ?? String(plan.successions));
+        setIntervalDays(startText(starting, 'intervalDays') ?? String(plan.intervalDays));
         setPlantsPerSuccession(plan.plantsPerSuccession != null ? String(plan.plantsPerSuccession) : '');
         setBedLengthM(plan.bedLengthM != null ? String(plan.bedLengthM) : '');
         setRowsPerBed(plan.rowsPerBed != null ? String(plan.rowsPerBed) : '');
         setTargetAreaM2(plan.targetAreaM2 != null ? String(plan.targetAreaM2) : '');
-        setNotes(plan.notes ?? '');
+        setNotes(startText(starting, 'notes') ?? plan.notes ?? '');
         setError(null);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, plan.id]);
+    }, [open, plan.id, starting]);
     /* eslint-enable react-hooks/set-state-in-effect */
 
     const canSubmit = name.trim().length > 0 && firstSowDate && !submitting;
@@ -162,6 +167,7 @@ export function EditCropPlanModal({
                 }}
             >
                 <Modal.Body>
+                    <FilledByAssistant shown={starting !== undefined} />
                     {error && (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"

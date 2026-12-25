@@ -6,6 +6,7 @@
  * byte the route emitted for the fixture key. That is also what gives
  * `scanEgress` a caller — it shipped in #2584 with none, which #2578 records.
  */
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import { NextRequest } from 'next/server';
 import { makeRequestContext } from '../../helpers/make-context';
 import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
@@ -981,6 +982,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
                     ...PROPOSAL_KINDS,
                     ...CHANGE_SUBJECTS.map((s) => `change.${s}`),
                     ...MESSAGE_TARGETS.map((t) => `message.${t}`),
+                    ...PAGE_FORMS.map((f) => `page_form.${f}`),
                 ].join(', '),
                 'X-Agrent-Actions': 'web',
             },
