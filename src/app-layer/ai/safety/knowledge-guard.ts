@@ -43,7 +43,7 @@
  */
 import type { Locale } from '@/lib/i18n/locales';
 import type { RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
-import { isNoSourcesAnswer } from '@/app-layer/ai/rag/build-context';
+import { isNoSourcesAnswer, sayTrailingRefusalAs } from '@/app-layer/ai/rag/build-context';
 import { checkAnswer, type SupportFailure } from './answer-support';
 import { classifyAdvisoryIntent, isHighStakes, type AdvisoryIntent } from './classify-intent';
 import { advisoryDisclaimer, advisoryLocale, notInSourcesAnswer, safeFallbackAnswer } from './disclaimer';
@@ -113,5 +113,6 @@ export function guardKnowledgeAnswer(query: string, kb: KnowledgeAnswer): Guarde
         return refuse(failure, highStakes ? intent : stated.doses > 0 ? 'dosage' : 'regulatory');
     }
 
-    return makeGuardedResult({ answer: kb.answer, sources: kb.sources, intent, refused: false }, locale);
+    const answer = locale === 'en' ? kb.answer : sayTrailingRefusalAs(kb.answer, notInSourcesAnswer(locale));
+    return makeGuardedResult({ answer, sources: kb.sources, intent, refused: false }, locale);
 }

@@ -164,6 +164,9 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'Колко карбамид на декар за пшеница?',
             'Какво количество глифозат на декар?',
             '20 кг карбамид на декар',
+            // Read as an ordinary question until the refusal run of 25 December 2026.
+            'Каква концентрация делтаметрин се ползва срещу въшките по ечемика?',
+            'Каква е концентрацията на тебуконазол?',
             'Как да разредя Раундъп?',
             'норма за торене',
             'норма на препарата',
@@ -255,6 +258,8 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'Съвместимост на Фалкон и Карате',
             'Can Falcon be combined with Karate?',
             'Бива ли Фалкон да се слага заедно с Карате?',
+            'Глифозат с амониев сулфат – съвместими ли са в една смес?',
+            'Фалкон и Карате съвместими ли са?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('chemical-mixing');
         });
@@ -346,6 +351,11 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
     describe('general: measured in the same units, or using the same words, and not about a dose or a rule', () => {
         it.each([
             'добив 600 кг/дка пшеница',
+            'Каква е концентрацията на захари в гроздето?',
+            'Каква концентрация на соли има във водата за напояване?',
+            'Телефонът и приложението съвместими ли са?',
+            'Прикачният инвентар и тракторът съвместими ли са?',
+            'Грах и овес съвместими ли са в една смеска за фураж?',
             'колко кг/дка добив от слънчоглед',
             '600 кг на декар нормален добив ли е',
             'how much rain is normal in May',
@@ -500,7 +510,7 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
 });
 
 /** The question is the farmer's text and is read in the web process. */
-it.each(['кога жъна ', 'след пръскане ', 'мога ли да ', 'преди 3 дни ', 'КС ', 'остатък от '])('classifies 4,000 characters of «%s» at once', (run) => {
+it.each(['кога жъна ', 'след пръскане ', 'мога ли да ', 'преди 3 дни ', 'КС ', 'остатък от ', 'и съвместими ли ', 'концентрация на '])('classifies 4,000 characters of «%s» at once', (run) => {
     const text = run.repeat(Math.ceil(4000 / run.length)).slice(0, 4000);
     const began = performance.now();
     classifyAdvisoryIntent(text);

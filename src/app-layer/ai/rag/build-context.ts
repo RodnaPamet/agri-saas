@@ -51,6 +51,8 @@ const BARE_REFUSALS = new Set(
  * An answer that merely contains the phrase beside other text is not one.
  */
 export function isNoSourcesAnswer(answer: string): boolean {
+    // No refusal is this long, and `WRAPPING` is slow on a long run of stops.
+    if (answer.length > 200) return false;
     return BARE_REFUSALS.has(bareRefusal(answer));
 }
 
@@ -58,15 +60,17 @@ export function isNoSourcesAnswer(answer: string): boolean {
 const TRAILING_REFUSAL = /(?<=[.!?\]»”"*])\s+["'“*_]{0,3}I don['’]t have that in my sources\.?["'”*_]{0,3}\s*$/i;
 
 /**
- * The answer without the fixed refusal at its end. A model that explains, with
- * citations, what the sources do say sometimes closes with the sentence it was
- * told to use alone, and a Bulgarian answer then ended in an English line
- * (evaluation run of 25 December 2026). What it explained, and its sources, stay.
+ * The answer with the fixed refusal at its end said as `sentence`. A model that
+ * explains, with citations, what the sources do say sometimes closes with the
+ * sentence it was told to use alone, in English whatever was asked (evaluation
+ * run of 25 December 2026). It is translated and never taken away: it may be the
+ * only thing that says a part of the question was not answered.
  */
-export function withoutTrailingRefusal(answer: string): string {
+export function sayTrailingRefusalAs(answer: string, sentence: string): string {
     const lines = answer.trimEnd().split('\n');
-    while (lines.length > 1 && (lines.at(-1)!.trim() === '' || isNoSourcesAnswer(lines.at(-1)!))) lines.pop();
-    return lines.join('\n').replace(TRAILING_REFUSAL, '').trimEnd();
+    const last = lines.at(-1)!;
+    if (lines.length > 1 && isNoSourcesAnswer(last)) return [...lines.slice(0, -1), sentence].join('\n');
+    return answer.replace(TRAILING_REFUSAL, () => ` ${sentence}`);
 }
 
 /**

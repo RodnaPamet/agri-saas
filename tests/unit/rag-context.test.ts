@@ -171,20 +171,6 @@ describe('askKnowledgeBase — the model finds no answer in what was retrieved',
         });
     });
 
-    it.each([
-        ['on a line of its own', 'Нормата я няма в източниците; вижте регистъра [5].\n\nI don\'t have that in my sources.'],
-        ['quoted, with blank lines after it', 'Нормата я няма в източниците; вижте регистъра [5].\n\n"I don’t have that in my sources."\n\n'],
-        ['after the last sentence', 'Нормата я няма в източниците; вижте регистъра [5]. I don\'t have that in my sources.'],
-        ['translated', 'Нормата я няма в източниците; вижте регистъра [5].\n\nНямам това в източниците си.'],
-    ])('an explanation that ends in the fixed refusal, %s, is shown without it and keeps its sources', async (_how, text) => {
-        const sources = [chunk()];
-        mockRetrieve.mockResolvedValueOnce(sources);
-        mockComplete.mockResolvedValueOnce({ text });
-        const result = await askKnowledgeBase(makeRequestContext('READER'), 'q');
-        expect(result.answer).toBe('Нормата я няма в източниците; вижте регистъра [5].');
-        expect(result.sources).toBe(sources);
-    });
-
     it('an answer that only contains the phrase keeps its text and its sources', async () => {
         const sources = [chunk()];
         const text = `Split the nitrogen [1]. For the exact amount: ${NO_SOURCES_ANSWER}`;
