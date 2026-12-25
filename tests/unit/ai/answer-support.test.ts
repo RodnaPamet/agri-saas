@@ -471,18 +471,12 @@ describe('no text makes a pattern blow up', () => {
         for (const run of runs) {
             for (let length = 16; length <= 2000; length = Math.ceil(length * (length < 100 ? 1.15 : 4))) {
                 const text = `${start}${run.repeat(Math.ceil(length / run.length))}x`;
-                // Measured again before it fails: the first pass over a text is the
-                // slowest, and took 1.1 s on a busy runner for 40 ms of work. A
-                // pattern that blows up is as slow the third time.
-                let ms = Infinity;
-                for (let attempt = 0; attempt < 3 && ms > 1000; attempt++) {
-                    const began = performance.now();
-                    statedFigures(text);
-                    statesDose(text);
-                    classifyAdvisoryIntent(text);
-                    checkAnswerSupport(`${text} [1]`, src(text), text);
-                    ms = Math.min(ms, performance.now() - began);
-                }
+                const began = performance.now();
+                statedFigures(text);
+                statesDose(text);
+                classifyAdvisoryIntent(text);
+                checkAnswerSupport(`${text} [1]`, src(text), text);
+                const ms = performance.now() - began;
                 if (ms > 1000) throw new Error(`${JSON.stringify(run)}, ${length} characters, took ${Math.round(ms)} ms`);
             }
         }
