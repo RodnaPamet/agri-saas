@@ -1,5 +1,9 @@
 /**
- * Preparing the web forms of the farm's machines, grain and planning (#3891).
+ * Preparing the web forms of the farm (#3891): machines, grain, planning, rent,
+ * its blocks, details and people, the products of the store, and its papers: a
+ * document, an article, a notice to the beekeepers; a payment of rent, a diary
+ * entry and the public page. On the platform farm also
+ * what Agrent's own staff write: events, promotions, advertisers, day prices.
  *
  * The person's words become the values of one form: what was said as it was
  * said, and the machine, the contract, the season, the crop or the block it is
@@ -11,41 +15,70 @@
  *
  * What is read here is read only to tell the records apart. A contract goes
  * back by the words the person used for it, because the name of the other side
- * is not among what they were told goes to the model.
+ * is not among what they were told goes to the model. So do a lease, a land
+ * owner, a member of the farm, a document, a promotion and an advertiser.
  *
  * @module app-layer/ai/assistant/farm-drafts
  */
 import type { AiToolDef } from '@/app-layer/ai/provider/types';
 import type { RequestContext } from '@/app-layer/types';
+import { listAgriEventsForConsole } from '@/app-layer/usecases/agri-events';
 import { listAssets } from '@/app-layer/usecases/asset';
+import { listUnits } from '@/app-layer/usecases/catalog';
 import { listContracts } from '@/app-layer/usecases/contract';
 import { listCropPlans, listCropTypes, listSeasons } from '@/app-layer/usecases/crop-planning';
+import { listEvidence } from '@/app-layer/usecases/evidence';
 import { listBins } from '@/app-layer/usecases/grain-bin';
+import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
+import { listLandOwners } from '@/app-layer/usecases/land-owners';
 import { listParcelPlaceOptions } from '@/app-layer/usecases/parcel';
+import { listTenantLeases } from '@/app-layer/usecases/parcel-lease';
+import { listAllPromotions, listCompanies } from '@/app-layer/usecases/promotion-admin';
 import { listYieldRecords } from '@/app-layer/usecases/yield-record';
 import {
     BIN_KINDS,
     CONTRACT_TYPES,
+    ENTRY_STATUSES,
+    EVENT_KINDS,
+    LEASE_KINDS,
     MACHINE_TYPES,
+    MEMBER_ROLES,
+    OBLASTS,
     PAGE_FORM,
     type PageFormName,
     type PageFormRecord,
     pageOfForm,
+    PRODUCT_CATEGORIES,
+    PROMOTION_KINDS,
     readPageForm,
+    RENT_UNITS,
     SERVICE_KINDS,
     SOWING_METHODS,
 } from '@/lib/assistant/page-forms';
+import { isPlatformTenant } from '@/lib/auth/platform-support';
+import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
+import { isFeatureEnabled } from '@/lib/feature-flags';
 import { z } from 'zod';
 
+import { STOCK_UNIT_KEYS } from './draft-fields';
 import { blocksCalled, matching } from './open-screen';
 import {
+    DIARY_FORMS,
+    DOCUMENT_FORMS,
+    FARM_FORMS,
+    FIXED_WHEN_SAVED,
     GRAIN_FORMS,
+    HELPING_WORDS,
     MACHINE_FORMS,
     missingPageFormItems,
     PLANNING_FORMS,
+    PRODUCT_FORMS,
     RECORD_FIELDS,
+    RENT_FORMS,
+    STAFF_FORMS,
     VALUE_FIELDS,
 } from './page-form-draft';
+import { resolvePerson } from './people';
 import { cropOf, fold, resolveOneParcel } from './place';
 import { cropName, type PrepareResult, theOne } from './prepare-result';
 import { proposeDraft } from './propose';
@@ -73,6 +106,13 @@ interface Candidate {
     readonly label?: string;
 }
 
+/** Said to name a field, and not part of what any record is called. */
+const PLACE_WORDS = new Set(['блок', 'блока', 'парцел', 'парцела', 'имот', 'имота', 'нива', 'нивата', 'номер']);
+
+/** «2» is a whole number, never a piece of 12; a word may be the start of a longer one. */
+const holds = (text: string, word: string) =>
+    /\d/.test(word) ? text.split(/[\s,()]+/).includes(word) : text.includes(word);
+
 /**
  * The records the words fit: by name first, then those that hold every word
  * said somewhere («пшеницата от Север» is a crop and a block).
@@ -81,11 +121,13 @@ function fitting(options: readonly Candidate[], said: string): Candidate[] {
     const named = matching(options, said);
     const byId = new Map(options.map((o) => [o.id, o]));
     if (named.length > 0) return named.flatMap((n) => byId.get(n.id) ?? []);
-    const words = fold(said).split(' ').filter((w) => w.length > 2);
+    const words = fold(said)
+        .split(/[\s,]+/)
+        .filter((w) => (w.length > 2 || /\d/.test(w)) && !PLACE_WORDS.has(w));
     if (words.length < 2) return [];
     return options.filter((o) => {
         const all = [o.name, ...(o.also ?? [])].map((n) => fold(n ?? '')).join(' ');
-        return words.every((w) => all.includes(w));
+        return words.every((w) => holds(all, w));
     });
 }
 
@@ -211,12 +253,147 @@ async function blockCalled(ctx: RequestContext, said: string): Promise<Looked> {
     return { record: { id: one.id, label: blocks[0]?.name ?? said } };
 }
 
+async function leaseCalled(ctx: RequestContext, said: string): Promise<Looked> {
+    const leases = await listTenantLeases(ctx);
+    return chosen(
+        leases.map((l) => ({
+            id: l.id,
+            name: l.lessorName,
+            also: [l.parcel.name, l.parcel.location.name, l.documentRef],
+        })),
+        said,
+        'Ask for the parcel, or for the number of the contract.',
+        'No lease fits these words. Ask whose land it is and which parcel.',
+    );
+}
+
+/**
+ * The lease a payment is for. One whose rent is paid out to each owner has no
+ * such form: it is paid on «Рента за година», a person at a time.
+ */
+async function leasePaidCalled(ctx: RequestContext, said: string): Promise<Looked> {
+    const looked = await leaseCalled(ctx, said);
+    if ('refusal' in looked) return looked;
+    const lease = (await listTenantLeases(ctx)).find((l) => l.id === looked.record.id);
+    if (!lease?.paidPerPerson) return looked;
+    return {
+        refusal: {
+            prepared: false,
+            note: 'The rent of this lease is paid to each owner separately, on the page «Рента за година». Open that screen instead.',
+        },
+    };
+}
+
+const EntryRow = z.object({ id: z.string(), title: z.string(), occurredAt: z.coerce.date() });
+/** How far back an entry is looked for: the most one read of the diary gives. */
+const ENTRIES_READ = 100;
+
+/** An entry somebody wrote by hand. The diary's list gives those alone. */
+async function entryCalled(ctx: RequestContext, said: string): Promise<Looked> {
+    const { items } = await listLogEntriesPaginated(ctx, { limit: ENTRIES_READ });
+    return chosen(
+        z.array(EntryRow).parse(items).map((e) => {
+            const day = bgDay(new Date(dayKeyInTz(e.occurredAt, FARM_TIME_ZONE)));
+            return { id: e.id, name: e.title, also: [day], label: `${e.title}, ${day}` };
+        }),
+        said,
+        'Ask for the title and the day.',
+        'None of the latest diary entries fits these words. Ask for its title, or open the diary.',
+    );
+}
+
+async function landOwnerCalled(ctx: RequestContext, said: string): Promise<Looked> {
+    const owners = await listLandOwners(ctx);
+    return chosen(
+        owners.map((o) => ({ id: o.id, name: o.fullName })),
+        said,
+        'Ask for the whole name, or have the person choose on the page «Ренти».',
+        'No land owner is written down under that name. Ask for it again, or offer to add them.',
+    );
+}
+
+/** One of the farm's people. The model hears back only the words it was given. */
+async function memberCalled(ctx: RequestContext, said: string): Promise<Looked> {
+    const id = await resolvePerson(ctx, said);
+    if (id === null) {
+        return {
+            refusal: {
+                prepared: false,
+                note: 'Nobody in the farm, or more than one person, fits that name. Ask for the whole name, or have the person choose on the page «Членове и роли».',
+            },
+        };
+    }
+    return { record: { id, label: said } };
+}
+
+const DocumentRow = z.object({ id: z.string(), title: z.string() });
+
+async function evidenceCalled(ctx: RequestContext, said: string): Promise<Looked> {
+    const documents = z.array(DocumentRow).parse(await listEvidence(ctx));
+    return chosen(
+        documents.map((d) => ({ id: d.id, name: d.title })),
+        said,
+        'Ask for the whole title of the document.',
+        'No saved document has that title. Ask for it again.',
+    );
+}
+
+/**
+ * The three below read what belongs to the whole of Agrent, not to a farm, and
+ * their usecases leave it to the caller to ask who is reading. So
+ * `preparePageForm` asks first (`staffOnly`), and nothing else may call them.
+ */
+async function eventCalled(_ctx: RequestContext, said: string): Promise<Looked> {
+    const { upcoming, past } = await listAgriEventsForConsole();
+    return chosen(
+        [...upcoming, ...past].map((e) => {
+            const day = bgDay(new Date(dayKeyInTz(new Date(e.startsAt), FARM_TIME_ZONE)));
+            return { id: e.id, name: e.title, also: [e.place, day], label: `${e.title}, ${day}` };
+        }),
+        said,
+        'Ask for the title and the day.',
+        'No event in the calendar fits these words. Ask for its title.',
+    );
+}
+
+async function promotionCalled(ctx: RequestContext, said: string): Promise<Looked> {
+    const promotions = await listAllPromotions(ctx);
+    return chosen(
+        promotions.map((p) => ({ id: p.id, name: p.title, also: [p.companyName] })),
+        said,
+        'Ask for the whole title, or whose promotion it is.',
+        'No promotion fits these words. Ask for its title.',
+    );
+}
+
+async function companyCalled(ctx: RequestContext, said: string): Promise<Looked> {
+    const companies = await listCompanies(ctx);
+    return chosen(
+        companies.map((c) => ({ id: c.id, name: c.name, also: [c.eik] })),
+        said,
+        'Ask for the whole name of the company, or its ЕИК.',
+        'No advertiser is called that. Ask for the name again.',
+    );
+}
+
+/** The unit is one of the catalogue's own keys, so it is there or the catalogue is not. */
+async function unitCalled(ctx: RequestContext, said: string): Promise<Looked> {
+    const unit = (await listUnits(ctx)).find((u) => u.key === said);
+    if (unit === undefined) {
+        return { refusal: { prepared: false, note: 'That unit is not available. Leave it out: the person picks it on the form.' } };
+    }
+    return { record: { id: unit.id, label: unit.symbol } };
+}
+
 const FIND: Readonly<Record<string, (ctx: RequestContext, said: string) => Promise<Looked>>> = {
     chosenMachine: machineCalled,
     chosenContract: contractCalled,
     chosenCrop: cropCalled,
     chosenSeason: seasonCalled,
     chosenBlock: blockCalled,
+    chosenUnit: unitCalled,
+    chosenMember: memberCalled,
+    chosenLease: leasePaidCalled,
 };
 
 /** What `correct` looks among, for the forms that change a saved record. */
@@ -227,9 +404,16 @@ const SAVED: Partial<Record<PageFormName, (ctx: RequestContext, said: string) =>
     yield: yieldCalled,
     season: seasonCalled,
     crop_plan: planCalled,
+    lease: leaseCalled,
+    land_owner: landOwnerCalled,
+    evidence: evidenceCalled,
+    diary_entry: entryCalled,
+    agri_event: eventCalled,
+    promotion: promotionCalled,
+    company: companyCalled,
 };
 
-/** A plan's parcel brings its block, which the form asks for first. */
+/** A parcel brings its block, which some forms ask for first. */
 async function parcelAndBlock(
     ctx: RequestContext,
     words: { block?: string; parcel: string },
@@ -245,22 +429,46 @@ async function parcelAndBlock(
     };
 }
 
+/** The forms that exist for this farm: those of Agrent's staff only on the platform one. */
+export function pageFormsFor(ctx: RequestContext, opens: readonly PageFormName[]): readonly PageFormName[] {
+    return isPlatformTenant(ctx.tenantSlug) ? opens : opens.filter((form) => !PAGE_FORM[form].staffOnly);
+}
+
 export async function preparePageForm(
     ctx: RequestContext,
     said: PageFormWords,
     opens: readonly PageFormName[],
 ): Promise<PrepareResult> {
     const { form, correct, ...words } = said;
-    if (!opens.includes(form)) return { prepared: false, note: 'This version of the app does not open that form.' };
+    // Asked here again: this is what stands before the finders of the staff records.
+    if (!pageFormsFor(ctx, opens).includes(form)) return { prepared: false, note: 'This version of the app does not open that form.' };
     if (!ctx.permissions.canWrite) {
         return { prepared: false, note: 'This person may only look at the farm, so the form does not open for them.' };
+    }
+    if (PAGE_FORM[form].adminOnly && !ctx.permissions.canAdmin) {
+        return { prepared: false, note: 'Only an owner or an administrator of the farm has this form. Say so.' };
+    }
+    // The key is written out: a guard reads every key the app asks about from its call.
+    if (PAGE_FORM[form].flag !== undefined && !(await isFeatureEnabled('social.public-profile', ctx.userId))) {
+        return { prepared: false, note: 'This page is not available for this farm at the moment. Say so.' };
     }
     const values = VALUE_FIELDS[form];
     const records = RECORD_FIELDS[form];
     const given = Object.entries(words).flatMap(([name, value]) => (value === undefined ? [] : [[name, value] as const]));
-    const strange = given.filter(([name]) => !(name in values) && !(name in records)).map(([name]) => name);
+    const helping = HELPING_WORDS[form] ?? [];
+    const strange = given
+        .filter(([name]) => !(name in values) && !(name in records) && !helping.includes(name))
+        .map(([name]) => name);
     if (strange.length > 0) {
         return { prepared: false, note: `The form «${form}» has no place for: ${strange.join(', ')}. Leave it out, and say so.` };
+    }
+
+    const fixed = correct === undefined ? [] : (FIXED_WHEN_SAVED[form] ?? []).filter((name) => words[name] !== undefined);
+    if (fixed.length > 0) {
+        return {
+            prepared: false,
+            note: `A saved record of this kind keeps its ${fixed.join(' and ')}. If they only say WHICH record is meant, put them in \`correct\`.`,
+        };
     }
 
     const draft: Record<string, unknown> = { form };
@@ -291,8 +499,12 @@ export async function preparePageForm(
             ...(typeof blockName === 'string' ? { block: blockName } : {}),
         });
         if ('refusal' in place) return { ...place.refusal, understood } as PrepareResult;
-        Object.assign(draft, place.fields);
+        for (const [field, record] of Object.entries(place.fields)) {
+            if (field in PAGE_FORM[form].fields) draft[field] = record;
+        }
         looked.add('parcelNumber').add('blockName');
+    } else if (typeof blockName === 'string' && helping.includes('blockName')) {
+        return { prepared: false, missing: ['which parcel in that block'], understood };
     }
     for (const [name, value] of given) {
         const field = records[name];
@@ -306,6 +518,7 @@ export async function preparePageForm(
     if (correct !== undefined && given.length === 0) {
         return { prepared: false, missing: ['what to change in it'], understood };
     }
+    if (given.length === 0) return { prepared: false, missing: ['what to write in it'], understood };
     const missing = missingPageFormItems(form, draft);
     if (missing.length > 0) return { prepared: false, missing, understood };
 
@@ -330,11 +543,31 @@ const WORDS: Readonly<Record<PageFormName, string>> = {
     season: 'season = a planning season: name, startDate, endDate',
     crop_plan: 'crop_plan = what is to be sown: name, crop, season, blockName, parcelNumber, method, firstSowDate, successions, intervalDays, notes',
     variety: 'variety = a new variety of a crop: crop, name, daysToMaturity',
+    lease: 'lease = land the farm rents: parcelNumber, blockName, lessor, lessorEik (only of a company), leaseKind, rent, rentUnit, startDate, endDate, documentNumber, notes',
+    land_owner: 'land_owner = a person who owns land the farm works: name, address, phone, deceasedOn, notes',
+    land_property: 'land_property = one property from the cadastre: cadastralId, areaDca, locality, landCategory, parcelNumber and blockName (the farm\'s parcel it lies in)',
+    block: 'block = a new block of land, without its map: name',
+    farm_details: 'farm_details = what the farm\'s documents print, one form for the whole farm: farmName, address, municipality, settlement, agricultureDirectorateCity, registrationPlace, registrationEkatte, odbhCity, areaDca, crops',
+    product: 'product = a new product for the store, before any delivery of it: name, category, unit, warnBelow, quarantineDays, activeIngredient, registrationNumber',
+    member_invite: 'member_invite = an invitation to join the farm, which the person sends: email, role',
+    member_certificates: 'member_certificates = the certificates of somebody already in the farm: member, applicatorCertificate, agronomist, agronomistCertificate',
+    evidence: 'evidence = a document already saved in «Доказателства»: correct, title, contents (its description), folder, keepUntil',
+    article: 'article = an article for the farm\'s own library: title, topic, summary, contents',
+    epord: 'epord = a notice to the beekeepers before spraying (ЕПОРД): day, fromHour, toHour, productName, dose, doseUnit. The parcels are marked on the form',
+    rent_payment: 'rent_payment = rent the farm paid under a lease: lease, rentYear (the year it is for, only when said), amount in the unit of that lease (euro, or kg when the rent is grain)',
+    diary_entry: 'diary_entry = a correction of an entry somebody wrote in the diary by hand, never of a treatment or of field work: correct, title, entryStatus, day, contents (all of the new text), cost',
+    public_page: 'public_page = the words of the farm\'s public page, which the person publishes separately: publicName, slogan, aboutFarm, oblast, crops',
+    agri_event: 'agri_event = an event in the calendar every farm sees: title, eventKind, startDate, startTime, endDate, endTime, place, link, contents',
+    promotion: 'promotion = an advertiser\'s promotion, which the person publishes separately: supplier, title, promotionKind, contents, link, startDate, endDate. The permit number of a plant protection product is written by the person on the form: say so when it is one',
+    company: 'company = an advertiser already on the list: correct, name, eik, link (its website), contactName, email, phone, notes',
+    day_prices: 'day_prices = prices the staff type for one day, shown to every farm: day, wheat, barley, maize, sunflower, rapeseed, urea, ammoniumNitrate, map, dap, diesel. Only the prices that were said',
 };
 
 const day = (description: string) => ({ type: 'string', description: `${description}, YYYY-MM-DD, only when said.` });
 const text = (description: string) => ({ type: 'string', description });
 const number = (description: string) => ({ type: 'number', description });
+
+const tonnePrice = (what: string) => number(`${what}, EUR for a tonne, at most two decimals. Never converted.`);
 
 const PROPERTIES: Readonly<Record<string, object>> = {
     machine: text('The machine as the person named it.'),
@@ -365,7 +598,7 @@ const PROPERTIES: Readonly<Record<string, object>> = {
     reference: text('The number of the weighbridge ticket or the note.'),
     storeKind: { type: 'string', enum: [...BIN_KINDS], description: 'BIN is a silo, STORAGE a shed.' },
     moisturePct: number('Moisture in percent.'),
-    areaDca: number('Decares harvested. Hectares times 10.'),
+    areaDca: number('Decares. Hectares times 10.'),
     crop: text('The crop as the person named it.'),
     season: text('The season as the person named it.'),
     blockName: text('The block as the person named it, «Север».'),
@@ -377,15 +610,100 @@ const PROPERTIES: Readonly<Record<string, object>> = {
     successions: { type: 'integer', description: 'How many sowings.' },
     intervalDays: { type: 'integer', description: 'Days between them.' },
     daysToMaturity: { type: 'integer', description: 'Days from sowing to harvest.' },
-    notes: text('Anything else that was said.'),
+    notes: text('Anything else that was said. Never a national number (ЕГН).'),
+    lessor: text('Whose land it is, by name.'),
+    lessorEik: text('The ЕИК of the company that lets it.'),
+    leaseKind: { type: 'string', enum: [...LEASE_KINDS], description: 'ARENDA аренда, NAEM наем.' },
+    rent: number('The rent for ONE decare in a year.'),
+    rentUnit: { type: 'string', enum: [...RENT_UNITS], description: 'Euro or kilograms for a decare. Leva are never converted: ask for the euro.' },
+    documentNumber: text('The number of the contract.'),
+    address: text('The address, as said.'),
+    phone: text('The phone number, as said.'),
+    deceasedOn: day('The day the owner died'),
+    cadastralId: text('The cadastral number, «12345.67.89».'),
+    locality: text('The местност.'),
+    landCategory: text('The category of the land, «трета».'),
+    farmName: text('The name of the producer.'),
+    municipality: text('The municipality.'),
+    settlement: text('The town or the village.'),
+    agricultureDirectorateCity: text('The town of the regional agriculture directorate (ОДЗ).'),
+    registrationPlace: text('Where the farm is registered.'),
+    registrationEkatte: text('The ЕКАТТЕ code of that place.'),
+    odbhCity: text('The town of the regional food safety directorate (ОДБХ).'),
+    crops: text('What it grows, with commas between.'),
+    category: { type: 'string', enum: [...PRODUCT_CATEGORIES], description: 'What kind of product it is.' },
+    unit: { type: 'string', enum: [...STOCK_UNIT_KEYS], description: 'What it is counted in: kg кг, g г, t тон, l литър, ml мл, each брой.' },
+    warnBelow: number('Warn when less than this is left.'),
+    quarantineDays: { type: 'integer', description: 'The карантинен срок in days.' },
+    activeIngredient: text('The active ingredient.'),
+    registrationNumber: text('The number of the product\'s permit.'),
+    email: text('The email address exactly as said. Never made up from a name.'),
+    role: { type: 'string', enum: [...MEMBER_ROLES], description: 'Only when said. MECHANISATOR drives and sees only their own tasks.' },
+    member: text('The person\'s name as said.'),
+    applicatorCertificate: text('The number of the certificate for working with plant protection products.'),
+    agronomist: text('The name of the agronomist.'),
+    agronomistCertificate: text('The number of the agronomist\'s certificate.'),
+    title: text('The title.'),
+    topic: text('The category it is filed under.'),
+    summary: text('A summary of one or two sentences.'),
+    contents: text('The text itself, in the person\'s words. Plain text.'),
+    folder: text('The folder it is kept in.'),
+    keepUntil: day('Until when it is to be kept'),
+    fromHour: { type: 'integer', description: 'The hour the spraying starts, 0 to 23.' },
+    toHour: { type: 'integer', description: 'The hour it ends, 1 to 24.' },
+    productName: text('The product to be sprayed, as said.'),
+    dose: number('The dose for one decare.'),
+    doseUnit: text('The unit of the dose: «мл», «л», «г», «кг».'),
+    lease: text('The lease in the person\'s words: whose land it is, the parcel, or its number.'),
+    rentYear: { type: 'integer', description: 'The year the rent is for.' },
+    amount: number('How much was paid.'),
+    entryStatus: { type: 'string', enum: [...ENTRY_STATUSES], description: 'PLANNED, or DONE.' },
+    publicName: text('The name visitors see.'),
+    slogan: text('One line under the name.'),
+    aboutFarm: text('What the page says about the farm, in the person\'s words.'),
+    oblast: { type: 'string', enum: [...OBLASTS], description: 'The oblast.' },
+    eventKind: { type: 'string', enum: [...EVENT_KINDS], description: 'What kind of event it is.' },
+    startTime: text('The time it starts, HH:MM, Bulgarian time.'),
+    endTime: text('The time it ends, HH:MM, Bulgarian time.'),
+    place: text('Where it is held.'),
+    link: text('The whole address, starting with https://. Never made up from a name.'),
+    supplier: text('The company whose promotion it is, by name.'),
+    promotionKind: { type: 'string', enum: [...PROMOTION_KINDS], description: 'What it is for.' },
+    eik: text('The ЕИК of the company.'),
+    contactName: text('The person to talk to there.'),
+    wheat: tonnePrice('Wheat'),
+    barley: tonnePrice('Barley'),
+    maize: tonnePrice('Maize'),
+    sunflower: tonnePrice('Sunflower'),
+    rapeseed: tonnePrice('Rapeseed'),
+    urea: tonnePrice('Urea (карбамид)'),
+    ammoniumNitrate: tonnePrice('Ammonium nitrate (амониева селитра)'),
+    map: tonnePrice('MAP (моноамониев фосфат)'),
+    dap: tonnePrice('DAP (диамониев фосфат)'),
+    diesel: number('Diesel, EUR for a LITRE, at most two decimals. Never converted.'),
 };
 
-export type PageFormTool = 'propose_machine_form' | 'propose_grain_form' | 'propose_planning_form';
+export type PageFormTool =
+    | 'propose_machine_form'
+    | 'propose_grain_form'
+    | 'propose_planning_form'
+    | 'propose_rent_form'
+    | 'propose_farm_form'
+    | 'propose_product_form'
+    | 'propose_document_form'
+    | 'propose_diary_form'
+    | 'propose_staff_form';
 
 const TOOLS: Readonly<Record<PageFormTool, { readonly forms: readonly PageFormName[]; readonly about: string }>> = {
     propose_machine_form: { forms: MACHINE_FORMS, about: 'about the farm\'s machines' },
     propose_grain_form: { forms: GRAIN_FORMS, about: 'about grain: contracts, deliveries, silos, yields' },
     propose_planning_form: { forms: PLANNING_FORMS, about: 'about planning the crops' },
+    propose_rent_form: { forms: RENT_FORMS, about: 'about rented land: leases, payments of rent, land owners, their properties' },
+    propose_farm_form: { forms: FARM_FORMS, about: 'about the farm itself' },
+    propose_product_form: { forms: PRODUCT_FORMS, about: 'for a product of the store' },
+    propose_document_form: { forms: DOCUMENT_FORMS, about: 'for the farm\'s papers' },
+    propose_diary_form: { forms: DIARY_FORMS, about: 'for the diary' },
+    propose_staff_form: { forms: STAFF_FORMS, about: 'of Agrent\'s own staff, for all farms' },
 };
 
 /** The forms of a tool that the calling app opens. */
@@ -393,9 +711,15 @@ export function formsOf(tool: PageFormTool, opens: readonly PageFormName[]): rea
     return TOOLS[tool].forms.filter((form) => opens.includes(form));
 }
 
-/** One of the three tools, with only the forms the app opens and only their fields. */
+/** One of these tools, with only the forms the app opens and only their fields. */
 export function pageFormDef(tool: PageFormTool, forms: readonly PageFormName[]): AiToolDef {
-    const fields = new Set(forms.flatMap((f) => [...Object.keys(RECORD_FIELDS[f]), ...Object.keys(VALUE_FIELDS[f])]));
+    const fields = new Set(
+        forms.flatMap((f) => [
+            ...Object.keys(RECORD_FIELDS[f]),
+            ...Object.keys(VALUE_FIELDS[f]),
+            ...(HELPING_WORDS[f] ?? []),
+        ]),
+    );
     const corrected = forms.filter((f) => PAGE_FORM[f].edit !== undefined);
     return {
         name: tool,

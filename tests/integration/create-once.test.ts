@@ -12,6 +12,9 @@ import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
 import { makeRequestContext } from '../helpers/make-context';
+import { createAgriEvent } from '@/app-layer/usecases/agri-events';
+import { createArticle } from '@/app-layer/usecases/knowledge';
+import { createPromotion } from '@/app-layer/usecases/promotion-admin';
 import { createListing } from '@/app-layer/usecases/exchange';
 import { createAsset } from '@/app-layer/usecases/asset';
 import { createAssetMaintenance } from '@/app-layer/usecases/asset-maintenance';
@@ -73,6 +76,26 @@ interface Case {
 }
 const where = { tenantId: TENANT_ID };
 const CASES: Case[] = [
+    {
+        name: 'article',
+        send: (key, text) => createArticle(ctx(), { title: text, content: 'Сеем от 1 октомври.' }, key),
+        count: () => prisma.knowledgeArticle.count({ where }),
+    },
+    // The two below belong to no farm; the key is kept by the platform farm that sent it.
+    {
+        name: 'promotion',
+        send: (key, text) => createPromotion(ctx(), { companyName: `Фирма ${TAG}`, title: text, category: 'seeds' }, key),
+        count: () => prisma.promotion.count({ where: { company: { name: `Фирма ${TAG}` } } }),
+    },
+    {
+        name: 'event',
+        send: (key, text) => createAgriEvent(
+            { title: text, category: 'fair', startsAt: new Date('2027-02-24T07:30:00Z'), place: TAG },
+            { actor: { kind: 'user', userId: ids.user }, requestId: 'r' },
+            { ctx: ctx(), key },
+        ),
+        count: () => prisma.agriEvent.count({ where: { place: TAG } }),
+    },
     {
         name: 'exchange listing',
         send: (key, text) => createListing(ctx(), {
@@ -205,6 +228,10 @@ describeFn('a create runs once per Idempotency-Key', () => {
     });
 
     afterAll(async () => {
+        // These two are everybody's, so no farm's clean-up would take them.
+        await prisma.agriEvent.deleteMany({ where: { place: TAG } });
+        await prisma.promotion.deleteMany({ where: { company: { name: `Фирма ${TAG}` } } });
+        await prisma.company.deleteMany({ where: { name: `Фирма ${TAG}` } });
         await prisma.$disconnect();
     });
 

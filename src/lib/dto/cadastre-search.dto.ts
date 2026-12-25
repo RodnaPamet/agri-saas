@@ -96,7 +96,8 @@ export const CadastreWithinRequestSchema = z
         block: z.string().max(32).optional().openapi({
             description:
                 'The ФБ number (`PHBIDENT`, e.g. `20688-1365`). Its first five digits name the settlement tried first; ' +
-                'optional, and only a hint — the index is also asked which settlements it holds under the outline.',
+                'optional, and only a hint — without it the server reads the ФБ under the outline itself, and the index ' +
+                'is always asked which settlements it holds there.',
             example: '20688-1365',
         }),
     })

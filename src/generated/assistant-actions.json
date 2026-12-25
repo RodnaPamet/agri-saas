@@ -278,7 +278,7 @@
         "смени името ми",
         "сбъркано ми е името"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/account/profile",
       "covers": [
         "PATCH /api/account/profile"
@@ -416,7 +416,7 @@
         "смени името ми в каналите",
         "как да ме виждат другите"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/account/profile",
       "covers": [
         "PUT /api/social/profile"
@@ -926,7 +926,7 @@
         "добави линк като доказателство",
         "запиши доказателство"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/evidence",
       "covers": [
         "POST /api/t/[tenantSlug]/evidence"
@@ -1103,7 +1103,7 @@
         "имам второ стопанство",
         "провери ЕИК"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/start",
       "covers": [
         "POST /api/me/farms",
@@ -1212,7 +1212,7 @@
         "провери ми ЕИК",
         "потвърди стопанството"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/admin/farm-profile",
       "covers": [
         "POST /api/t/[tenantSlug]/admin/farm-profile/eik"
@@ -1686,7 +1686,7 @@
         "провери ми УРН",
         "нямам ЕИК, потвърди стопанството"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/admin/farm-profile",
       "covers": [
         "POST /api/t/[tenantSlug]/admin/farm-profile/urn"
@@ -1785,7 +1785,7 @@
         "смеси зърното",
         "събери две партиди"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/grain/bins/[binId]",
       "covers": [
         "POST /api/t/[tenantSlug]/grain/blend"
@@ -2090,7 +2090,7 @@
         "тази страница е фалшива",
         "докладвай фермата"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/f/[handle]",
       "covers": [
         "POST /api/public/notices"
@@ -2563,7 +2563,7 @@
         "сгрешил съм културата за миналата година",
         "поправи историята на нивата"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": null,
       "covers": [
         "PATCH /api/t/[tenantSlug]/agro/parcels/[parcelId]/crop-seasons/[seasonId]"
@@ -2619,7 +2619,7 @@
         "внеси парцел по номер",
         "добави имот от кадастъра"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/locations/[locationId]",
       "covers": [
         "POST /api/t/[tenantSlug]/locations/[id]/cadastre-import"
@@ -2676,7 +2676,7 @@
         "отбележи място",
         "тук има камък"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/locations/[locationId]",
       "covers": [
         "POST /api/t/[tenantSlug]/map-markers"
@@ -2975,7 +2975,7 @@
         "сбърках плевела",
         "поправи плевелите на нивата"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": null,
       "covers": [
         "PATCH /api/t/[tenantSlug]/agro/parcels/[parcelId]/weed-observations/[observationId]"
@@ -3888,7 +3888,7 @@
         "поправи срока за сеитба",
         "премести срока в календара"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": null,
       "covers": [
         "PUT /api/t/[tenantSlug]/admin/agro-calendar/overrides"
@@ -4189,7 +4189,7 @@
         "кои ниви са по този договор",
         "добави парцел към договора"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/rent",
       "covers": [
         "PUT /api/t/[tenantSlug]/arenda/leases/[leaseId]/properties"
@@ -4254,7 +4254,7 @@
         "кой каква част има",
         "раздели нивата между наследниците"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/rent/owners",
       "covers": [
         "PUT /api/t/[tenantSlug]/arenda/owners/[ownerId]/shares",
@@ -4350,7 +4350,7 @@
         "платих рента на собственик",
         "дадох зърно за рента"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/rent/year",
       "covers": [
         "POST /api/t/[tenantSlug]/arenda/rent/payouts"
@@ -4434,6 +4434,20 @@
       "web": "/t/[tenantSlug]/inventory",
       "covers": [
         "POST /api/t/[tenantSlug]/inventory/receipts"
+      ]
+    },
+    {
+      "key": "stock.harvest-withdraw",
+      "title": "Оттегли реколтата",
+      "words": [
+        "записах реколта по погрешка",
+        "тази реколта е от друго поле",
+        "махни грешната реколта от склада"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": [
+        "POST /api/t/[tenantSlug]/inventory/lots/[lotId]/withdraw"
       ]
     },
     {
@@ -4592,7 +4606,7 @@
         "задача за този трактор",
         "направи задача към машината"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/assets/[id]",
       "covers": [
         "POST /api/t/[tenantSlug]/tasks"
@@ -4775,7 +4789,7 @@
         "задача за пръскане",
         "планирай торене на нивите"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/locations/[locationId]",
       "covers": [
         "POST /api/t/[tenantSlug]/locations/[id]/operations"
@@ -4840,7 +4854,7 @@
         "запази задачата за друг път",
         "направи шаблон от задачата"
       ],
-      "way": "FORM",
+      "way": "SCREEN",
       "web": "/t/[tenantSlug]/farm-tasks/[taskId]",
       "covers": [
         "POST /api/t/[tenantSlug]/task-templates"

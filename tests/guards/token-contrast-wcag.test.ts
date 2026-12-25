@@ -448,6 +448,24 @@ describe('WCAG AA contrast, all three themes', () => {
         }
     });
 
+    it('page titles are readable on the page itself, whose gradient covers `--bg-page`', () => {
+        // Both light themes once inherited the dark gradient: black titles on
+        // dark green, while every pair above measured `--bg-page` under it.
+        const stopsOf = (theme: ThemeKey) => (resolve(theme, 'grad-page') as string).match(/#[0-9a-fA-F]{6}/g) ?? [];
+        expect(stopsOf('dark').length).toBeGreaterThanOrEqual(2);
+        for (const theme of THEMES) {
+            const stops = stopsOf(theme);
+            if (stops.length === 0) expect(resolve(theme, 'grad-page')).toBe('none');
+            for (const tone of ['content-emphasis', 'content-default', 'content-muted']) {
+                const fg = parse(resolve(theme, tone) as string) as Rgba;
+                for (const stop of stops) {
+                    const r = ratio(fg, parse(stop) as Rgba);
+                    expect(`${theme} --${tone} on ${stop}: ${r >= AA ? 'readable' : r.toFixed(2)}`).toContain('readable');
+                }
+            }
+        }
+    });
+
     it('every body tone clears AA on every neutral surface, in every theme', () => {
         const ramp = neutralSurfaces();
         const tones = contentTones();

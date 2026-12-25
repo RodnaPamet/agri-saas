@@ -23,6 +23,10 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { Plus } from '@/components/ui/icons/nucleo';
 import { apiDelete, apiPatch, apiPut } from '@/lib/api-client';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
+import { useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
@@ -84,6 +88,16 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
         [propertiesQ.data],
     );
     const [editing, setEditing] = useState<LandOwnerRow | 'new' | null>(null);
+    // What the assistant left for this page: a new person, or a correction (#3891).
+    const { start: ownerStart, done: forgetStart } = useFormStart('land_owner', canWrite);
+    const startOwner = useStartRecord<LandOwnerRow>({
+        id: ownerStart?.record?.id,
+        rows: owners,
+        url: () => apiUrl('/arenda/owners'),
+        inside: 'owners',
+        onMissing: forgetStart,
+    });
+    const ownerFilled = ownerStart !== null && (ownerStart.record === undefined || startOwner !== null);
     const [sharesFor, setSharesFor] = useState<LandOwnerRow | null>(null);
     const [heirsFor, setHeirsFor] = useState<LandOwnerRow | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -179,7 +193,14 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                     ))}
                 </div>
             )}
-            {editing ? (
+            {ownerFilled ? (
+                <PersonModal
+                    owner={startOwner}
+                    starting={ownerStart.values}
+                    onClose={forgetStart}
+                    onSaved={() => { forgetStart(); void ownersQ.mutate(); }}
+                />
+            ) : editing ? (
                 <PersonModal
                     owner={editing === 'new' ? null : editing}
                     onClose={() => setEditing(null)}
@@ -273,15 +294,25 @@ function PropertyHolders({ propertyOptions }: { propertyOptions: ComboboxOption[
     );
 }
 
-function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; onClose: () => void; onSaved: () => void }) {
+function PersonModal({
+    owner, starting, onClose, onSaved,
+}: {
+    owner: LandOwnerRow | null;
+    /** What the assistant filled in. Read once, when the modal is mounted. */
+    starting?: FormStartValues;
+    onClose: () => void;
+    onSaved: () => void;
+}) {
     const t = useTranslations('ag.landOwners');
     const apiUrl = useTenantApiUrl();
-    const [fullName, setFullName] = useState(owner?.fullName ?? '');
+    const [fullName, setFullName] = useState(startText(starting, 'fullName') ?? owner?.fullName ?? '');
+    const [address, setAddress] = useState(startText(starting, 'address') ?? owner?.address ?? '');
+    const [phone, setPhone] = useState(startText(starting, 'phone') ?? owner?.phone ?? '');
+    const [notes, setNotes] = useState(startText(starting, 'notes') ?? owner?.notes ?? '');
+    const [deceased, setDeceased] = useState<Date | null>(
+        startDay(starting, 'deceasedAt') ?? (owner?.deceasedAt ? new Date(owner.deceasedAt) : null),
+    );
     const writeKey = useWriteKey();
-    const [address, setAddress] = useState(owner?.address ?? '');
-    const [phone, setPhone] = useState(owner?.phone ?? '');
-    const [notes, setNotes] = useState(owner?.notes ?? '');
-    const [deceased, setDeceased] = useState<Date | null>(owner?.deceasedAt ? new Date(owner.deceasedAt) : null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -311,6 +342,7 @@ function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; 
         <Modal showModal setShowModal={(next) => { const open = typeof next === 'function' ? next(true) : next; if (!open && !busy) onClose(); }} title={title}>
             <Modal.Header title={title} description={t('idWithoutEgn')} />
             <Modal.Form id="land-owner-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+                <FilledByAssistant shown={starting !== undefined} />
                 <div className="space-y-default">
                     <FormField label={t('fullName')} required>
                         <Input id="land-owner-name" value={fullName} onChange={(e) => setFullName(e.target.value)} />

@@ -26,12 +26,16 @@ import {
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
-import { apiPost } from '@/lib/api-client';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { SkeletonCard } from '@/components/ui/skeleton';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startText } from '@/lib/assistant/form-start';
+import { saidAsHtml } from '@/lib/assistant/said-as-html';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 import type { RichTextContentType } from '@/components/ui/RichTextEditor';
 import { AgronomyFieldsSection } from './AgronomyFieldsSection';
 
@@ -80,7 +84,29 @@ export function NewArticleModal({ trigger, onCreated }: NewArticleModalProps) {
     const [bbchMax, setBbchMax] = useState(99);
     const [dirty, setDirty] = useState(false);
     const [submitting, setSubmitting] = useState(false);
+    const writeKey = useWriteKey();
     const [error, setError] = useState<string | null>(null);
+    const [filled, setFilled] = useState(false);
+
+    // Only a person who may write mounts this modal, so the start is theirs.
+    const { start, done: forgetStart } = useFormStart('article', true);
+    useFillOnce(
+        start,
+        true,
+        (start) => {
+            const said = start.values;
+            setTitle(startText(said, 'title') ?? '');
+            setCategory(startText(said, 'category') ?? '');
+            setSummary(startText(said, 'summary') ?? '');
+            setContentType('HTML');
+            setContent(saidAsHtml(startText(said, 'content') ?? ''));
+            setError(null);
+            setDirty(true);
+            setFilled(true);
+            setOpen(true);
+        },
+        forgetStart,
+    );
 
     const markDirty = () => setDirty(true);
 
@@ -97,6 +123,7 @@ export function NewArticleModal({ trigger, onCreated }: NewArticleModalProps) {
         setBbchMax(99);
         setDirty(false);
         setError(null);
+        setFilled(false);
     };
 
     const canSubmit = title.trim().length > 0 && !submitting;
@@ -116,7 +143,7 @@ export function NewArticleModal({ trigger, onCreated }: NewArticleModalProps) {
                 bbchStageMin: bbchEnabled ? bbchMin : null,
                 bbchStageMax: bbchEnabled ? bbchMax : null,
             };
-            const created = await apiPost<CreatedArticle>(
+            const created = await writeKey.post<CreatedArticle>(
                 buildUrl('/knowledge'),
                 body,
             );
@@ -190,6 +217,7 @@ export function NewArticleModal({ trigger, onCreated }: NewArticleModalProps) {
                             disabled={submitting}
                             className="m-0 p-0 border-0 space-y-default"
                         >
+                            <FilledByAssistant shown={filled} />
                             <FormField label={t('fieldTitle')} required>
                                 <Input
                                     value={title}

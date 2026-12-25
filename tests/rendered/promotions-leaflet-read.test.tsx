@@ -13,6 +13,7 @@
  * desktop surface and a test should say which one it means.
  */
 import * as React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
@@ -81,9 +82,11 @@ const SCAN_OK = {
 
 function renderConsole() {
     return render(
-        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-            <PromotionsAdminClient tenantSlug="acme" />
-        </SWRConfig>,
+        <QueryClientProvider client={new QueryClient()}>
+            <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+                <PromotionsAdminClient tenantSlug="acme" />
+            </SWRConfig>
+        </QueryClientProvider>,
     );
 }
 

@@ -1047,6 +1047,15 @@ export const VOICE_TRANSCRIBE_LIMIT: RateLimitConfig = {
     windowMs: 60 * 1000,
 };
 
+/**
+ * A file attached in the conversation (#3898): 30 an hour. A small read, one
+ * for every file, and a morning's pile of papers is a dozen.
+ */
+export const FILE_KIND_LIMIT: RateLimitConfig = {
+    maxAttempts: 30,
+    windowMs: 60 * 60 * 1000,
+};
+
 /** «Обясни» on a block's warning (#3773) — the same model call per press as the two above. */
 export const WARNING_EXPLANATION_LIMIT: RateLimitConfig = {
     maxAttempts: 10,
