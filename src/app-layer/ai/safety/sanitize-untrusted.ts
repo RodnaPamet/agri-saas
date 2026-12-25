@@ -78,9 +78,8 @@ const INJECTION_LINE_PATTERNS: RegExp[] = [
  * the payload (the "ignore previous instructions" family is unanchored, so
  * using it as the probe reads identically in both worlds and proves nothing):
  *
- *   `<p>system: …`        the strip is a NO-OP — `chunkHtmlByParagraph`,
- *                         `ingest-tenant`'s `plainText` and the article
- *                         reindex all remove tags upstream already
+ *   `<p>system: …`        the strip is a NO-OP — `chunkHtmlByParagraph`
+ *                         removes tags upstream already
  *   `&lt;p&gt;system: …`  `sanitizePlainText` decodes entities LAST, so
  *                         stripping first hands the model literal `<p>` it
  *                         did not have — the remedy makes this case WORSE

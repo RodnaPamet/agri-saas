@@ -11,6 +11,7 @@ import { recipientLocaleForUser } from '@/lib/email/recipient-locale';
 import { articleLanguageFromText } from '@/lib/knowledge/article-language';
 import { sanitizePlainText, sanitizeRichTextHtml } from '@/lib/security/sanitize';
 import { enqueue } from '../jobs/queue';
+import { syncArticleChunks } from '../services/knowledge-chunks';
 import { logger } from '@/lib/observability/logger';
 import {
     soilGuide,
@@ -122,10 +123,10 @@ function assertValidBbchRange(min: number | null | undefined, max: number | null
 }
 
 /**
- * Fire-and-forget enqueue of the reindex job (S4/S5) — publish makes an
- * article's content retrievable, archive/unpublish must remove it from
- * retrieval (an archived SOP must never keep being cited as current). A
- * queue failure must never fail the publish/archive request itself, so
+ * Fire-and-forget enqueue of the reindex job (S4/S5). The article's chunks
+ * already changed inside the caller's transaction (`syncArticleChunks`), so a
+ * lost job never leaves old text citable; what waits for it is the vectors of
+ * the new text. A queue failure must never fail the publish/archive request itself, so
  * this only logs on error, as the (since retired) `classify-photo` enqueue
  * in `journal.ts` did.
  */
@@ -303,7 +304,8 @@ export interface UpdateArticleMetadataInput {
  * stay ADMIN-gated separately.
  *
  * On a PUBLISHED article, a change to a field the retrieval chunks copy
- * enqueues the reindex, after the commit like publish and archive.
+ * rewrites them in the same transaction, and enqueues the reindex after the
+ * commit like publish and archive.
  */
 export async function updateArticleMetadata(
     ctx: RequestContext,
@@ -351,6 +353,7 @@ export async function updateArticleMetadata(
             CHUNK_MIRRORED_FIELDS.some(
                 (f) => update[f] !== undefined && JSON.stringify(update[f]) !== JSON.stringify(article[f]),
             );
+        if (chunksAreStale) await syncArticleChunks(db, ctx.tenantId, articleId);
 
         await logEvent(db, ctx, {
             action: 'KNOWLEDGE_ARTICLE_UPDATED',
@@ -436,6 +439,7 @@ export async function publishArticle(ctx: RequestContext, articleId: string, ver
 
         await KnowledgeRepository.setCurrentVersion(db, ctx, articleId, versionId, true);
         await KnowledgeRepository.updateStatus(db, ctx, articleId, 'PUBLISHED');
+        await syncArticleChunks(db, ctx.tenantId, articleId);
 
         await logEvent(db, ctx, {
             action: 'KNOWLEDGE_ARTICLE_PUBLISHED',
@@ -455,8 +459,8 @@ export async function publishArticle(ctx: RequestContext, articleId: string, ver
         return KnowledgeRepository.getById(db, ctx, articleId);
     });
 
-    // S4/S5 — publishing makes the article's content retrievable: chunk
-    // the newly-current version + embed it. Enqueued AFTER the transaction
+    // S4/S5 — the chunks changed with the status, above; this asks for their
+    // vectors and repairs anything that drifted. Enqueued AFTER the transaction
     // commits (not inside the callback above) so the worker never races a
     // still-open transaction and reads the pre-publish row.
     await enqueueReindex(ctx, articleId);
@@ -471,6 +475,7 @@ export async function archiveArticle(ctx: RequestContext, articleId: string) {
         if (!article) throw codedNotFound('ARTICLE_NOT_FOUND', 'That article was not found.');
         assertTenantOwned(article);
         await KnowledgeRepository.updateStatus(db, ctx, articleId, 'ARCHIVED');
+        await syncArticleChunks(db, ctx.tenantId, articleId);
         await logEvent(db, ctx, {
             action: 'KNOWLEDGE_ARTICLE_ARCHIVED',
             entityType: 'KnowledgeArticle',
@@ -486,9 +491,9 @@ export async function archiveArticle(ctx: RequestContext, articleId: string) {
         return { success: true };
     });
 
-    // S4/S5 — archive must REMOVE the article's chunks, or an archived SOP
-    // keeps being cited as current retrieval content. Same commit-then-
-    // enqueue ordering as publishArticle above.
+    // The chunks went with the status, above, so an archived SOP is not cited
+    // even if this enqueue is lost. Same commit-then-enqueue ordering as
+    // publishArticle above.
     await enqueueReindex(ctx, articleId);
 
     return result;
@@ -522,6 +527,7 @@ export async function unarchiveArticle(ctx: RequestContext, articleId: string) {
         const restoredStatus = article.lifecycleVersion > 1 ? 'PUBLISHED' : 'DRAFT';
         restoredToPublished = restoredStatus === 'PUBLISHED';
         await KnowledgeRepository.updateStatus(db, ctx, articleId, restoredStatus);
+        await syncArticleChunks(db, ctx.tenantId, articleId);
 
         await logEvent(db, ctx, {
             action: 'KNOWLEDGE_ARTICLE_UNARCHIVED',

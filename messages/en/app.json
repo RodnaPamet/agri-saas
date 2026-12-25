@@ -5752,7 +5752,12 @@
             "genericError": "Couldn't reach the knowledge base. Try again in a moment.",
             "noResultsTitle": "Nothing in the knowledge base yet",
             "noResultsDescription": "No article or catalogue entry matches this question. Try rephrasing it, or add an article covering this topic.",
-            "sourcesLabel": "Sources"
+            "sourcesLabel": "Sources",
+            "keywordOnly": "We searched only by the words in your question. If the answer is incomplete, try other words.",
+            "usefulQuestion": "Did this answer help you?",
+            "usefulYes": "Yes",
+            "usefulNo": "No",
+            "usefulThanks": "Thank you for the feedback."
         },
         "modal": {
             "title": "New article",

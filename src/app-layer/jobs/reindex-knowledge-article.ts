@@ -7,6 +7,10 @@
  * onto the chunks (see `usecases/knowledge.ts`) — never scheduled, it
  * is purely event-triggered, same shape as `soil-fetch` (and the retired `classify-photo`).
  *
+ * Those usecases have already done the same work inside their own transaction
+ * (`services/knowledge-chunks.ts`), so losing this job leaves no old text in
+ * use. It still runs, to ask for the vectors and as a repair.
+ *
  * A single decision point, made from the article's CURRENT state at the
  * time the job runs (not the transition that triggered it):
  *   - status === 'PUBLISHED' and has a current version with content →
@@ -32,28 +36,14 @@
  * at once. A failed enqueue only logs; it never fails the reindex (the
  * hourly `embed-chunks-sweep` picks up the backlog).
  */
-import { withTenantDb, type PrismaTx } from '@/lib/db-context';
-import { chunkHtmlByParagraph } from '@/app-layer/ai/rag/chunk';
+import { withTenantDb } from '@/lib/db-context';
+import { syncArticleChunks, type ArticleChunkSync } from '@/app-layer/services/knowledge-chunks';
 import { enqueue } from './queue';
 import { logger } from '@/lib/observability/logger';
 
-export interface RunReindexKnowledgeArticleResult {
+export interface RunReindexKnowledgeArticleResult extends ArticleChunkSync {
     tenantId: string;
     articleId: string;
-    action: 'indexed' | 'removed';
-    chunksWritten: number;
-    chunksRemoved: number;
-    /** Chunks kept, vector included, with their mirrored fields rewritten. */
-    chunksRetagged: number;
-}
-
-/** Remove any existing KB chunks for the article — the "not currently
- *  retrievable" terminal state (archived / draft / soft-deleted / gone). */
-async function removeChunks(db: PrismaTx, tenantId: string, articleId: string): Promise<number> {
-    const removed = await db.knowledgeChunk.deleteMany({
-        where: { tenantId, articleId, sourceType: 'KB' },
-    });
-    return removed.count;
 }
 
 export async function runReindexKnowledgeArticle(opts: {
@@ -64,93 +54,7 @@ export async function runReindexKnowledgeArticle(opts: {
     // are audited, `AuditLog.userId` is a foreign key to a real user, and an id
     // that names nobody lost every one of those rows. A job has no person, so
     // the rows carry none.
-    const result = await withTenantDb(opts.tenantId, async (db) => {
-        const article = await db.knowledgeArticle.findFirst({
-            where: { id: opts.articleId, tenantId: opts.tenantId },
-            select: {
-                id: true,
-                title: true,
-                status: true,
-                deletedAt: true,
-                source: true,
-                language: true,
-                cropTags: true,
-                regions: true,
-                bbchStageMin: true,
-                bbchStageMax: true,
-                currentVersion: { select: { contentText: true } },
-            },
-        });
-
-        if (!article) {
-            const chunksRemoved = await removeChunks(db, opts.tenantId, opts.articleId);
-            return { action: 'removed' as const, chunksWritten: 0, chunksRemoved, chunksRetagged: 0 };
-        }
-
-        const contentText =
-            !article.deletedAt && article.status === 'PUBLISHED'
-                ? article.currentVersion?.contentText ?? null
-                : null;
-
-        if (!contentText) {
-            // Covers ARCHIVED explicitly (the whole point — an archived
-            // SOP must not keep being cited as current) as well as
-            // DRAFT / soft-deleted / not-yet-published.
-            const chunksRemoved = await removeChunks(db, opts.tenantId, opts.articleId);
-            return { action: 'removed' as const, chunksWritten: 0, chunksRemoved, chunksRetagged: 0 };
-        }
-
-        const paragraphs = chunkHtmlByParagraph(contentText);
-        const source = article.source?.trim() || `Knowledge base: ${article.title}`;
-
-        const mirrored = {
-            source,
-            cropTags: article.cropTags,
-            regions: article.regions,
-            bbchStageMin: article.bbchStageMin,
-            bbchStageMax: article.bbchStageMax,
-            language: article.language,
-        };
-
-        const stored = await db.knowledgeChunk.findMany({
-            where: { tenantId: opts.tenantId, articleId: opts.articleId, sourceType: 'KB' },
-            select: { text: true },
-            orderBy: { chunkIndex: 'asc' },
-            take: paragraphs.length + 1,
-        });
-        const unchanged =
-            paragraphs.length > 0 &&
-            stored.length === paragraphs.length &&
-            stored.every((c, i) => c.text === paragraphs[i]);
-        if (unchanged) {
-            const { count } = await db.knowledgeChunk.updateMany({
-                where: { tenantId: opts.tenantId, articleId: opts.articleId, sourceType: 'KB' },
-                data: mirrored,
-            });
-            return { action: 'indexed' as const, chunksWritten: 0, chunksRemoved: 0, chunksRetagged: count };
-        }
-
-        // Idempotent re-chunk: delete-then-insert inside this same
-        // tenant transaction so a re-run (edited + republished content)
-        // never leaves stale paragraphs alongside fresh ones.
-        const chunksRemoved = await removeChunks(db, opts.tenantId, opts.articleId);
-
-        if (paragraphs.length > 0) {
-            await db.knowledgeChunk.createMany({
-                data: paragraphs.map((text, i) => ({
-                    tenantId: opts.tenantId,
-                    articleId: opts.articleId,
-                    sourceType: 'KB' as const,
-                    sourceRef: article.id,
-                    text,
-                    chunkIndex: i,
-                    ...mirrored,
-                })),
-            });
-        }
-
-        return { action: 'indexed' as const, chunksWritten: paragraphs.length, chunksRemoved, chunksRetagged: 0 };
-    });
+    const result = await withTenantDb(opts.tenantId, (db) => syncArticleChunks(db, opts.tenantId, opts.articleId));
 
     // Asked even when only tags changed: a chunk whose earlier embedding failed
     // is still waiting, and a run with nothing to do costs one query.

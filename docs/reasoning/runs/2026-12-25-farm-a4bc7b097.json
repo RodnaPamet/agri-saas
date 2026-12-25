@@ -1,0 +1,555 @@
+{
+  "format": "advisor-eval-run/1",
+  "kind": "farm",
+  "startedAt": "2026-12-25T01:28:41.077Z",
+  "appRevision": "a4bc7b097d308ce95e543208a1411d2684d5656a",
+  "uncommittedChanges": false,
+  "embedding": null,
+  "finishedAt": "2026-12-25T01:28:43.768Z",
+  "spend": null,
+  "results": [
+    {
+      "arm": "own-articles",
+      "dataset": "farm-articles.json",
+      "reviewed": false,
+      "mode": "keyword-only",
+      "own": {
+        "questions": 12,
+        "at1": 11,
+        "at3": 12,
+        "at5": 12
+      },
+      "withheldLeaks": 0,
+      "sharedAlone": {
+        "questions": 44,
+        "at1": 34,
+        "at3": 43,
+        "at5": 44
+      },
+      "sharedBesideFarm": {
+        "questions": 44,
+        "at1": 34,
+        "at3": 43,
+        "at5": 43
+      },
+      "cases": [
+        {
+          "id": "farm-drying-plan",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "farm-silo-check",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "farm-north-block",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "farm-seed-drill",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "farm-maize-drill",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "farm-sprayer-wash",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "farm-fuel-log",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "farm-bees",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "farm-barley-buyer",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "farm-new-worker",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "farm-irrigation-turn",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "farm-stubble",
+          "branch": "keyword",
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "arm": "shared-alone",
+      "dataset": "retrieval-recall.json",
+      "reviewed": true,
+      "mode": "keyword-only",
+      "cases": [
+        {
+          "id": "wheat-bbch-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-bbch-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-scouting-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-scouting-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-cultural-01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "wheat-cultural-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-harvest-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-harvest-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-bbch-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-bbch-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-scouting-01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "barley-scouting-02",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "barley-cultural-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-cultural-02",
+          "branch": "keyword",
+          "rank": 3
+        },
+        {
+          "id": "barley-harvest-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-harvest-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-bbch-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-bbch-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-scouting-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-scouting-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-cultural-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-cultural-02",
+          "branch": "keyword",
+          "rank": 4
+        },
+        {
+          "id": "maize-harvest-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-harvest-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-bbch-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-bbch-02",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "sunflower-scouting-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-scouting-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-cultural-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-cultural-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-harvest-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-harvest-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "register-check-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "register-check-02",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "satellite-ndvi-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndvi-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndmi-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndmi-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndre-01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "satellite-ndre-02",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "satellite-gndvi-01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "satellite-gndvi-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-evi-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-evi-02",
+          "branch": "keyword",
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "arm": "shared-beside-farm",
+      "dataset": "retrieval-recall.json",
+      "reviewed": true,
+      "mode": "keyword-only",
+      "cases": [
+        {
+          "id": "wheat-bbch-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-bbch-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-scouting-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-scouting-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-cultural-01",
+          "branch": "keyword",
+          "rank": 3
+        },
+        {
+          "id": "wheat-cultural-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-harvest-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-harvest-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-bbch-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-bbch-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-scouting-01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "barley-scouting-02",
+          "branch": "keyword",
+          "rank": 3
+        },
+        {
+          "id": "barley-cultural-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-cultural-02",
+          "branch": "keyword",
+          "rank": 3
+        },
+        {
+          "id": "barley-harvest-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-harvest-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-bbch-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-bbch-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-scouting-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-scouting-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-cultural-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-cultural-02",
+          "branch": "keyword",
+          "rank": null
+        },
+        {
+          "id": "maize-harvest-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-harvest-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-bbch-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-bbch-02",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "sunflower-scouting-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-scouting-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-cultural-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-cultural-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-harvest-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-harvest-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "register-check-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "register-check-02",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "satellite-ndvi-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndvi-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndmi-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndmi-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndre-01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "satellite-ndre-02",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "satellite-gndvi-01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "satellite-gndvi-02",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-evi-01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-evi-02",
+          "branch": "keyword",
+          "rank": 1
+        }
+      ]
+    }
+  ]
+}

@@ -343,6 +343,22 @@ describe('traceLot — a cut is reported to the operator (A5)', () => {
         ]);
     });
 
+    it('every trace writes one line with its size and reads, and no name', async () => {
+        installGraph([...upChain(13), ...downChain(3)]);
+        const r = await traceLot(ctx, 'R');
+        const lines = mockLoggerInfo.mock.calls.filter(([msg]) => msg === 'lot traced');
+        expect(lines).toEqual([
+            ['lot traced', {
+                component: 'inventory',
+                lotId: 'R',
+                nodes: 1 + r.ancestors.length + r.descendants.length,
+                // 12 levels up and the probe past them, 4 levels down.
+                walkReads: 17,
+                walkMs: expect.any(Number),
+            }],
+        ]);
+    });
+
     it('a trace cut one way names the whole direction COMPLETE', async () => {
         installGraph(upFan(501));
         await traceLot(ctx, 'R');

@@ -1523,19 +1523,25 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
         // BFS up (ancestors) and down (descendants), one batched query per
         // level, each direction with its own visited set. Both bounds are
         // observed and reported, never silent (`walkBounded`).
+        const started = Date.now();
+        let walkReads = 0;
+        const counted = <T>(read: Promise<T>): Promise<T> => {
+            walkReads += 1;
+            return read;
+        };
         const up = await walkBounded({
             rootId: rootLotId,
-            readLevel: (frontier, take) => InventoryRepository.listParentLinks(db, ctx, frontier, take),
+            readLevel: (frontier, take) => counted(InventoryRepository.listParentLinks(db, ctx, frontier, take)),
             neighbourOf: (l) => l.parentLotId,
             hasUnvisitedNeighbour: (frontier, visited) =>
-                InventoryRepository.hasUnvisitedParent(db, ctx, frontier, visited),
+                counted(InventoryRepository.hasUnvisitedParent(db, ctx, frontier, visited)),
         });
         const down = await walkBounded({
             rootId: rootLotId,
-            readLevel: (frontier, take) => InventoryRepository.listChildLinks(db, ctx, frontier, take),
+            readLevel: (frontier, take) => counted(InventoryRepository.listChildLinks(db, ctx, frontier, take)),
             neighbourOf: (l) => l.childLotId,
             hasUnvisitedNeighbour: (frontier, visited) =>
-                InventoryRepository.hasUnvisitedChild(db, ctx, frontier, visited),
+                counted(InventoryRepository.hasUnvisitedChild(db, ctx, frontier, visited)),
         });
         const edges: TraceLotEdge[] = [...up.links, ...down.links].map((l) => ({
             parentLotId: l.parentLotId,
@@ -1544,6 +1550,15 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
         }));
         const ancestorIds = up.reached;
         const descendantIds = down.reached;
+        // One line per trace (A5.2): the size and cost of the walk, no names.
+        logger.info('lot traced', {
+            component: 'inventory',
+            lotId: rootLotId,
+            nodes: 1 + ancestorIds.length + descendantIds.length,
+            walkReads,
+            walkMs: Date.now() - started,
+        });
+
         const allIds = [rootLotId, ...ancestorIds, ...descendantIds];
         const lots = await InventoryRepository.getLotsByIds(db, ctx, allIds);
 

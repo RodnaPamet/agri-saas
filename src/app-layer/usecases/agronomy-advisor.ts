@@ -39,10 +39,14 @@ import {
     type GuardedKnowledgeAnswer,
     type RefusalReason,
 } from '@/app-layer/ai/safety/knowledge-guard';
-import { askKnowledgeBase, type AskKnowledgeBaseOptions } from './rag';
+import { askKnowledgeBase, type AskKnowledgeBaseOptions, type AskKnowledgeBaseResult } from './rag';
+import { logger } from '@/lib/observability/logger';
 import type { RequestContext } from '../types';
 
 export type { GuardedKnowledgeAnswer, AskKnowledgeBaseOptions };
+
+/** The guarded answer, and how its sources were searched for. */
+export type AdvisedAnswer = GuardedKnowledgeAnswer & Pick<AskKnowledgeBaseResult, 'searchMode'>;
 
 /** Injectable seams — production passes nothing. */
 export interface AskAdvisorDeps {
@@ -68,12 +72,26 @@ export async function askAdvisor(
     query: string,
     opts: AskKnowledgeBaseOptions = {},
     deps: AskAdvisorDeps = DEFAULT_DEPS,
-): Promise<GuardedKnowledgeAnswer> {
+): Promise<AdvisedAnswer> {
+    const started = Date.now();
     const kb = await deps.askKnowledgeBase(ctx, query, opts);
     const guarded = guardKnowledgeAnswer(query, kb);
     if (guarded.refusalReason) {
         // The audit sink is best-effort and never throws (see its docblock).
         await deps.audit(ctx, AI_ADVISORY_REFUSED, guarded.intent, REFUSAL_DETAIL[guarded.refusalReason]);
     }
-    return guarded;
+    // One line per answer (A5.2): what was searched, how many passages came
+    // back, what became of them and how long it took. Never the question, the
+    // answer or a source's text.
+    logger.info('advisor answer', {
+        component: 'advisor',
+        tenantId: ctx.tenantId,
+        searchMode: kb.searchMode ?? 'unknown',
+        sources: kb.sources.length,
+        outcome: guarded.refused ? 'refused' : guarded.sources.length > 0 ? 'answered' : 'no_answer',
+        ...(guarded.refusalReason ? { refusalReason: guarded.refusalReason } : {}),
+        intent: guarded.intent,
+        durationMs: Date.now() - started,
+    });
+    return { ...guarded, ...(kb.searchMode ? { searchMode: kb.searchMode } : {}) };
 }

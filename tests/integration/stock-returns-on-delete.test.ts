@@ -354,8 +354,11 @@ describeFn('deleting a diary record that moved stock (DB-backed)', () => {
             harvest: { itemId: produceId, quantity: 500, parcelId: parcelA, lotCode, recordYield: true },
         });
         const lot = await prisma.inventoryLot.findFirstOrThrow({ where: { tenantId, lotCode } });
-        const link = await prisma.lotLink.findFirstOrThrow({ where: { tenantId, childLotId: lot.id } });
-        expect(link).toMatchObject({ parentLotId: inputLotId, logEntryId: entry.id });
+        // By parent: earlier cases left inputs on this parcel, so the harvest links those lots too.
+        const link = await prisma.lotLink.findFirstOrThrow({
+            where: { tenantId, childLotId: lot.id, parentLotId: inputLotId },
+        });
+        expect(link.logEntryId).toBe(entry.id);
         const yieldRow = await prisma.yieldRecord.findFirstOrThrow({ where: { tenantId, logEntryId: entry.id } });
         expect(Number(yieldRow.grossTonnes)).toBe(0.5);
 

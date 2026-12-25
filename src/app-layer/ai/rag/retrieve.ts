@@ -59,6 +59,10 @@
  * strongest of them (`withReservedUnembedded`). When every chunk has a vector
  * nothing qualifies and the ranking is exactly what it was.
  *
+ * Applicability (`applicability.ts`): a question that names a crop, an oblast
+ * or a BBCH stage is searched without the passages tagged only for others, in
+ * both branches and before the cut to `topK`.
+ *
  * Language-aware ranking (S7, KB agronomy structure PR): the product is
  * Bulgarian-first, so a chunk whose stamped `language` matches the
  * caller's preferred language gets a small score BONUS
@@ -78,7 +82,7 @@ import {
     embeddingCacheIdentity,
     getEmbeddingProvider,
 } from '@/app-layer/ai/provider';
-import { runInTenantContext } from '@/lib/db-context';
+import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { toVectorLiteral } from '@/lib/db/embeddings';
 import { getCachedEmbedding, setCachedEmbedding } from '@/lib/cache/ai-cache';
 import { logger } from '@/lib/observability/logger';
@@ -87,6 +91,13 @@ import { assertAiSpendAllowed } from '@/app-layer/ai/budget';
 import { isAppError } from '@/lib/errors/types';
 import type { KnowledgeChunkSourceType } from '@prisma/client';
 import { keywordTerms } from '@/app-layer/ai/rag/keyword-terms';
+import {
+    cropsNamedIn,
+    oblastsNamedIn,
+    readCropTag,
+    regionTagApplies,
+    stagesNamedIn,
+} from '@/app-layer/ai/rag/applicability';
 import { flagsForcedOff, isFeatureEnabled } from '@/lib/feature-flags';
 import { recordEmbeddingFallback } from '@/lib/observability/ai-metrics';
 
@@ -128,7 +139,29 @@ export interface RetrieveOptions {
      * `keywordTerms(query)` exactly as it did before the option existed.
      */
     keywordPrefixLength?: number | null;
+    /**
+     * MEASUREMENT ONLY — `false` turns the applicability filter off, so the
+     * recall eval can compare the search with and without it. No product
+     * caller passes it: the filter is not a preference.
+     */
+    applicability?: boolean;
+    /**
+     * MEASUREMENT ONLY — overrides `LANGUAGE_MATCH_BONUS`, so the recall eval
+     * can sweep it. No product caller passes it.
+     */
+    languageBonus?: number;
+    /**
+     * Told once, before the search, which branches this call
+     * runs: `hybrid` when it holds a query vector (embedded now or cached),
+     * `keyword` when it does not. The evals report the mode from this, and
+     * `askKnowledgeBase` returns it, so a farmer is told when the search ran on
+     * the words of the question alone.
+     */
+    onBranch?: (branch: RetrievalBranch) => void;
 }
+
+/** What one `retrieve()` call searched with — see `RetrieveOptions.onBranch`. */
+export type RetrievalBranch = 'hybrid' | 'keyword';
 
 export interface RetrievedChunk {
     id: string;
@@ -169,9 +202,13 @@ const MIN_RESERVED_TERM_SHARE = 0.5;
 const DEFAULT_LANGUAGE = 'bg';
 /**
  * Score bonus for a chunk whose stamped language matches the preferred
- * one. Small relative to a strong vector similarity (0-1 scale) so a
- * highly relevant chunk in another language still outranks a weak
- * same-language match — "prefer, don't exclude".
+ * one: prefer, don't exclude. It decides the order whenever two passages'
+ * similarities differ by less than it, so an authoritative passage in another
+ * language stands above a Bulgarian one only when it is nearer by more than
+ * 0.15 (`rag-applicability.test.ts` holds that line). e5 similarities sit in a
+ * narrow band, so the bonus may decide more than intended; it was set before
+ * e5 and the sweep that would settle it needs the embedding service
+ * (`docs/runbooks/advisor-evaluation.md`).
  */
 const LANGUAGE_MATCH_BONUS = 0.15;
 
@@ -277,6 +314,75 @@ function cropFilter(cropNames: readonly string[] | undefined, tenantId: string):
           )`;
 }
 
+/**
+ * Only passages that may be cited at all: shared corpus text and knowledge
+ * articles, never another kind of farm row, and an article's text only while
+ * the article is published. The chunks follow the article in its own
+ * transaction (`syncArticleChunks`); this second check is for a row that got
+ * past it, because withdrawn guidance must not be cited.
+ */
+const CITABLE_SQL = Prisma.sql`"sourceType" IN ('KB', 'EXTERNAL')
+              AND ("articleId" IS NULL OR EXISTS (
+                  SELECT 1 FROM "KnowledgeArticle" AS "article"
+                  WHERE "article"."id" = "KnowledgeChunk"."articleId"
+                    AND "article"."status" = 'PUBLISHED'
+                    AND "article"."deletedAt" IS NULL
+              ))`;
+
+/**
+ * What the question says plainly it is about, as `AND …` clauses: a passage
+ * tagged only for another crop, another oblast, or a growth stage outside the
+ * one asked cannot ground the answer. An untagged passage applies to
+ * everything, and a question that names none of these narrows nothing.
+ *
+ * The tags are read first and matched in code (`applicability.ts`), so one
+ * recogniser reads the question and the tag, whatever the database's locale.
+ */
+async function applicabilityFilter(
+    db: PrismaTx,
+    question: string,
+    tenantSql: Prisma.Sql,
+    cropNamed: boolean,
+): Promise<Prisma.Sql> {
+    const clauses: Prisma.Sql[] = [];
+    const tagsIn = async (column: Prisma.Sql) =>
+        (
+            await db.$queryRaw<Array<{ tag: string }>>(Prisma.sql`
+            SELECT DISTINCT "tag" FROM "KnowledgeChunk", unnest(${column}) AS "tag" WHERE ${tenantSql}
+        `)
+        ).map((row) => row.tag);
+    const taggedFor = (column: Prisma.Sql, tags: string[]) =>
+        Prisma.sql`(COALESCE(cardinality(${column}), 0) = 0 OR ${column} && ${tags}::text[])`;
+
+    // A caller that named the crop itself has a stricter filter already.
+    const crops = cropNamed ? [] : cropsNamedIn(question);
+    if (crops.length > 0) {
+        const column = Prisma.sql`"cropTags"`;
+        const tags = await tagsIn(column);
+        const reading = (as: string) => tags.filter((tag) => readCropTag(tag, crops, question) === as);
+        // `<@`: every tag of the passage is one that names no crop, so it is as good as untagged.
+        clauses.push(
+            Prisma.sql`(${taggedFor(column, reading('asked'))} OR ${column} <@ ${reading('unknown')}::text[])`,
+        );
+    }
+    const oblasts = oblastsNamedIn(question);
+    if (oblasts.length > 0) {
+        const column = Prisma.sql`"regions"`;
+        const tags = await tagsIn(column);
+        clauses.push(taggedFor(column, tags.filter((tag) => regionTagApplies(tag, oblasts))));
+    }
+    const stages = stagesNamedIn(question);
+    if (stages.length > 0) {
+        clauses.push(
+            Prisma.sql`("bbchStageMin" IS NULL OR "bbchStageMax" IS NULL OR ${Prisma.join(
+                stages.map((s) => Prisma.sql`("bbchStageMin" <= ${s.max} AND "bbchStageMax" >= ${s.min})`),
+                ' OR ',
+            )})`,
+        );
+    }
+    return clauses.length === 0 ? Prisma.empty : Prisma.sql`AND ${Prisma.join(clauses, ' AND ')}`;
+}
+
 /** A crop name is free text (an imported parcel's own spelling), so `%` and `_` are literal. */
 function likeLiteral(value: string): string {
     return value.replace(/[\\%_]/g, '\\$&');
@@ -324,9 +430,10 @@ export async function retrieve(
     // `undefined` → Bulgarian-first default; explicit `null` → no
     // preference (every language ranks equally).
     const preferredLanguage = opts.language === null ? null : (opts.language ?? DEFAULT_LANGUAGE);
+    const matchBonus = opts.languageBonus ?? LANGUAGE_MATCH_BONUS;
     const languageBonus = (chunkLanguage: string | null | undefined): number => {
         if (!preferredLanguage || !chunkLanguage) return 0;
-        return chunkLanguage.toLowerCase() === preferredLanguage.toLowerCase() ? LANGUAGE_MATCH_BONUS : 0;
+        return chunkLanguage.toLowerCase() === preferredLanguage.toLowerCase() ? matchBonus : 0;
     };
 
     // Embed the query up front (one call) for the vector branch. Repeated
@@ -402,6 +509,7 @@ export async function retrieve(
         }
     }
     const queryLiteral = queryVector ? toVectorLiteral(queryVector) : null;
+    opts.onBranch?.(queryLiteral ? 'hybrid' : 'keyword');
 
     return runInTenantContext(ctx, async (db) => {
         // Defence-in-depth tenant filter (RLS already scopes; we restate it),
@@ -412,6 +520,10 @@ export async function retrieve(
               ? Prisma.sql`("tenantId" = ${ctx.tenantId} OR "tenantId" IS NULL)`
               : Prisma.sql`"tenantId" = ${ctx.tenantId}`;
         const cropSql = cropFilter(opts.cropNames, ctx.tenantId);
+        const appliesSql =
+            opts.applicability === false
+                ? Prisma.empty
+                : await applicabilityFilter(db, query, tenantSql, (opts.cropNames ?? []).length > 0);
 
         // ── (a) Keyword branch ──
         // One ILIKE per term, at most MAX_TERMS of them; no terms (a
@@ -447,7 +559,9 @@ export async function retrieve(
                    )})::int AS "hits"
             FROM "KnowledgeChunk"
             WHERE ${tenantSql}
+              AND ${CITABLE_SQL}
               ${cropSql}
+              ${appliesSql}
               AND (${Prisma.join(
                   terms.map((t) => Prisma.sql`"text" ILIKE ${`%${t}%`}`),
                   ' OR ',
@@ -476,7 +590,9 @@ export async function retrieve(
                    (1 - ("embedding" <=> ${queryLiteral}::vector)) AS "similarity"
             FROM "KnowledgeChunk"
             WHERE ${tenantSql}
+              AND ${CITABLE_SQL}
               ${cropSql}
+              ${appliesSql}
               AND "embedding" IS NOT NULL
             ORDER BY "embedding" <=> ${queryLiteral}::vector ASC
             LIMIT ${branchTake}

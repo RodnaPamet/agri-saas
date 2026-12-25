@@ -270,6 +270,28 @@ describeFn('A5 — each feature released and rolled back on its own', () => {
         await expect(traceLot(ctxB(), seedLotId)).rejects.toMatchObject({ code: 'LOT_NOT_FOUND' });
     });
 
+    test('5b. each feature works while the other is off', async () => {
+        const ctx = ctxA();
+        // The trace, with the embedder and the answer model both down.
+        expect((await traceLot(ctx, seedLotId)).descendants.map((d) => d.id)).toEqual([harvestLotId]);
+        expect(mockEmbed).not.toHaveBeenCalled();
+        expect(mockComplete).not.toHaveBeenCalled();
+
+        // Advice, with the trace's module off.
+        const enabled = await getEnabledModules(ctx);
+        await setEnabledModules(ctx, enabled.filter((m) => m !== 'INVENTORY'));
+        try {
+            await expect(assertModuleEnabled(ctx, 'INVENTORY')).rejects.toThrow();
+            mockComplete.mockResolvedValueOnce({ text: 'При хладно и влажно време [1].', usage: {} });
+            const advised = await askAdvisor(ctx, 'Кога се появява жълта ръжда по пшеницата?', { includeGlobal: false });
+            // The embedder was down, and the answer says how it was searched for.
+            expect(advised).toMatchObject({ answer: 'При хладно и влажно време [1].', refused: false, searchMode: 'keyword' });
+            expect(advised.sources.map((s) => s.id)).toEqual([rustChunkId]);
+        } finally {
+            await setEnabledModules(ctx, enabled);
+        }
+    });
+
     test('6. both chains still verify afterwards', async () => {
         const audit = await verifyTenantChain(TENANT_A, { client: prisma });
         expect(audit.hashedEntries).toBeGreaterThan(0);

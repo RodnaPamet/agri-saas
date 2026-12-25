@@ -112,12 +112,15 @@ export async function runEmbedChunks(opts: {
     const ctx = jobContext(tenantId);
     if (nothingToEmbedWith({ tenantId })) return { tenantId, scanned: 0, embedded: 0, more: false };
 
+    // Only articles (`KB`): a farm's journal, plan and stock rows never go to an
+    // embedding service, whoever wrote a chunk for them (roadmap A4.1).
     // Raw because the `embedding` column is Unsupported, so Prisma findMany
     // can't filter on its NULL-ness.
     const candidates = await runInTenantContext(ctx, (db) => db.$queryRaw<Array<{ id: string; text: string }>>`
         SELECT "id", "text"
         FROM "KnowledgeChunk"
         WHERE "tenantId" = ${tenantId}
+          AND "sourceType" = 'KB'
           AND "embedding" IS NULL
         ORDER BY "createdAt" ASC, "id" ASC
         LIMIT ${batchSize}
@@ -234,6 +237,7 @@ export async function runEmbedChunksSweep(
         SELECT c."tenantId"
         FROM "KnowledgeChunk" c
         JOIN "Tenant" t ON t."id" = c."tenantId" AND t."deletedAt" IS NULL
+        WHERE c."sourceType" = 'KB'
         GROUP BY c."tenantId"
         HAVING bool_or(c."embedding" IS NULL)
            AND coalesce(

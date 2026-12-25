@@ -8,6 +8,11 @@
  */
 jest.mock('@/lib/prisma', () => ({ __esModule: true, default: {}, prisma: {} }));
 
+const mockInfo = jest.fn();
+jest.mock('@/lib/observability/logger', () => ({
+    logger: { info: (...a: unknown[]) => mockInfo(...a), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
 import { makeRequestContext } from '../helpers/make-context';
 import { askAdvisor, type AskAdvisorDeps } from '@/app-layer/usecases/agronomy-advisor';
 import {
@@ -77,5 +82,24 @@ describe('askAdvisor usecase', () => {
         expect(declined.audit).toHaveBeenCalledWith(
             ctx, 'AI_ADVISORY_REFUSED', 'dosage', 'the retrieved sources do not answer a high-stakes query',
         );
+    });
+
+    // One line per answer, so a run of the log says how often answers are
+    // refused and from what search (A5.2) without saying what was asked.
+    it.each([
+        ['Кога се жъне пшеницата?', 'При суха зърнена маса [1].', { outcome: 'answered', intent: 'general', sources: 1 }],
+        ['Каква е дозата на Фалкон?', 'Пръскайте с 900 мл/дка [1].', { outcome: 'refused', refusalReason: 'unsupported-figure', intent: 'dosage', sources: 1 }],
+        ['Кога се жъне пшеницата?', "I don't have that in my sources.", { outcome: 'no_answer', intent: 'general', sources: 1 }],
+    ])('%s / %s is one log line with no text', async (question, answer, fields) => {
+        const chunk = { id: 'c', source: 's', sourceType: 'EXTERNAL', language: 'bg', text: 'Жътва.', score: 1 };
+        const d = deps({ answer, sources: [chunk] });
+        d.askKnowledgeBase.mockResolvedValue({ answer, sources: [chunk], searchMode: 'keyword' } as never);
+        mockInfo.mockReset();
+        const out = await askAdvisor(ctx, question, {}, d.seam);
+        expect(out.searchMode).toBe('keyword');
+        expect(mockInfo.mock.calls).toEqual([
+            ['advisor answer', { component: 'advisor', tenantId: ctx.tenantId, searchMode: 'keyword', durationMs: expect.any(Number), ...fields }],
+        ]);
+        expect(JSON.stringify(mockInfo.mock.calls)).not.toContain(question);
     });
 });

@@ -3,7 +3,21 @@
 Reviewed adversarially on 13 December 2026 against `a7ddddc376` (the revision the plan was written against).
 Supersedes the unreviewed "Tensor Logic implementation roadmap". Findings: [REVIEW.md](REVIEW.md), section "Agrent".
 
-## Current state
+## Where it stands (24 December 2026)
+
+- **Trace.** Completeness per direction, witness paths and the evidence view are live.
+- **Advice.** Every knowledge answer goes through the safety advisor, with no flag. The evaluation has 124 reviewed
+  Bulgarian questions over the 44 corpus passages.
+- **Retrieval.** Hybrid since 21 December 2026, on a self-hosted embedding service. A passage tagged for another crop,
+  growth stage or oblast than the one asked, or from an article that is not published, is left out. Keyword-only recall over the real
+  corpus is held to fixed floors by the CI test job; hybrid recall is measured by hand.
+- **Measuring.** `npm run eval:advisor` ([runbook](../runbooks/advisor-evaluation.md)). A fresh holdout, 20 English and
+  20 unanswerable questions are written, but still drafts the owner has not reviewed. The paid runs and the grading by
+  two people have not been done.
+
+The entries under "Next, each its own decision" have the details and the figures.
+
+## State when the plan was written (`a7ddddc376`)
 
 - **Trace.** `traceLot` (`src/app-layer/usecases/inventory.ts:1008-1110`) walks upward and downward breadth-first,
   one batched `LotLink` query per level per direction, separate visited sets, `TRACE_MAX_DEPTH = 12`. At the bound it
@@ -96,7 +110,9 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   44 Bulgarian questions, two per topic, labelled with the 44 GLOBAL corpus passages that answer them (drafted by
   Claude, every one accepted as written by the owner on 2026-12-18, `reviewStatus: reviewed`), and a `retrieval-recall` suite that calls the real
   `retrieve()` and reports recall@1/3/5 overall and per passage language, labelled with the branch it ran. It needs a
-  database with the corpus ingested, so in the CI job it is NOT ASSESSED with that reason. The offline embedding
+  database with the corpus ingested, so in the AI evals job it is NOT ASSESSED with that reason. Since 2026-12-24 the
+  test job seeds the real corpus and holds keyword-only recall to fixed floors
+  (`tests/integration/retrieval-recall-corpus.test.ts`). The offline embedding
   fixture is NOT built: the repository has no deterministic embedder and none was reachable, so the vector branch is
   assessed only against a real embedding backend. Measured once locally, keyword branch only: recall@5 = 0.000 — the
   keyword branch was a whole-question substring match, which a natural question never satisfies, so without the vector
@@ -125,7 +141,8 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   `retrieval-recall-holdout`. Claude checked every question against its passage text; the owner ruled on the 3 it
   flagged (two that other passages also answered, one asking a duration its passage does not give; all three
   reworded, one twice because its first rewording nearly copied a development question) and approved the other 77
-  as written. `recall-prefix-sweep.ts` measures both sets at prefix lengths 4, 5, 6, 7 and none in one process,
+  as written. Two decisions have been made on it since, so it is a second development set now; both sets ask about
+  the same 44 passages, so neither says anything about a new document. `recall-prefix-sweep.ts` measures both sets at prefix lengths 4, 5, 6, 7 and none in one process,
   through a measurement-only `retrieve()` option no product caller passes. Measured in production on the reviewed
   set (2026-12-18, the sweep in the app container, keyword-only, the same 44 passages), recall@1 / @3 / @5 on the
   holdout: prefix 4 0.675 / 0.913 / 0.988; prefix 5 (shipped) 0.675 / 0.875 / 0.988; prefix 6 0.613 / 0.900 /
@@ -172,7 +189,8 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   (`askKnowledgeBase`) per question and grades each answer three ways: a judge model says whether it agrees with
   the reference and whether every claim is supported by the sources it was given, and code says whether it cites a
   labelled passage. NOT ASSESSED without reviewed references, a judge, the ingested corpus, or any judged case. It
-  is a one-off measurement (`answer-grading-run.ts`). MEASURED 2026-12-19, keyword-only, in a scratch container on
+  is run by hand (`answer-grading-run.ts` then; since 2026-12-24 `npm run eval:advisor -- answers`, whose judge sees
+  only the passages an answer cites, so later figures do not compare with the ones below). MEASURED 2026-12-19, keyword-only, in a scratch container on
   the VM against a scratch database seeded from the image's own corpus (the answer path writes usage and audit rows,
   so production's database was not used), production's answer model and judge, one run each: answers passing all
   three criteria, prefix 4: 38 of 44 (0.864) and 71 of 80 on the holdout (0.888); prefix 5 (shipped): 42 of 44

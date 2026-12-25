@@ -1582,6 +1582,32 @@ on the `agrent` VM via `docker compose exec app node dist/seed.mjs
 <subcommand>`. **See the "Knowledge-base seeding (production)" section
 of `docs/deployment.md`** for the full operator runbook.
 
+**Only the shared library's passages and a farm's PUBLISHED articles can be
+cited, and that is asked at READ time** (`CITABLE_SQL` in `retrieve.ts`). An
+article's passages are written in the transaction that changes the article
+(`syncArticleChunks`), so a lost `reindex-knowledge-article` job cannot leave
+the old text in an answer; the job and the hourly sweep only add vectors, and
+only to `sourceType = 'KB'` rows. **A passage tagged for another crop, growth
+stage or region never grounds an answer about the one asked**
+(`ai/rag/applicability.ts`); an untagged passage applies to every one, and so does
+one whose tags ALL name no crop we know, because hiding a farm's own article for
+its wording would be silent. A new tag, crop word or pest named after a crop
+(«памукова нощенка») joins the vocabulary there, with its near miss in the test.
+`/knowledge/ask` answers `searchMode` (`hybrid` | `keyword`), which is what the
+search DID rather than what is configured.
+
+**Retrieval quality has floors in CI, keyword-only.**
+`tests/integration/retrieval-recall-corpus.test.ts` seeds the real corpus in the
+`test` job and holds recall@1/3/5 on both question sets. Hybrid recall needs an
+embedding service, so it is measured by hand: `npm run eval:advisor`, one JSON
+record per run in `docs/reasoning/runs/`, the commands and the spending stop in
+[`docs/runbooks/advisor-evaluation.md`](docs/runbooks/advisor-evaluation.md). A
+report names the branch each question really took; a run that mixed branches has
+no delta, and a half-embedded corpus is NOT ASSESSED. Answer grading never reads
+the response cache, and judges an answer against the passages it CITES. The
+80-question set is a second development set: decisions were made on it. A set
+marked draft prints UNREVIEWED and decides nothing until the owner reviews it.
+
 **Every knowledge answer goes through the safety guard, and no flag turns it
 off** (owner decision 2026-12-24; `ai.advisor-routing` is retired, and a row
 left for it is read by nothing). `/knowledge/ask` calls `askAdvisor`, never

@@ -117,6 +117,21 @@ describeFn('knowledge vectors: writes, ranking, isolation', () => {
             expect(await unembedded(t)).toBe(0);
         }, 20_000);
 
+        it('sends no farm record to the embedder, only articles', async () => {
+            const t = await makeTenant();
+            await chunk(t, 'статия');
+            for (const sourceType of ['JOURNAL', 'CROP_PLAN', 'LABEL'] as const) {
+                await prisma.knowledgeChunk.create({
+                    data: { tenantId: t, source: TAG, sourceType, sourceRef: sourceType, text: `запис ${sourceType}` },
+                });
+            }
+            await expect(runEmbedChunks({ tenantId: t })).resolves.toMatchObject({ scanned: 1, embedded: 1 });
+            // Asked again, and by the hourly sweep: nothing is left to do.
+            await expect(runEmbedChunks({ tenantId: t })).resolves.toMatchObject({ scanned: 0, embedded: 0 });
+            await runEmbedChunksSweep();
+            expect(mockEmbed.mock.calls.flatMap(([o]) => o.texts).join(' ')).not.toMatch(/запис/);
+        });
+
         it('finishes an article longer than one batch, through the runs the executor enqueues', async () => {
             const t = await makeTenant();
             await prisma.knowledgeChunk.createMany({

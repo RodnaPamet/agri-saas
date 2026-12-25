@@ -5,15 +5,9 @@
  * blockquote, table cells). This splits on those block boundaries so each
  * retrieval chunk is one coherent paragraph/step - the unit a spray
  * procedure or harvest protocol actually reasons in, not an arbitrary
- * character window. There was no chunking helper anywhere in src/ before
- * this - scripts/rag/ingest-corpus.ts chunks the GLOBAL external corpus at
- * ingest time (its own bespoke splitter) and scripts/rag/ingest-tenant.ts
- * treats a whole published article as ONE chunk; this is the first
- * paragraph-aware chunker for KB article content.
- *
- * Mirrors the tag-stripping approach in ingest-tenant.ts's plainText()
- * helper, but block-aware: that helper collapses a whole document to ONE
- * string, this one preserves block boundaries as chunk boundaries.
+ * character window. It is the only way a farm's text reaches retrieval:
+ * published articles, and never journal, plan or stock rows. (A developer
+ * script that turned those rows into chunks was removed 2026-12-24.)
  */
 
 /**

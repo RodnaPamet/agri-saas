@@ -18628,6 +18628,14 @@ exports[`API contract — per-schema snapshots schema: KnowledgeAskResult 1`] = 
     "disclaimer": {
       "type": "string",
       "description": "Sent whenever \`intent\` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic or in Bulgarian typed with Latin letters, otherwise English). Show it with the answer."
+    },
+    "searchMode": {
+      "type": "string",
+      "enum": [
+        "hybrid",
+        "keyword"
+      ],
+      "description": "How the sources were searched for. \`hybrid\` is the usual search, by meaning and by words. \`keyword\` means only the words of the question were matched, because the meaning search was not available: a passage worded differently may have been missed, so say that other words may find more. Absent from an older server."
     }
   },
   "required": [

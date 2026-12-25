@@ -19,6 +19,7 @@ jest.mock('next/navigation', () => ({
     useSearchParams: () => new URLSearchParams(),
 }));
 jest.mock('@/lib/tenant-context-provider', () => ({
+    useTenantContext: () => ({ tenantSlug: 'acme' }),
     usePermissions: () => ({ knowledge: { view: true } }),
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
