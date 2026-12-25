@@ -31,6 +31,10 @@ job     reindex-knowledge-article only adds the vectors, so losing it costs
         search by meaning for up to an hour, never an old text
 ```
 
+The write half also locks the article's row. A reindex job that read the article
+before a publish committed would otherwise write the old passages back after it;
+with the lock it waits, then reads the new text.
+
 **How the search ran is known.** `/knowledge/ask` returns `searchMode`
 (`hybrid` or `keyword`), the answer's log line carries it with the number of
 sources, the outcome, the intent and the time, and every evaluation records it.
@@ -46,7 +50,9 @@ answer with every rejected passage as its source.
 **Useful / Not useful.** Two buttons under an answer record one usage event. It
 is personal data like every other usage event: a `UsageEvent` row with the
 person, the farm and the time, kept 90 days. It holds no question, answer or
-source, and there is no new table.
+source, and there is no new table. The question is asked only while the tap would
+be recorded (`usage.events` on for this person): a farmer is never thanked for an
+answer that was dropped.
 
 **Measuring.** One command, `npm run eval:advisor`, with a page,
 `docs/runbooks/advisor-evaluation.md`. Each run writes one JSON record.

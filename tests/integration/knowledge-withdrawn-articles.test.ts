@@ -31,7 +31,10 @@ import {
     unarchiveArticle,
     updateArticleMetadata,
 } from '@/app-layer/usecases/knowledge';
+import { KnowledgeRepository } from '@/app-layer/repositories/KnowledgeRepository';
+import { syncArticleChunks } from '@/app-layer/services/knowledge-chunks';
 import { retrieve } from '@/app-layer/ai/rag/retrieve';
+import { withTenantDb, type PrismaTx } from '@/lib/db-context';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -62,6 +65,18 @@ async function published(title: string, text: string): Promise<string> {
     return article.id;
 }
 
+const storedTexts = async (articleId: string) =>
+    (await prisma.knowledgeChunk.findMany({ where: { articleId }, orderBy: { chunkIndex: 'asc' } })).map((c) => c.text);
+
+/** Is some other session of this database waiting for the article's row? */
+async function articleRowIsWaitedFor(): Promise<boolean> {
+    const [row] = await prisma.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'
+          AND query LIKE '%"KnowledgeArticle"%FOR UPDATE%'`;
+    return row.n > 0;
+}
+
 describeFn('with the queue down', () => {
     it('a published article is found, a republished one only by its new text, an archived one not at all', async () => {
         const id = await published('Склад', 'Старо: складът се проветрява нощем.');
@@ -77,6 +92,9 @@ describeFn('with the queue down', () => {
         expect(await found()).toEqual(['Ново: складът се проветрява само при сух въздух.']);
 
         await archiveArticle(ctx, id);
+        // Asked of the table, not of a question: the check made when reading
+        // hides an archived article's passages whether or not they are gone.
+        expect(await storedTexts(id)).toEqual([]);
         expect(await found()).toEqual([]);
         await unarchiveArticle(ctx, id);
         expect(await found()).toEqual(['Ново: складът се проветрява само при сух въздух.']);
@@ -99,5 +117,61 @@ describeFn('with the queue down', () => {
         // Its chunk is still in the table, and retrieval will not use it.
         expect(await prisma.knowledgeChunk.count({ where: { articleId: id } })).toBe(1);
         expect(await ask()).toEqual([]);
+    });
+
+    it('a job that meets an open publish waits for it, and does not write the old text back', async () => {
+        const id = await published('Дезинфекция', 'Старо: силозът се третира веднъж.');
+        const v2 = await createArticleVersion(ctx, id, {
+            contentType: 'HTML',
+            contentText: '<p>Ново: силозът се третира два пъти.</p>',
+        });
+
+        let publishHasWritten!: () => void;
+        const written = new Promise<void>((r) => (publishHasWritten = r));
+        let commitPublish!: () => void;
+        const mayCommit = new Promise<void>((r) => (commitPublish = r));
+        const publish = withTenantDb(tenantId, async (db) => {
+            await KnowledgeRepository.setCurrentVersion(db, ctx, id, v2.id, true);
+            await syncArticleChunks(db, tenantId, id);
+            publishHasWritten();
+            await mayCommit;
+        });
+        await written;
+
+        // The job, held between reading the article and writing its passages
+        // until the publish is committed. That is the interleaving the row lock
+        // has to make impossible: with it, the job has read nothing yet.
+        let jobHasRead = false;
+        const job = withTenantDb(tenantId, (db) => {
+            const articles = new Proxy(db.knowledgeArticle, {
+                get(target, prop) {
+                    if (prop !== 'findFirst') return Reflect.get(target, prop);
+                    return async (args: Parameters<PrismaTx['knowledgeArticle']['findFirst']>[0]) => {
+                        const article = await target.findFirst(args);
+                        jobHasRead = true;
+                        await publish;
+                        return article;
+                    };
+                },
+            });
+            const held = new Proxy(db, {
+                get(target, prop) {
+                    if (prop === 'knowledgeArticle') return articles;
+                    const value = Reflect.get(target, prop);
+                    return typeof value === 'function' ? value.bind(target) : value;
+                },
+            });
+            return syncArticleChunks(held, tenantId, id);
+        });
+
+        // Let the publish go only once the job has met it, one way or the other.
+        const giveUpAt = Date.now() + 3_000;
+        let waited = false;
+        while (!jobHasRead && !waited && Date.now() < giveUpAt) waited = await articleRowIsWaitedFor();
+        commitPublish();
+        await Promise.all([publish, job]);
+
+        expect(await storedTexts(id)).toEqual(['Ново: силозът се третира два пъти.']);
+        expect(waited).toBe(true);
     });
 });

@@ -24,7 +24,11 @@ jest.mock('@/lib/api-client', () => ({
     apiPost: (...a: unknown[]) => mockPost(...a),
 }));
 const mockRecord = jest.fn();
-jest.mock('@/lib/telemetry/usage-client', () => ({ recordUsageEvent: (...a: unknown[]) => mockRecord(...a) }));
+let mockTelemetryOn = true;
+jest.mock('@/lib/telemetry/usage-client', () => ({
+    recordUsageEvent: (...a: unknown[]) => mockRecord(...a),
+    isUsageTelemetryEnabled: () => mockTelemetryOn,
+}));
 
 import { KnowledgeAskModal } from '@/app/t/[tenantSlug]/(app)/knowledge/KnowledgeAskModal';
 import { restoreViewport, setViewport } from './viewport';
@@ -38,6 +42,7 @@ afterEach(() => {
     restoreViewport();
     mockPost.mockReset();
     mockRecord.mockReset();
+    mockTelemetryOn = true;
 });
 
 async function ask(response: object) {
@@ -84,5 +89,13 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         await ask({ ...ANSWER, sources: [] });
         expect(screen.getByText(copy.noResultsTitle)).toBeInTheDocument();
         expect(screen.queryByText(copy.usefulQuestion)).not.toBeInTheDocument();
+    });
+
+    it('asks nothing while a tap would not be recorded, and still shows the answer', async () => {
+        mockTelemetryOn = false;
+        await ask(ANSWER);
+        expect(screen.getByText(ANSWER.answer)).toBeInTheDocument();
+        expect(screen.queryByText(copy.usefulQuestion)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: copy.usefulYes })).not.toBeInTheDocument();
     });
 });

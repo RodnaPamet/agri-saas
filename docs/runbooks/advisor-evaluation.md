@@ -198,7 +198,14 @@ It says how often the two agree with each other and each with the judge
 (`kappa` is agreement beyond chance), and lists the answers to settle together.
 Put the figures in the roadmap, not the sheets.
 
-## 6. Afterwards
+## 6. What farmers say
+
+An answer asks whether it helped. A tap is one `knowledge_answer_useful` or
+`knowledge_answer_not_useful` event, counted on the platform's usage page. The
+question is asked only of a person for whom the `usage.events` flag is on, so no
+events may mean nobody was asked. Read the flag before reading a zero.
+
+## 7. Afterwards
 
 Commit the new records. Drop the scratch database, stop the scratch containers
 and delete the transcripts once the sheets are graded.

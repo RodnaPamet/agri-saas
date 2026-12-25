@@ -40,7 +40,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { EmptyState } from '@/components/ui/empty-state';
 import { apiPost, ApiClientError } from '@/lib/api-client';
 import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
-import { recordUsageEvent } from '@/lib/telemetry/usage-client';
+import { isUsageTelemetryEnabled, recordUsageEvent } from '@/lib/telemetry/usage-client';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 
 interface AskSource {
@@ -249,8 +249,9 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
                             </p>
                         )}
 
-                        {/* Asked only where there is an answer to judge. */}
-                        {result && (result.sources.length > 0 || isSafeFallback(result)) && (
+                        {/* Asked only where there is an answer to judge, and only
+                            while the tap would be recorded. */}
+                        {result && isUsageTelemetryEnabled() && (result.sources.length > 0 || isSafeFallback(result)) && (
                             <div
                                 id="knowledge-ask-useful"
                                 role="status"
