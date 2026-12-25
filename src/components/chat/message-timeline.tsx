@@ -129,6 +129,8 @@ export interface TimelineMessage {
     thread?: MessageBubbleProps['thread'];
     /** See `MessageBubbleProps.attachment`. */
     attachment?: MessageBubbleProps['attachment'];
+    /** See `MessageBubbleProps.linkCard`. */
+    linkCard?: MessageBubbleProps['linkCard'];
     /**
      * FALSE where the sender must not be offered to a block — a channel CARD,
      * whose author is the platform's system user. Absent ⇒ blockable, subject
@@ -468,6 +470,7 @@ export const MessageTimeline = React.forwardRef<
                     badge={row.message.badge}
                     thread={row.message.thread}
                     attachment={row.message.attachment}
+                    linkCard={row.message.linkCard}
                     reactions={row.message.reactions}
                     onRequestReactions={
                         onRequestReactions

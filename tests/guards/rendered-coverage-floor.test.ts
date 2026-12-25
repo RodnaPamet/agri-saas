@@ -530,7 +530,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // and «Решено», with one sentence for a refusal on both screens.
 // 333 → 334 (#3857): `channels-unread-mute-search` — what is unread and muted,
 // when a channel is marked read, «Без известия», and the search.
-const RENDERED_TEST_FLOOR = 344;
+// 333 → 334 (#3857): `dm-photo-quote-card-delete` — the photo, the quote, the
+// link card and «Изтрий» in a direct conversation.
+const RENDERED_TEST_FLOOR = 345;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
