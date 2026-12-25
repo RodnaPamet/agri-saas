@@ -39,8 +39,9 @@
  */
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { AssistantLauncher } from '@/components/assistant/AssistantLauncher';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
+import { IconAction } from '@/components/ui/icon-action';
+import { Sparkle3 } from '@/components/ui/icons/nucleo';
 import { useCurrentBreadcrumbs } from './breadcrumbs-store';
 // PR-2 — OrgIdentityPill retired in favour of OrgWorkspaceSwitcher
 // (interactive popover); the passive pill stays exported from
@@ -68,6 +69,9 @@ interface TopChromeProps {
      * passes the setter through.
      */
     onMobileMenuClick: () => void;
+    /** Opens and closes the assistant. Absent where this person has none. */
+    onAssistantClick?: () => void;
+    assistantOpen?: boolean;
     /**
      * R14-hotfix — user data threaded from the server-side layout
      * (`session.user`). Replaces the `useSession()` calls that
@@ -110,8 +114,16 @@ interface TopChromeProps {
  * variant + URL params: tenant → `/t/<slug>/dashboard`,
  * org → `/org/<slug>` (org root).
  */
-export function TopChrome({ variant, operator = false, user, onMobileMenuClick }: TopChromeProps) {
+export function TopChrome({
+    variant,
+    operator = false,
+    user,
+    onMobileMenuClick,
+    onAssistantClick,
+    assistantOpen = false,
+}: TopChromeProps) {
     const t = useTranslations('topChrome');
+    const ta = useTranslations('assistantPanel');
     const breadcrumbs = useCurrentBreadcrumbs();
     const params = useParams();
     // R14-PR4 — tenant variant mounts <TenantSwitcher> (popover).
@@ -216,12 +228,19 @@ export function TopChrome({ variant, operator = false, user, onMobileMenuClick }
             }
             right={
                 <>
-                    {/* First, because it appears a moment after the rest and
-                        must not push them aside (#3903). */}
-                    <AssistantLauncher />
                     {/* Operator mode: no workspace switcher, no notifications
                         bell — just the account menu (sign out / language). */}
                     {!operator && renderIdentity()}
+                    {onAssistantClick && (
+                        <IconAction
+                            variant="ghost"
+                            icon={<Sparkle3 className="size-4" />}
+                            label={ta('open')}
+                            aria-expanded={assistantOpen}
+                            onClick={onAssistantClick}
+                            data-testid="assistant-toggle"
+                        />
+                    )}
                     {/* #3277 — the bell follows the farm in the URL, so it
                         needs a slug and renders only where there is one. The
                         org variant has no farm in its URL: there is no farm

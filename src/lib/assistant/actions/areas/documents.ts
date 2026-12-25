@@ -7,7 +7,7 @@ export const DOCUMENTS_ACTIONS: readonly AssistantAction[] = [
         title: 'Качи документ',
         words: ['сканирай документ', 'качи файл', 'запази договора'],
         way: 'FILE',
-        web: null,
+        web: '/t/[tenantSlug]/documents',
         covers: ['POST /api/t/[tenantSlug]/documents'],
     },
     {
@@ -15,7 +15,7 @@ export const DOCUMENTS_ACTIONS: readonly AssistantAction[] = [
         title: 'Документи',
         words: ['отвори документ', 'намери фактурата', 'покажи файловете'],
         way: 'COMMAND',
-        web: null,
+        web: '/t/[tenantSlug]/documents',
         covers: ['GET /api/t/[tenantSlug]/documents/[documentId]/content'],
     },
     {
@@ -23,7 +23,7 @@ export const DOCUMENTS_ACTIONS: readonly AssistantAction[] = [
         title: 'Изтрий документ',
         words: ['махни документа', 'изтрий файла'],
         way: 'SCREEN',
-        web: null,
+        web: '/t/[tenantSlug]/documents',
         covers: ['DELETE /api/t/[tenantSlug]/documents/[documentId]'],
     },
     {
@@ -31,7 +31,7 @@ export const DOCUMENTS_ACTIONS: readonly AssistantAction[] = [
         title: 'Опитай пак копието в Google Drive',
         words: ['документът не е в Drive', 'копирай документа отново'],
         way: 'CARD',
-        web: null,
+        web: '/t/[tenantSlug]/documents',
         covers: ['POST /api/t/[tenantSlug]/documents/[documentId]/drive-copy'],
         naturalKey: 'refused while a copy is on its way or already made',
     },
@@ -40,7 +40,7 @@ export const DOCUMENTS_ACTIONS: readonly AssistantAction[] = [
         title: 'Настройки на документите',
         words: ['колко време се пазят документите', 'копирай документите в Drive'],
         way: 'SCREEN',
-        web: null,
+        web: '/t/[tenantSlug]/documents',
         covers: ['PUT /api/t/[tenantSlug]/documents/settings'],
     },
     {

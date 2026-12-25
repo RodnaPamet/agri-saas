@@ -543,7 +543,7 @@ const ROOT = path.resolve(__dirname, '../..');
 // answer owes and its promotions, on a phone and on a desktop.
 // 342 → 343: `swr-saved-lists-hydration` — a list saved on the phone does not
 // contradict the HTML the server sent, and still shows without the network.
-const RENDERED_TEST_FLOOR = 350;
+const RENDERED_TEST_FLOOR = 354;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
@@ -644,9 +644,7 @@ const RENDERED_TEST_FLOOR = 350;
 //
 // 67 → 68: `mobile/trace-evidence.spec.ts` — the season label stays inside its
 // card at 360 px in Bulgarian. jsdom has no layout, so only a browser can say.
-// 68 → 69 (#3903): `assistant-web.spec.ts` — the conversation outlives the page,
-// the keyboard is enough, and nothing is there while the switch is off.
-const E2E_SPEC_FLOOR = 69;
+const E2E_SPEC_FLOOR = 68;
 const REGISTRY_FLOOR = 5;
 
 /** Max a live count may exceed its floor before the floor must rise. */

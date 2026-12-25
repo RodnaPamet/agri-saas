@@ -1,296 +1,309 @@
 'use client';
 
 /**
- * «Асистент» (#3903): ask, and read the answer as it is written.
+ * The assistant on the website (#3903): the same one as on the phone, beside
+ * the page on a computer and over it on a tablet or a phone.
  *
- * On a wide screen it stands beside the page, which stays usable. On anything
- * narrower it is the app's usual sheet. Closing it does not stop an answer:
- * the conversation is in `store.ts`, not here.
+ * It is mounted once, in the frame around the pages, so the conversation goes
+ * on while the person moves between them. It opens pages and filled forms; the
+ * person looks and saves.
  */
-import { usePathname, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-
-import type { PageContext } from '@/app-layer/schemas/assistant';
-import {
-    AI_CONSENT_URL,
-    AiExtraDataInvitation,
-    useAiConsentGate,
-    type AiConsentStateView,
-} from '@/components/ai/ai-consent';
+import { useAiConsentGate } from '@/components/ai/ai-consent';
+import { AssistantTurnView } from '@/components/assistant/AssistantTurnView';
+import { AttachmentView } from '@/components/assistant/AttachmentView';
+import { useAssistant } from '@/components/assistant/use-assistant';
+import { useAttachment } from '@/components/assistant/use-attachment';
+import { useTypedOnPage } from '@/components/assistant/use-typed-on-page';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useMediaQuery } from '@/components/ui/hooks';
+import { Paperclip, PaperPlane, Xmark } from '@/components/ui/icons/nucleo';
 import { IconAction } from '@/components/ui/icon-action';
-import { PenWriting, Xmark } from '@/components/ui/icons/nucleo';
 import { Sheet } from '@/components/ui/sheet';
+import { Textarea } from '@/components/ui/textarea';
 import { Heading } from '@/components/ui/typography';
-import { apiGet } from '@/lib/api-client';
+import type { ScreenTarget } from '@/app-layer/ai/assistant/open-screen';
+import { isDailyForm } from '@/lib/assistant/daily-forms';
+import { writeDailyStart, writeFormStart } from '@/lib/assistant/form-start';
+import { leaveFile } from '@/lib/assistant/waiting-file';
 
-import { AnswerTurn } from './AnswerTurn';
-import { AssistantComposer } from './AssistantComposer';
-import { ASSISTANT_LAUNCHER_ID } from './AssistantLauncher';
-import { pageContextOf } from './page-context';
-import { setAssistantOpen, useAssistantPanel } from './panel-state';
-import {
-    askQuestion,
-    isAnswering,
-    startNewConversation,
-    stopAnswer,
-    useAssistantTurns,
-    type AssistantTurn,
-} from './store';
-
-/** From here on the page keeps enough room beside the panel. */
-const DOCKED_FROM_PX = 1280;
-
-/**
- * The panel's width while it is docked, as a CSS variable. What the app pins to
- * the right edge of the window moves over by it, or it would cover the box.
- */
-const DOCK_VARIABLE = '--assistant-dock';
-
-/**
- * «Спри» comes up where «Попитай» was. A press this soon after a question is
- * the second half of a double one, and must not stop the answer.
- */
-const DOUBLE_PRESS_MS = 600;
-
-/** Closer to the end than this, the person is following the answer. */
-const FOLLOWING_PX = 40;
+/** The longest question the server takes. */
+const MAX_QUESTION = 2000;
 
 export interface AssistantPanelProps {
-    userId: string;
-    tenantSlug: string;
-    /** It was open before this page came up, so the page keeps the focus. */
-    cameBackOpen: boolean;
+    farmSlug: string;
+    open: boolean;
+    onClose: () => void;
 }
 
-export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPanelProps) {
-    const t = useTranslations('assistant');
-    const owner = { userId, tenantSlug };
-    const { open } = useAssistantPanel();
-    const turns = useAssistantTurns(owner);
-    const answering = isAnswering(turns);
-    const [draft, setDraft] = useState('');
-    const boxRef = useRef<HTMLTextAreaElement>(null);
-    const { width } = useMediaQuery();
-    const { ensure, dialog } = useAiConsentGate();
+export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps) {
+    const t = useTranslations('assistantPanel');
+    const router = useRouter();
     const pathname = usePathname();
-    const search = useSearchParams();
+    // Beside the page only where both have room; a tablet gets the sheet.
+    const { isDesktop } = useMediaQuery();
+    const hasTyped = useTypedOnPage(pathname);
+    const { ensure, dialog } = useAiConsentGate();
+    const [draft, setDraft] = useState('');
+    /** What to do once the person agrees to lose what they typed. */
+    const [waiting, setWaiting] = useState<(() => void) | null>(null);
 
-    const docked = width !== undefined && width >= DOCKED_FROM_PX;
-    const [sending, setSending] = useState(false);
-    const askedAt = useRef(0);
+    const go = useCallback(
+        (address: string) => {
+            if (address !== window.location.pathname + window.location.search) router.push(address);
+            // Off a computer the conversation covers the page it opened.
+            if (!isDesktop) onClose();
+        },
+        [router, isDesktop, onClose],
+    );
+    const addressOf = (target: ScreenTarget) => (target.outsideFarm ? target.web : `/t/${farmSlug}${target.web}`);
+    const askFirst = (act: () => void) => (hasTyped() ? setWaiting(() => act) : act());
 
-    // The sheet covers most of the page, so going to another one closes it.
-    const lastPathname = useRef(pathname);
-    useEffect(() => {
-        if (lastPathname.current === pathname) return;
-        lastPathname.current = pathname;
-        if (!docked) setAssistantOpen(false);
-    }, [pathname, docked]);
+    // Opened by itself only when nothing is lost by it; its button stays.
+    const { turns, asking, ask, startAgain } = useAssistant(farmSlug, (target) => {
+        if (!hasTyped()) go(addressOf(target));
+    });
 
-    useEffect(() => {
-        if (!docked || !open) return;
-        const { style } = document.documentElement;
-        style.setProperty(DOCK_VARIABLE, '380px');
-        return () => {
-            style.removeProperty(DOCK_VARIABLE);
-        };
-    }, [docked, open]);
-
-    /** Consent is asked before EVERY question. Without it nothing is sent. */
-    const ask = async (question: string, pageContext: PageContext | undefined): Promise<boolean> => {
-        if (sending) return false;
-        setSending(true);
-        try {
-            if (!(await ensure()) || !askQuestion(owner, question, pageContext)) return false;
-            askedAt.current = Date.now();
-            return true;
-        } finally {
-            setSending(false);
-        }
+    const { attachment, take, choose, remove } = useAttachment(farmSlug, ensure);
+    /** «Документи» and a block's import are on their own pages: the file goes there. */
+    const toDocuments = (file: File) =>
+        askFirst(() => {
+            leaveFile('document', farmSlug, file);
+            go(`/t/${farmSlug}/documents`);
+        });
+    const attach = async (file: File) => {
+        if ((await take(file, draft)) === 'document') toDocuments(file);
     };
 
-    const send = async (): Promise<void> => {
-        const question = draft;
-        if (!(await ask(question, pageContextOf(pathname, search)))) return;
-        // The check can take a while, and what was typed meanwhile is not sent.
-        setDraft((now) => (now === question ? '' : now));
-        // The button pressed is «Спри» now, and goes grey after the answer. Not
-        // on a phone, where this would bring the keyboard up over the answer.
-        if (docked) boxRef.current?.focus();
+    const send = async () => {
+        const question = draft.trim();
+        if (question === '' || asking) return;
+        if (!(await ensure())) return;
+        setDraft('');
+        await ask(question);
     };
-    const last = turns.at(-1);
 
-    // Not known on the first render.
-    if (width === undefined) return null;
+    const conversation = (
+        <Conversation
+            draft={draft}
+            setDraft={setDraft}
+            asking={asking}
+            onSend={() => void send()}
+            last={turns.at(-1)?.state === 'over' ? (turns.at(-1)?.text ?? '') : ''}
+            count={turns.length}
+            onAttach={(file) => void attach(file)}
+            attached={
+                attachment && (
+                    <AttachmentView
+                        attachment={attachment}
+                        onForm={(form) => (form === 'document' ? toDocuments(attachment.file) : void choose(form))}
+                        onLine={(line) =>
+                            askFirst(() => {
+                                const page = writeDailyStart(farmSlug, 'cost', line);
+                                if (page !== null) go(page);
+                            })
+                        }
+                        onBlock={(id) =>
+                            askFirst(() => {
+                                leaveFile('boundaries', farmSlug, attachment.file);
+                                go(`/t/${farmSlug}/locations/${id}`);
+                            })
+                        }
+                        onRemove={remove}
+                    />
+                )
+            }
+        >
+            {turns.map((turn) => (
+                <AssistantTurnView
+                    key={turn.id}
+                    farmSlug={farmSlug}
+                    turn={turn}
+                    onOpenScreen={(target) => askFirst(() => go(addressOf(target)))}
+                    onOpenRoute={(route) => askFirst(() => go(`/t/${farmSlug}${route}`))}
+                    onOpenForm={(form) =>
+                        askFirst(() => {
+                            const page = isDailyForm(form.kind)
+                                ? writeDailyStart(farmSlug, form.kind, form.draft)
+                                : writeFormStart(farmSlug, form.draft);
+                            if (page !== null) go(page);
+                        })
+                    }
+                />
+            ))}
+        </Conversation>
+    );
+    const newConversation = turns.length > 0 && (
+        <Button variant="ghost" size="sm" onClick={startAgain} text={t('newConversation')} />
+    );
 
-    const close = (): void => {
-        setAssistantOpen(false);
-        if (docked) focusLauncher();
-    };
-    const content = (title: ReactNode) => (
+    return (
         <>
-            <div className="flex shrink-0 items-center gap-tight border-b border-border-subtle px-default py-tight md:py-default">
-                <div className="min-w-0 flex-1">{title}</div>
-                <IconAction
-                    id="assistant-new-conversation"
-                    variant="ghost"
-                    icon={<PenWriting />}
-                    label={t('newConversation')}
-                    onClick={() => {
-                        startNewConversation(owner);
-                        boxRef.current?.focus();
-                    }}
-                />
-                <IconAction
-                    id="assistant-close"
-                    variant="ghost"
-                    icon={<Xmark />}
-                    label={t('close')}
-                    onClick={close}
-                />
-            </div>
-            <Conversation turns={turns} onRetry={(turn) => void ask(turn.question, turn.pageContext)} />
-            {/* Said once, when the whole answer is there, and not for every
-                piece. With no text the ending itself is said: a screen reader
-                can miss a notice that comes on the page already filled. */}
-            <p role="status" className="sr-only">
-                {last?.answer.status !== 'done'
-                    ? ''
-                    : last.answer.text !== ''
-                      ? t('answerReady')
-                      : last.answer.notice?.message}
-            </p>
-            <AssistantComposer
-                boxRef={boxRef}
-                takeFocus={!cameBackOpen}
-                value={draft}
-                onChange={setDraft}
-                onSend={() => void send()}
-                onStop={() => {
-                    if (Date.now() - askedAt.current > DOUBLE_PRESS_MS) stopAnswer(owner);
+            {!isDesktop ? (
+                <Sheet open={open} onOpenChange={(next) => !next && onClose()} title={t('title')}>
+                    <Sheet.Header title={t('title')} />
+                    {/* The answers scroll and the question's field stays. */}
+                    <Sheet.Body className="flex min-h-[50vh] flex-col overflow-hidden">
+                        <div data-assistant className="flex min-h-0 flex-1 flex-col gap-tight">
+                            {newConversation}
+                            {open && conversation}
+                        </div>
+                    </Sheet.Body>
+                </Sheet>
+            ) : (
+                open && (
+                    <aside
+                        data-assistant
+                        data-shell-menu
+                        data-testid="assistant-panel"
+                        aria-label={t('title')}
+                        className="hidden w-[360px] shrink-0 flex-col border-l border-border-subtle bg-bg-default lg:flex lg:min-h-0"
+                        onKeyDown={(event) => {
+                            if (event.key === 'Escape') onClose();
+                        }}
+                    >
+                        <div className="flex items-center justify-between gap-tight border-b border-border-subtle px-4 py-3">
+                            <Heading level={3} as="h2">{t('title')}</Heading>
+                            <div className="flex items-center gap-tight">
+                                {newConversation}
+                                <IconAction variant="ghost" icon={<Xmark className="size-4" />} label={t('close')} onClick={onClose} />
+                            </div>
+                        </div>
+                        <div className="flex min-h-0 flex-1 flex-col p-4">{conversation}</div>
+                    </aside>
+                )
+            )}
+            {dialog}
+            <ConfirmDialog
+                showModal={waiting !== null}
+                setShowModal={(next) => {
+                    if (!(typeof next === 'function' ? next(true) : next)) setWaiting(null);
                 }}
-                sending={sending}
-                answering={answering}
+                tone="warning"
+                title={t('leaveTitle')}
+                description={t('leaveBody')}
+                confirmLabel={t('leaveConfirm')}
+                onConfirm={() => {
+                    waiting?.();
+                    setWaiting(null);
+                }}
             />
         </>
     );
-
-    return (
-        <>
-            {docked ? (
-                open && (
-                    <aside
-                        aria-label={t('title')}
-                        className="flex w-[380px] shrink-0 flex-col border-l border-border-subtle bg-bg-default"
-                    >
-                        {content(<Heading level={2}>{t('title')}</Heading>)}
-                    </aside>
-                )
-            ) : (
-                <Sheet
-                    open={open}
-                    onOpenChange={setAssistantOpen}
-                    size="sm"
-                    title={t('title')}
-                    contentProps={{
-                        onCloseAutoFocus: (event) => {
-                            event.preventDefault();
-                            focusLauncher();
-                        },
-                    }}
-                >
-                    {content(<Sheet.Title>{t('title')}</Sheet.Title>)}
-                </Sheet>
-            )}
-            {dialog}
-        </>
-    );
-}
-
-function focusLauncher(): void {
-    document.getElementById(ASSISTANT_LAUNCHER_ID)?.focus();
 }
 
 function Conversation({
-    turns,
-    onRetry,
+    draft,
+    setDraft,
+    asking,
+    onSend,
+    last,
+    count,
+    onAttach,
+    attached,
+    children,
 }: {
-    turns: readonly AssistantTurn[];
-    onRetry: (turn: AssistantTurn) => void;
+    draft: string;
+    setDraft: (next: string) => void;
+    asking: boolean;
+    onSend: () => void;
+    /** The answer that has just ended, read aloud once and whole. */
+    last: string;
+    count: number;
+    onAttach: (file: File) => void;
+    attached: React.ReactNode;
+    children: React.ReactNode;
 }) {
-    const t = useTranslations('assistant');
-    const scroller = useRef<HTMLDivElement>(null);
-    const following = useRef(true);
-    const last = turns.at(-1);
+    const t = useTranslations('assistantPanel');
+    const field = useRef<HTMLTextAreaElement>(null);
+    const list = useRef<HTMLOListElement>(null);
+    const picker = useRef<HTMLInputElement>(null);
+    const fieldId = useId();
 
-    // Keep to the end as the answer grows, unless the person scrolled up to
-    // read. Their next question always comes into view.
-    const lastId = last?.id;
+    useEffect(() => field.current?.focus(), []);
+    // To the new question, so its answer is read from the top, and again once
+    // it is whole. Not on every piece: the person may be reading above.
     useEffect(() => {
-        following.current = true;
-    }, [lastId]);
-    useEffect(() => {
-        const el = scroller.current;
-        if (el && following.current) el.scrollTop = el.scrollHeight;
-    }, [turns]);
+        list.current?.lastElementChild?.scrollIntoView?.({ block: 'start' });
+    }, [count, last]);
 
     return (
-        <div
-            ref={scroller}
-            // Focusable, so that the arrow keys can scroll it.
-            tabIndex={0}
-            role="region"
-            aria-label={t('conversation')}
-            className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-default py-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            onScroll={(event) => {
-                const el = event.currentTarget;
-                following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOWING_PX;
-            }}
-        >
-            {last === undefined ? (
-                <div className="space-y-default text-sm text-content-muted">
-                    <p>{t('intro')}</p>
-                    <p>{t('caution')}</p>
-                    <FarmDataInvitation />
-                </div>
-            ) : (
-                <ol className="space-y-section">
-                    {turns.map((turn) => (
-                        <AnswerTurn
-                            key={turn.id}
-                            turn={turn}
-                            onRetry={turn === last ? () => onRetry(turn) : undefined}
-                        />
-                    ))}
-                </ol>
-            )}
-        </div>
+        <>
+            <div
+                className="min-h-0 flex-1 overflow-y-auto"
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                    event.preventDefault();
+                    const [file] = event.dataTransfer.files;
+                    if (file) onAttach(file);
+                }}
+            >
+                {count === 0 && !attached ? (
+                    <p className="text-sm text-content-muted">{t('intro')}</p>
+                ) : (
+                    <ol ref={list} className="space-y-default pb-4">{children}</ol>
+                )}
+                {attached}
+            </div>
+            <p role="status" className="sr-only">
+                {asking ? t('state.thinking') : last && t('answered', { text: last })}
+            </p>
+            <form
+                className="flex items-end gap-tight pt-3"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    onSend();
+                }}
+            >
+                <input
+                    ref={picker}
+                    type="file"
+                    className="hidden"
+                    aria-label={t('attachment.attach')}
+                    onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        // Cleared, so the same file can be chosen again.
+                        event.target.value = '';
+                        if (file) onAttach(file);
+                    }}
+                />
+                <IconAction
+                    type="button"
+                    variant="ghost"
+                    icon={<Paperclip className="size-4" />}
+                    label={t('attachment.attach')}
+                    onClick={() => picker.current?.click()}
+                />
+                <label htmlFor={fieldId} className="sr-only">
+                    {t('question')}
+                </label>
+                <Textarea
+                    id={fieldId}
+                    ref={field}
+                    rows={2}
+                    maxLength={MAX_QUESTION}
+                    value={draft}
+                    placeholder={t('placeholder')}
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                        // Enter while a word is still being composed ends the word.
+                        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+                        event.preventDefault();
+                        onSend();
+                    }}
+                />
+                <IconAction
+                    type="submit"
+                    variant="primary"
+                    icon={<PaperPlane className="size-4" />}
+                    label={t('send')}
+                    loading={asking}
+                    disabled={draft.trim() === ''}
+                />
+            </form>
+        </>
     );
-}
-
-/**
- * With the second consent switch off the assistant sees the question alone, so
- * «Колко карбамид имам?» cannot be answered. Offered to somebody who agreed to
- * the first one only: the consent screen asks everybody else for both.
- */
-function FarmDataInvitation() {
-    const t = useTranslations('assistant');
-    const [needed, setNeeded] = useState(false);
-    useEffect(() => {
-        let live = true;
-        apiGet<AiConsentStateView>(AI_CONSENT_URL).then(
-            (state) => {
-                if (live) setNeeded(!state.required && !state.extraData.enabled);
-            },
-            // Only an offer: without an answer there is nothing to say.
-            () => undefined,
-        );
-        return () => {
-            live = false;
-        };
-    }, []);
-    if (!needed) return null;
-    return <AiExtraDataInvitation lead={t('farmDataLead')} onEnabled={() => setNeeded(false)} />;
 }

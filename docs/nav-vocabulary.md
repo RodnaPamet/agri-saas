@@ -51,7 +51,6 @@ The guard reads this table. Keep the column order and one row per concept.
 | forYou | За Вас | For you | sidebarNav.forYou, channels.forYou.title, channels.forYou.breadcrumbCurrent | Активност, Активността | sidebarNav., channels.forYou. |
 | channelNav | Канали | Channel | sidebarNav.channels |  |  |
 | library | Вдъхновение | Inspiration | library.title, sidebarNav.library | Библиотека, Книги, Четене | library. |
-| assistant | Асистент | Assistant | assistant.title | Агрент, Помощник, Чат, Бот, ИИ асистент | assistant., topChrome., sidebarNav. |
 
 
 ### The four hub nouns — RETIRED with the trial (ADR 0003)
@@ -98,14 +97,6 @@ for this surface, and the guard refused it: `sidebarNav.news` is already
 one-word-two-surfaces confusion this file exists to prevent, arrived at from the
 other direction. A **Never** entry belongs here only when the word is not
 already somebody else's name.
-
-### «Асистент» (#3903)
-
-The panel that answers questions, and the button in the top bar that opens it.
-One key names both. It is the word the consent screen and the profile already
-use («асистентът Агрент»). «Агрент» alone is the product, so it cannot also be
-the name of one part of it.
-
 ## Channels: «Канали», and the recommendation that lost to a measurement
 
 Owner ruling 2026-11-10 (#2939): the surface is **«Канали»**, a sidebar item in

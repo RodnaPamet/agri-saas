@@ -25,8 +25,6 @@ describe('UpdateAvailableBanner', () => {
         // role="status" = polite/non-blocking (not an alert/modal).
         expect(screen.getByRole('status')).toBeInTheDocument();
         expect(screen.getByText('ready')).toBeInTheDocument();
-        // Beside the docked assistant, not over its box (#3903).
-        expect(screen.getByRole('status')).toHaveClass('md:right-[calc(1rem+var(--assistant-dock,0px))]');
         // No update is applied until the operator consents.
         expect(onApply).not.toHaveBeenCalled();
     });

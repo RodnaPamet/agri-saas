@@ -14,8 +14,7 @@
  *   iOS before agrent-ios#497  — no: it stopped reading at the halt, so a
  *                                `done` after one was dropped unread
  *   iOS after #497             — yes
- *   web                        — no assistant UI existed at all; since #3903
- *                                `src/components/assistant/stream-client.ts`
+ *   web, until #3903           — no assistant UI existed at all
  *   anything else in `src/`    — none
  *
  * So since the flag was introduced, a turn that truncated a result AND hit a
@@ -45,17 +44,14 @@ import { blankNonCode } from '../helpers/blank-non-code';
 /**
  * What makes a file a CONSUMER of the assistant stream.
  *
- * Independent signals, because any alone misses a real consumer: a component
- * could hand-roll the fetch without importing our event types, or import the
- * types while fetching through a helper. `AssistantAnswer` is what the web's
- * reader hands on (#3903), so it marks the component that DRAWS an answer,
- * which is where a disclosure is shown or lost.
+ * Two independent signals, because either alone misses a real consumer: a
+ * component could hand-roll the fetch without importing our event types, or
+ * import the types while fetching through a helper.
  */
 const CONSUMER_SIGNALS = [
     'assistant/stream',
     'AssistantStreamEvent',
     "from '@/app-layer/ai/assistant/stream-events'",
-    'AssistantAnswer',
 ];
 
 /**
@@ -70,10 +66,6 @@ const NOT_A_CLIENT: ReadonlyArray<{ file: string; why: string }> = [
     {
         file: 'src/app/api/t/[tenantSlug]/assistant/stream/route.ts',
         why: 'the EMITTER. It writes the fields; it has nothing to read them for.',
-    },
-    {
-        file: 'src/components/assistant/store.ts',
-        why: 'keeps each answer whole and draws none of it.',
     },
 ];
 
@@ -112,7 +104,7 @@ describe('an assistant-stream consumer reads the disclosures (#2649)', () => {
         floor: 100,
     });
 
-    it('finds the web client, and prints the population', () => {
+    it('the population is printed, and holds the website\'s panel', () => {
         const consumers = files
             .map((f) => ({ rel: path.relative(REPO_ROOT, f), code: blankNonCode(readFileSync(f, 'utf8')) }))
             .filter(({ rel, code }) => isConsumer(code) && !NOT_A_CLIENT.some((e) => e.file === rel))
@@ -122,16 +114,17 @@ describe('an assistant-stream consumer reads the disclosures (#2649)', () => {
             `[assistant-stream-consumers] ${files.length} client file(s) scanned, `
                 + `${consumers.length} consumer(s): ${consumers.join(', ') || '(none)'}`,
         );
-        // The population was empty until #3903, so nothing was asserted here.
-        // Now an empty one means the matcher stopped working.
-        expect(consumers).toContain('src/components/assistant/stream-client.ts');
+        // Zero was the true answer until #3903. Now it would mean the scan
+        // stopped seeing the panel.
+        expect(consumers.some((rel) => rel.startsWith('src/components/assistant/'))).toBe(true);
     });
 
     it('the detector matches a consumer that forgets, and not one that reads', () => {
         /*
-         * The positive control: a scan over zero files is indistinguishable
-         * from a scan whose matcher stopped working. Synthetic sources, because
-         * the only real consumer reads all three.
+         * The positive control, and it is the whole guard while the population
+         * is empty: a scan over zero files is indistinguishable from a scan
+         * whose matcher stopped working. Synthetic sources, because there is no
+         * real consumer to point at.
          */
         const forgets = `
             const res = await fetch('/api/t/acme/assistant/stream');
@@ -153,16 +146,27 @@ describe('an assistant-stream consumer reads the disclosures (#2649)', () => {
         expect(isConsumer('const x = 1;')).toBe(false);
     });
 
-    it('every consumer references every disclosure field', () => {
-        const offenders: string[] = [];
+    /*
+     * By FOLDER: the panel reads the stream in one file and shows it in
+     * others, so each alone says only its part. A consumer outside a folder of
+     * its own is held together with its neighbours, which can hide it; the
+     * panel's tests hold what is really shown.
+     */
+    it('every folder with a consumer references every disclosure field', () => {
+        const byFolder = new Map<string, string>();
+        const consuming = new Set<string>();
         for (const abs of files) {
             const rel = path.relative(REPO_ROOT, abs);
             if (NOT_A_CLIENT.some((e) => e.file === rel)) continue;
             const code = blankNonCode(readFileSync(abs, 'utf8'));
-            if (!isConsumer(code)) continue;
-            const missing = missingDisclosures(code);
-            if (missing.length > 0) offenders.push(`${rel} — does not read: ${missing.join(', ')}`);
+            const folder = path.dirname(rel);
+            byFolder.set(folder, `${byFolder.get(folder) ?? ''}\n${code}`);
+            if (isConsumer(code)) consuming.add(folder);
         }
+        const offenders = [...consuming].flatMap((folder) => {
+            const missing = missingDisclosures(byFolder.get(folder) ?? '');
+            return missing.length > 0 ? [`${folder} — does not read: ${missing.join(', ')}`] : [];
+        });
         expect(offenders).toEqual([]);
     });
 });

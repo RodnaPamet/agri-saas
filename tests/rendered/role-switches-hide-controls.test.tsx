@@ -271,16 +271,16 @@ describe.each<Viewport>(['mobile', 'desktop'])('switched-off controls (%s)', (vi
         },
     );
 
-    it('the sidebar follows evidence.view', () => {
+    it('the sidebar follows documents.view', () => {
         function Probe() {
             return <p data-testid="nav">{useNavSections().flatMap((s) => s.items.map((i) => i.href)).join(' ')}</p>;
         }
         const { unmount } = render(<Probe />);
-        expect(screen.getByTestId('nav').textContent).toContain('/t/acme/evidence');
+        expect(screen.getByTestId('nav').textContent).toContain('/t/acme/documents');
         unmount();
-        mockGrid = gridWithout('evidence.view');
+        mockGrid = gridWithout('documents.view');
         render(<Probe />);
-        expect(screen.getByTestId('nav').textContent).not.toContain('/t/acme/evidence');
+        expect(screen.getByTestId('nav').textContent).not.toContain('/t/acme/documents');
         expect(screen.getByTestId('nav').textContent).toContain('/t/acme/knowledge');
     });
 });
