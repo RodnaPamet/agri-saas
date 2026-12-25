@@ -160,6 +160,8 @@ const ADMIN_ONLY_ROUTES = [
     'admin/settings/route.ts',
     // WP-2 — per-tenant module gating ("simple mode")
     'admin/modules/route.ts',
+    // The farm's dictation switch (#3902)
+    'admin/voice/route.ts',
     // БАБХ farm-record — one-per-tenant farm identity block
     'admin/farm-profile/route.ts',
     'admin/farm-profile/eik/route.ts',
