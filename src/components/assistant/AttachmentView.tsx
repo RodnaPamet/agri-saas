@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { HintCard } from '@/components/ag/photo-hint-dialog';
-import type { AttachedForm, Attachment } from '@/components/assistant/use-attachment';
+import type { AttachedForm, Attachment, PaperWarning } from '@/components/assistant/use-attachment';
 import { Button } from '@/components/ui/button';
 import { IconAction } from '@/components/ui/icon-action';
 import { Xmark } from '@/components/ui/icons/nucleo';
@@ -63,6 +63,7 @@ export function AttachmentView({
             {step.kind === 'lines' && (
                 <div className="space-y-1">
                     <p className="text-sm">{step.lines.length > 0 ? t('lines') : t('linesMissing')}</p>
+                    <Warnings of={step.warnings} />
                     <ul className="space-y-1">
                         {step.lines.map((line, i) => (
                             <li key={i}>
@@ -80,13 +81,7 @@ export function AttachmentView({
             {step.kind === 'goods' && (
                 <div className="space-y-1">
                     <p className="text-sm">{t('goods')}</p>
-                    {step.warnings.map((warning) => (
-                        <InlineNotice key={warning.code} variant="warning">
-                            {t.has(`warnings.${warning.code}`)
-                                ? t(`warnings.${warning.code}`, warning.params ?? {})
-                                : t('warnings.other')}
-                        </InlineNotice>
-                    ))}
+                    <Warnings of={step.warnings} />
                     <ul className="space-y-1">
                         {step.goods.map((goods, i) => (
                             <li key={i}>
@@ -113,4 +108,14 @@ export function AttachmentView({
             <p className="text-xs text-content-subtle">{t('notStored')}</p>
         </section>
     );
+}
+
+/** What the server says of the paper as a whole. One this page does not know still asks for a check. */
+function Warnings({ of }: { of: readonly PaperWarning[] }) {
+    const t = useTranslations('assistantPanel.attachment');
+    return of.map((warning) => (
+        <InlineNotice key={warning.code} variant="warning">
+            {t.has(`warnings.${warning.code}`) ? t(`warnings.${warning.code}`, warning.params ?? {}) : t('warnings.other')}
+        </InlineNotice>
+    ));
 }

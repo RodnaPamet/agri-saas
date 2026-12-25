@@ -5404,6 +5404,7 @@
         "priceTotalIs": "Total: {amount}",
         "priceUnitIs": "That is {amount}/{unit}",
         "recordPurchase": "Record it in “Costs” too",
+        "purchaseAlreadyRecorded": "The costs already have this amount on this day. Tick it only if this is another purchase.",
         "supplier": "Supplier",
         "receivedOn": "Delivery date",
         "more": "More",
@@ -9637,10 +9638,11 @@
             "notStored": "Photos and PDF files are recognised with artificial intelligence. Recognising does not keep them.",
             "goods": "The goods on the note. Open each one, check it and save it.",
             "warnings": {
+                "INVOICE_LINES_ALREADY_RECORDED": "{count, plural, one {# line has} other {# lines have}} the amount and day of an expense that is there already. Check that it is not the same purchase.",
                 "DELIVERY_NOTE_LINES_UNREADABLE": "{count, plural, one {# line was not read} other {# lines were not read}}. Enter them separately.",
                 "DELIVERY_NOTE_LINES_TRUNCATED": "The note has {found} lines. The first {proposed} are shown.",
                 "DELIVERY_NOTE_PRICES_NOT_IN_EURO": "The prices are not in euro and were left out.",
-                "other": "Check the lines against the note."
+                "other": "Check the lines against the paper."
             },
             "units": {
                 "kg": "kg",
