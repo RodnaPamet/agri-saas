@@ -10,6 +10,7 @@ import { IconAction } from '@/components/ui/icon-action';
 import { Xmark } from '@/components/ui/icons/nucleo';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import type { DailyValues } from '@/lib/assistant/daily-forms';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useExactMoneyFormatter } from '@/lib/tenant-context-provider';
 
 /**
@@ -20,17 +21,20 @@ export function AttachmentView({
     attachment,
     onForm,
     onLine,
+    onGoods,
     onBlock,
     onRemove,
 }: {
     attachment: Attachment;
     onForm: (form: AttachedForm) => void;
     onLine: (line: DailyValues<'cost'>, index: number) => void;
+    onGoods: (goods: DailyValues<'stock_receipt'>, index: number) => void;
     onBlock: (blockId: string) => void;
     onRemove: () => void;
 }) {
     const t = useTranslations('assistantPanel.attachment');
     const money = useExactMoneyFormatter();
+    const { formatDecimal } = useNumberFormat();
     const { file, forms, step, opened } = attachment;
     const waits = step.kind === 'recognising' || step.kind === 'reading';
 
@@ -80,7 +84,34 @@ export function AttachmentView({
                                     text={[line.description ?? line.supplier ?? t('line', { n: i + 1 }), money(line.amount)].join(' · ')}
                                     onClick={() => onLine(line, i)}
                                 />
-                                {opened.includes(i) && <span className="ml-2 text-xs text-content-muted">{t('opened')}</span>}
+                                {opened.includes(`invoice:${i}`) && <span className="ml-2 text-xs text-content-muted">{t('opened')}</span>}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+            {step.kind === 'goods' && (
+                <div className="space-y-1">
+                    <p className="text-sm">{t('goods')}</p>
+                    {step.warnings.map((warning) => (
+                        <InlineNotice key={warning.code} variant="warning">
+                            {t.has(`warnings.${warning.code}`)
+                                ? t(`warnings.${warning.code}`, warning.params ?? {})
+                                : t('warnings.other')}
+                        </InlineNotice>
+                    ))}
+                    <ul className="space-y-1">
+                        {step.goods.map((goods, i) => (
+                            <li key={i}>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    text={[goods.productName, `${formatDecimal(goods.quantity)} ${goods.unitLabel ? t(`units.${goods.unitLabel}`) : ''}`]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                    onClick={() => onGoods(goods, i)}
+                                />
+                                {opened.includes(`delivery:${i}`) && <span className="ml-2 text-xs text-content-muted">{t('opened')}</span>}
                             </li>
                         ))}
                     </ul>

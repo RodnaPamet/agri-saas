@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { blankNonCode } from '../helpers/blank-non-code';
+
 /**
  * `docs/runbooks/production-vm.md` must stay a runbook someone can RUN.
  *
@@ -226,6 +228,27 @@ describe('production VM runbook — the rollback answers that are specific to th
         const s = rollback();
         expect(s).toMatch(/\/api\/readyz/);
         expect(s).toMatch(/version/);
+    });
+});
+
+describe('production VM runbook — turning vector search off (§1d)', () => {
+    // Read from the source, so a renamed flag fails here too.
+    const FLAG = /KEYWORD_ONLY_RETRIEVAL_FLAG = '([^']+)'/.exec(
+        blankNonCode(readRepoFile('src/app-layer/ai/rag/retrieve.ts')),
+    )?.[1];
+
+    it('gives the runtime flag, with its request, before any compose edit', () => {
+        expect(FLAG).toBeTruthy();
+        const s = between(readRepoFile(DOC), '\n### 1d. Embeddings', '\n### 1e.');
+        const rollback = s.slice(s.indexOf('**Rollback**'));
+        expect(rollback).toContain(`{"key":"${FLAG}","enabled":true}`);
+        expect(rollback).toContain('/api/admin/feature-flags');
+        expect(rollback.indexOf('/api/admin/feature-flags')).toBeLessThan(rollback.indexOf('deploy/apply.sh'));
+    });
+
+    it('names the depends_on entries that go with the tei service', () => {
+        const s = between(readRepoFile(DOC), '\n### 1d. Embeddings', '\n### 1e.');
+        expect(s).toMatch(/depends_on/);
     });
 });
 

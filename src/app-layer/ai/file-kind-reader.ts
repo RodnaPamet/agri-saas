@@ -26,14 +26,15 @@ export const FILE_KIND_MEDIA = [...FILE_KIND_IMAGES, 'application/pdf'] as const
 export type FileKindMedia = (typeof FILE_KIND_MEDIA)[number];
 
 /** `unsure` is an answer: the app then asks the person, with a button for each. */
-export const FILE_KINDS = ['invoice', 'plant', 'document', 'unsure'] as const;
+export const FILE_KINDS = ['invoice', 'delivery', 'plant', 'document', 'unsure'] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
 
 const FileKindReadSchema = z.object({
     kind: z
         .enum(FILE_KINDS)
         .describe(
-            '"invoice": an invoice, a receipt, a fiscal bill or a delivery note with prices. '
+            '"invoice": an invoice, a receipt or a fiscal bill: a paper that asks for money or says it was paid. '
+            + '"delivery": a delivery note or a goods receipt: which goods arrived and how much of each, with or without prices. '
             + '"plant": a photo of a crop, a leaf, a weed or an insect, taken to ask what is wrong with it. '
             + '"document": some other paper worth keeping: a contract, a certificate, a protocol, a letter, a map. '
             + '"unsure": it could be more than one of these, it is not legible, or it is none of them.',

@@ -11,6 +11,7 @@ import type { PrismaTx } from '@/lib/db-context';
 import { JournalRepository } from '../repositories/JournalRepository';
 import { logEvent } from '../events/audit';
 import { farmDayOf } from '@/lib/inventory/harvest-season';
+import { moveHarvestYieldDates } from './yield-record';
 
 /**
  * Create a LogEntry AND write its CREATE audit event — the single seam both
@@ -84,6 +85,7 @@ export async function redateReopenedEntry(
         where: { id: entry.id, tenantId: ctx.tenantId },
         data: { occurredAt, ...(otherDay ? { version: { increment: 1 } } : {}) },
     });
+    await moveHarvestYieldDates(db, ctx, [entry], occurredAt);
     if (!otherDay) return false;
     await logEvent(db, ctx, {
         action: 'UPDATE',

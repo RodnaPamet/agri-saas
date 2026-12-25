@@ -159,7 +159,15 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
                             askFirst(() => {
                                 const page = writeDailyStart(farmSlug, 'cost', line);
                                 if (page === null) return;
-                                file.markOpened(index);
+                                file.markOpened(`invoice:${index}`);
+                                go(page);
+                            })
+                        }
+                        onGoods={(goods, index) =>
+                            askFirst(() => {
+                                const page = writeDailyStart(farmSlug, 'stock_receipt', goods);
+                                if (page === null) return;
+                                file.markOpened(`delivery:${index}`);
                                 go(page);
                             })
                         }

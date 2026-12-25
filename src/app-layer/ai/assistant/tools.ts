@@ -65,7 +65,6 @@ import { buildCalculatorPayload } from '@/lib/grain/calculator-payload';
 import { resolveRequestLocale } from '@/lib/i18n/request-locale';
 import { TREND_CHARTABLE, TrendRange } from '@/app-layer/schemas/trends.schemas';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
-import { isDailyForm } from '@/lib/assistant/daily-forms';
 import { enumLabel } from '@/lib/assistant/enum-labels';
 import { PAGE_FORMS, type PageFormName } from '@/lib/assistant/page-forms';
 import { ASSISTANT_SCREENS, type AssistantScreen } from '@/lib/assistant/screens';
@@ -126,6 +125,7 @@ import {
     type ScreenTarget,
 } from './open-screen';
 import { KINDS_BEFORE_THE_HEADER } from './openable-proposals';
+import { MAY_ONLY_LOOK } from './prepare-result';
 import type { ScreenClient } from './openable-screens';
 import {
     ACTIVITY_KIND_VALUES,
@@ -2929,13 +2929,13 @@ export async function runTool(
         // the model as a FAILED TOOL, so it can say it cannot see that data,
         // rather than killing a stream that has already sent a 200.
         if (tool.module) await assertModuleEnabled(ctx, tool.module);
-        // Someone who may only look has none of these forms on their page. A
-        // page form says so itself, in `preparePageForm`.
-        const noForm =
-            tool.proposes !== undefined &&
-            isDailyForm(tool.proposes) &&
-            (!ctx.permissions.canWrite || (tool.proposes === 'task' && isWithheld(ctx, 'tasks.create')));
-        const result = noForm ? { prepared: false, note: NO_FORM_FOR_THEM } : await tool.run(ctx, check.data, access);
+        // Before it looks for what is missing: somebody who may only look
+        // would be asked for a dose, and refused when they save (#3945). A
+        // message is a person's own; the ones that need the right ask for it.
+        const mayNotSave = tool.proposes !== undefined && tool.proposes !== 'message' && !ctx.permissions.canWrite;
+        const noForm = tool.proposes === 'task' && isWithheld(ctx, 'tasks.create');
+        const refused = mayNotSave ? MAY_ONLY_LOOK : noForm ? NO_FORM_FOR_THEM : null;
+        const result = refused !== null ? { prepared: false, note: refused } : await tool.run(ctx, check.data, access);
         // A propose tool's validated draft, lifted onto the outcome so the
         // loop can attach it to the answer. Re-validated rather than trusted
         // from `result`: one source of truth for what a draft may contain.

@@ -8,6 +8,11 @@
  * behave like a grounded agricultural assistant — it answers from the
  * retrieved corpus, with citations, instead of free-associating.
  *
+ * It answers in the question's language: a Bulgarian question often retrieves
+ * English passages, and nothing else tells the model which language to use. The
+ * fixed refusal is the one exception and the prompt says so, because
+ * `isNoSourcesAnswer` matches it.
+ *
  * Mirrors the shape of `src/app-layer/ai/risk-assessment/prompt-builder.ts`
  * (a system-prompt assembler that returns a plain string).
  */
@@ -23,7 +28,21 @@ function bareRefusal(text: string): string {
     return text.replace(/’/g, "'").replace(WRAPPING, '').replace(/\s+/g, ' ').toLowerCase();
 }
 
-const BARE_NO_SOURCES = bareRefusal(NO_SOURCES_ANSWER);
+/**
+ * The refusal, and its plain Bulgarian translations: a model told to answer in
+ * the question's language may translate the sentence it was told to repeat. An
+ * unrecognised one would be shown as an answer, with every rejected passage
+ * beside it as its source.
+ */
+const BARE_REFUSALS = new Set(
+    [
+        NO_SOURCES_ANSWER,
+        'Нямам това в източниците си.',
+        'Нямам това в моите източници.',
+        'Нямам тази информация в източниците си.',
+        'Нямам такава информация в източниците си.',
+    ].map(bareRefusal),
+);
 
 /**
  * Whether the whole answer IS the fixed refusal: the model read its sources
@@ -32,7 +51,7 @@ const BARE_NO_SOURCES = bareRefusal(NO_SOURCES_ANSWER);
  * An answer that merely contains the phrase beside other text is not one.
  */
 export function isNoSourcesAnswer(answer: string): boolean {
-    return bareRefusal(answer) === BARE_NO_SOURCES;
+    return BARE_REFUSALS.has(bareRefusal(answer));
 }
 
 /**
@@ -50,8 +69,11 @@ export function buildContext(chunks: RetrievedChunk[], query: string): string {
         '',
         '## Rules',
         '- Answer ONLY from the sources. Never invent facts not in them.',
-        '- Cite every claim with its source number in square brackets, e.g. [1] or [2][3].',
-        `- If the sources do not contain the answer, reply EXACTLY: "${NO_SOURCES_ANSWER}"`,
+        '- Cite every claim with its source number in square brackets, e.g. [1] or [2][3]. ' +
+            'The cited source must itself state the claim: leave out what no source states.',
+        '- Write the answer in the language of the question, whatever language the sources are in.',
+        '- If the sources do not contain the answer, reply with EXACTLY this English sentence and nothing else, ' +
+            `whatever language the question is in: "${NO_SOURCES_ANSWER}"`,
         '- Be concise and practical. Prefer the most specific source.',
         '',
         '## Sources',

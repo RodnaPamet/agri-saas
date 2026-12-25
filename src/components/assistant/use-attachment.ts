@@ -15,8 +15,8 @@ import { apiGet, readRefusal } from '@/lib/api-client';
 import { readDailyForm, type DailyValues } from '@/lib/assistant/daily-forms';
 import { downscalePhoto } from '@/lib/image/downscale-photo';
 
-export type AttachedForm = 'invoice' | 'plant' | 'document' | 'boundaries';
-const ANSWERED: readonly AttachedForm[] = ['invoice', 'plant', 'document'];
+export type AttachedForm = 'invoice' | 'delivery' | 'plant' | 'document' | 'boundaries';
+const ANSWERED: readonly AttachedForm[] = ['invoice', 'delivery', 'plant', 'document'];
 
 export type AttachmentStep =
     | { readonly kind: 'recognising' }
@@ -25,6 +25,7 @@ export type AttachmentStep =
     | { readonly kind: 'reading' }
     /** `leftOut`: some of the invoice's lines are not among them. */
     | { readonly kind: 'lines'; readonly lines: readonly DailyValues<'cost'>[]; readonly leftOut: boolean }
+    | { readonly kind: 'goods'; readonly goods: readonly DailyValues<'stock_receipt'>[]; readonly warnings: readonly GoodsWarning[] }
     | { readonly kind: 'hint'; readonly hint: PhotoHintView }
     | { readonly kind: 'blocks'; readonly blocks: readonly { id: string; name: string }[] }
     /** Not one of the pictures that can be read. */
@@ -32,6 +33,12 @@ export type AttachmentStep =
     | { readonly kind: 'too-large' }
     /** The server's refusal, or null when none came. */
     | { readonly kind: 'failed'; readonly refused: Refused | null };
+
+/** What the server says of the paper as a whole; the words are here. */
+export interface GoodsWarning {
+    readonly code: string;
+    readonly params?: Readonly<Record<string, number>>;
+}
 
 export interface Attachment {
     readonly id: string;
@@ -41,8 +48,8 @@ export interface Attachment {
     readonly small: File;
     readonly forms: readonly AttachedForm[];
     readonly step: AttachmentStep;
-    /** The invoice's lines already opened, so the same one is not saved twice. */
-    readonly opened: readonly number[];
+    /** The lines already opened, as `invoice:0`, so the same one is not saved twice. */
+    readonly opened: readonly string[];
 }
 
 /** The largest file the server reads (`FILE_KIND_MAX_BYTES`), and photo of a plant (`PHOTO_HINT_MAX_BYTES`). */
@@ -63,8 +70,8 @@ export function possibleForms(file: File): readonly AttachedForm[] {
     // «Документи» does not take the first three.
     if (/\.(kml|kmz|geojson)$/i.test(file.name)) return ['boundaries'];
     if (/\.(json|zip)$/i.test(file.name)) return ['boundaries', 'document'];
-    if (/^image\/(jpeg|png|webp)$/.test(file.type)) return ['invoice', 'plant', 'document'];
-    if (file.type === 'application/pdf') return ['invoice', 'document'];
+    if (/^image\/(jpeg|png|webp)$/.test(file.type)) return ['invoice', 'delivery', 'plant', 'document'];
+    if (file.type === 'application/pdf') return ['invoice', 'delivery', 'document'];
     return ['document'];
 }
 
@@ -83,6 +90,15 @@ export function linesOf(body: unknown): DailyValues<'cost'>[] {
     });
 }
 
+/** The goods of a delivery note as «Нова доставка» takes them. */
+export function goodsOf(body: unknown): { goods: DailyValues<'stock_receipt'>[]; warnings: GoodsWarning[] } {
+    const { lines, warnings } = (body ?? {}) as { lines?: unknown; warnings?: unknown };
+    return {
+        goods: (Array.isArray(lines) ? lines : []).flatMap((line) => readDailyForm('stock_receipt', line) ?? []),
+        warnings: Array.isArray(warnings) ? (warnings as GoodsWarning[]) : [],
+    };
+}
+
 /** `mayUse` says which of the forms this person has on this farm. */
 export function useAttachment(
     farmSlug: string,
@@ -91,8 +107,11 @@ export function useAttachment(
 ) {
     const [attachment, setAttachment] = useState<Attachment | null>(null);
     const current = useRef<string | null>(null);
-    /** The invoice already read, and the farm's copy of it: a second reading would keep a second one. */
-    const scan = useRef<{ id: string; fileId?: string; lines?: AttachmentStep } | null>(null);
+    /**
+     * What was already read, so the lines opened stay marked, and the farm's
+     * copy of the invoice: a second reading would keep a second one.
+     */
+    const scan = useRef<{ id: string; fileId?: string; invoice?: AttachmentStep; delivery?: AttachmentStep } | null>(null);
     const farm = `/api/t/${farmSlug}`;
 
     /** Only while the same file is still there: an answer can come late. */
@@ -120,7 +139,8 @@ export function useAttachment(
             }
             if (form === 'document') return;
             const before = scan.current?.id === id ? scan.current : null;
-            if (form === 'invoice' && before?.lines) return step(id, before.lines);
+            const already = form === 'plant' ? undefined : before?.[form];
+            if (already) return step(id, already);
             if (tooLarge(file, form)) return step(id, { kind: 'too-large' });
             if (!(await ensure())) return;
             step(id, { kind: 'reading' });
@@ -131,9 +151,9 @@ export function useAttachment(
             }
             try {
                 const body = new FormData();
-                if (before?.fileId) body.append('fileId', before.fileId);
+                if (form === 'invoice' && before?.fileId) body.append('fileId', before.fileId);
                 else body.append('file', file);
-                const res = await fetch(`${farm}/grain/costs/invoice-scan`, {
+                const res = await fetch(`${farm}/${form === 'invoice' ? 'grain/costs/invoice-scan' : 'inventory/note-scan'}`, {
                     method: 'POST',
                     body,
                     signal: AbortSignal.timeout(120_000),
@@ -141,14 +161,19 @@ export function useAttachment(
                 if (!res.ok) {
                     const refused = await readRefusal(res);
                     // Kept, though it could not be read: the next try reads that one.
-                    if (refused.params?.invoiceFileId) scan.current = { id, fileId: String(refused.params.invoiceFileId) };
+                    if (refused.params?.invoiceFileId) scan.current = { ...before, id, fileId: String(refused.params.invoiceFileId) };
                     return step(id, { kind: 'failed', refused });
                 }
                 const read = (await res.json()) as { lines?: unknown[]; warnings?: unknown[] };
-                const lines = linesOf(read);
-                const leftOut = (read.warnings?.length ?? 0) > 0 || lines.length < (read.lines?.length ?? 0);
-                scan.current = { id, lines: { kind: 'lines', lines, leftOut } };
-                step(id, { kind: 'lines', lines, leftOut });
+                let found: AttachmentStep;
+                if (form === 'delivery') found = { kind: 'goods', ...goodsOf(read) };
+                else {
+                    const lines = linesOf(read);
+                    const leftOut = (read.warnings?.length ?? 0) > 0 || lines.length < (read.lines?.length ?? 0);
+                    found = { kind: 'lines', lines, leftOut };
+                }
+                scan.current = { ...before, id, [form]: found };
+                step(id, found);
             } catch {
                 step(id, { kind: 'failed', refused: null });
             }
@@ -217,7 +242,7 @@ export function useAttachment(
     const hold = useCallback(() => {
         if (current.current !== null) step(current.current, { kind: 'known', taken: null });
     }, [step]);
-    const markOpened = useCallback((line: number) => {
+    const markOpened = useCallback((line: string) => {
         setAttachment((now) => (now ? { ...now, opened: [...now.opened, line] } : now));
     }, []);
 

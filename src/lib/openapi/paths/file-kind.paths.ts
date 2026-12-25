@@ -14,7 +14,7 @@ export const FileKindAnswerSchema = z
     .object({
         kind: z.enum([...FILE_KINDS]).openapi({
             description:
-                '`invoice` — `POST grain/costs/invoice-scan`. `plant` — `POST photo-hint`. `document` — `POST documents`. '
+                '`invoice` — `POST grain/costs/invoice-scan`. `delivery` — `POST inventory/note-scan`. `plant` — `POST photo-hint`. `document` — `POST documents`. '
                 + '`unsure` — ask the person, with a button for each of `opens`. A client that meets a word it does not '
                 + 'know treats it as `unsure`.',
         }),

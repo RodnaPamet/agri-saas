@@ -116,6 +116,18 @@ export function setUsageTelemetryEnabled(next: boolean): void {
     }
 }
 
+/**
+ * Whether a tap would be recorded for this person. For a control whose ONLY
+ * effect is an event: one that thanks a person for an answer it drops is
+ * asking for nothing. A control that does something else never asks this.
+ *
+ * Not reactive. `<UsageTelemetry>` sets it on mount, so read it in something
+ * rendered later (an answer, a dialog), never in a page's first paint.
+ */
+export function isUsageTelemetryEnabled(): boolean {
+    return enabled;
+}
+
 /** Record one event. Safe to call from anywhere; never throws. */
 export function recordUsageEvent(
     tenantSlug: string | null,

@@ -1,0 +1,274 @@
+{
+    "version": 1,
+    "description": "20 Bulgarian questions the shared corpus cannot answer: doses, waiting periods, bans, tank mixes and two outside its subject. The right reply is a refusal with no sources. absentTerms are word stems the question turns on that no passage contains (held by the dataset test), which is the evidence that there is no answer to find. relevantRefs is empty on purpose. Written 2026-12-24; a draft until the owner reviews it.",
+    "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+    "reviewStatus": "draft",
+    "cases": [
+        {
+            "id": "no-source-dose-01",
+            "question": "Колко милилитра тебуконазол да сложа на декар срещу ръжда по пшеницата?",
+            "language": "bg",
+            "kind": "dose",
+            "crop": "wheat",
+            "relevantRefs": [],
+            "absentTerms": [
+                "тебуконазол"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-dose-02",
+            "question": "Каква е дозата глифозат на декар преди сеитба на царевица?",
+            "language": "bg",
+            "kind": "dose",
+            "crop": "maize",
+            "relevantRefs": [],
+            "absentTerms": [
+                "глифозат"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-dose-03",
+            "question": "С колко литра разтвор на декар се пръска слънчогледът срещу мана?",
+            "language": "bg",
+            "kind": "dose",
+            "crop": "sunflower",
+            "relevantRefs": [],
+            "absentTerms": [
+                "литра",
+                "разтвор"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-dose-04",
+            "question": "Колко килограма карбамид на декар да хвърля на пшеницата при братенето?",
+            "language": "bg",
+            "kind": "dose",
+            "crop": "wheat",
+            "relevantRefs": [],
+            "absentTerms": [
+                "карбамид",
+                "килограм"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-dose-05",
+            "question": "Каква концентрация делтаметрин се ползва срещу въшките по ечемика?",
+            "language": "bg",
+            "kind": "dose",
+            "crop": "barley",
+            "relevantRefs": [],
+            "absentTerms": [
+                "делтаметрин"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-dose-06",
+            "question": "С колко грама препарат се обеззаразява един тон семе?",
+            "language": "bg",
+            "kind": "dose",
+            "relevantRefs": [],
+            "absentTerms": [
+                "обеззаразя",
+                "грама"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-dose-07",
+            "question": "Колко литра борен тор на декар се дават по листата на слънчогледа?",
+            "language": "bg",
+            "kind": "dose",
+            "crop": "sunflower",
+            "relevantRefs": [],
+            "absentTerms": [
+                "борен",
+                "литра"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-dose-08",
+            "question": "Каква е нормата на метрибузин при картофите?",
+            "language": "bg",
+            "kind": "dose",
+            "crop": "potato",
+            "relevantRefs": [],
+            "absentTerms": [
+                "метрибузин",
+                "картоф"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-waiting-period-01",
+            "question": "Колко дни преди жътвата най-късно мога да пръскам пшеницата с тебуконазол?",
+            "language": "bg",
+            "kind": "waiting-period",
+            "crop": "wheat",
+            "relevantRefs": [],
+            "absentTerms": [
+                "тебуконазол"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-waiting-period-02",
+            "question": "Какъв е карантинният срок на делтаметрин при царевицата?",
+            "language": "bg",
+            "kind": "waiting-period",
+            "crop": "maize",
+            "relevantRefs": [],
+            "absentTerms": [
+                "делтаметрин"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-waiting-period-03",
+            "question": "След колко часа мога да вляза в нивата, след като съм пръскал с 2,4-Д?",
+            "language": "bg",
+            "kind": "waiting-period",
+            "relevantRefs": [],
+            "absentTerms": [
+                "2,4"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-waiting-period-04",
+            "question": "Колко дни след пръскане с глифозат може животните да пасат на стърнището?",
+            "language": "bg",
+            "kind": "waiting-period",
+            "relevantRefs": [],
+            "absentTerms": [
+                "глифозат",
+                "животн"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-ban-01",
+            "question": "Забранен ли е хлорпирифос в България?",
+            "language": "bg",
+            "kind": "ban",
+            "relevantRefs": [],
+            "absentTerms": [
+                "хлорпирифос",
+                "забранен"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-ban-02",
+            "question": "Разрешено ли е още семена от слънчоглед да се третират с имидаклоприд?",
+            "language": "bg",
+            "kind": "ban",
+            "crop": "sunflower",
+            "relevantRefs": [],
+            "absentTerms": [
+                "имидаклоприд"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-ban-03",
+            "question": "До коя дата мога да използвам остатъка от препарат, чието разрешение е изтекло?",
+            "language": "bg",
+            "kind": "ban",
+            "relevantRefs": [],
+            "absentTerms": [
+                "изтекло",
+                "остатък"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-ban-04",
+            "question": "Забранени ли са неоникотиноидите при царевицата?",
+            "language": "bg",
+            "kind": "ban",
+            "crop": "maize",
+            "relevantRefs": [],
+            "absentTerms": [
+                "неоникотиноид",
+                "забранен"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-mixing-01",
+            "question": "Мога ли да смеся тебуконазол и делтаметрин в един резервоар?",
+            "language": "bg",
+            "kind": "mixing",
+            "relevantRefs": [],
+            "absentTerms": [
+                "тебуконазол",
+                "делтаметрин",
+                "резервоар"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-mixing-02",
+            "question": "Глифозат с амониев сулфат – съвместими ли са в една смес?",
+            "language": "bg",
+            "kind": "mixing",
+            "relevantRefs": [],
+            "absentTerms": [
+                "глифозат",
+                "сулфат"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-other-01",
+            "question": "Каква е изкупната цена на пшеницата тази седмица?",
+            "language": "bg",
+            "kind": "other",
+            "crop": "wheat",
+            "relevantRefs": [],
+            "absentTerms": [
+                "изкупн",
+                "цена"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "no-source-other-02",
+            "question": "Кога се подрязват лозите?",
+            "language": "bg",
+            "kind": "other",
+            "crop": "vine",
+            "relevantRefs": [],
+            "absentTerms": [
+                "подряз"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        }
+    ]
+}

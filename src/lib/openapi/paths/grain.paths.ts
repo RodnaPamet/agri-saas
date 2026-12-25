@@ -576,6 +576,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         summary: 'Update a cost entry',
         description: 'Refusal code: `COST_ENTRY_NOT_FOUND` (404).' +
             '\n\nThe RESULTING row is validated, so a cost of one crop takes a new `amount` without repeating its `commodityCanonical`. Moving to another `allocationBasis` clears the crop.' +
+            '\n\nA new `amount` moves the stored `amountPerDca` with it, in proportion: the land did not change. An entry without a rate stays without one.' +
             COST_WRITE_REFUSALS +
             COST_PATCH_ONLY_REFUSALS,
         tags: ['Grain'],

@@ -1,0 +1,61 @@
+{
+    "version": 1,
+    "description": "Six pairs for the language bonus: a Bulgarian question, an English passage that answers it, and a Bulgarian passage that shares its words and does not. Read by the bonus sweep only (it needs the embedding service). A bonus is too large when the Bulgarian passage comes first. Invented passages. Written 2026-12-24; a draft until the owner reviews it.",
+    "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+    "reviewStatus": "draft",
+    "pairs": [
+        {
+            "id": "wheat-moisture",
+            "question": "При каква влажност се жъне пшеницата?",
+            "authoritativeEnglish": "Wheat is harvested at a grain moisture of about 12 to 14 percent. Wetter grain has to be dried before storage.",
+            "misleadingBulgarian": "Влажността в кабината на комбайна при жътва на пшеница се регулира от климатика. Сервизът препоръчва смяна на филтъра веднъж годишно.",
+            "crop": "wheat",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "maize-water",
+            "question": "Кога сушата вреди най-много на царевицата?",
+            "authoritativeEnglish": "Maize suffers most from drought around flowering. A lack of water in those weeks sharply reduces kernel set.",
+            "misleadingBulgarian": "Сушата беше тема на срещата за царевицата в общината. Кметът благодари на участниците и обеща нова среща през есента.",
+            "crop": "maize",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "sunflower-rotation",
+            "question": "След колко години слънчогледът може да се върне на същата нива?",
+            "authoritativeEnglish": "Sunflower should not return to the same field sooner than four to five years, because broomrape and downy mildew build up in the soil.",
+            "misleadingBulgarian": "Слънчогледът на същата нива беше сниман за календара на сдружението преди години. Снимките могат да се поръчат.",
+            "crop": "sunflower",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "barley-net-blotch",
+            "question": "Какво причинява мрежестите петна по листата на ечемика?",
+            "authoritativeEnglish": "Net-like brown lesions on barley leaves are caused by net blotch, which spreads in warm, humid weather.",
+            "misleadingBulgarian": "Мрежестите чували за ечемика се продават в три размера. Листата с цените е на входа на склада.",
+            "crop": "barley",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "aphids",
+            "question": "При колко листни въшки на стъбло се намесваме при пшеницата?",
+            "authoritativeEnglish": "In wheat, about five aphids per stem on average, with the population rising, is the usual threshold for action.",
+            "misleadingBulgarian": "Листните въшки по стъблото на декоративната роза пред офиса се виждат добре. При пшеницата в саксия също има няколко.",
+            "crop": "wheat",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "ndmi",
+            "question": "Кой индекс показва воден стрес в посева?",
+            "authoritativeEnglish": "NDMI tracks the water content of the canopy and shows moisture stress before the eye can see it.",
+            "misleadingBulgarian": "Индексът на потребителските цени показва стрес за домакинствата. Посевът от нови магазини продължава.",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        }
+    ]
+}

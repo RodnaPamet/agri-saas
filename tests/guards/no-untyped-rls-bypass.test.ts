@@ -329,7 +329,13 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // `voice-person-allowance`. A person's 30 minutes of dictation a day are
         // summed over every farm they work in, which one farm's transaction
         // cannot see. Only two sums leave it.
-        expect(callers.length).toBeLessThanOrEqual(20);
+        //
+        // 20 -> 21 (final review, 2026-12-25): `jobs/reindex-knowledge-article.ts`,
+        // the first step of the same hourly sweep and the same reason. It asks
+        // which published articles have no passages, or one the old code cut,
+        // and reads article and farm IDS only; each article is then written
+        // inside its own farm's context.
+        expect(callers.length).toBeLessThanOrEqual(21);
 
         // ── and the SITES, because the file count hid five of them ──
         //
@@ -498,7 +504,8 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // 42 -> 44 (#3860): the writes beside the read above, switching that
         // browser on and off for the caller's farms. Both name the caller and
         // one endpoint.
-        expect(sites.length).toBeLessThanOrEqual(44);
+        // 44 -> 45: the list of articles to repair (see the file count).
+        expect(sites.length).toBeLessThanOrEqual(45);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

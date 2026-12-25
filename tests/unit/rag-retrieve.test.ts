@@ -209,7 +209,8 @@ describe('retrieve — hybrid merge', () => {
         await retrieve(ctx, { query: 'blight', includeGlobal: false });
         const q = keywordCall();
         expect(q.sql).toMatch(/"tenantId" = \?/);
-        expect(q.sql).not.toMatch(/IS NULL/);
+        // Only the tenant term: a passage of no article is `"articleId" IS NULL`.
+        expect(q.sql).not.toMatch(/"tenantId" IS NULL/);
         expect(q.values).toContain('tenant-1');
     });
 
@@ -693,6 +694,32 @@ describe('retrieve — tokenised keyword branch', () => {
         expect(out).toEqual([]);
         expect(fakeDb.keyword).not.toHaveBeenCalled();
         expect(fakeDb.knowledgeChunk.findMany).not.toHaveBeenCalled();
+    });
+});
+
+/*
+ * ─── onBranch is a MEASUREMENT seam (2026-12-24) ───
+ *
+ * A failed query embedding is only a log line, so the evals learn from
+ * `retrieve()` itself which branches a question ran.
+ */
+describe('retrieve — onBranch (measurement only)', () => {
+    const branchOf = async () => {
+        const onBranch = jest.fn();
+        await retrieve(ctx, { query: 'blight', onBranch });
+        expect(onBranch).toHaveBeenCalledTimes(1);
+        return onBranch.mock.calls[0][0];
+    };
+
+    it('says hybrid with a query vector, and keyword whenever there is none', async () => {
+        expect(await branchOf()).toBe('hybrid');
+        mockEmbed.mockRejectedValueOnce(new Error('timeout'));
+        expect(await branchOf()).toBe('keyword');
+        mockIsFeatureEnabled.mockResolvedValue(true);
+        expect(await branchOf()).toBe('keyword');
+        mockIsFeatureEnabled.mockResolvedValue(false);
+        mockEmbeddingBackendConfigured.mockReturnValue(false);
+        expect(await branchOf()).toBe('keyword');
     });
 });
 

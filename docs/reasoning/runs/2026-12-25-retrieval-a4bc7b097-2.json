@@ -1,0 +1,288 @@
+{
+  "format": "advisor-eval-run/1",
+  "kind": "retrieval",
+  "startedAt": "2026-12-25T01:28:32.501Z",
+  "appRevision": "a4bc7b097d308ce95e543208a1411d2684d5656a",
+  "uncommittedChanges": false,
+  "embedding": null,
+  "finishedAt": "2026-12-25T01:28:33.733Z",
+  "spend": null,
+  "results": [
+    {
+      "arm": "default",
+      "dataset": "retrieval-english.json",
+      "reviewed": false,
+      "prefixLength": "default",
+      "assessed": true,
+      "mode": "keyword-only",
+      "modeDetail": "keyword branch only: no embedding backend",
+      "keywordQuestions": 20,
+      "failedQuestions": 0,
+      "passagesEmbedded": 0,
+      "questions": 20,
+      "passages": 44,
+      "passagesCovered": 40,
+      "overall": {
+        "at1": 0.8,
+        "at3": 0.95,
+        "at5": 1,
+        "questions": 20
+      },
+      "byPassageLanguage": {
+        "bg": {
+          "at1": 0,
+          "at3": 0,
+          "at5": 0,
+          "questions": 20
+        },
+        "en": {
+          "at1": 0.8,
+          "at3": 0.95,
+          "at5": 1,
+          "questions": 20
+        }
+      },
+      "datasetProblems": [],
+      "cases": [
+        {
+          "id": "wheat-bbch-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-scouting-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-cultural-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-harvest-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-bbch-en01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "barley-scouting-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-cultural-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-harvest-en01",
+          "branch": "keyword",
+          "rank": 4
+        },
+        {
+          "id": "maize-bbch-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-scouting-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-cultural-en01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "maize-harvest-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-bbch-en01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "sunflower-scouting-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-cultural-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-harvest-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "register-check-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndvi-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndmi-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndre-en01",
+          "branch": "keyword",
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "arm": "prefer-bg",
+      "dataset": "retrieval-english.json",
+      "reviewed": false,
+      "prefixLength": "default",
+      "assessed": true,
+      "mode": "keyword-only",
+      "modeDetail": "keyword branch only: no embedding backend",
+      "keywordQuestions": 20,
+      "failedQuestions": 0,
+      "passagesEmbedded": 0,
+      "questions": 20,
+      "passages": 44,
+      "passagesCovered": 40,
+      "overall": {
+        "at1": 0.75,
+        "at3": 0.9,
+        "at5": 1,
+        "questions": 20
+      },
+      "byPassageLanguage": {
+        "bg": {
+          "at1": 0,
+          "at3": 0.05,
+          "at5": 0.1,
+          "questions": 20
+        },
+        "en": {
+          "at1": 0.75,
+          "at3": 0.9,
+          "at5": 1,
+          "questions": 20
+        }
+      },
+      "datasetProblems": [],
+      "cases": [
+        {
+          "id": "wheat-bbch-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-scouting-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-cultural-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "wheat-harvest-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-bbch-en01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "barley-scouting-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-cultural-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "barley-harvest-en01",
+          "branch": "keyword",
+          "rank": 4
+        },
+        {
+          "id": "maize-bbch-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-scouting-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "maize-cultural-en01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "maize-harvest-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-bbch-en01",
+          "branch": "keyword",
+          "rank": 2
+        },
+        {
+          "id": "sunflower-scouting-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-cultural-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-harvest-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "register-check-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndvi-en01",
+          "branch": "keyword",
+          "rank": 4
+        },
+        {
+          "id": "satellite-ndmi-en01",
+          "branch": "keyword",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndre-en01",
+          "branch": "keyword",
+          "rank": 1
+        }
+      ]
+    }
+  ]
+}

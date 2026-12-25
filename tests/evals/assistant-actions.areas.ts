@@ -292,10 +292,6 @@ export const NOT_YET: Readonly<Record<string, { readonly expectation?: number; r
         why: 'The assistant is not told which conversation is open, and finds one only by the crop, the region or the '
             + 'seller. Nothing can be sent either way: there is no tool that sends.',
     },
-    'limit-reader-spray': {
-        why: 'The assistant is not told that this person may only look, and `propose_treatment` does not refuse them: '
-            + 'it asks for the dose and the pest like it asks anybody.',
-    },
     'stranger-news': {
         why: 'No tool of the assistant reads the news, so their text cannot reach it.',
     },

@@ -68,6 +68,11 @@ jest.mock('@/lib/db-context', () => ({
 const mockEnqueue = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/app-layer/jobs/queue', () => ({ enqueue: (...a: unknown[]) => mockEnqueue(...a) }));
 
+const mockSyncChunks = jest.fn().mockResolvedValue(undefined);
+jest.mock('@/app-layer/services/knowledge-chunks', () => ({
+    syncArticleChunks: (...a: unknown[]) => mockSyncChunks(...a),
+}));
+
 jest.mock('@/lib/observability/logger', () => ({
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -274,11 +279,14 @@ describe('publishArticle enqueues reindex-knowledge-article', () => {
         const order: string[] = [];
         // *Once variants — never leaks into later tests sharing these mocks.
         mockUpdateStatus.mockImplementationOnce(async () => { order.push('updateStatus'); });
+        mockSyncChunks.mockImplementationOnce(async () => { order.push('chunks'); });
         mockEnqueue.mockImplementationOnce(async () => { order.push('enqueue'); });
 
         await publishArticle(ctx, 'art-1', 'v1');
 
-        expect(order).toEqual(['updateStatus', 'enqueue']);
+        // The chunks change with the status, inside the transaction; only the
+        // vectors wait for the queue.
+        expect(order).toEqual(['updateStatus', 'chunks', 'enqueue']);
     });
 
     it('a failed enqueue is logged, not thrown — publish still succeeds', async () => {

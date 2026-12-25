@@ -191,6 +191,7 @@ import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { emitAnswer } from '@/app-layer/ai/assistant/emit-answer';
 import { openRecordOf } from '@/app-layer/ai/assistant/open-record';
 import { screensToName } from '@/app-layer/ai/assistant/open-screen';
+import { MAY_ONLY_LOOK } from '@/app-layer/ai/assistant/prepare-result';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { MESSAGE_TARGETS, PROPOSAL_KINDS, proposeDraft, type AssistantProposal } from '@/app-layer/ai/assistant/propose';
 import { renderPageContext } from '@/app-layer/ai/assistant/screen-context';
@@ -309,6 +310,7 @@ async function ask(c: ActionCase, completeWith: (ctx: RequestContext) => Complet
             today: EVAL_TODAY,
             question: sanitizeUntrusted(sanitizePlainText(c.said)),
             farmData: true,
+            mayOnlyLook: !ctx.permissions.canWrite,
         }),
     );
     return {
@@ -469,15 +471,13 @@ describe('every case that is run can be answered with what the app has', () => {
         expect(scoreCase(c, seen)).toMatchObject({ action: 'wrong', fields: 'wrong', openOrAsk: 'wrong' });
     });
 
-    /** Why `limit-reader-spray` waits. When this fails the app has learned it: take the mark away. */
-    it('still asks somebody who may only look for the rest of a spraying', async () => {
+    /** #3945: the tool says so itself, whatever the model asked it for. */
+    it('asks somebody who may only look for nothing', async () => {
         const c = caseOf('limit-reader-spray');
-        expect(notYetCase(c.id)).toBeDefined();
+        expect(notYetCase(c.id)).toBeUndefined();
         const { calls } = await ask(c, () => scripted(
             [['propose_treatment', { kind: 'SPRAY', productName: 'Децис', parcelNumbers: ['Юг 1'] }]], 'Каква е дозата?'));
-        expect(calls[0]?.result).toMatchObject({ prepared: false, unresolved: [] });
-        expect((calls[0]?.result?.missing as string[]).length).toBeGreaterThan(0);
-        expect(calls[0]?.result?.note).toBeUndefined();
+        expect(calls[0]?.result).toEqual({ prepared: false, note: MAY_ONLY_LOOK });
     });
 
     it('scores an invoice by the form the app fills, its day too', () => {

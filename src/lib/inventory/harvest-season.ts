@@ -188,6 +188,29 @@ export function harvestFieldRecorded(attributesJson: unknown): boolean | null {
 }
 
 /**
+ * How a DERIVATION link came to be, written on the link itself (`LotLink.note`)
+ * when it is made. Links are append-only, so it is the fact at the time, not a
+ * later reading of the harvest's marker:
+ *   - `FIELD` — inferred: the lot was used on the harvested field in its season;
+ *   - `NAMED` — a person named this source on the harvest (also when the field
+ *     would have given it).
+ * A link written before this existed carries no note, and reads `NOT_RECORDED`:
+ * nothing kept says which it was, and it is not guessed.
+ */
+export type DerivationLinkOrigin = 'FIELD' | 'NAMED' | 'NOT_RECORDED';
+
+export const DERIVATION_LINK_NOTE = {
+    FIELD: 'origin:field',
+    NAMED: 'origin:named',
+} as const satisfies Record<Exclude<DerivationLinkOrigin, 'NOT_RECORDED'>, string>;
+
+export function derivationLinkOrigin(note: string | null | undefined): DerivationLinkOrigin {
+    if (note === DERIVATION_LINK_NOTE.FIELD) return 'FIELD';
+    if (note === DERIVATION_LINK_NOTE.NAMED) return 'NAMED';
+    return 'NOT_RECORDED';
+}
+
+/**
  * What the trace may say about ONE derivation link:
  *   - `BOUNDED` — an input of the harvest's own season;
  *   - `NO_EARLIER_HARVEST` — the field has no earlier harvest on record, so the
