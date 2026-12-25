@@ -34,13 +34,23 @@ them if the stream carries any. Those are steps 4 and 5.
   the page comes up with the panel already open, the page keeps the focus.
 - **The two notes about missing data use the server's own sentences**, and are
   not repeated when the server's notice just said the same.
-- **A retry is offered for the last question only**, and not when signed out or
-  switched off, where asking again cannot help.
+- **A retry is offered for the last question only**, also after «Спри», and not
+  when signed out or switched off, where asking again cannot help. It sends the
+  page the question was asked from, not the one open now.
+- **A refusal is worded here, by its code.** The server translates most of its
+  sentences, but not an unexpected error, and never one from the middleware.
+- **While docked it sets `--assistant-dock`** on the page. Whatever the app pins
+  to the right edge adds it to its offset: the update and offline bars, the
+  toasts. A new one must too, or it covers the question box.
+- **On a phone the sheet closes when the page changes**, as the menu does.
 - **«Асистентът да вижда данните на стопанството» is offered in an empty
   conversation** to somebody who has only the first consent: without it the
   example question on the same screen cannot be answered.
 
-## Known limit
+## Known limits
 
 At 1280px with the panel open the page is 720px wide while its own rules still
 read the window. The pages looked at fit; a wide table scrolls inside its card.
+
+Refreshing for an update loads the page anew, so the conversation goes with it.
+It is never written to disk.

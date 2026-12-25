@@ -81,6 +81,13 @@ describe('the assistant store', () => {
         expect(connections.map((c) => c.body.conversationId)).toEqual([undefined, 'c1', 'c2']);
     });
 
+    it('keeps the page a question was asked from, for asking it again', () => {
+        const me = someone();
+        const pageContext = { route: '/t/[tenantSlug]/journal' };
+        askQuestion(me, 'Какво има тук?', pageContext);
+        expect(turnsOf(me)[0]!.pageContext).toEqual(pageContext);
+    });
+
     it('asks nothing for an empty text, or while an answer is still arriving', async () => {
         const me = someone();
         expect(askQuestion(me, ' \n ')).toBe(false);

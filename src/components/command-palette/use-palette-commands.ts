@@ -44,7 +44,7 @@ import { signOutAndPurge } from '@/lib/auth/sign-out';
 import { useCallback, useMemo, type ComponentType } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { setAssistantOpen, useAssistantPanel } from '@/components/assistant/panel-state';
+import { openAssistant, useAssistantPanel } from '@/components/assistant/panel-state';
 import { useTheme } from '@/components/theme/ThemeProvider';
 import { Sparkle3 } from '@/components/ui/icons/nucleo';
 
@@ -119,7 +119,7 @@ export function usePaletteCommands(tenantSlug: string | null): PaletteCommand[] 
                           group: 'Actions' as const,
                           label: t('actionOpenAssistant'),
                           icon: Sparkle3,
-                          perform: () => setAssistantOpen(true),
+                          perform: openAssistant,
                       },
                   ]
                 : []),

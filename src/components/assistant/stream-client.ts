@@ -39,8 +39,11 @@ export type AssistantNotice = EventOf<'refusal' | 'halt'>;
 export type AssistantProblem =
     | { readonly kind: 'signed-out' | 'consent' | 'switched-off' | 'offline' | 'interrupted' }
     | { readonly kind: 'too-many'; readonly seconds: number }
-    /** Any other refusal, in the server's words when it sent some. */
-    | { readonly kind: 'refused'; readonly message: string | null };
+    /**
+     * Any other refusal. The code and not the server's sentence, which is
+     * English whenever the server has no translation at hand.
+     */
+    | { readonly kind: 'refused'; readonly code: string };
 
 export interface AssistantAnswer {
     /** Everything but `running` is final. */
@@ -200,8 +203,9 @@ export function askAssistant(ask: AssistantQuestion, listener: AssistantListener
         } catch {
             // The connection went. Said below, with a stream that just ended.
         }
-        // After a refusal or a halt the ending is already said.
-        if (answer.notice) show({ status: 'done' });
+        // A refusal says it all. After anything else, a halt too, the two facts
+        // that come with `done` were lost, and the person must hear of it.
+        if (answer.notice?.type === 'refusal') show({ status: 'done' });
         else fail({ kind: 'interrupted' });
     };
     void run().finally(() => clearTimeout(silence));
@@ -225,10 +229,10 @@ function eventIn(line: string): AssistantStreamEvent | null {
 
 async function problemOf(res: Response): Promise<AssistantProblem> {
     // Also clears the page's «already agreed» when consent is what is missing.
-    const { code, message } = await parseApiError(res);
+    const { code } = await parseApiError(res);
     if (res.status === 401) return { kind: 'signed-out' };
     if (res.status === 404) return { kind: 'switched-off' };
     if (res.status === 429) return { kind: 'too-many', seconds: parseRetryAfterSeconds(res) ?? 60 };
     if (code === 'AI_CONSENT_REQUIRED') return { kind: 'consent' };
-    return { kind: 'refused', message };
+    return { kind: 'refused', code };
 }

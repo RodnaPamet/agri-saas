@@ -8,8 +8,9 @@
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+let mockPathname = '/t/acme/inventory';
 jest.mock('next/navigation', () => ({
-    usePathname: () => '/t/acme/inventory',
+    usePathname: () => mockPathname,
     useSearchParams: () => new URLSearchParams('status=LOW'),
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), prefetch: jest.fn() }),
 }));
@@ -32,6 +33,9 @@ const DONE: AssistantStreamEvent = { type: 'done', truncatedAny: false, partialA
 
 let agreed: boolean;
 let extraData: boolean;
+/** The check of the consent waits for this. */
+let consentKnown: Promise<void>;
+let consentChecks: number;
 /** What the server says to a question. The default is an answer to come. */
 let reply: () => unknown;
 let asked: Array<{ body: Record<string, unknown>; signal: AbortSignal }>;
@@ -84,10 +88,17 @@ beforeAll(() => import('@/components/assistant/AssistantPanel'));
 beforeEach(() => {
     agreed = true;
     extraData = true;
+    consentKnown = Promise.resolve();
+    consentChecks = 0;
+    mockPathname = '/t/acme/inventory';
     asked = [];
     reply = anAnswer;
     global.fetch = (async (url: string, init: RequestInit) => {
-        if (url === AI_CONSENT_URL) return json(200, consentState());
+        if (url === AI_CONSENT_URL) {
+            consentChecks++;
+            await consentKnown;
+            return json(200, consentState());
+        }
         if (url !== '/api/t/acme/assistant/stream') throw new Error(`Not expected: ${url}`);
         asked.push({ body: JSON.parse(String(init.body)), signal: init.signal as AbortSignal });
         return reply();
@@ -103,6 +114,7 @@ afterEach(async () => {
     });
     forgetAiConsentThisPage();
     global.fetch = realFetch;
+    jest.restoreAllMocks();
     restoreViewport();
 });
 
@@ -118,9 +130,21 @@ const launcher = () => document.getElementById('assistant-launcher') as HTMLElem
 const box = () => screen.getByRole('textbox', { name: 'Question for the assistant' }) as HTMLTextAreaElement;
 
 async function openPanel() {
-    render(app());
+    const view = render(app());
     fireEvent.click(launcher());
     await screen.findByRole('textbox', { name: 'Question for the assistant' });
+    /** The person goes to another page. */
+    return (pathname: string) => {
+        mockPathname = pathname;
+        view.rerender(app());
+    };
+}
+
+/** Long enough after a question for the press on Stop to be meant. */
+function pressStop() {
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockReturnValue(now + 1000);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
 }
 
 async function ask(question: string) {
@@ -251,11 +275,97 @@ describe.each(['mobile', 'desktop'] as const)('the assistant on %s', (viewport) 
         await openPanel();
         await ask('How much urea?');
         await say({ type: 'answer_delta', seq: 0, text: 'You have' });
-        fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+        pressStop();
         expect(asked[0].signal.aborted).toBe(true);
         expect(screen.getByText('You stopped the answer.')).toBeInTheDocument();
         await say({ type: 'answer', text: 'You have 900 kg.', links: [] }, DONE);
         expect(screen.getByText('You have')).toBeInTheDocument();
+        // Stopped by mistake, it need not be typed again.
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+        await waitFor(() => expect(asked).toHaveLength(2));
+        expect(asked[1].body.question).toBe('How much urea?');
+    });
+
+    it('a double press on Ask does not stop the answer', async () => {
+        await openPanel();
+        await ask('How much urea?');
+        // The second press lands on the button that took its place.
+        fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+        expect(asked[0].signal.aborted).toBe(false);
+        expect(screen.getByText('Answering…')).toBeInTheDocument();
+    });
+
+    it('shows that it is checking the consent, sends once, and keeps what was typed meanwhile', async () => {
+        let known = () => {};
+        consentKnown = new Promise((resolve) => (known = resolve));
+        await openPanel();
+        fireEvent.change(box(), { target: { value: 'How much urea?' } });
+        const button = screen.getByRole('button', { name: 'Ask' });
+        act(() => button.focus());
+        fireEvent.click(button);
+        expect(button).toBeDisabled();
+        const checks = consentChecks;
+        fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true });
+        expect(consentChecks).toBe(checks);
+        fireEvent.change(box(), { target: { value: 'How much urea? And diesel?' } });
+        await act(async () => known());
+        await waitFor(() => expect(asked).toHaveLength(1));
+        expect(asked[0].body.question).toBe('How much urea?');
+        expect(box()).toHaveValue('How much urea? And diesel?');
+        // On a phone the focus would bring the keyboard up over the answer.
+        expect(document.activeElement === box()).toBe(viewport === 'desktop');
+    });
+
+    it('says a refusal in the page\'s language, and never in the server\'s own English', async () => {
+        reply = () => json(500, { error: { code: 'INTERNAL', message: 'An unexpected internal server error occurred' } });
+        await openPanel();
+        await ask('One');
+        expect(await screen.findByText('The assistant could not answer. Try again.')).toBeInTheDocument();
+        expect(screen.queryByText(/unexpected internal/)).not.toBeInTheDocument();
+
+        // The middleware's refusals are never translated by the server.
+        reply = () => json(403, { error: { code: 'AGE_CONFIRMATION_REQUIRED', message: 'Age confirmation required' } });
+        await ask('Two');
+        expect(await screen.findByText('Confirm first that you are 18 or over.')).toBeInTheDocument();
+        expect(screen.queryByText('Age confirmation required')).not.toBeInTheDocument();
+    });
+
+    it('announces a refusal, which has no answer to be ready', async () => {
+        await openPanel();
+        await ask('How much urea?');
+        await say({ type: 'refusal', code: 'ASSISTANT_OUT_OF_SCOPE', message: 'Not about the farm.' }, DONE);
+        const always = document.querySelector('p[role="status"].sr-only');
+        expect(always).toHaveTextContent('Not about the farm.');
+    });
+
+    it('asks again from the page the question was asked from', async () => {
+        reply = () => json(500, {});
+        mockPathname = '/t/acme/parcels/parcelA';
+        const goTo = await openPanel();
+        await ask('What was sprayed here?');
+        await screen.findByRole('button', { name: 'Try again' });
+        goTo('/t/acme/parcels/parcelB');
+        // On a phone the sheet is closed by then.
+        if (viewport === 'mobile') fireEvent.click(launcher());
+        reply = anAnswer;
+        fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+        await waitFor(() => expect(asked).toHaveLength(2));
+        expect(asked[1].body).toEqual(asked[0].body);
+        expect(asked[1].body.pageContext).toMatchObject({ selectedIds: ['parcelA'] });
+    });
+
+    it('stays beside another page on a desktop, and leaves with the page on a phone', async () => {
+        const goTo = await openPanel();
+        goTo('/t/acme/journal');
+        await waitFor(() => expect(launcher()).toHaveAttribute('aria-expanded', String(viewport === 'desktop')));
+    });
+
+    it('tells what is pinned to the right edge how far to move, only while it is docked', async () => {
+        const dock = () => document.documentElement.style.getPropertyValue('--assistant-dock');
+        await openPanel();
+        expect(dock()).toBe(viewport === 'desktop' ? '380px' : '');
+        fireEvent.click(document.getElementById('assistant-close') as HTMLElement);
+        await waitFor(() => expect(dock()).toBe(''));
     });
 
     it('says how long to wait, and asks the same again', async () => {

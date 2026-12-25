@@ -25,6 +25,8 @@ export interface AssistantTurn {
     /** For the list's keys only. */
     readonly id: number;
     readonly question: string;
+    /** Where it was asked from. «Опитай отново» means that page, not the one open now. */
+    readonly pageContext?: PageContext;
     readonly answer: AssistantAnswer;
 }
 
@@ -81,7 +83,7 @@ export function askQuestion(owner: AssistantOwner, text: string, pageContext?: P
 
     const id = ++lastTurnId;
     change(key, {
-        turns: [...before.turns, { id, question, answer: NO_ANSWER_YET }],
+        turns: [...before.turns, { id, question, pageContext, answer: NO_ANSWER_YET }],
         stop: askAssistant(
             { tenantSlug: owner.tenantSlug, question, conversationId: before.conversationId, pageContext },
             {

@@ -11,6 +11,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
+import type { PageContext } from '@/app-layer/schemas/assistant';
 import {
     AI_CONSENT_URL,
     AiExtraDataInvitation,
@@ -41,6 +42,18 @@ import {
 /** From here on the page keeps enough room beside the panel. */
 const DOCKED_FROM_PX = 1280;
 
+/**
+ * The panel's width while it is docked, as a CSS variable. What the app pins to
+ * the right edge of the window moves over by it, or it would cover the box.
+ */
+const DOCK_VARIABLE = '--assistant-dock';
+
+/**
+ * «Спри» comes up where «Попитай» was. A press this soon after a question is
+ * the second half of a double one, and must not stop the answer.
+ */
+const DOUBLE_PRESS_MS = 600;
+
 /** Closer to the end than this, the person is following the answer. */
 const FOLLOWING_PX = 40;
 
@@ -64,18 +77,53 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
     const pathname = usePathname();
     const search = useSearchParams();
 
+    const docked = width !== undefined && width >= DOCKED_FROM_PX;
+    const [sending, setSending] = useState(false);
+    const askedAt = useRef(0);
+
+    // The sheet covers most of the page, so going to another one closes it.
+    const lastPathname = useRef(pathname);
+    useEffect(() => {
+        if (lastPathname.current === pathname) return;
+        lastPathname.current = pathname;
+        if (!docked) setAssistantOpen(false);
+    }, [pathname, docked]);
+
+    useEffect(() => {
+        if (!docked || !open) return;
+        const { style } = document.documentElement;
+        style.setProperty(DOCK_VARIABLE, '380px');
+        return () => {
+            style.removeProperty(DOCK_VARIABLE);
+        };
+    }, [docked, open]);
+
     /** Consent is asked before EVERY question. Without it nothing is sent. */
-    const ask = async (question: string): Promise<boolean> =>
-        (await ensure()) && askQuestion(owner, question, pageContextOf(pathname, search));
+    const ask = async (question: string, pageContext: PageContext | undefined): Promise<boolean> => {
+        if (sending) return false;
+        setSending(true);
+        try {
+            if (!(await ensure()) || !askQuestion(owner, question, pageContext)) return false;
+            askedAt.current = Date.now();
+            return true;
+        } finally {
+            setSending(false);
+        }
+    };
 
     const send = async (): Promise<void> => {
-        if (await ask(draft)) setDraft('');
+        const question = draft;
+        if (!(await ask(question, pageContextOf(pathname, search)))) return;
+        // The check can take a while, and what was typed meanwhile is not sent.
+        setDraft((now) => (now === question ? '' : now));
+        // The button pressed is «Спри» now, and goes grey after the answer. Not
+        // on a phone, where this would bring the keyboard up over the answer.
+        if (docked) boxRef.current?.focus();
     };
     const last = turns.at(-1);
 
     // Not known on the first render.
     if (width === undefined) return null;
-    const docked = width >= DOCKED_FROM_PX;
 
     const close = (): void => {
         setAssistantOpen(false);
@@ -103,10 +151,16 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
                     onClick={close}
                 />
             </div>
-            <Conversation turns={turns} onRetry={(question) => void ask(question)} />
-            {/* Said once, when the whole answer is there, and not for every piece. */}
+            <Conversation turns={turns} onRetry={(turn) => void ask(turn.question, turn.pageContext)} />
+            {/* Said once, when the whole answer is there, and not for every
+                piece. With no text the ending itself is said: a screen reader
+                can miss a notice that comes on the page already filled. */}
             <p role="status" className="sr-only">
-                {last?.answer.status === 'done' && last.answer.text !== '' ? t('answerReady') : ''}
+                {last?.answer.status !== 'done'
+                    ? ''
+                    : last.answer.text !== ''
+                      ? t('answerReady')
+                      : last.answer.notice?.message}
             </p>
             <AssistantComposer
                 boxRef={boxRef}
@@ -114,7 +168,10 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
                 value={draft}
                 onChange={setDraft}
                 onSend={() => void send()}
-                onStop={() => stopAnswer(owner)}
+                onStop={() => {
+                    if (Date.now() - askedAt.current > DOUBLE_PRESS_MS) stopAnswer(owner);
+                }}
+                sending={sending}
                 answering={answering}
             />
         </>
@@ -161,7 +218,7 @@ function Conversation({
     onRetry,
 }: {
     turns: readonly AssistantTurn[];
-    onRetry: (question: string) => void;
+    onRetry: (turn: AssistantTurn) => void;
 }) {
     const t = useTranslations('assistant');
     const scroller = useRef<HTMLDivElement>(null);
@@ -204,7 +261,7 @@ function Conversation({
                         <AnswerTurn
                             key={turn.id}
                             turn={turn}
-                            onRetry={turn === last ? () => onRetry(turn.question) : undefined}
+                            onRetry={turn === last ? () => onRetry(turn) : undefined}
                         />
                     ))}
                 </ol>

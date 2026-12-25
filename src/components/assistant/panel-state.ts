@@ -37,6 +37,15 @@ export function setAssistantOpen(open: boolean): void {
     change({ open });
 }
 
+/** The box a question is typed in. */
+export const ASSISTANT_QUESTION_ID = 'assistant-question';
+
+/** Open it, and be ready to type also when it was open already. */
+export function openAssistant(): void {
+    change({ open: true });
+    document.getElementById(ASSISTANT_QUESTION_ID)?.focus();
+}
+
 export function useAssistantPanel(): AssistantPanelState {
     return useSyncExternalStore(
         subscribe,

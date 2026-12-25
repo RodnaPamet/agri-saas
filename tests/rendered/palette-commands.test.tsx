@@ -62,7 +62,12 @@ jest.mock('@/components/theme/ThemeProvider', () => ({
 }));
 
 
-import { setAssistantOpen, useAssistantMounted, useAssistantPanel } from '@/components/assistant/panel-state';
+import {
+    ASSISTANT_QUESTION_ID,
+    setAssistantOpen,
+    useAssistantMounted,
+    useAssistantPanel,
+} from '@/components/assistant/panel-state';
 import { KeyboardShortcutProvider } from '@/lib/hooks/use-keyboard-shortcut';
 
 import {
@@ -230,6 +235,26 @@ describe('Command Palette — action commands', () => {
         );
         fireEvent.click(document.querySelector(id)!);
         expect(await findByText('assistant open')).toBeInTheDocument();
+        act(() => setAssistantOpen(false));
+    });
+
+    it('gives the focus to the assistant when it is open already', async () => {
+        function Assistant() {
+            useAssistantMounted();
+            return <input id={ASSISTANT_QUESTION_ID} />;
+        }
+        act(() => setAssistantOpen(true));
+        render(
+            <Shell>
+                <Assistant />
+            </Shell>,
+        );
+        const box = document.getElementById(ASSISTANT_QUESTION_ID);
+        expect(box).not.toHaveFocus();
+        fireEvent.click(document.querySelector('[data-testid="command-palette-action-action:open-assistant"]')!);
+        // Past the moment a dialog that closed gives the focus back.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        expect(box).toHaveFocus();
         act(() => setAssistantOpen(false));
     });
 

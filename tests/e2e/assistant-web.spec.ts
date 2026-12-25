@@ -138,6 +138,26 @@ test.describe('with the switch on', () => {
         }
     });
 
+    test('the bars at the bottom right do not cover the question', async ({ authedPage: page, isolatedTenant }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        for (const path of ['farm-tasks', 'journal']) {
+            await safeGoto(page, `/t/${isolatedTenant.tenantSlug}/${path}`);
+            await launcher(page).click();
+            await box(page).fill('How much urea do I have?');
+            await page.context().setOffline(true);
+            const bar = page.locator('.fixed', { hasText: /offline/i }).first();
+            await expect(bar).toBeVisible();
+            // `trial` fails when something else would take the click.
+            await page.locator('#assistant-send').click({ trial: true });
+            const [barBox, panelBox] = await Promise.all([
+                bar.boundingBox(),
+                page.getByRole('complementary', { name: 'Assistant' }).boundingBox(),
+            ]);
+            expect(barBox!.x + barBox!.width).toBeLessThanOrEqual(panelBox!.x);
+            await page.context().setOffline(false);
+        }
+    });
+
     test('is a sheet over the page on a phone @mobile', async ({ authedPage: page }) => {
         await answerFromHere(page);
         await launcher(page).tap();

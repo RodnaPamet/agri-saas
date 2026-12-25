@@ -12,6 +12,7 @@ import { useEnterSubmit } from '@/components/ui/hooks';
 import { PaperPlane } from '@/components/ui/icons/nucleo';
 import { Textarea } from '@/components/ui/textarea';
 
+import { ASSISTANT_QUESTION_ID } from './panel-state';
 import { MAX_QUESTION_CHARS } from './stream-client';
 
 /** Past this the box scrolls, so it never pushes the conversation away. */
@@ -25,6 +26,8 @@ export interface AssistantComposerProps {
     onChange: (value: string) => void;
     onSend: () => void;
     onStop: () => void;
+    /** Pressed, and not sent yet: the consent is being checked. */
+    sending: boolean;
     /** An answer is arriving: the button stops it instead of sending. */
     answering: boolean;
 }
@@ -36,6 +39,7 @@ export function AssistantComposer({
     onChange,
     onSend,
     onStop,
+    sending,
     answering,
 }: AssistantComposerProps) {
     const t = useTranslations('assistant');
@@ -56,7 +60,7 @@ export function AssistantComposer({
         <div className="flex shrink-0 items-end gap-tight border-t border-border-subtle px-default py-default">
             <Textarea
                 ref={boxRef}
-                id="assistant-question"
+                id={ASSISTANT_QUESTION_ID}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
                 onKeyDown={handleKeyDown}
@@ -75,7 +79,8 @@ export function AssistantComposer({
                     id="assistant-send"
                     variant="primary"
                     icon={<PaperPlane />}
-                    disabled={value.trim() === ''}
+                    loading={sending}
+                    disabled={sending || value.trim() === ''}
                     onClick={onSend}
                 >
                     {t('send')}

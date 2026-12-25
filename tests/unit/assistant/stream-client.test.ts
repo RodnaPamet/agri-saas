@@ -232,6 +232,10 @@ describe('when there is no answer', () => {
         ['nothing came', []],
         ['the pieces stopped', [delta(0, 'Имате ')]],
         ['the answer came and the two facts after it did not', [{ type: 'answer', text: 'Имате 3 т.' }]],
+        [
+            'the answer and a halt came and the two facts did not',
+            [{ type: 'answer', text: 'Имате 3 т.' }, { type: 'halt', code: 'ASSISTANT_TIME_BUDGET', message: 'Непълен.' }],
+        ],
         ['the server finished without an answer', [delta(0, 'Имате '), DONE]],
     ] as [string, AssistantStreamEvent[]][])('says the connection broke when %s, and keeps the text', async (_name, events) => {
         const { all, last } = await readEvents(...events);
@@ -240,7 +244,7 @@ describe('when there is no answer', () => {
         if (events.length > 0) expect(last.text).toContain('Имате');
     });
 
-    it('does not say it when the server had already said how it ended', async () => {
+    it('does not say it after a refusal, which says it all', async () => {
         const { last } = await readEvents({ type: 'refusal', code: 'ASSISTANT_OUT_OF_SCOPE', message: 'Извън.' });
         expect(last).toMatchObject({ status: 'done', problem: null, notice: { message: 'Извън.' } });
     });
@@ -278,9 +282,9 @@ describe('when there is no answer', () => {
         });
         expect(await refused(403, { error: { code: 'ACCOUNT_SUSPENDED', message: 'Спрян профил.' } })).toEqual({
             kind: 'refused',
-            message: 'Спрян профил.',
+            code: 'ACCOUNT_SUSPENDED',
         });
-        expect(await refused(502, '<html>')).toEqual({ kind: 'refused', message: null });
+        expect(await refused(502, '<html>')).toEqual({ kind: 'refused', code: 'UNKNOWN' });
     });
 
     it('asks for consent again after the server refused for lack of it', async () => {

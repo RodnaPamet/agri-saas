@@ -43,7 +43,12 @@ export function AnswerTurn({ turn, onRetry }: AnswerTurnProps) {
                 </div>
             )}
             {status === 'running' && <p className="text-xs text-content-muted">{t('answering')}</p>}
-            {status === 'stopped' && <p className="text-xs text-content-muted">{t('stopped')}</p>}
+            {status === 'stopped' && (
+                <div className="text-xs text-content-muted">
+                    <p>{t('stopped')}</p>
+                    <RetryButton onRetry={onRetry} />
+                </div>
+            )}
 
             {/* The server's sentence, already in the reader's language. */}
             {notice && <InlineNotice variant="warning">{notice.message}</InlineNotice>}
@@ -73,6 +78,7 @@ function Disclosures({ answer }: { answer: AssistantAnswer }) {
 
 function Problem({ problem, onRetry }: { problem: AssistantProblem; onRetry?: () => void }) {
     const t = useTranslations('assistant.problem');
+    const tErrors = useTranslations('errors');
     const pathname = usePathname();
     const search = useSearchParams().toString();
 
@@ -92,17 +98,25 @@ function Problem({ problem, onRetry }: { problem: AssistantProblem; onRetry?: ()
         problem.kind === 'too-many'
             ? t('tooMany', { seconds: problem.seconds })
             : problem.kind === 'refused'
-              ? (problem.message ?? t('refused'))
+              ? tErrors.has(problem.code)
+                  ? tErrors(problem.code)
+                  : t('refused')
               : t(problem.kind);
     return (
         <InlineNotice variant="error">
             <p>{sentence}</p>
-            {onRetry && (
-                <Button variant="secondary" size="sm" className="mt-2" onClick={onRetry}>
-                    {t('retry')}
-                </Button>
-            )}
+            <RetryButton onRetry={onRetry} />
         </InlineNotice>
+    );
+}
+
+function RetryButton({ onRetry }: { onRetry?: () => void }) {
+    const t = useTranslations('assistant.problem');
+    if (!onRetry) return null;
+    return (
+        <Button variant="secondary" size="sm" className="mt-2" onClick={onRetry}>
+            {t('retry')}
+        </Button>
     );
 }
 
