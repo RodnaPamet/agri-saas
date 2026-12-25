@@ -144,10 +144,19 @@ interface OutboxItemBase {
  * edit to this paragraph. Same idiom as {@link OutboxId} in #924 — make the
  * dangerous value untypable rather than documenting that it is dangerous.
  *
+ * `journal-harvest:` is an edit of one entry that ALSO puts its harvest in
+ * stock. It has a key of its own because an ordinary later edit does not carry
+ * the harvest, so replacing this one with it would lose the lot. Two of these
+ * are the same act filled in twice, which the server does once: the later
+ * figures are the ones meant.
+ *
  * It stays a plain string at rest, so IndexedDB and the localStorage store
  * round-trip it unchanged and `public/sw.js` needs no knowledge of it.
  */
-export type SupersedeTarget = `field-op-line:${string}` | `journal-entry:${string}`;
+export type SupersedeTarget =
+    | `field-op-line:${string}`
+    | `journal-entry:${string}`
+    | `journal-harvest:${string}`;
 
 /**
  * What a 2xx has to SAY before this item counts as delivered (#1870).

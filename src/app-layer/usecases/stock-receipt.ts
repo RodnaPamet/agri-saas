@@ -23,6 +23,7 @@ import { assertModuleEnabled } from './modules';
 import { createItemOn } from './catalog';
 import { createLotOn, requireStorageLocation } from './inventory';
 import { prepareCostEntry, writeCostEntryOn } from './cost-entry';
+import { STOCK_REVERSAL_TX } from './stock-consumption';
 import type { SettledUses } from './stock-use-sync';
 import { InventoryRepository } from '../repositories/InventoryRepository';
 import { CostEntryRepository } from '../repositories/CostEntryRepository';
@@ -172,7 +173,7 @@ async function receiveOnce(ctx: RequestContext, input: ReceiveDeliveryInput, key
             lot, quantity, unitCost, onHandBefore, costEntryId,
             settled: lot.settled,
         });
-    });
+    }, STOCK_REVERSAL_TX);
 }
 
 /** Derived, so the purchase cannot be recorded twice either. `:` is not in a client's key. */

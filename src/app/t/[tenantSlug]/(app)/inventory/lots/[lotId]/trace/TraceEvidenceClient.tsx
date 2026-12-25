@@ -9,6 +9,7 @@ import { DataTable, createColumns } from '@/components/ui/table';
 import { Heading } from '@/components/ui/typography';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { MetaStrip } from '@/components/ui/meta-strip';
+import { harvestsWithoutField } from '@/lib/inventory/trace-gaps';
 
 // ─── Contract — GET /inventory/lots/{lotId}/trace ─────────────────────
 //
@@ -21,8 +22,10 @@ export interface TraceWitnessStep {
     type: string;
     parentLotId: string;
     childLotId: string;
-    /** DERIVATION: was the harvest (child) recorded under the season window? `null` for MERGE / SPLIT. */
+    /** DERIVATION: recorded under the season rule and still in its season? `null` for MERGE / SPLIT. */
     seasonBounded: boolean | null;
+    /** What may be said about this one link; absent from servers that predate it. */
+    seasonState?: string | null;
 }
 export interface TraceLotWitness {
     /** The traced lot first, this lot last; `steps[i]` joins `lotIds[i]` and `lotIds[i + 1]`. */
@@ -36,12 +39,17 @@ export interface TraceLotNode {
     unitSymbol: string;
     quantityOnHand: number;
     fields: { id: string; name: string }[];
+    /** `false`: the harvest that made this lot named no field. Absent from servers that predate it. */
+    harvestFieldRecorded?: boolean | null;
+    /** Set when the harvest that made this lot was withdrawn as a mistake. */
+    withdrawnAt?: string | null;
     depth?: number;
     witness?: TraceLotWitness;
 }
 export interface TraceDirectionCompleteness {
     status: 'COMPLETE' | 'TRUNCATED';
-    reasons: ('DEPTH' | 'WIDTH')[];
+    /** `DEPTH`, `WIDTH`, `DERIVATION`; a reason this build does not know is still a cut. */
+    reasons: string[];
 }
 export interface TraceLotResult {
     root: TraceLotNode;
@@ -49,13 +57,18 @@ export interface TraceLotResult {
     descendants: TraceLotNode[];
     edges?: { parentLotId: string; childLotId: string; type: string }[];
     completeness?: { upstream: TraceDirectionCompleteness; downstream: TraceDirectionCompleteness };
+    /** Some lots' `fields` lists are short. Absent from servers that predate it. */
+    fieldsTruncated?: boolean;
 }
 
 type Direction = 'upstream' | 'downstream';
 
 export function TraceEvidenceClient({ tenantSlug, lotId }: { tenantSlug: string; lotId: string }) {
     const t = useTranslations('inventory');
-    const { data: trace, error, isLoading } = useTenantSWR<TraceLotResult>(`/inventory/lots/${lotId}/trace`);
+    // Never the previous lot's trace while this one loads, or after it failed to.
+    const { data: trace, error, isLoading } = useTenantSWR<TraceLotResult>(`/inventory/lots/${lotId}/trace`, {
+        keepPreviousData: false,
+    });
 
     const breadcrumbs = [
         { label: t('breadcrumbDashboard'), href: `/t/${tenantSlug}/dashboard` },
@@ -82,12 +95,20 @@ export function TraceEvidenceClient({ tenantSlug, lotId }: { tenantSlug: string;
         <EntityDetailLayout
             id="trace-evidence-page"
             breadcrumbs={breadcrumbs}
-            title={<span id="trace-evidence-title">{t('traceEvidenceTitle', { code: trace.root.lotCode })}</span>}
+            title={
+                <span id="trace-evidence-title" className="flex flex-wrap items-center gap-tight">
+                    {t('traceEvidenceTitle', { code: trace.root.lotCode })}
+                    {trace.root.withdrawnAt && <StatusBadge variant="warning">{t('traceWithdrawnLabel')}</StatusBadge>}
+                </span>
+            }
             meta={
                 <MetaStrip
                     items={[
                         { label: t('product'), value: trace.root.item.name },
                         { label: t('colOnHand'), value: `${trace.root.quantityOnHand} ${trace.root.unitSymbol}` },
+                        ...(trace.root.fields.length > 0
+                            ? [{ label: t('colTraceFields'), value: fieldNames(trace.root) }]
+                            : []),
                     ]}
                 />
             }
@@ -111,9 +132,10 @@ export function TraceEvidenceBody({ trace }: { trace: TraceLotResult }) {
         for (const n of [trace.root, ...trace.ancestors, ...trace.descendants]) codes.set(n.id, n.lotCode);
         return codes;
     }, [trace]);
-    const anyUnbounded = [...trace.ancestors, ...trace.descendants].some((n) =>
-        n.witness?.steps.some(isUnboundedDerivation),
+    const doubts = new Set(
+        [...trace.ancestors, ...trace.descendants].flatMap((n) => n.witness?.steps.map(seasonDoubtOf) ?? []),
     );
+    const fieldless = harvestsWithoutField(trace);
     const anyWitness = [...trace.ancestors, ...trace.descendants].some((n) => (n.witness?.steps.length ?? 0) > 0);
 
     return (
@@ -124,10 +146,31 @@ export function TraceEvidenceBody({ trace }: { trace: TraceLotResult }) {
                     <CompletenessStatement direction="upstream" completeness={trace.completeness?.upstream} />
                     <CompletenessStatement direction="downstream" completeness={trace.completeness?.downstream} />
                 </ul>
+                {fieldless.length > 0 && (
+                    <p role="note" id="trace-harvest-without-field" className="text-sm text-content-warning">
+                        {t('traceHarvestWithoutField', { codes: fieldless.join(', ') })}
+                    </p>
+                )}
+                {trace.fieldsTruncated && (
+                    <p role="note" id="trace-fields-cut" className="text-sm text-content-warning">
+                        {t('traceFieldsCut')}
+                    </p>
+                )}
+                <p id="trace-links-explained" className="text-sm text-content-muted">{t('traceLinksExplain')}</p>
                 {anyWitness && (
                     <p id="trace-witness-one-path" className="text-sm text-content-muted">{t('traceWitnessOnePath')}</p>
                 )}
-                {anyUnbounded && (
+                {doubts.has('NO_EARLIER_HARVEST') && (
+                    <p id="trace-no-earlier-harvest-explained" className="text-sm text-content-muted">
+                        {t('traceNoEarlierHarvestExplain')}
+                    </p>
+                )}
+                {doubts.has('OUTSIDE_SEASON') && (
+                    <p id="trace-outside-season-explained" className="text-sm text-content-muted">
+                        {t('traceOutsideSeasonExplain')}
+                    </p>
+                )}
+                {doubts.has('NOT_BOUNDED') && (
                     <p id="trace-not-season-bounded-explained" className="text-sm text-content-muted">
                         {t('traceNotSeasonBoundedExplain')}
                     </p>
@@ -151,14 +194,24 @@ export function TraceEvidenceBody({ trace }: { trace: TraceLotResult }) {
     );
 }
 
-function isUnboundedDerivation(s: TraceWitnessStep): boolean {
-    return s.type === 'DERIVATION' && s.seasonBounded === false;
+function fieldNames(node: TraceLotNode): string {
+    return node.fields.map((f) => f.name).join(', ');
+}
+
+type SeasonDoubt = 'NO_EARLIER_HARVEST' | 'OUTSIDE_SEASON' | 'NOT_BOUNDED';
+
+/** Why a derivation step is not vouched for as an input of its harvest's own season; null when it is. */
+function seasonDoubtOf(s: TraceWitnessStep): SeasonDoubt | null {
+    if (s.type !== 'DERIVATION') return null;
+    if (s.seasonState === 'NO_EARLIER_HARVEST' || s.seasonState === 'OUTSIDE_SEASON') return s.seasonState;
+    return s.seasonBounded === false ? 'NOT_BOUNDED' : null;
 }
 
 /**
  * One direction's completeness, in words. Three states, never two: an absent
  * field (an older server) is UNKNOWN and says so, because reading it as
- * complete is the failure a recall cannot afford.
+ * complete is the failure a recall cannot afford. COMPLETE claims only that the
+ * recorded links were followed, never that every input was recorded.
  */
 function CompletenessStatement({
     direction,
@@ -179,6 +232,7 @@ function CompletenessStatement({
             up ? t('traceStatusUpstreamCut') : t('traceStatusDownstreamCut'),
             completeness.reasons.includes('DEPTH') ? t('traceCutDepth') : null,
             completeness.reasons.includes('WIDTH') ? t('traceCutWidth') : null,
+            completeness.reasons.includes('DERIVATION') ? t('traceCutDerivation') : null,
         ]
             .filter(Boolean)
             .join(' ');
@@ -223,7 +277,12 @@ function TraceTable({
                     id: 'lotCode',
                     header: t('colLot'),
                     cell: ({ row }) => (
-                        <span className="font-medium text-content-emphasis">{row.original.lotCode}</span>
+                        <span className="flex flex-wrap items-center gap-tight">
+                            <span className="font-medium text-content-emphasis">{row.original.lotCode}</span>
+                            {row.original.withdrawnAt && (
+                                <StatusBadge variant="warning">{t('traceWithdrawnLabel')}</StatusBadge>
+                            )}
+                        </span>
                     ),
                     meta: { mobileCard: { slot: 'title' } },
                 },
@@ -232,6 +291,14 @@ function TraceTable({
                     header: t('product'),
                     cell: ({ row }) => <span className="text-sm text-content-default">{row.original.item.name}</span>,
                     meta: { mobileCard: { slot: 'subtitle' } },
+                },
+                {
+                    id: 'fields',
+                    header: t('colTraceFields'),
+                    cell: ({ row }) => (
+                        <span className="text-sm text-content-default">{fieldNames(row.original) || '—'}</span>
+                    ),
+                    meta: { mobileCard: { slot: 'meta', label: t('colTraceFields') } },
                 },
                 {
                     id: 'distance',
@@ -290,9 +357,9 @@ function TraceTable({
 
 /**
  * «Как е стигнала дотук» — the one witness path, read-only: each lot's code
- * and, between two lots, the link that joins them. A DERIVATION step whose
- * harvest was not recorded under the season window carries the «not
- * season-bounded» label on that step, so the label sits where the doubt is.
+ * and, between two lots, the link that joins them. A DERIVATION step that is
+ * not vouched for as an input of its harvest's own season carries a label saying
+ * why on that step, so the label sits where the doubt is.
  * Display-only, because on a phone this renders inside a card.
  */
 function WitnessPathCell({
@@ -310,10 +377,16 @@ function WitnessPathCell({
         return <span className="text-sm text-content-subtle">{t('traceNoPath')}</span>;
     }
     const codeOf = (id: string) => codeById.get(id) ?? id;
+    const doubtLabels: Record<SeasonDoubt, string> = {
+        NO_EARLIER_HARVEST: t('traceNoEarlierHarvestLabel'),
+        OUTSIDE_SEASON: t('traceOutsideSeasonLabel'),
+        NOT_BOUNDED: t('traceNotSeasonBoundedLabel'),
+    };
     return (
         <ol aria-label={t('tracePathLabel', { code: node.lotCode })} className="flex flex-wrap items-center gap-tight text-sm">
             {witness.lotIds.map((lotId, i) => {
                 const step = i > 0 ? witness.steps[i - 1] : null;
+                const doubt = step ? seasonDoubtOf(step) : null;
                 return (
                     <li key={`${lotId}-${i}`} className="flex flex-wrap items-center gap-tight">
                         {step && (
@@ -322,8 +395,11 @@ function WitnessPathCell({
                                 {linkLabels[step.type] ?? step.type}
                             </span>
                         )}
-                        {step && isUnboundedDerivation(step) && (
-                            <StatusBadge variant="warning">{t('traceNotSeasonBoundedLabel')}</StatusBadge>
+                        {/* Wraps: beside the label on a phone card, one line ran past the card's edge. */}
+                        {doubt && (
+                            <StatusBadge variant="warning" className="whitespace-normal text-left">
+                                {doubtLabels[doubt]}
+                            </StatusBadge>
                         )}
                         <span className="font-medium text-content-emphasis">{codeOf(lotId)}</span>
                     </li>

@@ -55,6 +55,8 @@ import {
 } from '@/lib/errors/types';
 import { parseRecordedDay } from '@/lib/operations/recorded-day';
 import { sameTreatedArea } from '@/lib/operations/printed-area';
+import { relinkFieldHarvests } from './harvest-lineage';
+import { lockStockLedger } from '@/lib/inventory/stock-ledger';
 import { classifyFromRows, classifyHandle } from './handle-kind';
 import { readCorrectionTrail, type CorrectionTrail } from './correction-trail';
 import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
@@ -636,9 +638,12 @@ export async function correctFarmActivity(
         // BEFORE the first write, and for the whole activity: a parcel dropped
         // while it is being marked must wait for that mark, and the lines and
         // entries that stay are written after the farm-wide locks are taken.
-        const lockedEntries = setChange
+        const movesSeason = previous.kind === 'HARVEST' && (day != null || setChange !== null);
+        const lockedEntries = setChange || movesSeason
             ? await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId: handle })
             : [];
+        // The harvests around this one are read again below, after audit rows.
+        if (movesSeason) await lockStockLedger(db, ctx);
 
         if (day) {
             // BOTH, and the register-versus-list split is why. The journal list
@@ -683,7 +688,7 @@ export async function correctFarmActivity(
                     .filter((e) => e.operationParcelId != null && ids.includes(e.operationParcelId))
                     .map((e) => e.id);
                 // Whatever stock those entries moved goes back before they do.
-                await undoEntryEffects(db, ctx, {
+                const { seasons } = await undoEntryEffects(db, ctx, {
                     logEntryIds: entryIds,
                     reason: 'DIARY_PARCEL_REMOVED',
                     subject: { entityType: 'TreatmentGroup', entityId: handle },
@@ -696,6 +701,9 @@ export async function correctFarmActivity(
                 await db.operationParcel.deleteMany({
                     where: { tenantId: ctx.tenantId, id: { in: ids } },
                 });
+                if (seasons) {
+                    await relinkFieldHarvests(db, ctx, { ...seasons, reason: 'parcel_removed' });
+                }
             }
         }
 
@@ -859,6 +867,18 @@ export async function correctFarmActivity(
                 });
             }
             harvestKg = next;
+        }
+
+        // A harvest activity ends its field's season, so moving its day or its
+        // parcels moves which inputs the harvest lots around it rest on.
+        if (movesSeason) {
+            const before = previous.occurredOn ? parseRecordedDay(previous.occurredOn).day : null;
+            const dates = [before, day?.day].filter((d): d is Date => !!d);
+            await relinkFieldHarvests(db, ctx, {
+                parcelIds: [...previous.lines.map((l) => l.parcelId), ...(setChange?.added ?? [])],
+                since: dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : new Date(0),
+                reason: 'harvest_activity_corrected',
+            });
         }
 
         // The WHOLE previous definition, not a diff. A diff reconstructed from

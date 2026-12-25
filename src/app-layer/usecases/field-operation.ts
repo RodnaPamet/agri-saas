@@ -18,6 +18,7 @@ import { ParcelRepository } from '../repositories/ParcelRepository';
 import { TERMINAL_WORK_ITEM_STATUSES } from '../domain/work-item-status';
 import { recordInputApplication, type InputApplicationResult } from './inventory';
 import { syncInputConsumption } from './stock-use-sync';
+import { relinkFieldHarvests } from './harvest-lineage';
 import { createItem } from './catalog';
 import { traceAgUsecase } from '@/lib/observability';
 import { logger } from '@/lib/observability/logger';
@@ -29,7 +30,7 @@ import type { FieldOperationType } from '@prisma/client';
 import { appliesAProduct } from '@/lib/operations/line-kind';
 import { lockStockLedger } from '@/lib/inventory/stock-ledger';
 import { composeFarmActivityTitle } from '@/lib/journal/auto-title';
-import { createLogEntryWithAudit } from './journal-write';
+import { createLogEntryWithAudit, redateReopenedEntry } from './journal-write';
 import { ACTIVITY_LABELS_BG, isBareActivityKind } from '@/lib/operations/activity-labels';
 import { findActiveRecipient } from '../notifications/active-recipients';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
@@ -882,6 +883,18 @@ function erasedApplicatorCerts(source: Record<string, unknown> | null) {
     };
 }
 
+/**
+ * When a line marked on a device was done. The device's clock is a claim, held
+ * between the job's creation and now: "Done" cannot be pressed on a job that
+ * does not exist yet, and a clock set to last year would file the work in last
+ * year's diary and link its lot to last year's harvest for good. Outside those
+ * bounds the claim says nothing, so it is now, as for a mark that sends none.
+ */
+function markedDoneAt(claimedAt: Date, jobCreatedAt: Date): Date {
+    const now = new Date();
+    return claimedAt < jobCreatedAt || claimedAt > now ? now : claimedAt;
+}
+
 /** Another line of the same task whose diary entry holds a certificate snapshot. */
 async function siblingCertSnapshot(
     db: PrismaTx,
@@ -929,7 +942,10 @@ export async function markOperationParcel(
      */
     opts?: {
         recordedInDiary?: boolean;
+        /** The day a person STATED for work recorded after the fact. Kept as given. */
         occurredAt?: Date;
+        /** What the operator's device said the time was. See `markedDoneAt`. */
+        claimedAt?: Date;
         quarantinePeriodDays?: number | null;
         /** Фенофаза/BBCH observed on the day this line was applied (#2072). */
         phenophase?: string | null;
@@ -967,7 +983,10 @@ async function markOperationParcelImpl(
     expectedVersion?: number,
     opts?: {
         recordedInDiary?: boolean;
+        /** The day a person STATED for work recorded after the fact. Kept as given. */
         occurredAt?: Date;
+        /** What the operator's device said the time was. See `markedDoneAt`. */
+        claimedAt?: Date;
         quarantinePeriodDays?: number | null;
         /** Фенофаза/BBCH observed on the day this line was applied (#2072). */
         phenophase?: string | null;
@@ -1001,6 +1020,7 @@ async function markOperationParcelImpl(
                         assigneeUserId: true,
                         status: true,
                         key: true,
+                        createdAt: true,
                         applicationTechnique: true,
                         // #2354 — a bare activity's journal entry takes its
                         // TYPE and its title from the activity kind.
@@ -1053,6 +1073,8 @@ async function markOperationParcelImpl(
         }
 
         const fromStatus = line.status;
+        const occurredAt = opts?.occurredAt
+            ?? (opts?.claimedAt ? markedDoneAt(opts.claimedAt, line.task.createdAt) : undefined);
         // Optimistic lock — a mark queued offline carries the row version it
         // saw. If a supervisor/reviewer changed the line meanwhile, reject the
         // stale write with 409 STALE_DATA (details carry the server's current
@@ -1122,7 +1144,7 @@ async function markOperationParcelImpl(
                 // the journal entry it emits, and the БАБХ register joins the
                 // two.
                 completedAt:
-                    status === 'PENDING' ? null : (opts?.occurredAt ?? new Date()),
+                    status === 'PENDING' ? null : (occurredAt ?? new Date()),
                 completedByUserId: status === 'PENDING' ? null : ctx.userId,
                 ...(clearSavedCerts ? { certificatesJson: Prisma.DbNull } : {}),
                 // Whatever kept the last completion off the stock was about that
@@ -1209,8 +1231,11 @@ async function markOperationParcelImpl(
         // Becoming done deducts the product and stopping to be done gives it
         // back, and the audit row comes first: the stock lock has to be taken
         // before it, or this mark and a delete on another task wait for each
-        // other. See the lock order on `lockStockLedger`.
-        if ((status === 'DONE') !== (fromStatus === 'DONE') && appliesAProduct(line)) {
+        // other. A harvest activity takes it for the season re-read below. See
+        // the lock order on `lockStockLedger`.
+        const isHarvest = line.task.operationType === 'HARVEST' && !appliesAProduct(line);
+        const doneChanged = (status === 'DONE') !== (fromStatus === 'DONE');
+        if (doneChanged && (isHarvest || appliesAProduct(line))) {
             await lockStockLedger(db, ctx);
         }
 
@@ -1224,6 +1249,10 @@ async function markOperationParcelImpl(
                 entityName: 'OperationParcel',
                 fromStatus,
                 toStatus: status,
+                // Both, so a wrong clock can be seen beside the date it gave.
+                ...(opts?.claimedAt && occurredAt
+                    ? { claimedAtIso: opts.claimedAt.toISOString(), after: { completedAt: occurredAt.toISOString() } }
+                    : {}),
             },
         });
 
@@ -1244,6 +1273,8 @@ async function markOperationParcelImpl(
         // gives the product back (below) and keeps the entry; re-completing
         // posts a new use and brings that entry to the new day and quantity.
         let application: InputApplicationResult | null = null;
+        /** Where a bare activity's entry stood before it was completed again. */
+        let reopenedFrom: Date | null = null;
         // A bare activity line (#2316) applies no product, so there is no
         // stock movement to record. Guarded here rather than inside
         // `recordInputApplication`: that function's contract IS a product
@@ -1264,7 +1295,7 @@ async function markOperationParcelImpl(
                 doseValue: line.doseValue,
                 doseUnitId: line.doseUnitId,
                 recordedInDiary: opts?.recordedInDiary ?? false,
-                ...(opts?.occurredAt ? { occurredAt: opts.occurredAt } : {}),
+                ...(occurredAt ? { occurredAt } : {}),
                 ...(opts?.treatmentGroupId ? { treatmentGroupId: opts.treatmentGroupId } : {}),
             });
 
@@ -1353,7 +1384,16 @@ async function markOperationParcelImpl(
                     ],
                 parcel: parcelName,
             });
-            await createLogEntryWithAudit(
+            // Reopened and completed again: the entry it already has moves to
+            // the new day. A second one would record the work twice — and a
+            // harvest's old date would go on ending the field's season.
+            const recorded = await db.logEntry.findFirst({
+                where: { tenantId: ctx.tenantId, operationParcelId: line.id, type: entryType },
+                select: { id: true, occurredAt: true },
+            });
+            reopenedFrom = recorded?.occurredAt ?? null;
+            if (recorded) await redateReopenedEntry(db, ctx, recorded, occurredAt ?? new Date());
+            else await createLogEntryWithAudit(
                 db,
                 ctx,
                 {
@@ -1363,7 +1403,7 @@ async function markOperationParcelImpl(
                     // product path: these columns have their own defaults and a
                     // written undefined is a write of nothing.
                     ...(opts?.treatmentGroupId ? { treatmentGroupId: opts.treatmentGroupId } : {}),
-                    ...(opts?.occurredAt ? { occurredAt: opts.occurredAt } : {}),
+                    ...(occurredAt ? { occurredAt } : {}),
                     title: composed.title,
                     titleKey: composed.titleKey,
                     titleParams: composed.titleParams,
@@ -1382,6 +1422,23 @@ async function markOperationParcelImpl(
             await syncInputConsumption(db, ctx, [line.id], {
                 reason: 'USE_UNMARKED',
                 subject: { entityType: 'OperationParcel', entityId: line.id },
+            });
+        }
+
+        // A harvest activity completed or taken back moves where its field's
+        // season ends: read the harvests around it again. A product line is read
+        // where its stock moves (`syncInputConsumption`).
+        if (isHarvest && doneChanged) {
+            const entry = await db.logEntry.findFirst({
+                where: { tenantId: ctx.tenantId, operationParcelId: line.id },
+                orderBy: { occurredAt: 'asc' },
+                select: { occurredAt: true },
+            });
+            const dates = [entry?.occurredAt, reopenedFrom, line.completedAt].filter((d): d is Date => !!d);
+            await relinkFieldHarvests(db, ctx, {
+                parcelIds: [line.parcelId],
+                since: dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : new Date(),
+                reason: status === 'DONE' ? 'harvest_activity_recorded' : 'work_reopened',
             });
         }
 
