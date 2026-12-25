@@ -53,6 +53,7 @@ import {
 } from '@/lib/tables/columns';
 import { readGrid, TABLE_MAX_ROWS, type Cell, type Grid } from '@/lib/tables/read-grid';
 import { canConvert } from '@/lib/units/unit-conversion';
+import { scanOrRefuse } from '@/lib/upload/ingest';
 import { codedClientError } from '@/lib/errors/types';
 
 /** Why a row cannot be saved. Worded by the client. */
@@ -93,6 +94,8 @@ export interface TableRead {
 
 export async function readTable(ctx: RequestContext, bytes: Buffer, choices: TableChoices): Promise<TableRead> {
     assertCanWrite(ctx);
+    // Before anything here opens it: a workbook is an archive somebody else made.
+    await scanOrRefuse(bytes, { component: 'table-read', subjectId: ctx.tenantId, exposure: 'private' });
     const raw = await readGrid(bytes);
     const header = headerRowOf(raw.rows);
     // First of all: nothing below, and no answer, may see an ЕГН.

@@ -117,8 +117,8 @@ export function TableImportClient({ tenantSlug, kinds }: { tenantSlug: string; k
         <ListPageShell className="animate-fadeIn gap-section">
             <ListPageShell.Header className="space-y-default">
                 <PageHeader
-                    back={{ smart: true }}
                     breadcrumbs={[{ label: t('breadcrumbDashboard'), href: `/t/${tenantSlug}/dashboard` }, { label: t('title') }]}
+                    back={{ smart: true }}
                     title={t('title')}
                     description={t('description')}
                     actions={read && (

@@ -39,6 +39,9 @@ const SCAN_DIR = 'src/app/t/[tenantSlug]/(app)';
  * absence of a gear; PRs that mount a gear should REMOVE the entry.
  */
 const EXEMPTIONS: Record<string, string> = {
+    // «От таблица» (#3899).
+    "tables/TableImportClient.tsx":
+        "(a) the rows of one file being checked before they are saved. Its columns are the ones the person has just matched, and each shows what will be written: a hidden one is a figure nobody looked at.",
     // «Рента за година» (#3636).
     "rent/year/RentYearClient.tsx":
         "(a) a calculation, not a record list: six FIXED columns — owner, parcels, area, rent, paid, due — each one a part of the answer the page gives, and the CSV carries the same set. Hiding «Остава» or «Платено» would make the row a wrong statement about what is owed, so a gear would offer a choice that only misleads.",

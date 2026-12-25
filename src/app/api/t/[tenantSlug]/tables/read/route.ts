@@ -11,6 +11,7 @@ import { jsonResponse } from '@/lib/api-response';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 export const runtime = 'nodejs';
 
@@ -39,4 +40,5 @@ export const POST = withApiErrorHandling(
         const read = await readTable(ctx, Buffer.from(await file.arrayBuffer()), choicesOf(form!.get('choices')));
         return jsonResponse(read, { headers: { 'Cache-Control': 'no-store' } });
     },
+    { rateLimit: { config: UPLOAD_LIMIT, scope: 'table-read' } },
 );

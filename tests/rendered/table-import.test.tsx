@@ -9,6 +9,7 @@ jest.mock('next/navigation', () => ({
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
 
+import { restoreViewport, setViewport } from './viewport';
 import messages from '../../messages/en/app.json';
 import { TableImportClient } from '@/app/t/[tenantSlug]/(app)/tables/TableImportClient';
 
@@ -31,6 +32,9 @@ const table = (over: Partial<TableRead> = {}): TableRead => ({
     leftOut: { totalRows: 0, personalColumns: 0, personalCells: 0 },
     ...over,
 });
+
+beforeEach(() => setViewport('desktop'));
+afterEach(restoreViewport);
 
 const sent: Array<{ url: string; body: unknown }> = [];
 let answers: Array<{ status: number; body: unknown }> = [];

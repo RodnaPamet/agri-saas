@@ -45,7 +45,7 @@ const unreadable = () => codedBadRequest('TABLE_NOT_READABLE', 'That file is not
 
 export async function readGrid(bytes: Buffer): Promise<Grid> {
     if (bytes.length === 0) throw codedBadRequest('FILE_EMPTY', 'The file is empty.');
-    if (bytes.length > TABLE_MAX_BYTES) throw codedBadRequest('FILE_TOO_LARGE', 'The file is too large.');
+    if (bytes.length > TABLE_MAX_BYTES) throw codedBadRequest('FILE_TOO_LARGE', 'The file is too large.', { maxBytes: String(TABLE_MAX_BYTES) });
     const grid = bytes.subarray(0, 2).toString('latin1') === 'PK' ? await fromWorkbook(bytes) : fromText(bytes);
     return withinLimits(grid);
 }

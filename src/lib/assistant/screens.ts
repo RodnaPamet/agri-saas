@@ -55,6 +55,7 @@ export type ScreenFilter = (typeof SCREEN_FILTERS)[number];
  *   · `admin`      — the «Администрация» screens, which refuse everybody else.
  *   · `manage_farm` — those of them that need the right to manage the farm.
  *   · `scim`, `company_sign_in` — «Администрация» screens switched off for all.
+ *   · `write`      — a page that only records, for whoever may.
  *   · `operator`   — Agrent's own farm only; the page does not exist elsewhere.
  *   · `evidence`   — a custom role can switch the evidence list off.
  *   · `tasks`      — the same for tasks.
@@ -67,6 +68,7 @@ export type ScreenNeed =
     | 'manage_farm'
     | 'scim'
     | 'company_sign_in'
+    | 'write'
     | 'operator'
     | 'documents'
     | 'evidence'
@@ -121,6 +123,7 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
 
     // Warehouse, grain and money
     { key: 'stock.open', module: 'INVENTORY' },
+    { key: 'stock.table', need: 'write' },
     { key: 'grain.bins', module: 'GRAIN' },
     { key: 'grain.bin-open', module: 'GRAIN', record: { kind: 'bin', list: 'grain.bins' } },
     { key: 'grain.calculator', module: 'GRAIN' },

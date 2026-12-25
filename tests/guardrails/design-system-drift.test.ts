@@ -598,6 +598,10 @@ describe('New page token discipline', () => {
         // 108 -> 110 (#3898): «Документи», `documents/{page,DocumentsClient}.tsx`.
         // Semantic vocabulary only, over EntityListPage. MEASURED from the
         // failing assertion (110).
+        // 110 -> 112 (#3899): «От таблица», `tables/{page,TableImportClient}.tsx`.
+        // Semantic vocabulary only, over ListPageShell, PageHeader and DataTable.
+        // Not promoted: the rows of a file being checked are not an
+        // EntityListPage. MEASURED from the failing assertion (112).
         // THE DENOMINATOR, BEFORE THE CAP — #2377.
         //
         // `unmigrated` derives from `allPages`, so a walk that found nothing
@@ -614,11 +618,11 @@ describe('New page token discipline', () => {
         // does not move it, and far above zero so an emptied walk fails.
         console.log(
             `[design-system-drift] ${allPages.length} page-ish file(s) under the tenant tree, `
-                + `${unmigrated.length} unmigrated (cap 110)`,
+                + `${unmigrated.length} unmigrated (cap 112)`,
         );
         expect(allPages.length).toBeGreaterThanOrEqual(80);
 
-        expect(unmigrated.length).toBeLessThanOrEqual(110);
+        expect(unmigrated.length).toBeLessThanOrEqual(112);
     });
 
     it('migrated page count is at least 4', () => {
