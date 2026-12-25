@@ -36,7 +36,7 @@ const RECORD_ROUTES: ReadonlySet<string> = new Set([PARCEL_DETAIL_ROUTE, ...OPEN
 const isVariable = (segment: string): boolean => segment.startsWith('[');
 
 /** Every template that fits, the one with fixed segments before variable ones first. */
-function templateOf(parts: readonly string[]): string | undefined {
+export function templateOf(parts: readonly string[]): string | undefined {
     const fits = PAGE_ROUTE_TEMPLATES.map((template) => template.split('/')).filter(
         (segments) =>
             segments.length === parts.length

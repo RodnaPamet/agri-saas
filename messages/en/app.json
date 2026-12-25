@@ -7287,6 +7287,15 @@
         "answering": "Answering…",
         "stopped": "You stopped the answer.",
         "answerReady": "The answer is ready.",
+        "opened": "Opened: {page}",
+        "documentWorking": "Preparing the document. This can take a minute or two.",
+        "documentOffline": "There is no connection. The document was not downloaded.",
+        "unsaved": {
+            "title": "You have unsaved changes",
+            "description": "If you open another page, you may lose what you entered here.",
+            "open": "Open without saving",
+            "stay": "Stay here"
+        },
         "promotions": "Supplier promotions",
         "promotionsNote": "This is advertising and not part of the answer.",
         "problem": {
@@ -8897,7 +8906,7 @@
         "PROMOTION_SOURCE_NOT_HELD": "The source leaflet is no longer stored. This offer was read from one, but the document is not available.",
         "PROMOTION_SOURCE_NOT_RECORDED": "This offer was not read from a leaflet, so there is no source document.",
         "REFERENCE_NOT_IN_TENANT": "The referenced {reference} was not found in this farm.",
-        "REGISTER_EMPTY_FOR_PERIOD": "Nothing was recorded for this block in this period.",
+        "REGISTER_EMPTY_FOR_PERIOD": "Nothing was recorded for this period.",
         "SEASON_INVALID_DATE": "Season start and end must be valid dates.",
         "SEASON_NAME_REQUIRED": "A season name is required.",
         "SEASON_NOT_FOUND": "That season was not found.",

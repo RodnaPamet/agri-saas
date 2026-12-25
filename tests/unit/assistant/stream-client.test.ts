@@ -7,6 +7,7 @@ import { readFileSync } from 'fs';
 import path from 'path';
 
 import { openableChanges, openablePageForms, openableProposals, opensSeveralForms } from '@/app-layer/ai/assistant/openable-proposals';
+import { screenClient } from '@/app-layer/ai/assistant/openable-screens';
 import { sseFormat, type AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
 import {
     askAssistant,
@@ -99,8 +100,8 @@ describe('what is asked', () => {
             pageContext: { route: '/t/[tenantSlug]/journal' },
         });
         const headers = new Headers(init.headers);
-        expect(headers.has('X-Agrent-Actions')).toBe(false);
-        // What the SERVER makes of the header, not only what it says.
+        // What the SERVER makes of the headers, not only what they say.
+        expect(screenClient(headers.get('X-Agrent-Actions'))).toBe('web');
         const forms = headers.get('X-Agrent-Proposals');
         expect(forms).not.toBeNull();
         expect([...openableProposals(forms), ...openableChanges(forms), ...openablePageForms(forms)]).toEqual([]);
@@ -206,16 +207,30 @@ describe('reading the stream', () => {
         expect(last.promotions).toEqual([advert, plain]);
     });
 
+    it('hands over the pages and the document, and takes them back when the answer is refused', async () => {
+        const open = { key: 'diary.open', label: 'Дневник', params: {}, web: '/journal', mode: 'now' } as const;
+        const offered = {
+            links: [{ route: '/journal', label: 'Дневник' }],
+            document: { kind: 'farm-campaign', label: 'Дневник', campaign: '2026-2027' },
+            open,
+            choices: [{ ...open, mode: 'tap' }],
+        } as const;
+        const { last } = await readEvents({ type: 'answer', text: 'Да.', ...offered }, DONE);
+        expect(last).toMatchObject(offered);
+
+        const refused = await readEvents(
+            { type: 'answer', text: 'Да.', ...offered },
+            { type: 'refusal', code: 'ASSISTANT_EGRESS_BLOCKED', message: 'Спрях.' },
+            DONE,
+        );
+        expect(refused.last).toMatchObject({ text: '', links: [], document: null, open: null, choices: [] });
+    });
+
     it('is not upset by what it does not show or does not know', async () => {
-        const target = { key: 'diary.open', label: 'Дневник', params: {}, web: '/journal', mode: 'now' };
         const answer = {
             type: 'answer',
             text: 'Да.',
-            links: [{ route: '/journal', label: 'Дневник' }],
-            document: { kind: 'farm-campaign', label: 'Дневник', campaign: '2026' },
             proposal: { kind: 'cost', draft: {} },
-            open: target,
-            choices: [target],
         } as unknown as AssistantStreamEvent;
         answersWith(
             encoder.encode('data: {"type":"newer"}\n\ndata: {broken\n\ndata: null\n\nevent: x\n\n'),

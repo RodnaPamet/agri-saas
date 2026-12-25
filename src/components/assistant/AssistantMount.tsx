@@ -22,7 +22,8 @@ export function AssistantMount({ userId, tenantSlug }: AssistantOwner) {
     // `/account`, or changed the farm, and did not just press the button.
     const [cameBackOpen, setCameBackOpen] = useState(open);
     if (!open && cameBackOpen) setCameBackOpen(false);
-    // Stays once opened, so a question half typed is there after closing.
+    // Stays once opened: a closing sheet still gives the focus back, and still
+    // says which page it opened.
     const [opened, setOpened] = useState(open);
     if (open && !opened) setOpened(true);
 

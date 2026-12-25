@@ -535,7 +535,7 @@ const ROOT = path.resolve(__dirname, '../..');
 // conversation only, and an open panel is open again when it comes back.
 // 345 → 346 (#3903): `assistant-panel` — asking, stopping, consent, the notes an
 // answer owes and its promotions, on a phone and on a desktop.
-const RENDERED_TEST_FLOOR = 346;
+const RENDERED_TEST_FLOOR = 347;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

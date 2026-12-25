@@ -5,9 +5,10 @@
  *
  * On a wide screen it stands beside the page, which stays usable. On anything
  * narrower it is the app's usual sheet. Closing it does not stop an answer:
- * the conversation is in `store.ts`, not here.
+ * the conversation is in `store.ts`, not here. It opens a page by itself only
+ * for an answer that has just come, and only when nothing would be lost.
  */
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -18,23 +19,30 @@ import {
     useAiConsentGate,
     type AiConsentStateView,
 } from '@/components/ai/ai-consent';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useMediaQuery } from '@/components/ui/hooks';
 import { IconAction } from '@/components/ui/icon-action';
 import { PenWriting, Xmark } from '@/components/ui/icons/nucleo';
 import { Sheet } from '@/components/ui/sheet';
 import { Heading } from '@/components/ui/typography';
 import { apiGet } from '@/lib/api-client';
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 
-import { AnswerTurn } from './AnswerTurn';
+import { AnswerTurn, type AnswerTurnProps } from './AnswerTurn';
 import { AssistantComposer } from './AssistantComposer';
 import { ASSISTANT_LAUNCHER_ID } from './AssistantLauncher';
+import { pageOfScreen, type OpenablePage } from './open-target';
 import { pageContextOf } from './page-context';
 import { setAssistantOpen, useAssistantPanel } from './panel-state';
 import {
     askQuestion,
+    draftOf,
     isAnswering,
+    onAnswered,
+    setDraft,
     startNewConversation,
     stopAnswer,
+    useAssistantDraft,
     useAssistantTurns,
     type AssistantTurn,
 } from './store';
@@ -70,10 +78,11 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
     const { open } = useAssistantPanel();
     const turns = useAssistantTurns(owner);
     const answering = isAnswering(turns);
-    const [draft, setDraft] = useState('');
+    const draft = useAssistantDraft(owner);
     const boxRef = useRef<HTMLTextAreaElement>(null);
     const { width } = useMediaQuery();
     const { ensure, dialog } = useAiConsentGate();
+    const router = useRouter();
     const pathname = usePathname();
     const search = useSearchParams();
 
@@ -88,6 +97,43 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
         lastPathname.current = pathname;
         if (!docked) setAssistantOpen(false);
     }, [pathname, docked]);
+
+    /** Said to a screen reader: the page changes, and the focus stays here. */
+    const [opened, setOpened] = useState('');
+    const openPage = (page: OpenablePage): void => {
+        // Not left to the effect above: the same page with other filters has
+        // the same pathname.
+        if (!docked) setAssistantOpen(false);
+        setOpened(page.label);
+        router.push(page.href);
+    };
+
+    // An answer to «отвори …» opens it, once, as it comes. With something
+    // unsaved, or a notice to read, it is a button like any other.
+    useEffect(() =>
+        onAnswered(owner, (answer) => {
+            if (!open || answer.notice || answer.open?.mode !== 'now' || hasUnsavedChanges()) return;
+            const page = pageOfScreen(answer.open, tenantSlug);
+            if (page) openPage(page);
+        }),
+    );
+
+    /** Pressed while something is unsaved. The question in the box is not such a thing. */
+    const [leaving, setLeaving] = useState<OpenablePage | null>(null);
+    const pressed = useRef<HTMLElement | null>(null);
+    useEffect(() => {
+        if (leaving !== null) return;
+        pressed.current?.focus();
+        pressed.current = null;
+    }, [leaving]);
+    const onOpen = (page: OpenablePage, button: HTMLElement): void => {
+        if (!hasUnsavedChanges()) {
+            openPage(page);
+            return;
+        }
+        pressed.current = button;
+        setLeaving(page);
+    };
 
     useEffect(() => {
         if (!docked || !open) return;
@@ -105,6 +151,7 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
         try {
             if (!(await ensure()) || !askQuestion(owner, question, pageContext)) return false;
             askedAt.current = Date.now();
+            setOpened('');
             return true;
         } finally {
             setSending(false);
@@ -115,7 +162,7 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
         const question = draft;
         if (!(await ask(question, pageContextOf(pathname, search)))) return;
         // The check can take a while, and what was typed meanwhile is not sent.
-        setDraft((now) => (now === question ? '' : now));
+        if (draftOf(owner) === question) setDraft(owner, '');
         // The button pressed is «Спри» now, and goes grey after the answer. Not
         // on a phone, where this would bring the keyboard up over the answer.
         if (docked) boxRef.current?.focus();
@@ -151,7 +198,12 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
                     onClick={close}
                 />
             </div>
-            <Conversation turns={turns} onRetry={(turn) => void ask(turn.question, turn.pageContext)} />
+            <Conversation
+                turns={turns}
+                tenantSlug={tenantSlug}
+                onOpen={onOpen}
+                onRetry={(turn) => void ask(turn.question, turn.pageContext)}
+            />
             {/* Said once, when the whole answer is there, and not for every
                 piece. With no text the ending itself is said: a screen reader
                 can miss a notice that comes on the page already filled. */}
@@ -166,7 +218,7 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
                 boxRef={boxRef}
                 takeFocus={!cameBackOpen}
                 value={draft}
-                onChange={setDraft}
+                onChange={(text) => setDraft(owner, text)}
                 onSend={() => void send()}
                 onStop={() => {
                     if (Date.now() - askedAt.current > DOUBLE_PRESS_MS) stopAnswer(owner);
@@ -205,6 +257,21 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
                 </Sheet>
             )}
             {dialog}
+            <ConfirmDialog
+                showModal={leaving !== null}
+                setShowModal={() => setLeaving(null)}
+                title={t('unsaved.title')}
+                description={t('unsaved.description')}
+                confirmLabel={t('unsaved.open')}
+                cancelLabel={t('unsaved.stay')}
+                onConfirm={() => {
+                    if (leaving) openPage(leaving);
+                }}
+            />
+            {/* Outside the sheet, which closes as the page opens. */}
+            <div aria-live="polite" className="sr-only">
+                {opened !== '' && t('opened', { page: opened })}
+            </div>
         </>
     );
 }
@@ -215,8 +282,10 @@ function focusLauncher(): void {
 
 function Conversation({
     turns,
+    tenantSlug,
+    onOpen,
     onRetry,
-}: {
+}: Pick<AnswerTurnProps, 'tenantSlug' | 'onOpen'> & {
     turns: readonly AssistantTurn[];
     onRetry: (turn: AssistantTurn) => void;
 }) {
@@ -261,6 +330,8 @@ function Conversation({
                         <AnswerTurn
                             key={turn.id}
                             turn={turn}
+                            tenantSlug={tenantSlug}
+                            onOpen={onOpen}
                             onRetry={turn === last ? () => onRetry(turn) : undefined}
                         />
                     ))}

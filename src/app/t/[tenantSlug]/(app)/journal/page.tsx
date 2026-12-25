@@ -1,13 +1,27 @@
+import { LogEntryStatus, LogEntryType } from '@prisma/client';
+import { z } from 'zod';
 import { getTenantCtx } from '@/app-layer/context';
 import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 import { getEnabledModules } from '@/app-layer/usecases/modules';
 import { photoHintReaderAvailable } from '@/app-layer/ai/photo-hint-availability';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { hasPermission } from '@/lib/security/permission-middleware';
+import { csvEnumField, csvIdField } from '@/lib/validation/query-params';
 import { JournalClient } from './JournalClient';
 import { JOURNAL_PAGE_SIZE } from './page-size';
 
 export const dynamic = 'force-dynamic';
+
+/**
+ * The facets that hold several values, as the API's own query schema reads
+ * them. The text from the address went to the database as it was, so opening
+ * or reloading a filtered diary failed.
+ */
+const ListFacets = z.object({
+    type: csvEnumField(z.nativeEnum(LogEntryType)),
+    status: csvEnumField(z.nativeEnum(LogEntryStatus)),
+    crop: csvIdField(),
+});
 
 /**
  * Field Journal — Server Component wrapper.
@@ -41,7 +55,7 @@ export default async function JournalPage({
     // old flat take:200). The client pages forward over the cursor path.
     const firstPage = await listLogEntriesPaginated(ctx, {
         limit: JOURNAL_PAGE_SIZE,
-        filters: Object.keys(filters).length > 0 ? filters : undefined,
+        filters: { ...filters, ...ListFacets.parse(filters) },
     });
 
     // Resolved here rather than fetched by the modal: the only client-

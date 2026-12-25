@@ -7,24 +7,25 @@
  * become markup or a link. Adverts stand apart from it, under their own
  * heading, and each keeps the safety wording the law requires beside it.
  */
-import { usePathname, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/button';
 import { InlineNotice } from '@/components/ui/inline-notice';
-import { Heading, TextLink } from '@/components/ui/typography';
+import { Heading } from '@/components/ui/typography';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
+import { AnswerActions, type AnswerActionsProps } from './AnswerActions';
+import { SignedOutNotice } from './SignedOutNotice';
 import type { AssistantTurn } from './store';
 import type { AssistantAnswer, AssistantProblem, AssistantPromotion } from './stream-client';
 
-export interface AnswerTurnProps {
+export interface AnswerTurnProps extends Pick<AnswerActionsProps, 'tenantSlug' | 'onOpen'> {
     turn: AssistantTurn;
     /** Ask the same again. Given for the last question only. */
     onRetry?: () => void;
 }
 
-export function AnswerTurn({ turn, onRetry }: AnswerTurnProps) {
+export function AnswerTurn({ turn, tenantSlug, onOpen, onRetry }: AnswerTurnProps) {
     const t = useTranslations('assistant');
     const { question, answer } = turn;
     const { status, text, notice, problem, promotions } = answer;
@@ -55,6 +56,7 @@ export function AnswerTurn({ turn, onRetry }: AnswerTurnProps) {
             <Disclosures answer={answer} />
             {problem && <Problem problem={problem} onRetry={onRetry} />}
 
+            <AnswerActions answer={answer} tenantSlug={tenantSlug} onOpen={onOpen} />
             {promotions.length > 0 && <Promotions promotions={promotions} />}
         </li>
     );
@@ -79,18 +81,8 @@ function Disclosures({ answer }: { answer: AssistantAnswer }) {
 function Problem({ problem, onRetry }: { problem: AssistantProblem; onRetry?: () => void }) {
     const t = useTranslations('assistant.problem');
     const tErrors = useTranslations('errors');
-    const pathname = usePathname();
-    const search = useSearchParams().toString();
 
-    if (problem.kind === 'signed-out') {
-        const here = search ? `${pathname}?${search}` : pathname;
-        return (
-            <InlineNotice variant="error">
-                {t('signedOut')}{' '}
-                <TextLink href={`/login?next=${encodeURIComponent(here)}`}>{t('signIn')}</TextLink>
-            </InlineNotice>
-        );
-    }
+    if (problem.kind === 'signed-out') return <SignedOutNotice />;
     // Asking again cannot help while it is switched off.
     if (problem.kind === 'switched-off') return <InlineNotice variant="error">{t('switchedOff')}</InlineNotice>;
 

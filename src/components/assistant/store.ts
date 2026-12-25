@@ -32,12 +32,14 @@ export interface AssistantTurn {
 
 interface Conversation {
     readonly turns: readonly AssistantTurn[];
+    /** The next question, as far as it is typed. */
+    readonly draft: string;
     /** The server's id. None until its first answer begins. */
     readonly conversationId?: string;
     readonly stop?: () => void;
 }
 
-const NOTHING_SAID: Conversation = { turns: [] };
+const NOTHING_SAID: Conversation = { turns: [], draft: '' };
 
 const conversations = new Map<string, Conversation>();
 let lastTurnId = 0;
@@ -51,6 +53,8 @@ function subscribe(listener: () => void): () => void {
         listeners.delete(listener);
     };
 }
+
+const whenAnswered = new Set<(key: string, answer: AssistantAnswer) => void>();
 
 const keyOf = (owner: AssistantOwner): string => `${owner.userId} ${owner.tenantSlug}`;
 
@@ -88,7 +92,10 @@ export function askQuestion(owner: AssistantOwner, text: string, pageContext?: P
             { tenantSlug: owner.tenantSlug, question, conversationId: before.conversationId, pageContext },
             {
                 onConversation: (conversationId) => change(key, { conversationId }),
-                onAnswer: (answer) => changeAnswer(key, id, answer),
+                onAnswer: (answer) => {
+                    changeAnswer(key, id, answer);
+                    if (answer.status === 'done') [...whenAnswered].forEach((listener) => listener(key, answer));
+                },
             },
         ),
     });
@@ -105,12 +112,36 @@ export function stopAnswer(owner: AssistantOwner): void {
     changeAnswer(key, last.id, { ...last.answer, status: 'stopped' });
 }
 
-/** «Нов разговор»: nothing of the old one stays or arrives. */
+/** «Нов разговор»: nothing of the old one stays or arrives. The next question does. */
 export function startNewConversation(owner: AssistantOwner): void {
     const key = keyOf(owner);
-    conversations.get(key)?.stop?.();
-    conversations.delete(key);
+    const { stop, draft } = conversations.get(key) ?? NOTHING_SAID;
+    stop?.();
+    conversations.set(key, { ...NOTHING_SAID, draft });
     changed();
+}
+
+export function draftOf(owner: AssistantOwner): string {
+    return (conversations.get(keyOf(owner)) ?? NOTHING_SAID).draft;
+}
+
+export function setDraft(owner: AssistantOwner, draft: string): void {
+    change(keyOf(owner), { draft });
+}
+
+/**
+ * Hear of each answer of this conversation as it is completed. An event and
+ * not a state, so whoever comes later, or draws the answer again, hears nothing.
+ */
+export function onAnswered(owner: AssistantOwner, listener: (answer: AssistantAnswer) => void): () => void {
+    const mine = keyOf(owner);
+    const hear = (key: string, answer: AssistantAnswer): void => {
+        if (key === mine) listener(answer);
+    };
+    whenAnswered.add(hear);
+    return () => {
+        whenAnswered.delete(hear);
+    };
 }
 
 export function useAssistantTurns(owner: AssistantOwner): readonly AssistantTurn[] {
@@ -118,5 +149,13 @@ export function useAssistantTurns(owner: AssistantOwner): readonly AssistantTurn
         subscribe,
         () => turnsOf(owner),
         () => NOTHING_SAID.turns,
+    );
+}
+
+export function useAssistantDraft(owner: AssistantOwner): string {
+    return useSyncExternalStore(
+        subscribe,
+        () => draftOf(owner),
+        () => NOTHING_SAID.draft,
     );
 }

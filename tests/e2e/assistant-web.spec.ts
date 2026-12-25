@@ -21,7 +21,8 @@ const ANSWER: readonly AssistantStreamEvent[] = [
     {
         type: 'answer',
         text: 'You have 900 kg of urea in the store.',
-        links: [],
+        links: [{ route: '/inventory', label: 'A name long enough to need more than one line in a narrow panel' }],
+        document: { kind: 'farm-campaign', label: 'Diary 2026-2027', campaign: '2026-2027' },
         promotions: [
             {
                 id: 'p1',
@@ -36,8 +37,20 @@ const ANSWER: readonly AssistantStreamEvent[] = [
     { type: 'done', truncatedAny: true, partialAny: false },
 ];
 
+type Screen = NonNullable<Extract<AssistantStreamEvent, { type: 'answer' }>['open']>;
+
+/** An answer that opens a page at once, when nothing stands in the way. */
+const opening = (web: string, label: string): readonly AssistantStreamEvent[] => [
+    { type: 'answer', text: 'Here it is.', open: { key: 'x', label, params: {}, web, mode: 'now' } satisfies Screen },
+    { type: 'done', truncatedAny: false, partialAny: false },
+];
+
 /** Answers every question, each after `until`. Returns what was asked. */
-async function answerFromHere(page: Page, until: Promise<void> = Promise.resolve()): Promise<string[]> {
+async function answerFromHere(
+    page: Page,
+    until: Promise<void> = Promise.resolve(),
+    answer: readonly AssistantStreamEvent[] = ANSWER,
+): Promise<string[]> {
     const asked: string[] = [];
     await page.route('**/api/t/*/assistant/stream', async (route) => {
         asked.push((route.request().postDataJSON() as { question: string }).question);
@@ -45,7 +58,7 @@ async function answerFromHere(page: Page, until: Promise<void> = Promise.resolve
         await route.fulfill({
             status: 200,
             contentType: 'text/event-stream',
-            body: `: connected\n\n${ANSWER.map(sseFormat).join('')}`,
+            body: `: connected\n\n${answer.map(sseFormat).join('')}`,
         });
     });
     return asked;
@@ -170,6 +183,79 @@ test.describe('with the switch on', () => {
         await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeInViewport();
         await runA11yScan(page, 'assistant on a phone');
         await page.locator('#assistant-close').tap();
+        await expect(box(page)).toHaveCount(0);
+    });
+
+    test('shows the diary filtered while the diary is already open', async ({ authedPage: page, isolatedTenant }) => {
+        const slug = isolatedTenant.tenantSlug;
+        for (const type of ['OBSERVATION', 'HARVEST']) {
+            const res = await page.request.post(`/api/t/${slug}/journal`, { data: { type, title: `Test ${type}` } });
+            expect(res.ok()).toBeTruthy();
+        }
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await answerFromHere(page, undefined, opening('/journal?type=HARVEST', 'Diary: harvest'));
+        await safeGoto(page, `/t/${slug}/journal`);
+        const rows = page.getByRole('main').locator('[id^="journal-link-"]');
+        await expect(rows).toHaveCount(2);
+
+        await launcher(page).click();
+        await box(page).fill('Show me the harvest');
+        await box(page).press('Control+Enter');
+        await agree(page);
+        await page.waitForURL(`**/t/${slug}/journal?type=HARVEST`);
+        await expect(rows).toHaveText(['Test HARVEST']);
+        // The panel stays, with the focus where it was, and says what happened.
+        await expect(box(page)).toBeFocused();
+        await expect(page.getByText('Opened: Diary: harvest')).toHaveCount(1);
+        await page.reload();
+        await expect(rows).toHaveText(['Test HARVEST']);
+    });
+
+    test('an unsaved form is kept until the person says otherwise', async ({ authedPage: page, isolatedTenant }) => {
+        const farm = `/t/${isolatedTenant.tenantSlug}`;
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await answerFromHere(page, undefined, opening('/farm-tasks?due=overdue', 'Tasks: overdue'));
+        await safeGoto(page, `${farm}/admin/farm-profile`);
+        const field = page.getByRole('main').getByLabel('Size of the holding (ha)');
+        await field.fill('412');
+
+        await launcher(page).click();
+        await box(page).fill('Open the overdue tasks');
+        await box(page).press('Control+Enter');
+        await agree(page);
+        const open = page.getByRole('button', { name: 'Tasks: overdue' });
+        await expect(open).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`${farm}/admin/farm-profile$`));
+
+        await open.press('Enter');
+        await page.getByRole('button', { name: 'Stay here' }).press('Enter');
+        await expect(open).toBeFocused();
+        await expect(field).toHaveValue('412');
+        await expect(page).toHaveURL(new RegExp(`${farm}/admin/farm-profile$`));
+
+        await open.press('Enter');
+        await page.getByRole('button', { name: 'Open without saving' }).press('Enter');
+        await page.waitForURL(`**${farm}/farm-tasks?due=overdue`);
+        await expect(page.getByText('Here it is.')).toBeVisible();
+        await expect(open).toBeFocused();
+    });
+
+    test('a page opened on a phone closes the sheet, and the conversation is there @mobile', async ({
+        authedPage: page,
+        isolatedTenant,
+    }) => {
+        await answerFromHere(page, undefined, opening('/farm-tasks?due=overdue', 'Tasks: overdue'));
+        await launcher(page).tap();
+        await box(page).fill('Open the overdue tasks');
+        await page.locator('#assistant-send').tap();
+        await agree(page);
+        await page.waitForURL(`**/t/${isolatedTenant.tenantSlug}/farm-tasks?due=overdue`);
+        await expect(box(page)).toHaveCount(0);
+
+        // On the same page already, where only the filter could change.
+        await launcher(page).tap();
+        await expect(page.getByText('Here it is.')).toBeVisible();
+        await page.getByRole('button', { name: 'Tasks: overdue' }).tap();
         await expect(box(page)).toHaveCount(0);
     });
 

@@ -5,7 +5,10 @@
 import { sseFormat, type AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
 import {
     askQuestion,
+    draftOf,
     isAnswering,
+    onAnswered,
+    setDraft,
     startNewConversation,
     stopAnswer,
     turnsOf,
@@ -141,6 +144,51 @@ describe('the assistant store', () => {
         askQuestion(me, 'Още');
         await settle();
         expect(connections[2]!.body.conversationId).toBeUndefined();
+    });
+
+    it('tells of an answer once, when it is complete, and only of its own', async () => {
+        const me = someone();
+        const other = { ...me, tenantSlug: 'beta' };
+        const heard: string[] = [];
+        const stopHearing = onAnswered(me, (a) => heard.push(a.text));
+
+        askQuestion(me, 'Едно');
+        askQuestion(other, 'Чуждо');
+        await settle();
+        await connections[0]!.send(delta(0, 'Да'), answer('Да.'));
+        expect(heard).toEqual([]);
+        await connections[0]!.send(DONE);
+        await connections[1]!.send(answer('Чуждо.'), DONE);
+        // What changes afterwards is not an answer.
+        setDraft(me, 'Две');
+        expect(heard).toEqual(['Да.']);
+
+        // Stopped, broken off, or left for a new conversation: not an answer.
+        askQuestion(me, 'Две');
+        await settle();
+        await connections[2]!.send(answer('Две.'));
+        stopAnswer(me);
+        await connections[2]!.send(DONE);
+        askQuestion(me, 'Три');
+        await settle();
+        await connections[3]!.send(answer('Три.'));
+        startNewConversation(me);
+        await connections[3]!.send(DONE);
+        expect(heard).toEqual(['Да.']);
+
+        stopHearing();
+        askQuestion(me, 'Четири');
+        await settle();
+        await connections[4]!.send(answer('Четири.'), DONE);
+        expect(heard).toEqual(['Да.']);
+    });
+
+    it('keeps the question being typed, for each farm, and through a new conversation', () => {
+        const me = someone();
+        setDraft(me, 'Колко кар');
+        expect(draftOf({ ...me, tenantSlug: 'beta' })).toBe('');
+        startNewConversation(me);
+        expect(draftOf(me)).toBe('Колко кар');
     });
 
     it('two farms, and two people, never see each other\'s', async () => {

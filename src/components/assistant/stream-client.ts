@@ -7,8 +7,8 @@
  * throws them away, and `done` still comes after a `halt`, with the two facts
  * a person must be told.
  *
- * Links, documents, prepared forms and screens to open may be in an answer.
- * Nothing is shown for them yet, so they are not read.
+ * Prepared forms may be in an answer. Nothing is shown for them yet, so they
+ * are not read.
  */
 import type { AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
 import type { PageContext } from '@/app-layer/schemas/assistant';
@@ -32,6 +32,15 @@ export type AssistantPromotion = Pick<
     'id' | 'company' | 'product' | 'details' | 'validTo' | 'safetyWording'
 >;
 
+/** A record the answer speaks of. `route` is inside the farm. */
+export type AssistantLink = NonNullable<EventOf<'answer'>['links']>[number];
+
+/** A screen the person asked for, or one of several they may have meant. */
+export type AssistantScreen = NonNullable<EventOf<'answer'>['open']>;
+
+/** A diary PDF the farm can make. Nothing is made until somebody asks its route for it. */
+export type AssistantDocument = NonNullable<EventOf<'answer'>['document']>;
+
 /** The server's own word on how it ended, `message` in the reader's language. */
 export type AssistantNotice = EventOf<'refusal' | 'halt'>;
 
@@ -51,6 +60,10 @@ export interface AssistantAnswer {
     /** Empty until the first words. Provisional while `running`. */
     readonly text: string;
     readonly promotions: readonly AssistantPromotion[];
+    readonly links: readonly AssistantLink[];
+    readonly open: AssistantScreen | null;
+    readonly choices: readonly AssistantScreen[];
+    readonly document: AssistantDocument | null;
     readonly notice: AssistantNotice | null;
     /** The answer used a part of a result that was too long. */
     readonly truncatedAny: boolean;
@@ -60,10 +73,12 @@ export interface AssistantAnswer {
     readonly problem: AssistantProblem | null;
 }
 
+/** All that comes with the text, and goes with it when a refusal takes its place. */
+const NOTHING_SAID = { text: '', promotions: [], links: [], open: null, choices: [], document: null } as const;
+
 export const NO_ANSWER_YET: AssistantAnswer = {
+    ...NOTHING_SAID,
     status: 'running',
-    text: '',
-    promotions: [],
     notice: null,
     truncatedAny: false,
     partialAny: false,
@@ -127,11 +142,15 @@ export function askAssistant(ask: AssistantQuestion, listener: AssistantListener
                     // One that came without the field at all could be missing
                     // wording the law requires, so it is not shown.
                     promotions: (event.promotions ?? []).filter((p) => p.safetyWording !== undefined),
+                    links: event.links ?? [],
+                    open: event.open ?? null,
+                    choices: event.choices ?? [],
+                    document: event.document ?? null,
                 });
                 return false;
             case 'refusal':
                 settled = true;
-                show({ text: '', promotions: [], notice: event });
+                show({ ...NOTHING_SAID, notice: event });
                 return false;
             case 'halt':
                 settled = true;
@@ -167,6 +186,9 @@ export function askAssistant(ask: AssistantQuestion, listener: AssistantListener
                     // The forms this page can open: none yet. Without the
                     // header the server would offer three.
                     'X-Agrent-Proposals': 'several',
+                    // Every screen that has a web page. Without the header the
+                    // assistant is not given the tool that opens one.
+                    'X-Agrent-Actions': 'web',
                 },
                 body: JSON.stringify({
                     question: ask.question,
