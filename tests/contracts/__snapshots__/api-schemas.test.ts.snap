@@ -15299,6 +15299,59 @@ exports[`API contract — per-schema snapshots schema: FileIntegrityResult 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FileKindAnswer 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "invoice",
+        "plant",
+        "document",
+        "unsure"
+      ],
+      "description": "\`invoice\` — \`POST grain/costs/invoice-scan\`. \`plant\` — \`POST photo-hint\`. \`document\` — \`POST documents\`. \`unsure\` — ask the person, with a button for each of \`opens\`. A client that meets a word it does not know treats it as \`unsure\`."
+    },
+    "opens": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "invoice",
+          "plant",
+          "document"
+        ]
+      },
+      "description": "The forms this person has for this file. \`kind\` is always one of them, or \`unsure\`."
+    }
+  },
+  "required": [
+    "kind",
+    "opens"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FileKindRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary"
+    },
+    "words": {
+      "type": "string",
+      "description": "The person's own words, at most 500 characters are read."
+    }
+  },
+  "required": [
+    "file"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: FileReport 1`] = `
 "{
   "type": "object",

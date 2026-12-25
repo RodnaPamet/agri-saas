@@ -1666,6 +1666,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/assistant/file-kind",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/assistant/stream",
       "status": "live",
       "documented": true

@@ -211,6 +211,15 @@ const EXCLUDED_ROUTES: ReadonlyArray<{ relPath: string; reason: string }> = [
             + 'recording the caller sent. It adds the farm switch and the '
             + "person's own agreement on top.",
     },
+    // ── A file attached to the conversation (#3898) ─────────────────
+    {
+        relPath: 'api/t/[tenantSlug]/assistant/file-kind/route.ts',
+        reason:
+            'Whoever may use the assistant may attach to it, so this route '
+            + 'copies the gates of `assistant/stream` above. It reads no farm data '
+            + 'and stores nothing: it answers which form the caller\'s own file '
+            + 'belongs to, and that form asks for its own right.',
+    },
     // ── Catalogue READS (#P1) ───────────────────────────────────────
     // The frameworks + schemes roots are in scope because their WRITES reach
     // the global catalogue. These three are read-only: browsing a standard's
