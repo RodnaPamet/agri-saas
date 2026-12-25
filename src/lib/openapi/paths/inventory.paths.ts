@@ -172,6 +172,13 @@ const DeliveryReceiptSchema = z
         }),
         onHandBefore: z.number().openapi({ description: 'Of the product, over all its lots, before this delivery.' }),
         onHandAfter: z.number(),
+        settledUses: z
+            .object({ count: z.number().int(), quantity: z.number() })
+            .nullable()
+            .openapi({
+                description:
+                    'Uses of this product that were recorded with no stock to come off, and were deducted now that it arrived. `quantity` is in the product’s unit and is already out of `onHandAfter`. Null when none was waiting.',
+            }),
         costEntryId: z.string().nullable().openapi({ description: 'The purchase in the costs. Null when none was recorded.' }),
     })
     .openapi('InventoryDeliveryReceipt', {

@@ -614,6 +614,18 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
     },
     {
         /*
+         * Knowledge chunks still without a vector: a failed or refused
+         * `embed-chunks` run, or every farm chunk after a model switch.
+         * Hourly, so a switch refills within the hour; a run with nothing to
+         * do is one query over a small table.
+         */
+        name: 'embed-chunks-sweep',
+        pattern: '25 * * * *',
+        description: 'Embed farm knowledge chunks that still have no vector',
+        defaultPayload: {},
+    },
+    {
+        /*
          * #3575 — find landscape features on fields never scanned, or redrawn
          * since. 04:20 UTC, after the elevation sync; bounded per run.
          */

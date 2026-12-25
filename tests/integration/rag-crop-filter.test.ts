@@ -47,7 +47,8 @@ async function chunk(ref: string, over: { tenantId?: string; text: string; cropT
             tenantId: over.tenantId ?? null,
             source: over.source ?? TAG,
             sourceType: 'EXTERNAL',
-            sourceRef: TAG,
+            // One reference per passage: a GLOBAL one is unique on (source, sourceRef).
+            sourceRef: `${TAG}-${ref}`,
             text: over.text,
             language: 'bg',
             cropTags: over.cropTags ?? [],
@@ -80,7 +81,7 @@ describeFn('retrieve — only passages about the crop', () => {
 
     afterAll(async () => {
         // Tenants stay (an AuditLog row pins each; see knowledge-chunk-rls).
-        await db.knowledgeChunk.deleteMany({ where: { sourceRef: TAG } });
+        await db.knowledgeChunk.deleteMany({ where: { sourceRef: { startsWith: TAG } } });
         await db.$disconnect();
     });
 

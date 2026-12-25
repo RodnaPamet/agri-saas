@@ -119,6 +119,7 @@ Defined in `src/lib/audit/canonical-hash.ts`:
 4. **undefined**: omitted from output
 5. **No whitespace**: compact JSON (no spaces, no newlines)
 6. **Timestamps**: ISO-8601 UTC with millisecond precision (`YYYY-MM-DDTHH:mm:ss.SSSZ`)
+7. **Hashed as stored**: each writer turns `detailsJson` into plain JSON (`toStoredJson`) before redacting and hashing it, so a Date, a Decimal or anything else with a `toJSON` is hashed as the text the row holds. A payload that is already plain JSON hashes exactly as it did before (fixed vectors in `tests/unit/audit-hash-covers-the-stored-row.test.ts`)
 
 > **Breaking change warning**: Any modification to the serialization rules invalidates all existing hash chains. Bump the `version` field when making breaking changes.
 

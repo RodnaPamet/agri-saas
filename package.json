@@ -1,6 +1,6 @@
 {
     "name": "inflect-compliance",
-    "version": "16.97.3",
+    "version": "16.100.0",
     "private": true,
     "engines": {
         "node": ">=22.0.0 <23.0.0",

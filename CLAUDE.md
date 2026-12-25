@@ -1536,7 +1536,7 @@ nobody chose. **Two embedding backends are wired, and production runs the
 self-hosted one** (owner ruling 2026-12-21): `AI_EMBED_BACKEND=tei`
 (multilingual-e5-base behind Text Embeddings Inference) is the `tei` service
 in `deploy/docker-compose.vm.yml`, image pinned by digest and model by
-revision, with the six `AI_EMBED_*` keys in the app and worker
+revision, with the seven `AI_EMBED_*` keys in the app and worker
 `environment:` blocks rather than `.env`. `AI_EMBED_BACKEND=openai`
 (text-embedding-3-small, the ONLY backend sent `dimensions: 768` — a hosted
 OpenAI URL without that value does not embed at all) stays wired and unused:
@@ -1549,14 +1549,35 @@ question behind a hung TEI. **The vector branch's rollback is the runtime flag
 with no cohorts), `retrieve()` skips the embedding exactly as with no backend
 configured, within the flag cache's 30 s, with no env edit and no recreate.
 No row means vectors on, so it is in `DELIBERATELY_ROWLESS_FLAG_KEYS`, and a
-lookup that fails reads as off. Ingestion keeps the SDK defaults. e5's `query: ` /
+lookup that fails reads as off. `FEATURE_FLAGS_FORCE_OFF` also selects
+keyword-only: this is the one key whose ON state is the safe one, and the kill
+switch must land on the safe side. e5's `query: ` /
 `passage: ` prefixes are `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`,
 applied by `asEmbeddingQueries` in retrieval alone and `asEmbeddingPassages`
 in both ingest paths; `tests/guards/embedding-prefix-sides.test.ts` makes a
-new embed call name its side. **`corpus` fills only NULL vectors**, so
-switching backend, model or prefix needs the stored vectors cleared first or
-the corpus is searched in another model's space — nothing enforces that;
-`deploy/env.prod.example` says how. Run it
+new embed call name its side. **A re-run of `corpus` applies the corpus in the
+image**: a corrected passage is rewritten and its vector cleared and rebuilt, a
+withdrawn one is deleted. Otherwise it fills only NULL vectors, so
+switching backend, model, revision or prefix needs the stored vectors cleared
+first or the corpus is searched in another model's space — nothing enforces
+that; `docs/runbooks/production-vm.md` §1d says how. `AI_EMBED_REVISION`
+must equal the `--revision` TEI is started with
+(`tei-embedding-wiring` checks it): it is in the query cache's key.
+
+**No embedder call is made inside a transaction (`embed-chunks`).** TEI has one
+CPU and Prisma gives an interactive transaction 5 seconds, so a call inside one
+rolls back an ordinary article. The job reads, embeds in requests of at most
+`EMBED_BATCH_MAX`, and writes each in its own short transaction, only where the
+vector is still NULL and the text unchanged. A farm with more than one batch
+re-enqueues itself, and the hourly `embed-chunks-sweep` picks up what a failed
+job or a model switch left without a vector. **A chunk with no vector is ranked
+below every chunk that has one**, so `retrieve()` keeps up to two places for
+strong keyword matches that have none; when every chunk is embedded the result
+is unchanged. Vector search is EXACT (no ivfflat or hnsw index): the ivfflat
+index built on an empty table dropped true nearest passages, measured 4 of 12
+found. `/api/readyz` reports both failures as `capabilities.embeddings`,
+watched and never gating; its `missingVectors` leaves out deleted farms, as the
+sweep does, so change the two together. Run the seed CLI
 on the `agrent` VM via `docker compose exec app node dist/seed.mjs
 <subcommand>`. **See the "Knowledge-base seeding (production)" section
 of `docs/deployment.md`** for the full operator runbook.
@@ -6339,7 +6360,7 @@ mechanism.
   `select`**: `token` is a bearer credential, a bare `include` returns it, and
   the org list served it into a page's RSC payload for as long as #1450's fix
   covered only the farm one.
-- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`. Rows older than 2026-12-22 are cleaned once, in the columns outside the hash only, by `dist/redact-audit-log.mjs` (`docs/runbooks/audit-log-cleanup.md`); the append-only trigger has no exception and must not get one.
+- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. `logEvent(db, …)` writes on the transaction it is given; a caller with NONE uses `logEventStandalone(ctx, …)`, never the global client (`log-event-takes-a-transaction`). Do not tell the two apart by `'$transaction' in db`: Prisma 7.10 leaves it on a transaction client. The three chain writers pass a payload through `toStoredJson` BEFORE redacting and hashing, so the hash covers the JSON the row stores; hashing a raw Date or Decimal writes a row that fails verification for ever. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`. Rows older than 2026-12-22 are cleaned once, in the columns outside the hash only, by `dist/redact-audit-log.mjs` (`docs/runbooks/audit-log-cleanup.md`); the append-only trigger has no exception and must not get one.
 - **Audit verbs: domain verbs are the deliberate majority, not a wart.**
   `AuditEventPayload.action` is a bare `string` with no enum, no registry
   and no guard, so the convention is the only thing holding it. Measured
@@ -6689,8 +6710,8 @@ mechanism.
       stays PURE and answers the other question — whether the ENTITY is
       compliance-critical, which no env var changes — so tests and
       enumerations keep using it while write paths use `shouldFailClosed`.
-      Both callers (the Prisma extension via the queue, and `logEvent`) go
-      through it, because two spellings of one policy is how a tier ends up
+      Every caller (the Prisma extension via the queue, `logEvent`, and
+      `logEventStandalone`) goes through it, because two spellings of one policy is how a tier ends up
       enforced on one path and not the other. Held by
       `tests/unit/audit-fail-closed-kill-switch.test.ts`, mutation-proved
       against a hoisted read (3 failures), a truthiness check (1) and an inert

@@ -68,7 +68,7 @@ const MIN_EXPECTED_CALL_SITES = 150;
  * call that does not pass a `detailsJson` property, plus how many call sites
  * were seen at all.
  *
- * Only BARE `logEvent(...)` identifiers count. A member call like
+ * Only BARE `logEvent(...)` / `logEventStandalone(...)` identifiers count. A member call like
  * `this.logEvent(...)` is a different function that happens to share the
  * name (see the sync-orchestrator note in the docblock).
  */
@@ -84,7 +84,7 @@ export function assertDetailsJson(
         if (
             ts.isCallExpression(node) &&
             ts.isIdentifier(node.expression) &&
-            node.expression.text === 'logEvent'
+            /^logEvent(Standalone)?$/.test(node.expression.text)
         ) {
             total += 1;
             const hasDetailsJson = node.arguments.some(

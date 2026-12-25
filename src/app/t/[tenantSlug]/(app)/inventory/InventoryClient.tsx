@@ -403,6 +403,9 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         () => ({
             DIARY_RECORD_DELETED: t('stockReason.DIARY_RECORD_DELETED'),
             DIARY_PARCEL_REMOVED: t('stockReason.DIARY_PARCEL_REMOVED'),
+            USE_CORRECTED: t('stockReason.USE_CORRECTED'),
+            USE_UNMARKED: t('stockReason.USE_UNMARKED'),
+            TASK_DELETED: t('stockReason.TASK_DELETED'),
         }),
         [t],
     );
@@ -725,6 +728,13 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                             unit: delivered.item.unit.symbol,
                             code: delivered.lot.lotCode,
                         })}
+                        {delivered.settledUses
+                            ? ` ${t('usesSettled', {
+                                  count: delivered.settledUses.count,
+                                  quantity: formatDecimal(delivered.settledUses.quantity, 3),
+                                  unit: delivered.item.unit.symbol,
+                              })}`
+                            : ''}
                         {delivered.costEntryId ? ` ${t('purchaseRecorded')}` : ''}
                     </InlineNotice>
                 )}

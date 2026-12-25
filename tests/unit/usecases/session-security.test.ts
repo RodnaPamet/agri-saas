@@ -41,7 +41,7 @@ jest.mock('@/lib/prisma', () => ({
 }));
 
 jest.mock('../../../src/app-layer/events/audit', () => ({
-    logEvent: jest.fn().mockResolvedValue(undefined),
+    logEventStandalone: jest.fn().mockResolvedValue(undefined),
 }));
 
 import {
@@ -51,7 +51,7 @@ import {
     getUserSessionVersion,
 } from '@/app-layer/usecases/session-security';
 import { prisma } from '@/lib/prisma';
-import { logEvent } from '@/app-layer/events/audit';
+import { logEventStandalone } from '@/app-layer/events/audit';
 import { makeRequestContext } from '../../helpers/make-context';
 
 const mockUserFindUnique = prisma.user.findUnique as jest.MockedFunction<typeof prisma.user.findUnique>;
@@ -60,7 +60,7 @@ const mockUserUpdateMany = prisma.user.updateMany as jest.MockedFunction<typeof 
 const mockMembershipFindUnique = prisma.tenantMembership.findUnique as jest.MockedFunction<typeof prisma.tenantMembership.findUnique>;
 const mockMembershipFindMany = prisma.tenantMembership.findMany as jest.MockedFunction<typeof prisma.tenantMembership.findMany>;
 const mockSessionUpdateMany = prisma.userSession.updateMany as jest.MockedFunction<typeof prisma.userSession.updateMany>;
-const mockLog = logEvent as jest.MockedFunction<typeof logEvent>;
+const mockLog = logEventStandalone as jest.MockedFunction<typeof logEventStandalone>;
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -134,7 +134,7 @@ describe('revokeUserSessions — self vs other', () => {
         },
     );
 
-    it('audit emit is best-effort — revoke succeeds even if logEvent throws', async () => {
+    it('audit emit is best-effort — revoke succeeds even if the audit throws', async () => {
         mockLog.mockRejectedValueOnce(new Error('audit-chain-down'));
 
         const result = await revokeUserSessions(makeRequestContext('READER'));

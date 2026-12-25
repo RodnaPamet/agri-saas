@@ -5,6 +5,9 @@ import { hasVisiblePromotions } from '@/app-layer/usecases/promotions';
 import { isModuleAvailable } from '@/app-layer/usecases/modules';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 
+import { KINDS_BEFORE_THE_HEADER } from './openable-proposals';
+import type { ProposalKind } from './propose';
+
 /**
  * What Agrent itself offers — the assistant's product guide.
  *
@@ -59,6 +62,11 @@ export interface AgrentService {
     readonly route?: string;
     /** When the farm cannot open it, it is left out. */
     readonly gate?: AgrentServiceGate;
+    /**
+     * What the assistant itself can prepare here. Said only to an app that can
+     * open the form, or the guide would promise what the person cannot do.
+     */
+    readonly prepares?: { readonly kind: ProposalKind; readonly says: string };
 }
 
 /**
@@ -146,6 +154,10 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Склад»',
         route: '/inventory',
         gate: moduleOn('INVENTORY'),
+        prepares: {
+            kind: 'stock_receipt',
+            says: 'Асистентът може да подготви доставка по Ваши думи; Вие я проверявате и записвате.',
+        },
     },
     {
         name: 'Ренти',
@@ -168,11 +180,14 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Разходи',
-        what: 'Всички разходи — заплати, рента, материали, услуги — с фактурата и за какво са. '
-            + 'Асистентът може да подготви разход по Ваши думи; Вие го проверявате и записвате.',
+        what: 'Всички разходи — заплати, рента, материали, услуги — с фактурата и за какво са.',
         where: '«Разходи»',
         route: '/grain/costs',
         gate: moduleOn('GRAIN'),
+        prepares: {
+            kind: 'cost',
+            says: 'Асистентът може да подготви разход по Ваши думи; Вие го проверявате и записвате.',
+        },
     },
     {
         name: 'Калкулатор',
@@ -267,9 +282,10 @@ export async function listAgrentServices(
             }
         }),
     );
-    return AGRENT_SERVICES.filter((_, i) => open[i]).map(({ name, what, where, route }) => ({
+    const openable = opts.proposals ?? KINDS_BEFORE_THE_HEADER;
+    return AGRENT_SERVICES.filter((_, i) => open[i]).map(({ name, what, where, route, prepares }) => ({
         name,
-        what,
+        what: prepares && openable.includes(prepares.kind) ? `${what} ${prepares.says}` : what,
         where,
         ...(route ? { route } : {}),
     }));
@@ -286,6 +302,8 @@ export const AGRENT_SERVICE_NAMES: readonly string[] = AGRENT_SERVICES.map((s) =
  */
 export interface AgrentServicesScope {
     readonly perFarm: boolean;
+    /** The forms the calling app can open, as `ToolAccess.proposals`; absent ⇒ the same default. */
+    readonly proposals?: readonly ProposalKind[];
 }
 
 /** What `agrent_services` answers. */

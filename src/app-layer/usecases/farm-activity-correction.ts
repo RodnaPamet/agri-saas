@@ -36,9 +36,8 @@
  *
  * ## No stock, in either direction
  *
- * A bare activity moves no stock (`recordedInDiary: true` suppresses the
- * deduction per #1740, and there is no product to deduct), and a correction must
- * not introduce one. Nothing here touches inventory, and the БАБХ register is
+ * A bare activity moves no stock, because it has no product to deduct, and a
+ * correction must not introduce one. Nothing here touches inventory, and the БАБХ register is
  * untouched too: bare activities are excluded from it, so no correction made
  * here can alter a regulated document. That is why this route can be narrower
  * than the treatment one rather than merely smaller.

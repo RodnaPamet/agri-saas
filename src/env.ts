@@ -612,6 +612,11 @@ export const env = createEnv({
         // (withEmbeddingPrefix, src/app-layer/ai/provider/index.ts).
         AI_EMBED_QUERY_PREFIX: z.string().max(64).optional(),
         AI_EMBED_PASSAGE_PREFIX: z.string().max(64).optional(),
+        // The model REVISION the embedder is pinned to, when it is pinned
+        // (compose sets it equal to the `tei` service's --revision). Used only
+        // in the query-vector cache key: a revision change keeps the model
+        // name and changes every vector.
+        AI_EMBED_REVISION: z.string().max(64).optional(),
 
 
         // ── AI eval harness (feat/ai-evals-safety) ──
@@ -625,9 +630,8 @@ export const env = createEnv({
         // ── AI guardrails (feat/ai-guardrails) ──
         //   AI_CACHE_TTL_SECONDS       — Redis TTL for cached deterministic
         //                                completion responses. Default 3600.
-        //   AI_EMBED_CACHE_TTL_SECONDS — Redis TTL for cached query/text
-        //                                embeddings (longer — embeddings are
-        //                                fully deterministic). Default 30 days.
+        //   AI_EMBED_CACHE_TTL_SECONDS — Redis TTL for cached query
+        //                                embeddings. Default 3600.
         //   AI_RATE_LIMIT_PER_MIN      — per-(tenant,user) AI completion rate
         //                                ceiling per minute. Default 30.
         // All optional with sane defaults so AI works with zero config; an
@@ -1054,6 +1058,7 @@ export const env = createEnv({
         AI_EMBED_API_KEY: process.env.AI_EMBED_API_KEY,
         AI_EMBED_QUERY_PREFIX: process.env.AI_EMBED_QUERY_PREFIX,
         AI_EMBED_PASSAGE_PREFIX: process.env.AI_EMBED_PASSAGE_PREFIX,
+        AI_EMBED_REVISION: process.env.AI_EMBED_REVISION,
         AI_EVAL_LLM_JUDGE: process.env.AI_EVAL_LLM_JUDGE,
         AI_CACHE_TTL_SECONDS: process.env.AI_CACHE_TTL_SECONDS,
         AI_EMBED_CACHE_TTL_SECONDS: process.env.AI_EMBED_CACHE_TTL_SECONDS,

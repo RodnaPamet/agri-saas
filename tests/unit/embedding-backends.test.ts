@@ -60,6 +60,7 @@ const ENV_KEYS = [
     'AI_EMBED_MODEL',
     'AI_EMBED_QUERY_PREFIX',
     'AI_EMBED_PASSAGE_PREFIX',
+    'AI_EMBED_REVISION',
 ] as const;
 const saved: Record<string, string | undefined> = {};
 
@@ -384,7 +385,7 @@ describe('prefixes', () => {
 });
 
 describe('embeddingCacheIdentity', () => {
-    it('names the backend, model, the width ASKED for, and the query prefix', () => {
+    it('names the backend, model, the width ASKED for, the query prefix and the revision', () => {
         configureOpenAi();
         process.env.AI_EMBED_QUERY_PREFIX = '';
         expect(embeddingCacheIdentity()).toEqual({
@@ -392,15 +393,18 @@ describe('embeddingCacheIdentity', () => {
             model: 'text-embedding-3-small',
             dimensions: 768,
             queryPrefix: '',
+            revision: null,
         });
 
         configureTei();
         process.env.AI_EMBED_QUERY_PREFIX = 'query: ';
+        process.env.AI_EMBED_REVISION = 'd1287505';
         expect(embeddingCacheIdentity()).toEqual({
             backend: 'tei',
             model: 'intfloat/multilingual-e5-base',
             dimensions: null,
             queryPrefix: 'query: ',
+            revision: 'd1287505',
         });
     });
 });

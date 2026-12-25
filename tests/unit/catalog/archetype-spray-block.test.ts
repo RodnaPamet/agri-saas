@@ -44,6 +44,10 @@ jest.mock('../../../src/app-layer/usecases/inventory', () => ({
     // here, and letting it run would exercise inventory against a mock db.
     recordInputApplication: jest.fn(async () => ({ journalEntryId: null })),
 }));
+jest.mock('../../../src/app-layer/usecases/stock-use-sync', () => ({
+    // The same for what the store gives or takes back when a line changes.
+    syncInputConsumption: jest.fn(async () => ({ lines: new Map() })),
+}));
 jest.mock('@/lib/observability', () => ({
     traceAgUsecase: (_n: string, _c: unknown, fn: () => unknown) => fn(),
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
