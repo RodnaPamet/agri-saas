@@ -2,7 +2,7 @@
 // Do not edit: `npm run tokens:check` fails on any hand edit.
 //
 // Every theme is FULLY RESOLVED, because Swift has no CSS cascade:
-// light overrides 123 of dark's 135 tokens and highContrast only 25, so emitting
+// light overrides 124 of dark's 135 tokens and highContrast only 25, so emitting
 // each theme's own block alone would leave an iOS build missing most of
 // its palette.
 //
