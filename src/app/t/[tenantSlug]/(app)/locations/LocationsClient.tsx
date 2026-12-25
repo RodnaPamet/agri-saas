@@ -13,6 +13,7 @@ import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Heading } from '@/components/ui/typography';
 import { Modal } from '@/components/ui/modal';
 import { SeuExportDialog } from '@/components/agro/SeuExportDialog';
@@ -38,6 +39,7 @@ interface LocationItem {
 export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
     const t = useTranslations('locations');
     const tCommon = useTranslations('common');
+    const tTables = useTranslations('tables');
     const buildUrl = useTenantApiUrl();
     const prefetchData = usePrefetchTenant();
     const router = useRouter();
@@ -57,7 +59,7 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
     const tSeu = useTranslations('ag.seuExport');
     const [showStreetSlope, setShowStreetSlope] = useState(false);
     const tStreet = useTranslations('ag.streetSlope');
-    const { isPlatformTenant } = useTenantContext();
+    const { isPlatformTenant, permissions } = useTenantContext();
     const canExport = usePermissions().reports.export;
     const [name, setName] = useState('');
     const writeKey = useWriteKey();
@@ -159,6 +161,9 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                         {isPlatformTenant ? (
                             <Button id="street-slope-open" variant="secondary" size="sm" onClick={() => setShowStreetSlope(true)}>{tStreet('menuItem')}</Button>
                         ) : null}
+                        {permissions.canWrite && (
+                            <Link href={`/t/${tenantSlug}/tables`} className={buttonVariants({ variant: 'secondary', size: 'sm' })}>{tTables('title')}</Link>
+                        )}
                         <Button variant="primary" size="sm" onClick={() => setShowNew(true)}>{t('newLocation')}</Button>
                     </div>
                 </div>

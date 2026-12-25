@@ -17,6 +17,7 @@ import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Eyebrow, Heading } from '@/components/ui/typography';
 import { Modal } from '@/components/ui/modal';
 import { FormField } from '@/components/ui/form-field';
@@ -187,11 +188,12 @@ export function InventoryClient({
     const { formatDecimal } = useNumberFormat();
     const locale = useAppLocale();
     const t = useTranslations('inventory');
+    const tTables = useTranslations('tables');
     const buildUrl = useTenantApiUrl();
     const queryClient = useQueryClient();
     // «Разходи» belongs to the GRAIN module. No list = an older provider, and
     // the server decides either way.
-    const { availableModules } = useTenantContext();
+    const { availableModules, permissions } = useTenantContext();
     const costsAvailable = availableModules?.includes('GRAIN') ?? true;
     // FLAG 5 — lot list: first page via SWR (so delivery / movement
     // `mutate()` reseeds it), deeper pages via the local cursor accumulator.
@@ -813,6 +815,9 @@ export function InventoryClient({
                     <div className="flex flex-wrap items-center justify-end gap-compact">
                         {stockCount && (
                             <Button variant="secondary" size="sm" onClick={openCount}>{t('count')}</Button>
+                        )}
+                        {permissions.canWrite && (
+                            <Link href={`/t/${tenantSlug}/tables`} className={buttonVariants({ variant: 'secondary', size: 'sm' })}>{tTables('title')}</Link>
                         )}
                         <Button variant="secondary" size="sm" onClick={openNewProduct}>{t('newProduct')}</Button>
                         <Button variant="primary" size="sm" onClick={openDelivery}>{t('newDelivery')}</Button>

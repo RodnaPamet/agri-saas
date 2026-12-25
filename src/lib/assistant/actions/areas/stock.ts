@@ -51,6 +51,14 @@ export const STOCK_ACTIONS: readonly AssistantAction[] = [
         covers: ['POST /api/t/[tenantSlug]/inventory/note-scan'],
     },
     {
+        key: 'stock.table',
+        title: 'Внасяне от таблица',
+        words: ['имам таблица на Excel', 'внеси склада от файл', 'качи разходите от таблица', 'данните за парцелите са в Excel'],
+        way: 'SCREEN',
+        web: '/t/[tenantSlug]/tables',
+        covers: ['POST /api/t/[tenantSlug]/tables/read', 'POST /api/t/[tenantSlug]/tables/save'],
+    },
+    {
         key: 'stock.count',
         title: 'Преброяване',
         words: ['преброй склада', 'въведи начални наличности', 'какво има на рафта'],

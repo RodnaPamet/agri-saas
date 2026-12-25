@@ -32919,6 +32919,314 @@ exports[`API contract — per-schema snapshots schema: SatelliteGuideArticle 1`]
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SaveTableRowsRequest 1`] = `
+"{
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "stock"
+          ]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^table-[0-9a-f]{40}$"
+              },
+              "row": {
+                "type": "object",
+                "properties": {
+                  "itemId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "newItem": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "category": {
+                        "type": "string",
+                        "enum": [
+                          "SEED",
+                          "PESTICIDE",
+                          "FERTILIZER",
+                          "AMENDMENT",
+                          "FUEL",
+                          "HARVESTED_PRODUCE",
+                          "OTHER"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "category"
+                    ]
+                  },
+                  "quantity": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 999999999999
+                  },
+                  "unitId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "unitCostAmount": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 9999999999
+                  },
+                  "totalCostAmount": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 999999999999
+                  },
+                  "supplier": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "lotCode": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "receivedOn": {
+                    "type": "string",
+                    "pattern": "^\\\\d{4}-\\\\d{2}-\\\\d{2}$"
+                  },
+                  "expiresOn": {
+                    "type": "string",
+                    "pattern": "^\\\\d{4}-\\\\d{2}-\\\\d{2}$"
+                  }
+                },
+                "required": [
+                  "quantity",
+                  "unitId"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "row"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "kind",
+        "rows"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "costs"
+          ]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^table-[0-9a-f]{40}$"
+              },
+              "row": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "PAYROLL",
+                      "RENT",
+                      "FERTILIZER",
+                      "FUEL",
+                      "SEED",
+                      "PESTICIDE",
+                      "SERVICE",
+                      "CREDIT",
+                      "DEPRECIATION",
+                      "OTHER"
+                    ]
+                  },
+                  "amount": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 999999999999
+                  },
+                  "incurredOn": {
+                    "type": "string",
+                    "pattern": "^\\\\d{4}-\\\\d{2}-\\\\d{2}$"
+                  },
+                  "supplier": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "category",
+                  "amount",
+                  "incurredOn"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "row"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "kind",
+        "rows"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "fields"
+          ]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^table-[0-9a-f]{40}$"
+              },
+              "row": {
+                "type": "object",
+                "properties": {
+                  "parcelId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "cropType": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "landDistrict": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "locality": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "produceStore": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "parcelId"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "row"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "kind",
+        "rows"
+      ]
+    }
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SavedTableRow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string"
+    },
+    "result": {
+      "type": "string",
+      "enum": [
+        "saved",
+        "already",
+        "refused"
+      ],
+      "description": "\`already\`: this very row was saved by an earlier try, or by an earlier reading of the same file."
+    },
+    "code": {
+      "type": "string",
+      "description": "With \`refused\`: the code its own form would be refused with."
+    }
+  },
+  "required": [
+    "key",
+    "result"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SavedTableRows 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/SavedTableRow"
+      }
+    }
+  },
+  "required": [
+    "rows"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: Season 1`] = `
 "{
   "type": "object",
@@ -35322,6 +35630,410 @@ exports[`API contract — per-schema snapshots schema: SuspendAccount 1`] = `
     "reason"
   ],
   "description": "The account to withhold access from, and WHY. Both required."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TableChoices 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "stock",
+        "costs",
+        "fields"
+      ]
+    },
+    "columns": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 49
+      }
+    },
+    "dayOrder": {
+      "type": "string",
+      "enum": [
+        "DMY",
+        "MDY"
+      ]
+    },
+    "category": {
+      "type": "string",
+      "maxLength": 40
+    }
+  }
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TableRead 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "stock",
+        "costs",
+        "fields"
+      ]
+    },
+    "headings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "columns": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "description": "Field → position in \`headings\`. Change it and send the file again."
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Fields no row can be saved without, and for which no column was found."
+    },
+    "asks": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "DAY_ORDER",
+          "CATEGORY"
+        ]
+      },
+      "description": "\`DAY_ORDER\`: 05/06 can be May or June. \`CATEGORY\`: some rows name none. Answer in \`choices\`."
+    },
+    "dayOrder": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "DMY",
+        "MDY",
+        null
+      ]
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/TableRow"
+      }
+    },
+    "leftOut": {
+      "type": "object",
+      "properties": {
+        "totalRows": {
+          "type": "integer"
+        },
+        "personalColumns": {
+          "type": "integer"
+        },
+        "personalCells": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "totalRows",
+        "personalColumns",
+        "personalCells"
+      ],
+      "description": "Rows of totals; columns and cells with an ЕГН, which are not in this answer either."
+    }
+  },
+  "required": [
+    "kind",
+    "headings",
+    "columns",
+    "missing",
+    "asks",
+    "dayOrder",
+    "rows",
+    "leftOut"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TableReadRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary"
+    },
+    "choices": {
+      "type": "string",
+      "description": "JSON of \`TableChoices\`."
+    }
+  },
+  "required": [
+    "file"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TableRow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "line": {
+      "type": "integer",
+      "description": "The number of the row in the person's own program."
+    },
+    "values": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          }
+        ]
+      },
+      "description": "By field: what was understood (days as \`YYYY-MM-DD\`, figures as numbers), or the cell as written where it was not."
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "PRODUCT_MISSING",
+          "PRODUCT_CATEGORY_MISSING",
+          "PRODUCT_IS_NEW_PESTICIDE",
+          "QUANTITY_UNREADABLE",
+          "QUANTITY_UNCLEAR",
+          "QUANTITY_ZERO",
+          "UNIT_MISSING",
+          "UNIT_UNKNOWN",
+          "UNIT_NOT_CONVERTIBLE",
+          "PRICE_UNREADABLE",
+          "PRICE_UNCLEAR",
+          "PRICE_NOT_IN_EURO",
+          "PRICES_DISAGREE",
+          "DAY_MISSING",
+          "DAY_UNREADABLE",
+          "DAY_ORDER_UNCLEAR",
+          "DAY_IN_FUTURE",
+          "CATEGORY_MISSING",
+          "AMOUNT_MISSING",
+          "FIELD_MISSING",
+          "FIELD_UNKNOWN",
+          "FIELD_NOT_ONE",
+          "FIELD_TWICE",
+          "TOO_LONG_OR_TOO_LARGE"
+        ]
+      },
+      "description": "Why it cannot be saved; the client words them."
+    },
+    "hint": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "NEW_PRODUCT",
+        "IN_COSTS",
+        "NOTHING_CHANGES",
+        null
+      ],
+      "description": "\`IN_COSTS\`: an expense of the same total on the same day is recorded already; offer the row switched off."
+    },
+    "save": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "itemId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "newItem": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "SEED",
+                        "PESTICIDE",
+                        "FERTILIZER",
+                        "AMENDMENT",
+                        "FUEL",
+                        "HARVESTED_PRODUCE",
+                        "OTHER"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "category"
+                  ]
+                },
+                "quantity": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 999999999999
+                },
+                "unitId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "unitCostAmount": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 9999999999
+                },
+                "totalCostAmount": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 999999999999
+                },
+                "supplier": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "lotCode": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "receivedOn": {
+                  "type": "string",
+                  "pattern": "^\\\\d{4}-\\\\d{2}-\\\\d{2}$"
+                },
+                "expiresOn": {
+                  "type": "string",
+                  "pattern": "^\\\\d{4}-\\\\d{2}-\\\\d{2}$"
+                }
+              },
+              "required": [
+                "quantity",
+                "unitId"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "PAYROLL",
+                    "RENT",
+                    "FERTILIZER",
+                    "FUEL",
+                    "SEED",
+                    "PESTICIDE",
+                    "SERVICE",
+                    "CREDIT",
+                    "DEPRECIATION",
+                    "OTHER"
+                  ]
+                },
+                "amount": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 999999999999
+                },
+                "incurredOn": {
+                  "type": "string",
+                  "pattern": "^\\\\d{4}-\\\\d{2}-\\\\d{2}$"
+                },
+                "supplier": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "category",
+                "amount",
+                "incurredOn"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "parcelId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "displayName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "cropType": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "landDistrict": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "locality": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "produceStore": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "parcelId"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "row"
+      ],
+      "description": "Send it back as it is to \`/tables/save\`. Null when there is a problem, or nothing to change."
+    }
+  },
+  "required": [
+    "line",
+    "values",
+    "problems",
+    "hint",
+    "save"
+  ]
 }"
 `;
 

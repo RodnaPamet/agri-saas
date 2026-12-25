@@ -8638,6 +8638,10 @@
         "DM_REQUEST_NOT_ACCEPTED": "This request has not been accepted yet.",
         "DM_SELF": "You cannot message yourself.",
         "DELIVERY_NOTE_NOT_RECOGNISED": "No delivered goods could be read from this. Try a clearer photo of the whole page.",
+        "TABLE_NOT_READABLE": "That file is not a table that can be read. Save it as .xlsx or .csv.",
+        "TABLE_EMPTY": "There is nothing in that table.",
+        "TABLE_TOO_LONG": "The table is too long. At most {limit} rows.",
+        "TABLE_TOO_WIDE": "The table is too wide. At most {limit} columns.",
         "DELIVERY_NOTE_TOO_MANY_PAGES": "This PDF has more than {limitPages} pages. Upload only the pages of the note.",
         "DELIVERY_NOTE_UNAVAILABLE": "Reading delivery notes is not configured on this installation.",
         "DOCUMENT_DELETE_NOT_ALLOWED": "Only the person who uploaded this document, or an administrator, may delete it.",
@@ -9773,6 +9777,131 @@
             "PENDING": "Being copied to Google Drive",
             "COPIED": "Copy in Google Drive",
             "FAILED": "The copy to Google Drive failed"
+        }
+    },
+    "tables": {
+        "title": "From a table",
+        "breadcrumbDashboard": "Dashboard",
+        "description": "Bring stock, expenses or field details in from an Excel file.",
+        "chooseFile": "Choose a table (.xlsx or .csv)",
+        "chooseHint": "Up to 2000 rows and 50 columns. The first sheet is read. Nothing is saved before you check the rows.",
+        "reading": "Reading the table…",
+        "anotherFile": "Another table",
+        "saving": "Saving",
+        "readFailed": "The table was not read. Check the connection and try again.",
+        "saveFailed": "Saving stopped. Press “Save” again. Nothing will be saved twice.",
+        "saveRows": "Save{count, plural, =0 {} one { # row} other { # rows}}",
+        "summary": "Rows: {rows}. To save: {ready}. With a problem: {problems}. Saved: {saved}.",
+        "done": "{count, plural, one {# row is saved.} other {# rows are saved.}}",
+        "open": {
+            "stock": "Open Stock",
+            "costs": "Open Expenses",
+            "fields": "Open Blocks"
+        },
+        "kind": "What the table holds",
+        "kinds": {
+            "stock": "Stock",
+            "costs": "Expenses",
+            "fields": "Fields"
+        },
+        "noColumn": "No such column",
+        "unnamed": "Column {n}",
+        "missing": "Choose a column for: {fields}.",
+        "askDayOrder": "How are the dates written, for example 05/06?",
+        "dayOrder": {
+            "DMY": "5 June (day/month)",
+            "MDY": "6 May (month/day)"
+        },
+        "askProductCategory": "Kind of the new products that name none",
+        "askCostCategory": "Kind of the expenses that name none",
+        "chooseCategory": "Choose a kind",
+        "save": "Save",
+        "line": "Row",
+        "state": "State",
+        "ready": "Ready",
+        "refused": "Not saved.",
+        "rowSwitch": "Save row {line}",
+        "results": {
+            "saved": "Saved",
+            "already": "Saved before"
+        },
+        "hints": {
+            "NEW_PRODUCT": "New product",
+            "IN_COSTS": "Expenses already have the same amount on the same day.",
+            "NOTHING_CHANGES": "No change"
+        },
+        "leftOut": {
+            "totals": "{count, plural, one {# row of totals was left out.} other {# rows of totals were left out.}}",
+            "personal": "Personal numbers (ЕГН) are not read or saved."
+        },
+        "fields": {
+            "product": "Product",
+            "quantity": "Quantity",
+            "unit": "Unit",
+            "unitPrice": "Price per unit",
+            "totalPrice": "Total price",
+            "category": "Kind",
+            "supplier": "Supplier",
+            "lot": "Lot",
+            "receivedOn": "Delivered on",
+            "expiresOn": "Expires on",
+            "day": "Date",
+            "amount": "Amount",
+            "description": "Description",
+            "field": "Field",
+            "cadastralId": "Identifier",
+            "nickname": "Known as",
+            "crop": "Crop",
+            "landDistrict": "Land district",
+            "locality": "Locality",
+            "store": "Store"
+        },
+        "categories": {
+            "SEED": "Seeds",
+            "PESTICIDE": "Pesticides",
+            "FERTILIZER": "Fertilisers",
+            "AMENDMENT": "Amendments",
+            "FUEL": "Fuels",
+            "OTHER": "Other",
+            "PAYROLL": "Payroll",
+            "RENT": "Rent",
+            "SERVICE": "Services",
+            "CREDIT": "Credit costs",
+            "DEPRECIATION": "Depreciation"
+        },
+        "units": {
+            "kg": "kg",
+            "g": "g",
+            "t": "t",
+            "l": "l",
+            "ml": "ml",
+            "each": "pcs"
+        },
+        "problems": {
+            "PRODUCT_MISSING": "No product.",
+            "PRODUCT_CATEGORY_MISSING": "New product. Choose its kind above.",
+            "PRODUCT_IS_NEW_PESTICIDE": "New pesticide. Add it in Stock first, with its registration number and quarantine period.",
+            "QUANTITY_UNREADABLE": "The quantity is not a number.",
+            "QUANTITY_UNCLEAR": "It is not clear whether the point or comma separates thousands.",
+            "QUANTITY_ZERO": "The quantity is zero.",
+            "UNIT_MISSING": "No unit.",
+            "UNIT_UNKNOWN": "Unknown unit.",
+            "UNIT_NOT_CONVERTIBLE": "That unit cannot be converted to the one the product is kept in.",
+            "PRICE_UNREADABLE": "The amount is not a number.",
+            "PRICE_UNCLEAR": "It is not clear whether the point or comma separates thousands.",
+            "PRICE_NOT_IN_EURO": "The amount is not in euro.",
+            "PRICES_DISAGREE": "Price times quantity does not give the total. Remove one of the two columns.",
+            "DAY_MISSING": "No date.",
+            "DAY_UNREADABLE": "The date cannot be read.",
+            "DAY_ORDER_UNCLEAR": "It is not clear which is the day and which the month.",
+            "DAY_IN_FUTURE": "The date is in the future.",
+            "CATEGORY_MISSING": "No kind. Choose it above.",
+            "AMOUNT_MISSING": "No amount.",
+            "FIELD_MISSING": "No field.",
+            "FIELD_UNKNOWN": "The farm has no such field.",
+            "FIELD_NOT_ONE": "Several fields have that name.",
+            "FIELD_TWICE": "The field is in the table already.",
+            "TOO_LONG_OR_TOO_LARGE": "Text or a number past the limit."
         }
     }
 }
