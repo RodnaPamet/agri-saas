@@ -458,6 +458,8 @@ it('a range cites every source in it', () => {
  * seconds. The lengths grow, so a pattern that blows up fails at a short one
  * instead of hanging the suite. Past a hundred characters they only double:
  * exponential has shown itself by then, and what is left to catch is polynomial.
+ * Five seconds, not one: the slowest text takes about 0.2 s here and took 1.4 s on a
+ * loaded CI runner, and a pattern that blows up takes tens of seconds.
  */
 describe('no text makes a pattern blow up', () => {
     const runs = [':', ',', ': ', ', ', '-', '–', 'А-', '1 ', '9,', '% ', '[1,', 'сто и ', 'добив:', 'разтвор ', 'на декар ', 'л/',
@@ -477,7 +479,7 @@ describe('no text makes a pattern blow up', () => {
                 classifyAdvisoryIntent(text);
                 checkAnswerSupport(`${text} [1]`, src(text), text);
                 const ms = performance.now() - began;
-                if (ms > 1000) throw new Error(`${JSON.stringify(run)}, ${length} characters, took ${Math.round(ms)} ms`);
+                if (ms > 5000) throw new Error(`${JSON.stringify(run)}, ${length} characters, took ${Math.round(ms)} ms`);
             }
         }
     });
