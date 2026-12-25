@@ -24,8 +24,7 @@ import { requirePermission } from '@/lib/security/permission-middleware';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { enqueue, getQueue } from '@/app-layer/jobs/queue';
 import { API_KEY_CREATE_LIMIT } from '@/lib/security/rate-limit-middleware';
-import { logEvent } from '@/app-layer/events/audit';
-import { prisma } from '@/lib/prisma';
+import { logEventStandalone } from '@/app-layer/events/audit';
 
 // ─── POST — initiate rotation ──────────────────────────────────────
 
@@ -41,7 +40,7 @@ export const POST = withApiErrorHandling(
         // Operationally-visible audit entry — the attribution row
         // an auditor or compliance officer looks at when reviewing
         // who touched the keys and when.
-        await logEvent(prisma, ctx, {
+        await logEventStandalone(ctx, {
             action: 'KEY_ROTATION_INITIATED',
             entityType: 'TenantKey',
             entityId: ctx.tenantId,

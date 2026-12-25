@@ -19,7 +19,7 @@
  * families violate the invariant today and predate the teardown
  * (`admin/scim` queries Prisma directly; `access-reviews/[reviewId]/
  * evidence` uses `db.<model>`; `files/[fileName]/download`,
- * `admin/sessions` and `admin/key-rotation` call `logEvent` at the
+ * `admin/sessions` and `admin/key-rotation` call `logEventStandalone` at the
  * boundary). Baselining those is a separate call than a test-repair
  * pass, so the guard covers the agri entity families — which are clean —
  * and a new violation inside them fails CI. Widening to the whole tree
@@ -137,7 +137,7 @@ describe('Tenant API Route Structural Guardrails', () => {
         });
 
         it('should not call logEvent or logAudit directly', () => {
-            expect(content).not.toMatch(/logEvent\s*\(/);
+            expect(content).not.toMatch(/logEvent(?:Standalone)?\s*\(/);
             expect(content).not.toMatch(/logAudit\s*\(/);
         });
 

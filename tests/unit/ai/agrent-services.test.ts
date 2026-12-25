@@ -27,6 +27,7 @@ import {
     listAgrentServices,
 } from '@/app-layer/ai/assistant/agrent-services';
 import { linkTemplateIsReal, linksFromPages } from '@/app-layer/ai/assistant/links';
+import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { runTool, TOOL_RESULT_MAX_CHARS } from '@/app-layer/ai/assistant/tools';
 /** The second AI switch on: these suites test what the tools do once allowed. */
 const FULL_TOOL_ACCESS = { farmData: true } as const;
@@ -68,7 +69,10 @@ describe('the guide matches the app', () => {
     });
 
     it('the whole guide fits one tool result, so asking for all of it is never truncated', async () => {
-        const all = JSON.stringify(await answerAgrentServices(ctx));
+        // With every sentence about what the assistant prepares, the longest it gets.
+        const all = JSON.stringify(
+            await answerAgrentServices(ctx, undefined, { perFarm: true, proposals: PROPOSAL_KINDS }),
+        );
         console.log(`[agrent-services] full guide ${all.length} of ${TOOL_RESULT_MAX_CHARS} chars`);
         expect(all.length).toBeLessThanOrEqual(TOOL_RESULT_MAX_CHARS);
     });
@@ -122,6 +126,28 @@ describe('filtered for the farm', () => {
         const names = (await listAgrentServices(ctx)).map((r) => r.name);
         expect(names).not.toContain('Промоции');
         expect(names.length).toBe(AGRENT_SERVICES.length - 1);
+    });
+});
+
+describe('what the assistant can prepare here', () => {
+    const warehouse = async (proposals?: readonly (typeof PROPOSAL_KINDS)[number][]) =>
+        (await listAgrentServices(ctx, { perFarm: true, proposals })).find((r) => r.name === 'Склад')!.what;
+
+    it('is said to an app that has the form, and not to one that does not', async () => {
+        expect(await warehouse(PROPOSAL_KINDS)).toContain('подготви доставка');
+        expect(await warehouse(['treatment', 'activity', 'cost'])).not.toContain('подготви');
+        // An app from before the header says nothing, and has the cost form.
+        expect(await warehouse()).not.toContain('подготви');
+        const costs = (await listAgrentServices(ctx)).find((r) => r.name === 'Разходи')!.what;
+        expect(costs).toContain('подготви разход');
+    });
+
+    it('through the dispatcher the calling app decides', async () => {
+        const asked = JSON.stringify({ names: ['Склад'] });
+        const withForm = await runTool(ctx, 'agrent_services', asked, { farmData: true, proposals: PROPOSAL_KINDS });
+        const without = await runTool(ctx, 'agrent_services', asked, { farmData: true });
+        expect(withForm.content).toContain('подготви доставка');
+        expect(without.content).not.toContain('подготви');
     });
 });
 

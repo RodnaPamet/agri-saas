@@ -1,0 +1,46 @@
+/**
+ * Which filled forms the CALLING app can open — #3886.
+ *
+ * A proposal is a claim that a form will open filled, and the form lives in
+ * the client. A phone in the field stays on an old version for weeks, so a new
+ * kind would reach apps that have no form for it: the answer would say "I have
+ * prepared it" over a card that opens nothing.
+ *
+ * So the app says what it can open, in a header. A header rather than a body
+ * field because the body is `.strict()`: a server that does not know the field
+ * yet would refuse the whole question.
+ *
+ * A kind the app did not name is not offered to the model at all (`toolDefs`)
+ * and not run if the model asks anyway (`runTool`), the same treatment a farm
+ * tool gets while the second AI switch is off.
+ */
+import { PROPOSAL_KINDS, type ProposalKind } from '@/app-layer/ai/assistant/propose';
+
+export const OPENABLE_PROPOSALS_HEADER = 'X-Agrent-Proposals';
+
+/**
+ * What an app that sends no header can open: the kinds that shipped before the
+ * header existed. CLOSED — a new kind never joins it, or the builds this
+ * default is for would be offered a form they do not have.
+ */
+export const KINDS_BEFORE_THE_HEADER: readonly ProposalKind[] = ['treatment', 'activity', 'cost'];
+
+/** Longer than every kind this could ever name; the rest is not read. */
+const MAX_HEADER_CHARS = 500;
+
+/**
+ * Parse the header. Unknown names are ignored rather than refused: a newer app
+ * names kinds this server does not have yet, and its question must still be
+ * answered. A header that is present and names nothing known means the app
+ * opens nothing.
+ */
+export function openableProposals(header: string | null): readonly ProposalKind[] {
+    if (header === null) return KINDS_BEFORE_THE_HEADER;
+    const named = new Set(
+        header
+            .slice(0, MAX_HEADER_CHARS)
+            .split(',')
+            .map((part) => part.trim().toLowerCase()),
+    );
+    return PROPOSAL_KINDS.filter((kind) => named.has(kind));
+}

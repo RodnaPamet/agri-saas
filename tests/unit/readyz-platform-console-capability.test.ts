@@ -172,6 +172,8 @@ describe('GET /api/readyz — capabilities.platformConsole is REPORTED, never GA
                 'cardHealth',
                 'documentStorage',
                 'email',
+                // Vector search; watched, never gating (readyz-embeddings-capability).
+                'embeddings',
                 'featureFlags',
                 'lookupKey',
                 'mailCanary',

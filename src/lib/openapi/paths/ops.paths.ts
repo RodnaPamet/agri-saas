@@ -431,6 +431,21 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                                         + 'could not run. No figures, because this endpoint is '
                                         + 'anonymous.',
                                 }),
+                            embeddings: z
+                                .object({
+                                    state: z.enum(['ok', 'unreachable', 'keyword_only', 'unconfigured', 'unknown']),
+                                    missingVectors: z.enum(['none', 'some', 'many', 'unknown']),
+                                })
+                                .openapi({
+                                    description:
+                                        'Vector search in the knowledge base. `unreachable`: the embedding '
+                                        + 'server did not answer within a second, so each question waits up '
+                                        + 'to 3 s and is answered by keyword search; a long indexing run can '
+                                        + 'cause it too. `keyword_only`: the rollback flag or the global kill '
+                                        + 'switch is on. `unknown`: a backend this endpoint does not call. '
+                                        + '`missingVectors` is a band of chunks that have had no vector for '
+                                        + 'over an hour. Never part of readiness.',
+                                }),
                             cardHealth: z
                                 .object({
                                     state: z.enum([
@@ -534,7 +549,7 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                         })
                         .openapi({
                             description:
-                                'TWELVE degradable features, reported for observability and outside '
+                                'FOURTEEN degradable features, reported for observability and outside '
                                 + '`checks`/`failed` so none of them can ever 503 this probe.',
                         }),
                     latencyMs: z.number().openapi({ description: 'Total probe time.' }),

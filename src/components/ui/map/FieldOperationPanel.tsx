@@ -65,6 +65,13 @@ interface MarkResult {
     application?: { note?: string } | null;
 }
 
+type StockNotice = 'stockUnitMismatch' | 'stockBeforeStart' | 'stockFailed';
+const STOCK_NOTICES: Record<string, StockNotice | undefined> = {
+    unit_mismatch: 'stockUnitMismatch',
+    before_start: 'stockBeforeStart',
+    stock_failed: 'stockFailed',
+};
+
 export interface FieldOperationPanelProps {
     taskId: string;
 }
@@ -88,13 +95,12 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
     // failure here. (#887)
     const [markError, setMarkError] = useState<{ lineId: string; message: string } | null>(null);
 
-    // Lines completed here whose dose the stock's unit cannot hold (litres used,
-    // kilograms in the store). The mark is good and nothing was taken off, so
-    // the store now shows more than there is; the row says so until it is
-    // marked again. A set, because one job usually has the same product on
-    // every parcel. The answer is the only place the note exists today, so a
-    // reload loses it.
-    const [stockUntouched, setStockUntouched] = useState<ReadonlySet<string>>(new Set());
+    // Lines completed here whose use did not reach the stock, with the notice
+    // that says why. The mark is good and nothing was taken off, so the row says
+    // so until it is marked again. By line, because one job usually has the same
+    // product on every parcel. The treatment's own page keeps the answer after a
+    // reload.
+    const [stockUntouched, setStockUntouched] = useState<ReadonlyMap<string, StockNotice>>(new Map());
 
     const doneIds = useMemo(
         () => (data?.lines ?? [])
@@ -138,8 +144,9 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
             );
             setMarkError((prev) => (prev?.lineId === lineId ? null : prev));
             setStockUntouched((prev) => {
-                const next = new Set(prev);
-                if (result?.application?.note === 'unit_mismatch') next.add(lineId);
+                const next = new Map(prev);
+                const notice = STOCK_NOTICES[result?.application?.note ?? ''];
+                if (notice) next.set(lineId, notice);
                 else next.delete(lineId);
                 return next;
             });
@@ -259,7 +266,7 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
                         )}
                         {stockUntouched.has(l.id) && (
                             <InlineNotice variant="warning" className="mt-2">
-                                {t('fieldOp.stockUnitMismatch')}
+                                {t(`fieldOp.${stockUntouched.get(l.id)!}`)}
                             </InlineNotice>
                         )}
                     </li>

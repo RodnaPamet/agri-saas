@@ -63,7 +63,8 @@ import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { boundWindow, renderWindow, type WindowTurn } from '@/app-layer/usecases/assistant-conversation';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import { sanitizePlainText } from '@/lib/security/sanitize';
-import type { AssistantProposal } from '@/app-layer/ai/assistant/propose';
+import { KINDS_BEFORE_THE_HEADER } from '@/app-layer/ai/assistant/openable-proposals';
+import { PROPOSAL_KINDS, type AssistantProposal, type ProposalKind } from '@/app-layer/ai/assistant/propose';
 import { makeRequestContext } from '../helpers/make-context';
 
 jest.setTimeout(240_000);
@@ -155,7 +156,8 @@ interface Run {
     replies: string[];
 }
 
-async function converse(turns: string[]): Promise<Run> {
+/** An app that opens every form; `KINDS_BEFORE_THE_HEADER` is a phone from before 2026-12-24. */
+async function converse(turns: string[], proposals: readonly ProposalKind[] = PROPOSAL_KINDS): Promise<Run> {
     const ctx = makeRequestContext('OWNER', { tenantId: 'eval-farm', tenantSlug: 'eval-farm' });
     const window: WindowTurn[] = [];
     const replies: string[] = [];
@@ -167,7 +169,7 @@ async function converse(turns: string[]): Promise<Run> {
         const loop = await runToolLoop(
             {
                 ctx,
-                access: { farmData: true },
+                access: { farmData: true, proposals },
                 send: () => undefined,
                 complete: (messages, tools) =>
                     completeWithRouting(ctx, 'copilot-chat', { messages, ...(tools ? { tools } : {}) }),
@@ -212,6 +214,97 @@ function differences(p: AssistantProposal | null, e: Expect): string[] {
     return out;
 }
 
+/**
+ * A delivery to the store (owner, 2026-12-24). Scored on what the draft MEANS:
+ * «2 тона по 0,45 €/кг» is right as 2000 kg at 0.45 or as 2 t for 900, so the
+ * quantity is compared in kilograms or litres and the money as the whole sum.
+ */
+interface StockExpect {
+    product: string;
+    /** In kg, l, or pieces. */
+    quantity: number;
+    unit: 'kg' | 'l' | 'each';
+    /** The whole delivery in euro; absent ⇒ the draft carries NO price. */
+    total?: number;
+    supplier?: string;
+    receivedAt?: string;
+}
+
+const STOCK_CASES: { id: string; turns: string[]; expect: StockExpect }[] = [
+    {
+        id: 'the owner\'s request, word for word',
+        turns: ['Можеш ли да добавиш в наличности 100 кг белите', 'Белите е името на тора'],
+        expect: { product: 'бел', quantity: 100, unit: 'kg' },
+    },
+    {
+        id: 'bought-with-a-total-and-a-supplier',
+        turns: ['Купих 100 кг карбамид за 80 евро от Агро ООД'],
+        expect: { product: 'карбамид', quantity: 100, unit: 'kg', total: 80, supplier: 'агро' },
+    },
+    {
+        id: 'bags-of-a-said-weight',
+        turns: ['Вкарай в склада 20 торби амониева селитра по 25 кг'],
+        expect: { product: 'селитра', quantity: 500, unit: 'kg' },
+    },
+    {
+        id: 'bags-of-an-unsaid-weight-are-asked-about',
+        turns: ['Получих 5 торби семена от слънчоглед, добави ги', 'по 10 кг торбата'],
+        expect: { product: 'слънчоглед', quantity: 50, unit: 'kg' },
+    },
+    {
+        id: 'litres-at-a-unit-price',
+        turns: ['Докараха ми 1000 литра нафта по 1,25 евро литъра, запиши я в наличности'],
+        expect: { product: 'нафта', quantity: 1000, unit: 'l', total: 1250 },
+    },
+    {
+        id: 'price-per-another-unit',
+        turns: ['Купих 2 тона суперфосфат по 0,45 евро за килограм'],
+        expect: { product: 'суперфосфат', quantity: 2000, unit: 'kg', total: 900 },
+    },
+    {
+        id: 'yesterday',
+        turns: ['Вчера взех 15 л Децис, сложи ги в склада'],
+        expect: { product: 'децис', quantity: 15, unit: 'l', receivedAt: '2026-12-05' },
+    },
+    {
+        id: 'what-is-already-there',
+        turns: ['Имам 40 литра глифозат, които не са записани в наличности. Добави ги.'],
+        expect: { product: 'глифозат', quantity: 40, unit: 'l' },
+    },
+    {
+        id: 'leva-are-never-converted',
+        turns: ['Купих 300 кг селитра за 240 лева, добави я в склада', '120 евро'],
+        expect: { product: 'селитра', quantity: 300, unit: 'kg', total: 120 },
+    },
+];
+
+const TO_BASE: Record<string, [number, StockExpect['unit']]> = {
+    kg: [1, 'kg'], g: [0.001, 'kg'], t: [1000, 'kg'], l: [1, 'l'], ml: [0.001, 'l'], each: [1, 'each'],
+};
+
+function stockDifferences(p: AssistantProposal | null, e: StockExpect): string[] {
+    if (!p) return ['no draft was proposed'];
+    if (p.kind !== 'stock_receipt') return [`proposal kind ${p.kind}, expected stock_receipt`];
+    const d = p.draft as Record<string, string | number | undefined>;
+    const out: string[] = [];
+    const name = String(d.productName ?? '').toLowerCase();
+    if (!name.includes(e.product)) out.push(`product «${name}», expected to contain «${e.product}»`);
+    const [factor, base] = TO_BASE[String(d.unitLabel)] ?? [NaN, 'none'];
+    if (base !== e.unit) out.push(`unit ${String(d.unitLabel)}, expected ${e.unit}`);
+    const quantity = Number(d.quantity) * factor;
+    if (!(Math.abs(quantity - e.quantity) < 0.001)) out.push(`quantity ${String(d.quantity)} ${String(d.unitLabel)}, expected ${e.quantity} ${e.unit}`);
+    const total = d.totalCostAmount ?? (d.unitCostAmount === undefined ? undefined : Number(d.unitCostAmount) * Number(d.quantity));
+    if (e.total === undefined ? total !== undefined : !(Math.abs(Number(total) - e.total) < 0.01)) {
+        out.push(`price ${String(total)}, expected ${String(e.total)}`);
+    }
+    if (e.supplier && !String(d.supplier ?? '').toLowerCase().includes(e.supplier)) out.push(`supplier «${String(d.supplier)}»`);
+    // Left out means today, which is right whenever no day was said.
+    if (d.receivedAt !== e.receivedAt && !(e.receivedAt === undefined && d.receivedAt === TODAY)) {
+        out.push(`day ${String(d.receivedAt)}, expected ${String(e.receivedAt)}`);
+    }
+    return out;
+}
+
 const run = EVAL_KEY ? describe : describe.skip;
 
 describe('assistant journal evals — execution status', () => {
@@ -236,6 +329,38 @@ run('assistant fills the ДНЕВНИК from what a farmer types (#3467)', () =>
         if (problems.length) {
             console.log(`[assistant-evals] ${c.id}\n  ${problems.join('\n  ')}\n  replies:\n    ${replies.map((r) => r.replace(/\s+/g, ' ').slice(0, 300)).join('\n    ')}`);
         }
+        expect(problems).toEqual([]);
+    });
+});
+
+run('assistant prepares a delivery from what a farmer types (2026-12-24)', () => {
+    beforeEach(() => listParcelPlaceOptions.mockResolvedValue(FARM));
+
+    /** The exchange in the report, so a failure is diagnosable from the CI log alone. */
+    const report = (id: string, problems: string[], replies: string[]) => {
+        if (!problems.length) return;
+        console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  replies:\n    ${replies.map((r) => r.replace(/\s+/g, ' ').slice(0, 300)).join('\n    ')}`);
+    };
+
+    it.each(STOCK_CASES.map((c) => [c.id, c] as const))('%s', async (_id, c) => {
+        const { proposal, replies } = await converse(c.turns);
+        const problems = stockDifferences(proposal, c.expect);
+        report(c.id, problems, replies);
+        expect(problems).toEqual([]);
+    });
+
+    it('money with no goods stays an expense', async () => {
+        const { proposal, replies } = await converse(['Платих 300 евро за нафта, запиши го']);
+        const problems = proposal?.kind === 'cost' ? [] : [`proposal ${String(proposal?.kind)}, expected cost`];
+        report('money with no goods', problems, replies);
+        expect(problems).toEqual([]);
+    });
+
+    it('a phone without the form is not told a delivery was prepared', async () => {
+        const { proposal, replies } = await converse(['Добави в наличности 100 кг карбамид'], KINDS_BEFORE_THE_HEADER);
+        const problems = proposal ? [`proposal ${proposal.kind}, expected none`] : [];
+        if (/подготвих|добавих|записах/i.test(replies.join(' '))) problems.push('claims it was done');
+        report('a phone without the form', problems, replies);
         expect(problems).toEqual([]);
     });
 });
