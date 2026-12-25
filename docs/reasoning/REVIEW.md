@@ -2,7 +2,7 @@
 
 > **Corrected in place on 24 December 2026.** An audit checked this review as the review had checked the plan, and found
 > sentences in it that were not true. The text below is the corrected one; what each sentence said before is under
-"Corrections (24 December 2026)". The same text, apart from the notes about Agrent, is in
+"Corrections (24 December 2026)", with one more on 25 December. The same text, apart from the notes about Agrent, is in
 [Inkquisitor](https://github.com/RodnaPamet/Inkquisitor/blob/main/docs/reasoning/REVIEW.md), beside the decision on the
 shared library ([DECISION.md](https://github.com/RodnaPamet/Inkquisitor/blob/main/docs/reasoning/DECISION.md)).
 
@@ -85,7 +85,8 @@ Confirmed: two deep calls a night, 100 facts a call, 10-fact minimum, 4,000-fact
 (`vocabulary.ts:153-158`, `prompt.ts:36`).
 
 - **I1 The read cap loses the newest facts**, not the oldest (C4). The roadmap names the cap but not its direction.
-- **I2 The rule sweep's subject cap is silent** (C4) — a breach of the repository's rule 4 independent of this plan.
+- **I2 The rule sweep's subject cap is silent** (C4) — a breach of the repository's rule for bounded reads (a cut is named),
+  independent of this plan.
 - **I3 The halving path keeps the oldest half** (C4). Oversized subjects are sorted newest-first (`night-plan.ts:89`);
   subjects that fit are not, so the budget path inverts the planner's own intent.
 - **I4 Two clocks.** The read orders by `statedAt`; the planner by `arrivedAt` (`decidedAt` for source facts,
@@ -180,5 +181,6 @@ Found by the audit of the whole programme. Each is corrected above; this is what
 | F6 | F3, F4 and F5 are blocked, with no CRM handoff | The handoff exists now, and F5 is part done. F3 and F4 stand |
 | Verdict, C4, F4 | (Agrent's copy only) The caps are "often nondeterministic" and keep an "arbitrary subset" | Withdrawn on 13 December in a note at the end; the sentences themselves had stayed |
 | A4 | The 80-question holdout is not feasible | It was built later; the English and no-source questions were not |
+| Inkquisitor, I2 (25 December) | The silent cap breaks the repository's rule 4 | Rule 4 there is about author text. The rule is the one for bounded reads |
 
 This is Agrent's copy. Inkquisitor and Inflect each keep their own.

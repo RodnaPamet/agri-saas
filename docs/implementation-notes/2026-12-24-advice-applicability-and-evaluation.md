@@ -136,7 +136,9 @@ three it won 1, 6 and 2 and lost none.
 
 The records were made before the review widened the tag groups, the pest names
 and the leaf counts. Both versions read all 244 dataset questions and their tags
-the same way, so these figures still describe what ships.
+the same way, so these figures still describe what ships. The final review of 25
+December added crop words («жито», «кукуруз», «лози»): the passages open to every
+labelled question are again the same, and so are the passages themselves.
 
 - **Stem length.** Four letters against the shipped five: 36 to 34 on dev, 58 to
   56 on dev2, intervals of -5 to +14 and -5 to +10 points around it. No
@@ -166,14 +168,15 @@ Callers checked against the changed functions:
 | `retrieve()` | `askKnowledgeBase`, `getFieldBriefing`, `askAgronomyAdvisor` | The briefing names its crop itself and keeps its stricter filter; its query names no stage or oblast, so nothing else narrows. The third is run by the evaluation only |
 | `askKnowledgeBase` | `askAdvisor`, the evaluation | `searchMode` is optional |
 | `askAdvisor` | `POST /knowledge/ask`, the evaluation | The route returns `searchMode` |
-| `syncArticleChunks` | publish, archive, restore, edit, the reindex job | Nothing else changes an article after it is created. The two importers add published articles and write no passages |
+| `syncArticleChunks` | publish, archive, restore, edit, the reindex job | Nothing else changes an article after it is created. The two importers added published articles and wrote no passages; since 25 December 2026 the demo guides' importer writes them, and the hourly sweep writes those of earlier ones |
 | `completeWithRouting` | every AI text feature, the assistant and its prepared forms included | Only an optional callback, which only the evaluation passes |
 | `sanitizeUntrusted` | the assistant, the advisor, the news and scheme jobs | A comment changed, no code |
 
 The assistant answers from its own tools and the speech service only turns speech into text, so neither calls
 retrieval. The shipped search and the filter-off arm were measured again on the merged code, keyword-only, on both
 reviewed sets and the English one: every question had the same rank as in the committed record. The revision those records name is this work's own branch
-before it was merged into one commit.
+before it was merged into one commit. That commit (`a4bc7b097`) was never pushed, so it cannot be checked out. The
+keyword runs cost nothing: record them once more on the merged commit after the merge.
 
 ## What is not done here
 
@@ -181,6 +184,9 @@ No model was called and no embedder was available, so these are ready to run and
 have no figures yet: the 20 refusals, the 20 English answers, grading against
 cited passages, the language bonus, and everything in `hybrid` mode. The two
 people's grading needs the two people.
+
+The fresh set of 44 was run once, by keyword alone, on 25 December 2026, for the crop filter (the table above). It
+has informed a decision, so the next decision about search needs a new set.
 
 ## Risk assessment
 

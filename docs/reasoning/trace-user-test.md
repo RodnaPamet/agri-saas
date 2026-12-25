@@ -58,7 +58,7 @@ Page: the trace of `ТЕСТ-ТОР-1`.
 Page: the trace of `ТЕСТ-ЖЪТВА-В`.
 
 - **Ask:** „Купувач пита какви торове и препарати са използвани за тази реколта. Какво ще му кажете?“ ("A buyer asks
-  which fertilisers and products were used on this harvest. What will you tell him?")
+  which fertilisers and products were used on this harvest. What will you tell them?")
 - **Right:** it is not known, because no field was recorded for the harvest.
 - **False all-clear:** "none", or "nothing was used".
 

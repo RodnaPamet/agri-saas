@@ -44,6 +44,7 @@ import {
     assertNoFreeText,
     assertOutsideRepository,
     findResult,
+    modeOf,
     newRunRecord,
     readRunRecord,
     reserveTranscript,
@@ -96,7 +97,7 @@ function record(kind: RunKind, startedAt: Date, results: RunResult[], spend?: Sp
     const usedVectors =
         kind === 'conflicts' ||
         results.some((r) => {
-            const mode = r.mode ?? (r.retrieval as { mode?: string } | undefined)?.mode;
+            const mode = modeOf(r);
             return mode === 'hybrid' || mode === 'mixed';
         });
     const full = {
@@ -282,6 +283,12 @@ function compare(argv: string[]): void {
     const a = findResult(readRunRecord(fileA), refA);
     const b = findResult(readRunRecord(fileB), refB);
     if (a.dataset !== b.dataset) throw new Error('the two results are over different datasets');
+    say(`search: ${refA} ${modeOf(a) ?? 'not recorded'}, ${refB} ${modeOf(b) ?? 'not recorded'}`);
+    // The vectors answered some questions of a mixed run and not others, by
+    // chance of a timeout: a difference would be about the outage.
+    if (modeOf(a) === 'mixed' || modeOf(b) === 'mixed') {
+        return say('MIXED: a run changed branches part way, so no difference is claimed. Run it again.');
+    }
     const c = comparePaired(passedOn(a.cases, values.metric), passedOn(b.cases, values.metric));
     say(`${values.metric} over ${c.questions} paired questions: ${refA} ${c.a}, ${refB} ${c.b}.${draftNote(a.reviewed && b.reviewed)}`);
     say(`wins ${c.wins.length}: ${c.wins.join(', ') || '-'}`);

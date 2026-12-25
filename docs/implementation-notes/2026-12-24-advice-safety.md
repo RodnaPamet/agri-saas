@@ -39,6 +39,15 @@ looked at. A figure it cannot read is supported only by the same words in a
 passage, and so is a unit with an unknown word before it («триесе дни») in a
 sentence about a rate or a waiting period. A citation may be a range, `[1-3]`.
 
+**Widened on 25 December 2026** (final review; see
+[2026-12-25-final-review.md](2026-12-25-final-review.md)). The count of an area is
+read on either side of the amount and in words («На десет декара са нужни 300 мл» is
+30 мл/дка). An ар, a tank, a tree, a tonne of seed are things to be per. «50 кубика»,
+«20% карбамид», «1:100» and lb are figures. «Изчаквателен период», «карентен срок»,
+"waiting period" and «берете 7 дни след пръскането» are waiting periods, and a length
+of time is supported only by one for the same purpose. One that does not say what it is
+for («7 дни.») is for what the question asked.
+
 **The classifier** now lets the product stand between the words («Колко глифозат
 да сложа на декар?»), and stops reading yield, seed, rain, price, fuel and lease
 questions as doses or rules. A rate in millilitres or litres per area is a dose
@@ -106,6 +115,14 @@ headline or the whole summary prescribes. The farm's own yield may stay.
 
 - It does not check that a passage's figure is for the product or crop asked about.
 - A dose in a unit that is not listed («две кофи») is not seen.
+- «Берете след 7 дни.» is read as a waiting period when the answer or the question
+  speaks of a treatment or a waiting period. In an answer to any other question it is
+  not. Read otherwise, «Прибира се 40 дни след изкласяване» would be refused.
+- A sentence that says its time of something else («действа 7 дни», «обхождайте на 7
+  дни») is not held to the waiting period that was asked for.
+- A respray interval alone is not checked when the question is an ordinary one.
+- A total («общо 600 мл») is refused when neither the question nor the sentence says
+  for how many decares, even when it is right.
 - A quantity question about a brand with no unit, in a sentence that is otherwise
   about price or seed («Цената е висока, колко Фалкон на декар?»), is still
   `general`. Its answer goes through the same check.

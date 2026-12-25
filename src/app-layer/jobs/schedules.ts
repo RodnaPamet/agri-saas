@@ -617,7 +617,8 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
          * Knowledge chunks still without a vector: a failed or refused
          * `embed-chunks` run, or every farm chunk after a model switch.
          * Hourly, so a switch refills within the hour; a run with nothing to
-         * do is one query over a small table.
+         * do is two queries over small tables. It first writes again the
+         * passages of articles that lost text (`runKnowledgeResync`).
          */
         name: 'embed-chunks-sweep',
         pattern: '25 * * * *',
