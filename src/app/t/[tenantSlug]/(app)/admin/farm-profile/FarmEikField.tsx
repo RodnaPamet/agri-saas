@@ -12,6 +12,7 @@ import { useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
+import { useUnsavedChanges } from '@/components/ui/hooks';
 import { Input } from '@/components/ui/input';
 
 import { NumberSent } from './NumberSent';
@@ -32,8 +33,10 @@ export function FarmEikField({ eik, verification, onSubmitted }: FarmEikFieldPro
     const [value, setValue] = useState('');
 
     const waiting = verification === 'PENDING';
+    const editable = !eik && (waiting || verification === 'NONE');
+    useUnsavedChanges(editable && value.trim() !== '' && value !== sent);
 
-    if (eik || !(waiting || verification === 'NONE')) {
+    if (!editable) {
         return (
             <FormField label={t('fields.eik')} description={t(`eikField.state.${verification}`)}>
                 <Input value={eik} readOnly />

@@ -4405,6 +4405,7 @@
             "assignOffline": "No signal — the assignee was not changed. Nothing was sent; try again when you're back online.",
             "assignFailed": "Could not change the assignee.",
             "offlineGeneric": "No signal — the change was not saved. Nothing was sent; try again when you're back online.",
+            "notSaved": "Could not save this. Try again.",
             "loadOffline": "No signal — this task was not saved for offline use. Open it once with a connection and it will be available here."
         }
     },

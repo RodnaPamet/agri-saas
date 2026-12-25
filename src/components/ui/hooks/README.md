@@ -28,6 +28,7 @@ belongs here.
 | Optimistic UI | Framework-agnostic local overlay on a committed value, with rollback on failure | `useOptimisticUpdate` |
 | Submit / input / keyboard | Form-friendly keyboard behaviour: Enter-to-submit with multiline/IME safety (`useEnterSubmit`), editable-focus signal mirroring Epic 57 (`useInputFocused`), shortcut registration via the shared Epic 57 registry (`useKeyboardShortcut` shim) | `useEnterSubmit`, `useInputFocused`, `useKeyboardShortcut` |
 | Dense-table ergonomics | Table-state utilities broad enough to escape the table module | `useColumnVisibility` |
+| Unsaved input | Saying that a form holds input that is not saved | `useUnsavedChanges` |
 | Clipboard / copy | Clipboard writing with success/failure state | `useCopyToClipboard` |
 
 ## Conventions

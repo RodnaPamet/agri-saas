@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker/date-picker';
 import { parseYMD, toYMD } from '@/components/ui/date-picker/date-utils';
 import { FormField } from '@/components/ui/form-field';
-import { useDownloadFanfare, useToastWithUndo } from '@/components/ui/hooks';
+import { useDownloadFanfare, useToastWithUndo, useUnsavedChanges } from '@/components/ui/hooks';
 import { Input } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { ToggleGroup } from '@/components/ui/toggle-group';
@@ -312,6 +312,8 @@ function PayoutForm({
     const [receivedBy, setReceivedBy] = useState('');
     const [note, setNote] = useState('');
     const [error, setError] = useState<string | null>(null);
+    // The sum offered, what is due, is not something typed.
+    useUnsavedChanges([typedEur ?? '', typedKg, typedConverted, receivedBy, note].some((typed) => typed.trim() !== ''));
     // The last payment sent and not confirmed. The same one sent again keeps
     // its key; anything changed in it is another payment.
     const attempt = useRef<{ payment: string; key: string; mayBeRecorded: boolean } | null>(null);

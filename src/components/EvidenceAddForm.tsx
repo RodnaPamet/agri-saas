@@ -11,6 +11,7 @@
  */
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
+import { useUnsavedChanges } from '@/components/ui/hooks';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { cardVariants } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
@@ -77,6 +78,9 @@ export function EvidenceAddForm({
     saving,
 }: EvidenceAddFormProps) {
     const t = useTranslations('evidenceForm');
+    useUnsavedChanges(
+        show && canWrite && (file !== null || [title, url, note].some((typed) => typed.trim() !== '')),
+    );
     return (
         <>
             {canWrite && (

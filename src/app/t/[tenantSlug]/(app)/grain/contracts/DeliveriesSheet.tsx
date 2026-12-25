@@ -26,7 +26,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Heading } from '@/components/ui/typography';
 import { Trash } from '@/components/ui/icons/nucleo';
 import { Tooltip } from '@/components/ui/tooltip';
-import { useToastWithUndo } from '@/components/ui/hooks';
+import { useToastWithUndo, useUnsavedChanges } from '@/components/ui/hooks';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
@@ -82,6 +82,10 @@ export function DeliveriesSheet({
     );
     const [filled, setFilled] = useState(starting !== undefined);
     const [formError, setFormError] = useState<string | null>(null);
+    // The date is always filled in, so on its own it is not something typed.
+    useUnsavedChanges(
+        open && canWrite && (filled || tonnes.trim() !== '' || reference.trim() !== ''),
+    );
 
     const contractId = contract?.id ?? null;
     // Memoised: this array is a react-query key AND a useCallback dep, so
