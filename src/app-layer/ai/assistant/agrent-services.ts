@@ -103,7 +103,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
             + 'потвърждава офертата. Agrent не е застраховател — полицата е при застрахователя.',
         where: '«Риск» → «Поискай застрахователна оферта» до парцела',
         route: '/farm-risk',
-        prepares: [{ kind: 'insurance', form: 'запитване за застраховка на парцел' }],
+        prepares: [{ kind: 'insurance', form: 'запитване за застраховка' }],
     },
     {
         name: 'Риск',
@@ -131,7 +131,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Задачи',
-        what: 'Опашката със земеделска работа — задачи и операции, най-скоро дължимите първи.',
+        what: 'Задачите и операциите на стопанството, най-скоро дължимите първи.',
         where: '«Задачи»',
         route: '/farm-tasks',
         prepares: [
@@ -147,7 +147,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'График',
-        what: 'Важните дати — задачи, срокове на наеми, засаждане и прибиране, прозорци за пръскане.',
+        what: 'Важните дати — задачи, наеми, засаждане, прибиране, прозорци за пръскане.',
         where: '«График»',
         route: '/calendar',
     },
@@ -174,7 +174,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Документи',
-        what: 'Качване и пазене на документите на стопанството — PDF, снимки, сканирани листове.',
+        what: 'Качване и пазене на документите на стопанството — PDF и снимки.',
         where: '«Документи»',
         route: '/evidence',
     },
