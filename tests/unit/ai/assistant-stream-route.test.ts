@@ -1106,3 +1106,74 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         expect(sent().toolNames.has('open_screen')).toBe(false);
     });
 });
+
+/**
+ * The web client (#3903) reading what THIS route writes. Its own suite sends it
+ * frames; this one is what notices the two drifting apart.
+ */
+describe('the web client reads this route', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        assertFeatureEnabled.mockResolvedValue(undefined);
+        assertAiConsent.mockResolvedValue({ extraData: true });
+    });
+
+    const readByTheClient = async (question: string) => {
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const { askAssistant } = await import('@/components/assistant/stream-client');
+        const fetched = jest.spyOn(global, 'fetch').mockImplementation(async (_url, init) =>
+            POST(...ask(JSON.parse(String(init?.body)), init?.headers as Record<string, string>)),
+        );
+        const texts: string[] = [];
+        let conversation = '';
+        try {
+            const last = await new Promise<import('@/components/assistant/stream-client').AssistantAnswer>((resolve) => {
+                askAssistant(
+                    { tenantSlug: 'acme', question, pageContext: { route: '/t/[tenantSlug]/journal' } },
+                    {
+                        onConversation: (id) => void (conversation = id),
+                        onAnswer: (a) => (a.status === 'running' ? texts.push(a.text) : resolve(a)),
+                    },
+                );
+            });
+            return { last, texts, conversation };
+        } finally {
+            fetched.mockRestore();
+        }
+    };
+
+    it('an answer the server began twice', async () => {
+        completeWithRouting.mockImplementation(async (..._a: unknown[]) => {
+            const opts = _a[2] as { onTextProgress?: (c: string) => void };
+            opts.onTextProgress?.('Проверявам. ');
+            opts.onTextProgress?.('');
+            opts.onTextProgress?.('Имате 3 т. ');
+            return { text: 'Имате 3 т. Стигат.' };
+        });
+        const { last, texts, conversation } = await readByTheClient('Колко карбамид имам?');
+        expect(texts).toEqual(['Проверявам. ', 'Имате 3 т. ', 'Имате 3 т. Стигат.']);
+        expect(last).toMatchObject({ status: 'done', text: 'Имате 3 т. Стигат.', notice: null, problem: null });
+        expect(conversation).toBe('conv-1');
+    });
+
+    it('a refusal, a spent budget, and a request the route turns away', async () => {
+        completeWithRouting.mockResolvedValue({ text: '' });
+        expect((await readByTheClient('нещо')).last).toMatchObject({
+            status: 'done',
+            notice: { type: 'refusal', code: 'ASSISTANT_NO_GROUNDING' },
+        });
+
+        const { codedForbidden, notFound } = await import('@/lib/errors/types');
+        completeWithRouting.mockRejectedValue(codedForbidden('AI_BUDGET_EXCEEDED', 'spent'));
+        expect((await readByTheClient('нещо')).last).toMatchObject({
+            status: 'done',
+            notice: { type: 'halt', code: 'ASSISTANT_SPEND_CEILING' },
+        });
+
+        assertAiConsent.mockRejectedValueOnce(codedForbidden('AI_CONSENT_REQUIRED', 'agree first'));
+        expect((await readByTheClient('нещо')).last.problem).toEqual({ kind: 'consent' });
+
+        assertFeatureEnabled.mockRejectedValueOnce(notFound('Not found'));
+        expect((await readByTheClient('нещо')).last.problem).toEqual({ kind: 'switched-off' });
+    });
+});

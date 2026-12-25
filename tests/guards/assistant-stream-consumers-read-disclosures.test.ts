@@ -14,7 +14,8 @@
  *   iOS before agrent-ios#497  — no: it stopped reading at the halt, so a
  *                                `done` after one was dropped unread
  *   iOS after #497             — yes
- *   web                        — no assistant UI exists at all
+ *   web                        — no assistant UI existed at all; since #3903
+ *                                `src/components/assistant/stream-client.ts`
  *   anything else in `src/`    — none
  *
  * So since the flag was introduced, a turn that truncated a result AND hit a
@@ -44,14 +45,17 @@ import { blankNonCode } from '../helpers/blank-non-code';
 /**
  * What makes a file a CONSUMER of the assistant stream.
  *
- * Two independent signals, because either alone misses a real consumer: a
- * component could hand-roll the fetch without importing our event types, or
- * import the types while fetching through a helper.
+ * Independent signals, because any alone misses a real consumer: a component
+ * could hand-roll the fetch without importing our event types, or import the
+ * types while fetching through a helper. `AssistantAnswer` is what the web's
+ * reader hands on (#3903), so it marks the component that DRAWS an answer,
+ * which is where a disclosure is shown or lost.
  */
 const CONSUMER_SIGNALS = [
     'assistant/stream',
     'AssistantStreamEvent',
     "from '@/app-layer/ai/assistant/stream-events'",
+    'AssistantAnswer',
 ];
 
 /**
@@ -66,6 +70,10 @@ const NOT_A_CLIENT: ReadonlyArray<{ file: string; why: string }> = [
     {
         file: 'src/app/api/t/[tenantSlug]/assistant/stream/route.ts',
         why: 'the EMITTER. It writes the fields; it has nothing to read them for.',
+    },
+    {
+        file: 'src/components/assistant/store.ts',
+        why: 'keeps each answer whole and draws none of it.',
     },
 ];
 
@@ -104,7 +112,7 @@ describe('an assistant-stream consumer reads the disclosures (#2649)', () => {
         floor: 100,
     });
 
-    it('the population is printed, because today it is EMPTY', () => {
+    it('finds the web client, and prints the population', () => {
         const consumers = files
             .map((f) => ({ rel: path.relative(REPO_ROOT, f), code: blankNonCode(readFileSync(f, 'utf8')) }))
             .filter(({ rel, code }) => isConsumer(code) && !NOT_A_CLIENT.some((e) => e.file === rel))
@@ -112,19 +120,18 @@ describe('an assistant-stream consumer reads the disclosures (#2649)', () => {
 
         console.log(
             `[assistant-stream-consumers] ${files.length} client file(s) scanned, `
-                + `${consumers.length} consumer(s): ${consumers.join(', ') || '(none — no web assistant UI yet)'}`,
+                + `${consumers.length} consumer(s): ${consumers.join(', ') || '(none)'}`,
         );
-        // No assertion on the count. Zero is the CORRECT answer today and the
-        // reason this guard exists; a floor would make it fail on a true state.
-        expect(Array.isArray(consumers)).toBe(true);
+        // The population was empty until #3903, so nothing was asserted here.
+        // Now an empty one means the matcher stopped working.
+        expect(consumers).toContain('src/components/assistant/stream-client.ts');
     });
 
     it('the detector matches a consumer that forgets, and not one that reads', () => {
         /*
-         * The positive control, and it is the whole guard while the population
-         * is empty: a scan over zero files is indistinguishable from a scan
-         * whose matcher stopped working. Synthetic sources, because there is no
-         * real consumer to point at.
+         * The positive control: a scan over zero files is indistinguishable
+         * from a scan whose matcher stopped working. Synthetic sources, because
+         * the only real consumer reads all three.
          */
         const forgets = `
             const res = await fetch('/api/t/acme/assistant/stream');

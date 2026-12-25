@@ -531,7 +531,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // 342 → 343 (#3903): `unsaved-changes` — what counts as an unsaved form: open
 // windows on both surfaces, the message box, the deliveries sheet, and the
 // parcel sheet.
-const RENDERED_TEST_FLOOR = 344;
+// 344 → 345 (#3903): `assistant-store-hooks` — a component sees its own farm's
+// conversation only, and an open panel is open again when it comes back.
+const RENDERED_TEST_FLOOR = 345;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
