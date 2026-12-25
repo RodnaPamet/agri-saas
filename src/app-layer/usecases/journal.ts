@@ -13,6 +13,7 @@ import { FileRepository } from '../repositories/FileRepository';
 import { assertNotPastDueRestricted, assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { recordHarvestLot } from './inventory';
 import { lockEntryRows, undoEntryEffects } from './stock-consumption';
+import { stockOfRecord } from './stock-use-read';
 import { lockStockLedger } from '@/lib/inventory/stock-ledger';
 import { recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
 import { advancePlantingStatusForLinks } from './crop-planning';
@@ -226,7 +227,11 @@ export async function getLogEntry(ctx: RequestContext, id: string) {
         const mayEdit = ctx.permissions.canWrite && authors.every((a) => canEditTreatment(ctx, a));
         const mayDelete = ctx.permissions.canWrite && authors.every((a) => canDeleteTreatment(ctx, a));
 
-        return { ...entry, fieldOperation, mayEdit, mayDelete };
+        const stock = entry.operationParcelId
+            ? await stockOfRecord(db, ctx, { lineId: entry.operationParcelId })
+            : null;
+
+        return { ...entry, fieldOperation, mayEdit, mayDelete, stock };
     });
 }
 

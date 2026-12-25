@@ -972,6 +972,15 @@ export interface EmbedChunksPayload {
 }
 
 /**
+ * embed-chunks-sweep — embed what the event-triggered `embed-chunks` runs left
+ * behind (a failed or refused run, or every farm chunk after a model switch).
+ */
+export interface EmbedChunksSweepPayload {
+    /** No arguments: the farms are read from their chunks. */
+    _?: never;
+}
+
+/**
  * KB agronomy structure PR — keep `KnowledgeChunk` in sync with a
  * `KnowledgeArticle`'s publish lifecycle. Enqueued by `publishArticle` /
  * `archiveArticle` / `unarchiveArticle` (never scheduled — purely
@@ -1182,6 +1191,7 @@ export interface CadastreFolderMapPayload {
 export interface JobPayloadMap {
     'health-check': HealthCheckPayload;
     'embed-chunks': EmbedChunksPayload;
+    'embed-chunks-sweep': EmbedChunksSweepPayload;
     'reindex-knowledge-article': ReindexKnowledgeArticlePayload;
     'daily-evidence-expiry': DailyEvidenceExpiryPayload;
     'process-outbox': ProcessOutboxPayload;
@@ -1288,9 +1298,17 @@ export const JOB_DEFAULTS: Record<JobName, {
     'embed-chunks': {
         // Embedding is idempotent (only NULL-embedding rows are picked
         // up; a re-run re-embeds whatever's still NULL). One retry on a
-        // transient AI/DB blip; the next run catches any remainder.
+        // transient AI/DB blip; `embed-chunks-sweep` catches any remainder.
         attempts: 2,
         backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 100,
+        removeOnFail: 200,
+    },
+    'embed-chunks-sweep': {
+        // Hourly, so the next run IS the retry; an immediate one would only
+        // ask a struggling embedder again.
+        attempts: 1,
+        backoff: { type: 'fixed', delay: 60_000 },
         removeOnComplete: 100,
         removeOnFail: 200,
     },

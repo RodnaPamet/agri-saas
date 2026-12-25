@@ -9,6 +9,8 @@
  *   ai.completion.tokens      — Histogram (task, model, backend) [tokens, total]
  *   ai.completion.cost_micros — Histogram (task, model, backend) [USD micro-$]
  *   ai.completion.latency_ms  — Histogram (task, model, backend, outcome) [ms]
+ *   ai.embedding.fallback     — Counter   questions answered by keyword search
+ *                               because the configured embedder failed
  *
  * CARDINALITY: task/model/backend are bounded enums (a handful of values).
  * tenant_id is intentionally NOT a label — it would explode cardinality on
@@ -27,6 +29,7 @@ let _count: Counter | undefined;
 let _tokens: Histogram | undefined;
 let _cost: Histogram | undefined;
 let _latency: Histogram | undefined;
+let _embeddingFallback: Counter | undefined;
 
 function getCount(): Counter {
     if (!_count) {
@@ -98,4 +101,12 @@ export function recordAiCompletion(input: RecordAiCompletionInput): void {
     }
     getCost().record(input.costMicros, labels);
     getLatency().record(input.latencyMs, { ...labels, 'ai.outcome': input.outcome });
+}
+
+/** Count one question whose query embedding failed (`rag/retrieve.ts`). */
+export function recordEmbeddingFallback(): void {
+    if (!_embeddingFallback) {
+        _embeddingFallback = getMeter().createCounter('ai.embedding.fallback', { unit: '1' });
+    }
+    _embeddingFallback.add(1);
 }

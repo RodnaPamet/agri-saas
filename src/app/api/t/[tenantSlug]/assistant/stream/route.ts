@@ -67,6 +67,7 @@ import { getTenantCtx } from '@/app-layer/context';
 import { completeWithRouting } from '@/app-layer/ai/routing';
 import { emitAnswer } from '@/app-layer/ai/assistant/emit-answer';
 import { endingEvent } from '@/app-layer/ai/assistant/endings';
+import { OPENABLE_PROPOSALS_HEADER, openableProposals } from '@/app-layer/ai/assistant/openable-proposals';
 import { emitHalt, runToolLoop } from '@/app-layer/ai/assistant/tool-loop';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { farmToday } from '@/lib/calendar-day-key';
@@ -226,6 +227,8 @@ export const POST = withApiErrorHandling(
         // comparing against text the model never saw.
         const question = sanitizeUntrusted(sanitizePlainText(parsed.data.question));
         const screen = farmData ? renderPageContext(parsed.data.pageContext) : '';
+        // Which filled forms this app version has — #3886.
+        const proposals = openableProposals(req.headers.get(OPENABLE_PROPOSALS_HEADER));
 
         const controller = new AbortController();
         // For the disconnect log below: an operator asking "how often do
@@ -358,7 +361,7 @@ export const POST = withApiErrorHandling(
                         const loop = await runToolLoop(
                             {
                                 ctx,
-                                access: { farmData },
+                                access: { farmData, proposals },
                                 send,
                                 complete: (messages, tools) =>
                                     completeWithRouting(ctx, 'copilot-chat', {

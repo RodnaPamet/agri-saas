@@ -17,6 +17,7 @@ import { WorkItemRepository, TaskLinkRepository } from '../repositories/WorkItem
 import { ParcelRepository } from '../repositories/ParcelRepository';
 import { TERMINAL_WORK_ITEM_STATUSES } from '../domain/work-item-status';
 import { recordInputApplication, type InputApplicationResult } from './inventory';
+import { syncInputConsumption } from './stock-use-sync';
 import { createItem } from './catalog';
 import { traceAgUsecase } from '@/lib/observability';
 import { logger } from '@/lib/observability/logger';
@@ -1124,6 +1125,9 @@ async function markOperationParcelImpl(
                     status === 'PENDING' ? null : (opts?.occurredAt ?? new Date()),
                 completedByUserId: status === 'PENDING' ? null : ctx.userId,
                 ...(clearSavedCerts ? { certificatesJson: Prisma.DbNull } : {}),
+                // Whatever kept the last completion off the stock was about that
+                // one; the sync below decides afresh.
+                stockNote: null,
                 // Карантинен срок as it applied ON THE DAY (#1775). Captured
                 // here because this is the moment the line becomes a register
                 // entry; `Item.quarantinePeriodDays` is editable, so reading
@@ -1202,12 +1206,11 @@ async function markOperationParcelImpl(
             });
         }
 
-        // `recordInputApplication` below may deduct stock, and the audit row
-        // comes first: the stock lock has to be taken before it, or this mark
-        // and a delete on another task wait for each other. See the lock order
-        // on `lockStockLedger`. A diary mark deducts nothing, so it skips it;
-        // the day it does deduct, that condition has to go.
-        if (status === 'DONE' && fromStatus !== 'DONE' && appliesAProduct(line) && !opts?.recordedInDiary) {
+        // Becoming done deducts the product and stopping to be done gives it
+        // back, and the audit row comes first: the stock lock has to be taken
+        // before it, or this mark and a delete on another task wait for each
+        // other. See the lock order on `lockStockLedger`.
+        if ((status === 'DONE') !== (fromStatus === 'DONE') && appliesAProduct(line)) {
             await lockStockLedger(db, ctx);
         }
 
@@ -1235,11 +1238,11 @@ async function markOperationParcelImpl(
         // Phase 1 — completing a line (from a non-DONE state) makes it a
         // compliant, inventory-accurate spray record: emit the
         // INPUT_APPLICATION journal entry + the CONSUMPTION ledger entry
-        // against the product's FEFO lot. Module-gated (JOURNAL /
+        // against the product's lots. Module-gated (JOURNAL /
         // INVENTORY) inside recordInputApplication; a no-op when both are
         // off, so this is backward-compatible with Feature 1. Un-completing
-        // does NOT auto-reverse (the ledger is append-only — post an
-        // ADJUSTMENT); re-completing re-emits a fresh application.
+        // gives the product back (below) and keeps the entry; re-completing
+        // posts a new use and brings that entry to the new day and quantity.
         let application: InputApplicationResult | null = null;
         // A bare activity line (#2316) applies no product, so there is no
         // stock movement to record. Guarded here rather than inside
@@ -1373,6 +1376,13 @@ async function markOperationParcelImpl(
                 },
                 'field_operation',
             );
+        } else if (status !== 'DONE' && fromStatus === 'DONE' && appliesAProduct(line)) {
+            // The work is not done after all, so its product is back in the
+            // store. The entry stays: the next completion brings it up to date.
+            await syncInputConsumption(db, ctx, [line.id], {
+                reason: 'USE_UNMARKED',
+                subject: { entityType: 'OperationParcel', entityId: line.id },
+            });
         }
 
         // Auto-resolve the job when no PENDING lines remain.
