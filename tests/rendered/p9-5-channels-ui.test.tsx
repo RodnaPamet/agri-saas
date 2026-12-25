@@ -135,6 +135,7 @@ jest.mock('@/components/chat/message-timeline', () => ({
 
 import { ChannelsDirectoryClient } from '@/app/t/[tenantSlug]/(app)/channels/ChannelsDirectoryClient';
 import { ChannelFeedClient } from '@/app/t/[tenantSlug]/(app)/channels/[channelId]/ChannelFeedClient';
+import { TooltipProvider } from '@/components/ui/tooltip';
 
 function channel(over: Partial<Record<string, unknown>> = {}) {
     return {
@@ -356,7 +357,9 @@ describe('the feed', () => {
         return {
             mutate,
             ...render(
-                <ChannelFeedClient tenantSlug="acme" channelId="c1" myUserId="u-me" />,
+                <TooltipProvider>
+                    <ChannelFeedClient tenantSlug="acme" channelId="c1" myUserId="u-me" />
+                </TooltipProvider>,
             ),
         };
     }

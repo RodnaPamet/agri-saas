@@ -95,8 +95,10 @@ export const POST = withApiErrorHandling(
         const idempotencyKey = boundedKey(req.headers.get('Idempotency-Key'));
         // The JSON post's `kind` and `tenantSlug`, as form fields. `CARD` is
         // refused here as it is there: only the platform writes one.
-        const kind = form.get('kind') ?? undefined;
-        if (kind !== undefined && kind !== 'POST' && kind !== 'QUESTION') {
+        const kindField = form.get('kind');
+        const kind: 'POST' | 'QUESTION' | undefined =
+            kindField === 'POST' || kindField === 'QUESTION' ? kindField : undefined;
+        if (kindField !== null && !kind) {
             throw codedBadRequest('INVALID_BODY', '`kind` is `POST` or `QUESTION`.');
         }
         const slug = form.get('tenantSlug');

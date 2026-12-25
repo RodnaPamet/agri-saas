@@ -484,7 +484,7 @@ describe('a photo in a channel', () => {
             body: 'Каква е тази болест?', tenantSlug: 'acme', kind: 'QUESTION',
         }]);
         expect(apiPost).not.toHaveBeenCalled();
-        expect(box()).toHaveValue('');
+        await waitFor(() => expect(box()).toHaveValue(''));
         expect(screen.getByRole('checkbox', { name: 'This is a question' })).not.toBeChecked();
     });
 
