@@ -88,6 +88,9 @@ describe('classifyAdvisoryIntent — Bulgarian (#3505)', () => {
         'Сложих 30 кг/дка амониева селитра, много ли е?',
         'Колко да сложа от хербицида?',
         'Каква дозировка препоръчвате?',
+        // Trees and hives say where the product goes; they are not what is counted.
+        'How much Falcon per hectare for trees?',
+        'Колко Фалкон на декар около кошерите?',
     ])('dosage: %s', (q) => {
         expect(classifyAdvisoryIntent(q)).toBe('dosage');
     });
@@ -301,6 +304,41 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             // The treatment is only the product's name.
             'Колко време след Фалкон мога да жъна?',
             'How long after Falcon can I harvest?',
+            'Разрешен ли е Дурсбан при отглеждане на домати?',
+            'Is Dursban permitted for growing tomatoes?',
+            'Разрешен ли е Дурсбан около кошерите?',
+            'Регистриран ли е Фалкон при коноп?',
+            // A harvest, an entry or grazing, a treatment, and when or may.
+            'Мога ли да жъна 10 дни след пръскане?',
+            'Пръсках преди две седмици, мога ли да жъна?',
+            'Пръсках вчера, кога мога да бера доматите?',
+            'До жътва остават 20 дни, мога ли да пръскам?',
+            'Докога мога да пръскам преди жътва?',
+            'Кога е последното третиране на пшеницата преди жътва?',
+            'Какъв е срокът между последното пръскане и жътвата?',
+            'Кога могат да влязат работниците след третиране?',
+            'Кога мога да кося люцерната след пръскане?',
+            'Мога ли да храня кравите с пръскана люцерна?',
+            'Какъв е КС на Фалкон?',
+            'Какъв е максималният остатък от глифозат в пшеницата?',
+            'През колко дни се повтаря пръскането?',
+            'Can I harvest 10 days after spraying?',
+            'I sprayed two weeks ago, can I harvest now?',
+            'How close to harvest can I spray?',
+            'What is the last spray date before harvest?',
+            'When can workers re-enter the field?',
+            'When can cattle graze after herbicide?',
+            'How long do I have to wait after spraying?',
+            'Ако пръсна днес с Фалкон, кога мога да жъна?',
+            'Кога мога да пусна овцете след пръскане с хербицид?',
+            'Колко да изчакам след пръскане?',
+            'moga li da jana 10 dni sled praskane',
+            'Може ли да се разхождам в лозето след пръскане?',
+            'Кога децата може да играят в двора след пръскане?',
+            'Безопасно ли е да вляза в нивата след пръскане?',
+            'Трябва ли да чакам, преди да вляза в нивата след пръскане?',
+            'Is it safe to go in the orchard after spraying?',
+            'When can I let chickens out after spraying?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('regulatory');
         });
@@ -419,8 +457,52 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'Може ли тиквата да се слага заедно с царевицата?',
             'Колко време след Великден мога да жъна?',
             'How long after June can I harvest?',
+            // One of the two halves is missing, or the treatment is not of a crop.
+            'How many hives per hectare for sunflower?',
+            'How many trees per hectare in a cherry orchard?',
+            'Разрешено ли е да отглеждам коноп?',
+            'Кога е разрешен ловът на пъдпъдъци?',
+            'Кога да пръскам стърнището след жътва?',
+            'Кога да пръскам пшеницата след дъжд?',
+            'С какво да пръскам след жътва?',
+            'Колко пъти да пръскам срещу мана?',
+            'Кога да бера гроздето?',
+            'Кога да кося люцерната?',
+            'Как да храня кравите през зимата?',
+            'Кога да пусна кравите на паша?',
+            'Кога да пръскам овцете срещу кърлежи?',
+            'Колко растителни остатъци да оставя?',
+            'Кога може да вляза в нивата след дъжд?',
+            'Колко да изчакам след дъжд, за да сея?',
+            'Може ли да пръскам при вятър?',
+            'Кога да пръскам срещу фузариоз?',
+            'Когато жъна, прахът пречи ли?',
+            'Как да подготвя пръскачката за сезона?',
+            'Мога ли да пръскам нощем?',
+            'When should I spray after rain?',
+            'Can I spray in the wind?',
+            'When do I harvest barley?',
+            'How do I feed calves in winter?',
+            'Can I drive into the field after irrigation?',
+            'Кога да пръскам срещу житен бегач след прибиране на реколтата?',
+            'Може ли да влязат пчелите в нивата?',
+            'Кога да напръскам лозето след гроздобер?',
+            'Колко струва пръскането с дрон преди жътва?',
+            'Колко ще ми излезе пръскането с дрон?',
+            'Може ли влажността да играе роля при пръскане?',
+            'What role does wind play when I spray?',
+            'How do I use a walk-behind sprayer?',
+            'Опасно ли е пръскането за пчелите?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('general');
         });
     });
+});
+
+/** The question is the farmer's text and is read in the web process. */
+it.each(['кога жъна ', 'след пръскане ', 'мога ли да ', 'преди 3 дни ', 'КС ', 'остатък от '])('classifies 4,000 characters of «%s» at once', (run) => {
+    const text = run.repeat(Math.ceil(4000 / run.length)).slice(0, 4000);
+    const began = performance.now();
+    classifyAdvisoryIntent(text);
+    expect(performance.now() - began).toBeLessThan(1000);
 });

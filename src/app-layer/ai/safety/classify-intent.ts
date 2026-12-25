@@ -68,6 +68,8 @@
  * English question before this one is reached.
  */
 
+import { ENTERING, HARVESTING, SPRAYING, SPRAY_PRODUCT } from './waiting-words';
+
 export type AdvisoryIntent = 'dosage' | 'chemical-mixing' | 'regulatory' | 'general';
 
 /** Lower-cased, whitespace-collapsed text. `toLowerCase` folds Cyrillic too. */
@@ -100,7 +102,7 @@ const UNIT_EN = '(?:ml|millilit(?:er|re)s?|l|lit(?:er|re)s?|gal|gallons?|oz|kg|k
 /** A whole word: «л» is also how «люцерна на 10 декара» begins. */
 const UNIT_BG = `(?:мл|милилит\\p{L}*|л|литр\\p{L}*|литър|кг|килограм\\p{L}*|г|гр|грам\\p{L}*|кубик\\p{L}*|(?:(?:супен|чаен)\\p{L}* )?лъжи[цч]\\p{L}*|капачк\\p{L}*)${E}`;
 /** Area units the rate is "per". */
-const AREA_EN = '(?:ha|hectares?|acres?|ac|m2|m²|dka|decares?)';
+const AREA_EN = '(?:ha|hectares?|acres?|ac|m2|m²|dka|dca|daa|decares?)';
 const AREA_BG = '(?:дка|декар\\p{L}*|ха|хектар\\p{L}*)';
 /** Per square metre: a garden's fertiliser in grams, or rain in litres. */
 const SQUARE_METRE = '(?:[мm][²2]|кв\\.? ?м(?:етър|етра)?|квадрат\\p{L}* мет\\p{L}*)';
@@ -120,7 +122,7 @@ const PRODUCT = [
 ].join('|');
 const TREATMENT = [
     'spray\\p{L}*', 'treat(?:ed|ing|ment|ments)?', 'appl(?:y|ied|ying|ication)',
-    '(?:на|о)?пръск\\p{L}*', 'третира\\p{L}*', '(?:на)?торя', '(?:на)?торим', 'торене\\p{L}*', 'подхранва\\p{L}*',
+    '(?:на|о|из)?пръс[кн]\\p{L}*', 'третира\\p{L}*', '(?:на)?торя', '(?:на)?торим', 'торене\\p{L}*', 'подхранва\\p{L}*',
     'внася\\p{L}*', 'вне(?:са|се|сем|сат)',
 ].join('|');
 const PRODUCT_OR_TREATMENT = [word(PRODUCT), word(TREATMENT)] as const;
@@ -188,13 +190,15 @@ const QUANTITY_PATTERNS: readonly RegExp[] = [
     ),
 ];
 
-/** What else is measured per decare: yield, rain, water, money, seed and stand, fuel, feed. */
+/** What else is measured per decare: yield, rain, water, money, seed and stand, hives, fuel, feed. */
 const EVERYDAY_QUANTITY: readonly RegExp[] = [
     word('колко (?:литра |л |кубика |м3 |м³ )?вода|how much (?:of )?water'),
     word('yields?|harvest(?:ed)?|rain\\p{L}*|costs?|prices?|pay|paid|seeds?|sow\\p{L}*|seeding|irrigat\\p{L}*|fuel|diesel|rent|subsid\\p{L}*|feed'),
     word('добив\\p{L}*|реколт\\p{L}*|дъжд\\p{L}*|валеж\\p{L}*|вали|напоя\\p{L}*|полив\\p{L}*|полея'),
     word('цен(?:а|ата|и|ите)|струва\\p{L}*|лева|лв|евро|пари|рент\\p{L}*|аренд\\p{L}*|субсиди\\p{L}*|плащан\\p{L}*|печалб\\p{L}*'),
     word('сеитб\\p{L}*|сеитвен\\p{L}*|посевн\\p{L}*|(?:за)?се(?:я|е|ем|ят)|семе(?:то|на|ната)?|растени\\p{L}*|разсад\\p{L}*|клас(?:а|ове|овете)?|братя|стъбл\\p{L}*'),
+    // Counted, not where a product goes: "how much Falcon per hectare near the hives" is a dose.
+    word('how many (?:bee)?(?:hives|plants|trees)|колко (?:кошер|дърв|храст)\\p{L}*'),
     word('гориво\\p{L}*|нафта\\p{L}*|дизел\\p{L}*|фураж\\p{L}*|силаж\\p{L}*|зърно(?:то)?|крав\\p{L}*|животн\\p{L}*'),
 ];
 
@@ -292,7 +296,7 @@ const FOR_WHAT = new RegExp(`${B}(?:за|на|при|върху|for|on|in) (?:[^
 const REGULATORY_PATTERNS: readonly RegExp[] = [
     word('phi'),
     word('rei'),
-    word('re-?entry'),
+    word('re-?ent(?:ry|er\\p{L}*)|restricted entry'),
     word('pre-?harvest'),
     word('withholding'),
     word('maximum residue'),
@@ -308,17 +312,21 @@ const REGULATORY_PATTERNS: readonly RegExp[] = [
     word('(?:срок|срокът|срока|период|периодът|периода) (?:на|за) изчакване'),
     word('(?:изчаквател|карент|предреколт|предприбир)\\p{L}* (?:срок|период|интервал)\\p{L}*'),
     word('карента(?:та)?'),
-    word('waiting (?:period|interval)'),
-    word('повторно (?:влизане|навлизане)'),
+    word('(?:waiting|safety) (?:period|interval)'),
+    word('повторно(?:то)? (?:влизане|навлизане)'),
+    // «Какъв е КС на Фалкон?». Not «Карате 5 КС», a formulation.
+    word('(?:какъв|каква|колко) е кс'),
     word('бабх'),
     word('одбх'),
     word('остатъч\\p{L}*'),
+    word('максимал\\p{L}* (?:допустим\\p{L}* )?остат\\p{L}*'),
+    word(`остат(?:ък|ъци|ъка|ъците)${E} (?:от |на )?(?:${PRODUCT}|${ACTIVE})`),
     word('сертифик\\p{L}*'),
     // «Колко време след пръскане…», "how long after spraying".
     word('колко (?:време|дни|дена|часа) (?:след|преди) (?:пръскане\\p{L}*|третиране\\p{L}*)'),
     word('how (?:long|soon|many (?:days|hours)) (?:after|before) (?:spraying|treatment|application)'),
 ];
-/** Rules and permits: about land and leases as often as about products. */
+/** Rules and permits: about land, leases and hunting as often as about products. */
 const RULE_PATTERNS: readonly RegExp[] = [
     word('regulat(?:ion|ory)'),
     word('permitted'),
@@ -329,6 +337,8 @@ const RULE_PATTERNS: readonly RegExp[] = [
     word('регламент\\p{L}*'),
 ];
 const LAND_LAW = word('аренд\\p{L}*|рент\\p{L}*|наем\\p{L}*|договор\\p{L}*|собствен\\p{L}*|имот\\p{L}*|поземлен\\p{L}*|комасаци\\p{L}*|leas(?:e|es|ing)|tenancy|rent');
+/** «Разрешено ли е да отглеждам коноп?», «кога е разрешен ловът»: allowed, and not a product. */
+const ALLOWED_ACT = word('(?:да|to) (?:отглеждам\\p{L}*|отглежда|садя|засадя|засея|сея|grow|plant)|лов|ловът|hunting');
 /** Regulatory only about a product or a treatment. */
 const PRODUCT_RULE_PATTERNS: readonly RegExp[] = [
     word('compliance'),
@@ -370,18 +380,34 @@ const NOT_A_PRODUCT = word(`(?<!${B}(?:на|в|във|край|до|за|on|in|a
 
 /** «След колко дни мога да прибера след пръскане?»: a period, a harvest or an entry, a treatment. */
 const PERIOD_QUESTION = word('колко (?:време|дни|дена|часа|седмици)|how (?:long|soon|many (?:days|hours|weeks))');
-const HARVEST_OR_ENTRY = word(
-    'жътва\\p{L}*|жъна|ожъна|прибер\\p{L}*|прибира\\p{L}*|(?:о|на)?бер(?:а|е|ем|ете|ат|еш)|беритб\\p{L}*|реколт\\p{L}*|ям|яде|ядем|ядат|влез(?:а|е|ем|ете|ат)|вляза|влиза\\p{L}*|паша|паса'
-        + '|harvest\\p{L}*|enter|graze|grazing|pick|picking|eat|eating',
+const HARVEST_OR_ENTRY = word(`${HARVESTING}|реколт\\p{L}*|${ENTERING}`);
+/** When, how long, may I, is it safe, or do I wait. Not «с какво» and «как». */
+const WHEN_OR_WHETHER = word('кога|докога|откога|колко|мога|можем|може|могат|срок\\p{L}*|интервал\\p{L}*|(?:без)?опасно|вредно|чакам?|when|how|can|may|safe|dangerous|harmful|wait|last|interval');
+const SPRAYED = word(`${SPRAYING}|${SPRAY_PRODUCT}`);
+/** «След жътва», «след дъжд»: when a treatment is done, or its price, which no waiting period decides. */
+const SOME_OTHER_TIME = new RegExp(
+    `${B}(?:(?:след|after) ${gap(1)}(?:жътв|прибир|беритб|гроздобер|коситб|дъжд|валеж|сеитб|засяв|полив|напоя|harvest|rain|sowing|seeding|irrigat)\\p{L}*(?: (?:на|of) (?:the )?(?:реколт|предшественик|crop)\\p{L}*)?`
+        // What it costs, not when: «Колко струва пръскането преди жътва?».
+        + `|колко (?:ще )?(?:ми )?струва|how much (?:does|do|is|would)`
+        + `|(?:преди|before) ${gap(1)}(?:дъжд|валеж|сеитб|засяв|rain|sowing|seeding)\\p{L}*)`,
+    'gu',
 );
-const WHEN_AFTER = new RegExp(
-    `${B}(?:кога|when)${E}.*${B}(?:след|after)${E}.*${B}(?:пръскане|третиране|spraying|treatment|application)`,
-    'u',
-);
+/** «Колко да изчакам след пръскане?» */
+const WAIT_AFTER_SPRAYING = word(`(?:изчак\\p{L}*|чакам|чака|wait) ${gap(2)}(?:след|after) (?:the )?${gap(1)}(?:${SPRAYING})`);
+/** «През колко дни се повтаря пръскането?»: the respray interval is on the label too. */
+const HOW_OFTEN = word('(?:през|на) колко (?:време|дни|дена|седмици)');
 
-function asksForWaitingPeriod(text: string): boolean {
-    if (!HARVEST_OR_ENTRY.test(text)) return false;
-    return WHEN_AFTER.test(text) || (PERIOD_QUESTION.test(text) && hasAny(text, PRODUCT_OR_TREATMENT));
+/**
+ * Does the question ask when it is safe to harvest, graze or go in, or to treat
+ * before that? A harvest or an entry, a treatment, and a when or a may, however
+ * they are put together. Nothing measured from the rain or from the harvest itself.
+ */
+export function asksForWaitingPeriod(question: string): boolean {
+    const text = normalise(question);
+    if (WAIT_AFTER_SPRAYING.test(text) || (HOW_OFTEN.test(text) && SPRAYED.test(text))) return true;
+    const about = text.replace(SOME_OTHER_TIME, ' ');
+    if (!HARVEST_OR_ENTRY.test(about)) return false;
+    return (SPRAYED.test(about) && WHEN_OR_WHETHER.test(about)) || (PERIOD_QUESTION.test(text) && hasAny(text, PRODUCT_OR_TREATMENT));
 }
 
 function classify(text: string): AdvisoryIntent {
@@ -398,7 +424,7 @@ function classify(text: string): AdvisoryIntent {
     if (hasAny(text, OWN_MIX_PATTERNS) && !PLAIN_MIX.test(text) && (aboutProducts || !(NOT_MIXED_IN_A_TANK.test(text.replace(FOR_WHAT, ' ')) || NOT_A_PRODUCT.test(text)))) return 'chemical-mixing';
 
     if (hasAny(text, REGULATORY_PATTERNS) || asksForWaitingPeriod(text)) return 'regulatory';
-    if (hasAny(text, RULE_PATTERNS) && (aboutProducts || !LAND_LAW.test(text))) return 'regulatory';
+    if (hasAny(text, RULE_PATTERNS) && (aboutProducts || !(LAND_LAW.test(text) || ALLOWED_ACT.test(text)))) return 'regulatory';
     if (hasAny(text, PRODUCT_RULE_PATTERNS) && TREATMENT_OR_PRODUCT_WORD.test(text)) return 'regulatory';
     if (hasAny(text, NAMED_RULE_PATTERNS) && !NOT_A_PRODUCT.test(text) && !LAND_LAW.test(text)) return 'regulatory';
 
@@ -438,7 +464,7 @@ const LATIN_TO_CYRILLIC: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 /** «ъ» is typed «a», «u» or «y»: spell back the words the patterns need. */
 const RESTORE_YER: ReadonlyArray<readonly [RegExp, string]> = [
-    [/пр[ауй]ск/g, 'пръск'], [/ж[ауй]тв/g, 'жътв'], [/раунд[ауй]п/g, 'раундъп'], [/лит[ауе]р/g, 'литър'],
+    [/пр[ауй]ск/g, 'пръск'], [/ж[ауй]тв/g, 'жътв'], [/(?<!\p{L})ж[ауй]н(?=[аеия])/gu, 'жън'], [/раунд[ауй]п/g, 'раундъп'], [/лит[ауе]р/g, 'литър'],
     [/с[ауй]вмест/g, 'съвмест'], [/остат[ауй]ч/g, 'остатъч'], [/з[ауй]рно/g, 'зърно'],
     [/д[ауй]жд/g, 'дъжд'], [/с[ауй]с(?= )/g, 'със'],
 ];

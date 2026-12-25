@@ -44,7 +44,7 @@
 import type { Locale } from '@/lib/i18n/locales';
 import type { RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
 import { isNoSourcesAnswer } from '@/app-layer/ai/rag/build-context';
-import { checkAnswerSupport, statedFigures, type SupportFailure } from './answer-support';
+import { checkAnswer, type SupportFailure } from './answer-support';
 import { classifyAdvisoryIntent, isHighStakes, type AdvisoryIntent } from './classify-intent';
 import { advisoryDisclaimer, advisoryLocale, safeFallbackAnswer } from './disclaimer';
 
@@ -106,10 +106,9 @@ export function guardKnowledgeAnswer(query: string, kb: KnowledgeAnswer): Guarde
         return makeGuardedResult({ answer: kb.answer, sources: [], intent, refused: false }, locale);
     }
 
-    const stated = statedFigures(kb.answer, query);
-    if (highStakes || stated.doses > 0 || stated.waitingPeriods > 0) {
-        const failure = checkAnswerSupport(kb.answer, kb.sources, query);
-        if (failure) return refuse(failure, highStakes ? intent : stated.doses > 0 ? 'dosage' : 'regulatory');
+    const { stated, failure } = checkAnswer(kb.answer, kb.sources, query);
+    if (failure && (highStakes || stated.doses > 0 || stated.waitingPeriods > 0)) {
+        return refuse(failure, highStakes ? intent : stated.doses > 0 ? 'dosage' : 'regulatory');
     }
 
     return makeGuardedResult({ answer: kb.answer, sources: kb.sources, intent, refused: false }, locale);
