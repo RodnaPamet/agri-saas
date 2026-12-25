@@ -10,11 +10,11 @@
  * was used to grow it. The form sent none, so every web harvest traced to nothing.
  */
 import { readCatalogue } from '../helpers/catalogue';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import { restoreViewport, setViewport, type Viewport } from './viewport';
-import { HarvestLotExistsError } from '@/lib/offline/harvest-lot-exists';
+import { HarvestLotExistsError, HarvestLotStandsError } from '@/lib/offline/harvest-lot-exists';
 import { JournalEntryModal } from '@/app/t/[tenantSlug]/(app)/journal/JournalEntryModal';
 
 const mockAnswers: Record<string, { data?: unknown; error?: unknown }> = {};
@@ -199,6 +199,42 @@ describe.each<[Viewport]>([['mobile'], ['desktop']])('harvest output in the entr
         fireEvent.submit(document.getElementById('journal-entry-form') as HTMLFormElement);
         await waitFor(() => expect(submit).toHaveBeenCalled());
         expect(submit.mock.calls[0][0].body).not.toHaveProperty('harvest');
+    });
+
+    it('choosing the known field again keeps it: the box never shows a field that is not saved', async () => {
+        const u = userEvent.setup({ pointerEventsCheck: 0 });
+        const box = () => document.getElementById('journal-harvest-parcel')!;
+        const pickField = async (name: RegExp) => {
+            await u.click(screen.getByRole('combobox', { name: MODAL.harvestParcel }));
+            await u.click(await screen.findByRole('option', { name }));
+        };
+        mount({ ...HARVEST, harvestLot: null, harvestParcelId: 'p-north' });
+        await pickField(/20688\.13/);
+        expect(box()).toHaveTextContent('20688.13');
+        // Another field can still be picked, and clearing that one returns to the known one.
+        await pickField(/15655-19/);
+        expect(box()).toHaveTextContent('15655-19');
+        await pickField(/15655-19/);
+        expect(box()).toHaveTextContent('20688.13');
+    });
+
+    it('says to withdraw the harvest first when the entry stops being one, and not once it is withdrawn', async () => {
+        const u = userEvent.setup({ pointerEventsCheck: 0 });
+        const plan = async () => {
+            await u.click(screen.getByRole('combobox', { name: 'Status' }));
+            await u.click(await screen.findByRole('option', { name: 'Planned' }));
+        };
+        const submit = mount({ ...HARVEST, harvestLot: { lotCode: 'WHEAT-1', withdrawnAt: null } });
+        submit.mockRejectedValueOnce(new HarvestLotStandsError('Withdraw the harvest first.', 'WHEAT-1'));
+        await plan();
+        await waitFor(() => expect(note()).toHaveTextContent(MODAL.harvestLotStands.replace('{code}', 'WHEAT-1')));
+        fireEvent.submit(document.getElementById('journal-entry-form') as HTMLFormElement);
+        expect(await screen.findByText('Withdraw the harvest first.')).toBeInTheDocument();
+        cleanup();
+
+        mount({ ...HARVEST, harvestLot: { lotCode: 'WHEAT-1', withdrawnAt: '2026-08-02T00:00:00.000Z' } });
+        await plan();
+        expect(note()).toHaveTextContent('This harvest made lot WHEAT-1.');
     });
 
     it('a lot made meanwhile: says so, drops the section, and saves the rest', async () => {

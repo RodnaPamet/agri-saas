@@ -1403,7 +1403,8 @@ function TraceGroup({
                             className={`rounded-lg border px-3 py-2 ${tone === 'emphasis' ? 'border-border-emphasis bg-bg-muted' : 'border-border-subtle'}`}
                         >
                             <div className="flex items-center justify-between gap-compact">
-                                <span className="flex items-center gap-compact">
+                                {/* Wraps: with two badges a phone has no room left for the quantity. */}
+                                <span className="flex flex-wrap items-center gap-compact">
                                     <span className="font-medium text-content-emphasis">{n.lotCode}</span>
                                     <StatusBadge variant="neutral">{humanizeCategory(n.item.category)}</StatusBadge>
                                     {n.withdrawnAt && <StatusBadge variant="warning">{t('traceWithdrawnLabel')}</StatusBadge>}

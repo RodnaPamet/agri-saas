@@ -754,7 +754,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             'A linked id that is not this farm\'s is a 400 naming which one: `INVALID_LOCATION`, ' +
             '`INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`). ' +
             'A `harvest` payload on a PLANNED entry is a 400 `HARVEST_OUTPUT_NEEDS_DONE`, and one naming a ' +
-            'field that is not this farm\'s is a 404 `PARCEL_NOT_FOUND`, and a `harvest.sourceLotIds` ' +
+            'field that is not this farm\'s is a 404 `PARCEL_NOT_FOUND`, one naming a product that is not this ' +
+            'farm\'s, or that was deleted, is a 404 `PRODUCT_NOT_FOUND`, and a `harvest.sourceLotIds` ' +
             'that is not one of this farm\'s lots is a 400 `SOURCE_LOT_NOT_FOUND` (nothing is saved).',
         tags: ['Journal'],
         params: TenantParams,
@@ -1724,7 +1725,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             success: { status: 200, description: 'The updated entry.', schema: z.object({ success: z.literal(true), entry: LogEntryLike }) },
             extraResponses: {
                 409: {
-                    description: '`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry already made a lot (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.',
+                    description: '`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry already made a lot (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.\n\n`JOURNAL_HARVEST_LOT_STANDS` — the edit changes `type` or `status` so that the entry is no longer a `DONE` `HARVEST`, while its lot is in stock (`details.lotId`, `details.lotCode`). Nothing was written. Withdraw the harvest first with `POST /inventory/lots/{lotId}/withdraw`; the same edit then lands.',
                     content: { 'application/json': { schema: StaleDataError } },
                 },
             },

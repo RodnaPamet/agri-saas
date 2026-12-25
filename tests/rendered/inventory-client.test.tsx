@@ -1666,7 +1666,9 @@ describe('InventoryClient — lot genealogy', () => {
         await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
         expect(await screen.findByText(/One harvest had more source lots than are recorded for it/)).toBeInTheDocument();
         expect(document.getElementById('trace-fields-cut')).toHaveTextContent('The list of fields is incomplete');
-        expect(screen.getByText('Withdrawn')).toBeInTheDocument();
+        // At 360 px the badge pushed the quantity out of the card. Nothing here
+        // measures, so this holds that the code and its badges may wrap.
+        expect(screen.getByText('Withdrawn').closest('.flex-wrap')).toHaveTextContent('SEED-1');
     });
 
     describe('witness path — how a lot got here', () => {

@@ -24,7 +24,7 @@ jest.mock('@/lib/offline/outbox', () => {
 });
 
 import * as outbox from '@/lib/offline/outbox';
-import { HarvestLotExistsError } from '@/lib/offline/harvest-lot-exists';
+import { HarvestLotExistsError, HarvestLotStandsError } from '@/lib/offline/harvest-lot-exists';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -260,5 +260,74 @@ describe('a harvest whose lot exists already', () => {
         }
         const queued = await store.all();
         expect(queued.map((i: { body: unknown }) => i.body)).toEqual([{ harvest: { itemId: 'wheat', quantity: 4200 } }]);
+    });
+});
+
+/**
+ * The other way a harvest and its lot disagree: the edit says there was no
+ * harvest while the lot is in stock. The same edit lands once a person has
+ * withdrawn it, so it is said at once with the form open, and re-sent as it was.
+ */
+describe('an edit that says there was no harvest while its lot is in stock', () => {
+    const UNHARVEST = { ...EDIT, body: { status: 'PLANNED', title: 'corrected' } };
+    const stands = {
+        error: {
+            code: 'JOURNAL_HARVEST_LOT_STANDS',
+            message: 'Withdraw the harvest first.',
+            details: { lotId: 'lot-1', lotCode: 'WHEAT-1', currentVersion: 5 },
+        },
+    };
+    beforeEach(() => {
+        store.items = [];
+        setOnline(true);
+    });
+
+    it('while the form is open, is thrown with the server’s sentence and parks nothing', async () => {
+        global.fetch = jest.fn(async () => ({ ok: false, status: 409, json: async () => stands })) as never;
+        const { result } = renderHook(() => useOfflineSync());
+        let thrown: unknown;
+        await act(async () => {
+            thrown = await result.current.submit(UNHARVEST).catch((e) => e);
+        });
+        expect(thrown).toBeInstanceOf(HarvestLotStandsError);
+        expect(thrown).toMatchObject({ message: 'Withdraw the harvest first.', lotCode: 'WHEAT-1' });
+        expect(await store.all()).toEqual([]);
+    });
+
+    it('a queued one is sent again whole, at the entry’s version', async () => {
+        const item = await outbox.enqueue(store, UNHARVEST);
+        await store.update({ ...item, conflict: { status: 409, server: stands } });
+        const sent = jest.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200 }));
+        global.fetch = sent as never;
+        const { result } = renderHook(() => useOfflineSync());
+        await act(async () => result.current.resolveConflict(item.id, 'keep-mine'));
+        const init = sent.mock.calls[0][1];
+        expect(JSON.parse(init.body as string)).toEqual(UNHARVEST.body);
+        expect((init.headers as Record<string, string>)['If-Match']).toBe('5');
+        expect(await store.all()).toEqual([]);
+    });
+});
+
+/** Both orders end as ONE write, so the operator never conflicts with themselves. */
+describe('two offline edits of one entry, one of them with its harvest', () => {
+    const body = { type: 'HARVEST', status: 'DONE' };
+    const harvest = { itemId: 'wheat', quantity: 400 };
+    const plain = { ...EDIT, body: { ...body, title: 'plain' }, supersedes: 'journal-entry:e1' as const };
+    const stocked = { ...EDIT, body: { ...body, title: 'stocked', harvest }, supersedes: 'journal-harvest:e1' as const };
+    beforeEach(() => {
+        store.items = [];
+        setOnline(false);
+    });
+    afterEach(() => setOnline(true));
+
+    it.each([
+        ['the harvest last', [plain, stocked], 'stocked'],
+        ['the harvest first', [stocked, plain], 'plain'],
+    ])('%s: one write is left, with the later text and the harvest', async (_name, edits, title) => {
+        const { result } = renderHook(() => useOfflineSync());
+        for (const edit of edits) await act(async () => void (await result.current.submit(edit)));
+        const items = await store.all();
+        expect(items).toHaveLength(1);
+        expect(items[0].body).toEqual({ ...body, title, harvest });
     });
 });

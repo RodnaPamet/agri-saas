@@ -579,6 +579,52 @@ export async function recordYieldFromHarvest(
     return { yieldRecordId: record.id, grossTonnes, commodity, plantingId, seasonId };
 }
 
+/**
+ * The yield made from a harvest follows the harvest's corrected date, but only
+ * while it still carries the entry's old one: a date somebody typed on the yield
+ * page is theirs. `entries` hold the dates from BEFORE the correction.
+ *
+ * Writes an audit row, so call it after the stock lock (`lockStockLedger`).
+ */
+export async function moveHarvestYieldDates(
+    db: PrismaTx,
+    ctx: RequestContext,
+    entries: ReadonlyArray<{ id: string; occurredAt: Date }>,
+    harvestedAt: Date,
+): Promise<void> {
+    const was = new Map(
+        entries.filter((e) => e.occurredAt.getTime() !== harvestedAt.getTime()).map((e) => [e.id, e.occurredAt]),
+    );
+    if (was.size === 0) return;
+    const yields = await db.yieldRecord.findMany({
+        where: { tenantId: ctx.tenantId, logEntryId: { in: [...was.keys()] }, deletedAt: null },
+        select: { id: true, logEntryId: true, harvestedAt: true },
+    });
+    const ids = yields
+        .filter((y) => y.logEntryId !== null && y.harvestedAt?.getTime() === was.get(y.logEntryId)?.getTime())
+        .map((y) => y.id);
+    if (ids.length === 0) return;
+    await db.yieldRecord.updateMany({
+        // The old dates again: a person may save one between the read and this.
+        where: { tenantId: ctx.tenantId, id: { in: ids }, harvestedAt: { in: [...was.values()] } },
+        data: { harvestedAt },
+    });
+    await logEvent(db, ctx, {
+        action: 'UPDATE',
+        entityType: 'YieldRecord',
+        entityId: ids[0],
+        details: 'Yield record re-dated with its harvest',
+        detailsJson: {
+            category: 'entity_lifecycle',
+            entityName: 'YieldRecord',
+            operation: 'updated',
+            changedFields: ['harvestedAt'],
+            after: { harvestedAt: harvestedAt.toISOString(), yieldRecordIds: ids.slice(0, 50), yieldRecords: ids.length },
+            summary: 'Yield record re-dated: the date of its harvest was corrected',
+        },
+    });
+}
+
 export async function updateYieldRecord(ctx: RequestContext, id: string, input: UpdateYieldRecordInput) {
     assertCanWrite(ctx);
 

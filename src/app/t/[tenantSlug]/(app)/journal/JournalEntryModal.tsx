@@ -19,7 +19,7 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { apiPatch, isOfflineError } from '@/lib/api-client';
 import { useOfflineSync, type OfflineSync } from '@/lib/offline/use-offline-sync';
 import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
-import { HarvestLotExistsError } from '@/lib/offline/harvest-lot-exists';
+import { HarvestLotError } from '@/lib/offline/harvest-lot-exists';
 import { Button } from '@/components/ui/button';
 import { Plus, Trash } from '@/components/ui/icons/nucleo';
 import { Modal } from '@/components/ui/modal';
@@ -141,7 +141,7 @@ export interface JournalEntryInitial {
      * still be put in stock here. Undefined (an older cached payload) offers
      * nothing, because the answer is not known.
      */
-    harvestLot?: { lotCode: string } | null;
+    harvestLot?: { lotCode: string; withdrawnAt?: string | null } | null;
     /** The field the server knows this harvest is from; it uses it when none is picked. */
     harvestParcelId?: string | null;
 }
@@ -270,7 +270,7 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
     // A save was tried with the harvest half filled in.
     const [harvestRefused, setHarvestRefused] = useState(false);
     // The server said this entry's lot is there already, made since the page loaded.
-    const [lotMadeMeanwhile, setLotMadeMeanwhile] = useState<{ lotCode: string } | null>(null);
+    const [lotMadeMeanwhile, setLotMadeMeanwhile] = useState<JournalEntryInitial['harvestLot']>(null);
     // Harvest → yield reconciliation. A HARVEST entry can record the
     // PRODUCTION side too, so the yield figure and the stock come from ONE
     // entry instead of two that never reconcile. Pre-checked (the common
@@ -382,6 +382,24 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
     const harvestLot = lotMadeMeanwhile ?? initial?.harvestLot;
     const mayRecordHarvest = type === 'HARVEST' && inventoryEnabled && (!isEdit || harvestLot === null);
     const recordsHarvestOutput = mayRecordHarvest && status === 'DONE';
+    // The server refuses this until the lot is withdrawn. Said while the farmer
+    // is choosing, and left to the server to decide: this page may be old.
+    const leavesStandingLot =
+        isEdit &&
+        !!harvestLot &&
+        !harvestLot.withdrawnAt &&
+        !(type === 'HARVEST' && status === 'DONE') &&
+        (type !== initial?.type || status !== initial?.status);
+    const harvestStockNote =
+        harvestLot && leavesStandingLot
+            ? t('harvestLotStands', { code: harvestLot.lotCode })
+            : type !== 'HARVEST'
+              ? null
+              : harvestLot
+                ? t('harvestLotExists', { code: harvestLot.lotCode })
+                : mayRecordHarvest && !recordsHarvestOutput
+                  ? t('harvestOnlyWhenDone')
+                  : null;
 
     // Every field of the farm, by name: the same lightweight list the lease
     // form picks from. Read only once a harvest asks for it.
@@ -483,9 +501,9 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                     // wrong — "use server" discards the correction.
                     //
                     // An edit that puts a harvest in stock has a key of its
-                    // own. A later edit does not repeat the harvest, so
-                    // replacing this one would lose the lot without a word;
-                    // the same harvest filled in twice is one lot.
+                    // own, and replaces both. A later ordinary edit does not
+                    // repeat the harvest: the outbox carries it over, because
+                    // replacing it would lose the lot without a word.
                     supersedes: harvestPayload
                         ? (`journal-harvest:${initial.id}` as const)
                         : (`journal-entry:${initial.id}` as const),
@@ -556,11 +574,12 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
             // until #921: `submit` RESOLVES on a conflict (now 'conflict',
             // previously 'queued') and never throws one. What still reaches
             // here is a genuine server error, the residual case where the
-            // outbox itself cannot accept the item, or a harvest whose lot was
-            // made meanwhile: the form then drops that section, and the rest of
-            // the edit can be saved.
+            // outbox itself cannot accept the item, or one of the two answers
+            // about the harvest's lot. Made meanwhile: the form drops that
+            // section, and the rest can be saved. Still in stock while the edit
+            // says there was no harvest: the form says to withdraw it first.
             const offline = isOfflineError(err);
-            if (err instanceof HarvestLotExistsError) setLotMadeMeanwhile({ lotCode: err.lotCode });
+            if (err instanceof HarvestLotError) setLotMadeMeanwhile({ lotCode: err.lotCode });
             setError(
                 offline
                     ? t('saveOffline')
@@ -729,11 +748,13 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
 
                         {/* Harvest output — a finished HARVEST with no lot yet. Optional: leave
                             the item blank and the entry submits with no lot minted. */}
-                        {type === 'HARVEST' && (harvestLot || (mayRecordHarvest && !recordsHarvestOutput)) && (
-                            <p id="journal-harvest-no-stock" className="text-sm text-content-muted">
-                                {harvestLot
-                                    ? t('harvestLotExists', { code: harvestLot.lotCode })
-                                    : t('harvestOnlyWhenDone')}
+                        {harvestStockNote && (
+                            <p
+                                id="journal-harvest-no-stock"
+                                role="status"
+                                className={`text-sm ${leavesStandingLot ? 'text-content-warning' : 'text-content-muted'}`}
+                            >
+                                {harvestStockNote}
                             </p>
                         )}
                         {recordsHarvestOutput && (
@@ -784,7 +805,10 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                                         options={parcelData || parcelsFailed ? parcelOptions : undefined}
                                         selected={parcelOptions.find((o) => o.value === harvestParcelId) ?? null}
                                         setSelected={(o) => {
-                                            setHarvestParcelId(o?.value ?? '');
+                                            // Choosing the selected field again clears it, but the
+                                            // server uses the field it knows. The box goes back to
+                                            // that one, never to an empty state nobody saves.
+                                            setHarvestParcelId(o?.value ?? initial?.harvestParcelId ?? '');
                                             markDirty();
                                         }}
                                         optionDescription={(o) => o.meta?.locationName ?? ''}

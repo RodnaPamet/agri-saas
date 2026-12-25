@@ -38,6 +38,14 @@ describe('conflict banner', () => {
         expect(onResolve).toHaveBeenLastCalledWith('i1', 'take-server');
     });
 
+    it('says to withdraw a harvest that is still in stock, and offers to send the edit again', () => {
+        const onResolve = show(parked('JOURNAL_HARVEST_LOT_STANDS', { lotCode: 'WHEAT-1' }));
+        expect(screen.getByText(copy.harvestStandsTitle)).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent(/WHEAT-1.*Withdraw harvest/);
+        fireEvent.click(screen.getByRole('button', { name: copy.harvestSendAgain }));
+        expect(onResolve).toHaveBeenCalledWith('i1', 'keep-mine');
+    });
+
     it('an ordinary conflict reads as before', () => {
         show(parked('STALE_DATA', { currentVersion: 2 }));
         expect(screen.getByText(copy.title)).toBeInTheDocument();

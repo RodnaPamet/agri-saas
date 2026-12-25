@@ -3643,6 +3643,9 @@
             "harvestTitle": "This harvest is already in stock",
             "harvestDescription": "Your change to \"{label}\" puts the harvest in stock, but its lot already exists: {code}. Correct the quantity on that lot, in Inventory. Your other changes to the entry are not saved yet.",
             "harvestKeepRest": "Save the other changes",
+            "harvestStandsTitle": "This harvest is still in stock",
+            "harvestStandsDescription": "Your change to \"{label}\" says the entry is no longer a finished harvest, but its lot {code} is in stock. Open the lot in Inventory, choose “Withdraw harvest”, and send the change again.",
+            "harvestSendAgain": "Send again",
             "harvestDropEdit": "Discard my changes"
         },
         "savedOnPhone": "{count, plural, one {# change saved on this phone} other {# changes saved on this phone}}",
@@ -3673,7 +3676,7 @@
             "title": "Some work was refused by the server",
             "description": "{count, plural, one {# change was rejected and is still on this phone.} other {# changes were rejected and are still on this phone.}} They will not be sent again.",
             "rejected": "Rejected — check the server before entering it again",
-            "gone": "The record it belonged to no longer exists",
+            "gone": "A record or product it refers to no longer exists. Check before entering it again",
             "discard": "Remove from phone"
         }
     },
@@ -4160,6 +4163,7 @@
             "recordYieldUnavailable": "This harvest cannot be recorded as yield: production is measured in tonnes, and the selected product is not weighed.",
             "harvestOnlyWhenDone": "A stock lot is created once the harvest is done. Set the status to Done to name the product and amount.",
             "harvestLotExists": "This harvest made lot {code}. Its quantity is corrected on the lot itself, in Inventory. The harvest can be withdrawn there too.",
+            "harvestLotStands": "The lot of this harvest ({code}) is in stock. Withdraw the harvest on that lot first, in Inventory, and then change the type or the status.",
             "harvestNeedsItem": "Choose the harvested item.",
             "harvestNeedsQuantity": "Enter a quantity above zero.",
             "harvestOrClear": "The harvest goes into stock only with an item and a quantity. If you do not want a lot, clear the harvest fields.",
@@ -5428,7 +5432,7 @@
         "traceRetry": "Try again",
         "colTraceFields": "Fields",
         "traceHarvestWithoutField": "Harvested with no field recorded: {codes}. Which seed, fertiliser and products were used is not known.",
-        "traceLinksExplain": "An input is linked to a harvest only when it was taken from a stock lot and the harvest was recorded with its field. Work or a harvest recorded without them is not shown here.",
+        "traceLinksExplain": "An input is linked to a harvest when it was taken from a stock lot and the harvest was recorded with its field, or when a person named the lot on the harvest. Work or a harvest recorded without them is not shown here.",
         "traceNoEarlierHarvest": "Harvest {code}: no earlier harvest is recorded for its field, so inputs from earlier seasons may be included.",
         "traceNoEarlierHarvestLabel": "No earlier harvest",
         "traceNoEarlierHarvestExplain": "“No earlier harvest” means none is recorded for that field before this one. Where the season began is not known, so inputs from earlier seasons may be included.",
@@ -8394,6 +8398,7 @@
         "LOT_CODE_ALREADY_EXISTS": "This product already has a lot with that number. Enter another one.",
         "HARVEST_OUTPUT_NEEDS_DONE": "Stock is recorded only for a finished harvest. Save the harvest without a product, and once it is in, open the entry, set the status to Done and enter the amount.",
         "JOURNAL_HARVEST_LOT_EXISTS": "This harvest already has a lot in stock. Correct the quantity on that lot, or withdraw the harvest there.",
+        "JOURNAL_HARVEST_LOT_STANDS": "This harvest is in stock as lot {lotCode}. Open the lot in Inventory and choose “Withdraw harvest” first. Then change the type or the status of the entry.",
         "JOURNAL_HARVEST_HAS_LOT": "Part of this harvest was already used, sold, taken off in a correction or counted, so the entry cannot be deleted. Open the lot in Inventory and choose “Withdraw harvest”.",
         "JOURNAL_HARVEST_WITHDRAWN": "This harvest is already withdrawn. Part of it had left the lot, so its journal entry stays as the record and cannot be deleted.",
         "LOT_NOT_A_HARVEST": "Only a lot made by a harvest can be withdrawn. Adjust the quantity of this lot instead.",
