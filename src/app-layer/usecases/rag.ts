@@ -14,7 +14,7 @@
 import { completeWithRouting } from '@/app-layer/ai/routing';
 import type { AiCompleteOptions } from '@/app-layer/ai/provider/types';
 import { retrieve, type RetrievalBranch, type RetrieveOptions, type RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
-import { buildContext, isNoSourcesAnswer, NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
+import { buildContext, isNoSourcesAnswer, NO_SOURCES_ANSWER, withoutTrailingRefusal } from '@/app-layer/ai/rag/build-context';
 import { assertCanRead } from '../policies/common';
 import type { RequestContext } from '../types';
 
@@ -146,5 +146,5 @@ export async function askKnowledgeBase(
         return { answer: NO_SOURCES_ANSWER, sources: [], notInSources: true, searchMode };
     }
 
-    return { answer: completion.text, sources, searchMode };
+    return { answer: withoutTrailingRefusal(completion.text), sources, searchMode };
 }

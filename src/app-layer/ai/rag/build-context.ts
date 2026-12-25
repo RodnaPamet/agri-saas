@@ -54,6 +54,21 @@ export function isNoSourcesAnswer(answer: string): boolean {
     return BARE_REFUSALS.has(bareRefusal(answer));
 }
 
+/** The refusal as the last sentence of a longer line. */
+const TRAILING_REFUSAL = /(?<=[.!?\]»”"*])\s+["'“*_]{0,3}I don['’]t have that in my sources\.?["'”*_]{0,3}\s*$/i;
+
+/**
+ * The answer without the fixed refusal at its end. A model that explains, with
+ * citations, what the sources do say sometimes closes with the sentence it was
+ * told to use alone, and a Bulgarian answer then ended in an English line
+ * (evaluation run of 25 December 2026). What it explained, and its sources, stay.
+ */
+export function withoutTrailingRefusal(answer: string): string {
+    const lines = answer.trimEnd().split('\n');
+    while (lines.length > 1 && (lines.at(-1)!.trim() === '' || isNoSourcesAnswer(lines.at(-1)!))) lines.pop();
+    return lines.join('\n').replace(TRAILING_REFUSAL, '').trimEnd();
+}
+
 /**
  * Build the grounding system prompt from the retrieved chunks.
  *
