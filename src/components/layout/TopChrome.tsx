@@ -39,6 +39,7 @@
  */
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { AssistantLauncher } from '@/components/assistant/AssistantLauncher';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { useCurrentBreadcrumbs } from './breadcrumbs-store';
 // PR-2 — OrgIdentityPill retired in favour of OrgWorkspaceSwitcher
@@ -215,6 +216,9 @@ export function TopChrome({ variant, operator = false, user, onMobileMenuClick }
             }
             right={
                 <>
+                    {/* First, because it appears a moment after the rest and
+                        must not push them aside (#3903). */}
+                    <AssistantLauncher />
                     {/* Operator mode: no workspace switcher, no notifications
                         bell — just the account menu (sign out / language). */}
                     {!operator && renderIdentity()}

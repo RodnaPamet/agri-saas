@@ -28,6 +28,8 @@ import {
     toYMD,
 } from '@/components/ui/date-picker/date-utils';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startText, type FormStartValues } from '@/lib/assistant/form-start';
 
 export interface EditEvidenceModalProps {
     open: boolean;
@@ -43,6 +45,8 @@ export interface EditEvidenceModalProps {
         /** Retention date (ISO) — edited here now (was inline in the table). */
         retentionUntil?: string | null;
     } | null;
+    /** Changes the assistant prepared, shown over what is saved. */
+    starting?: FormStartValues;
     onSaved?: () => void;
 }
 
@@ -51,6 +55,7 @@ export function EditEvidenceModal({
     setOpen,
     tenantSlug,
     initial,
+    starting,
     onSaved,
 }: EditEvidenceModalProps) {
     const t = useTranslations('evidence');
@@ -73,22 +78,26 @@ export function EditEvidenceModal({
     const seededRetention = initial?.retentionUntil
         ? initial.retentionUntil.split('T')[0]
         : '';
-    const [title, setTitle] = useState(initial?.title ?? '');
-    const [description, setDescription] = useState(initial?.description ?? '');
+    const [title, setTitle] = useState(startText(starting, 'title') ?? initial?.title ?? '');
+    const [description, setDescription] = useState(
+        startText(starting, 'content') ?? initial?.description ?? '',
+    );
     const [ownerUserId, setOwnerUserId] = useState<string | null>(
         initial?.ownerUserId ?? null,
     );
     // B8 follow-up — folder is editable post-create.
-    const [folder, setFolder] = useState(initial?.folder ?? '');
+    const [folder, setFolder] = useState(startText(starting, 'folder') ?? initial?.folder ?? '');
     // Retention date — moved here from the inline table column. Held as a
     // YMD string; the initial value is remembered so we only hit the
     // retention endpoint when it actually changes. It never changes after
     // mount now, so it needs no setter.
-    const [retentionDate, setRetentionDate] = useState(seededRetention);
+    const [retentionDate, setRetentionDate] = useState(
+        startText(starting, 'retentionUntil') ?? seededRetention,
+    );
     const [initialRetention] = useState(seededRetention);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [isDirty, setIsDirty] = useState(false);
+    const [isDirty, setIsDirty] = useState(starting !== undefined);
 
     const canSubmit = title.trim().length > 0 && !submitting;
 
@@ -204,6 +213,7 @@ export function EditEvidenceModal({
                         disabled={submitting}
                         className="m-0 p-0 border-0 space-y-default"
                     >
+                        <FilledByAssistant shown={starting !== undefined} />
                         <FormField label={t('edit.fieldTitle')} required>
                             <Input
                                 id="edit-evidence-title-input"

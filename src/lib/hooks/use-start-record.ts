@@ -17,6 +17,7 @@ export function useStartRecord<T extends { id: string }>({
     id,
     rows,
     url,
+    inside,
     onMissing,
 }: {
     /** Undefined while no start names a record. */
@@ -24,6 +25,8 @@ export function useStartRecord<T extends { id: string }>({
     rows: readonly T[];
     /** Where the record is read: its own address, or the whole list's when it has none. */
     url: (id: string) => string;
+    /** The name the answer keeps its list under, or its lists, when they are not the whole answer. */
+    inside?: string | readonly string[];
     onMissing: () => void;
 }): T | null {
     const t = useTranslations('common');
@@ -35,7 +38,9 @@ export function useStartRecord<T extends { id: string }>({
         queryFn: async () => {
             const res = await fetch(address ?? '');
             if (!res.ok) throw new Error('Failed to load the record');
-            const body: T | T[] = await res.json();
+            const answer = await res.json();
+            const body: T | T[] =
+                inside === undefined ? answer : [inside].flat().flatMap((name) => answer?.[name] ?? []);
             const record = Array.isArray(body) ? body.find((row) => row.id === id) : body;
             if (record === undefined) throw new Error('The record is gone');
             return record;

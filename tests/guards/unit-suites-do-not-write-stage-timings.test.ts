@@ -43,9 +43,11 @@ const STORE = '@/app-layer/ai/assistant/stage-timing-store';
 /**
  * Anything that reaches `runToolLoop`, directly or through the stream route
  * that calls it. Spelled as several needles because a suite may exercise the
- * loop without naming it — the route is the indirect path.
+ * loop without naming it — the route is the indirect path. It is the IMPORT of
+ * the route that reaches it: the web client's suites (#3903) name the address
+ * and answer it themselves.
  */
-const REACHES_THE_LOOP = [/\brunToolLoop\b/, /assistant\/stream/, /\bstreamAssistant\b/];
+const REACHES_THE_LOOP = [/\brunToolLoop\b/, /assistant\/stream\/route['"]/, /\bstreamAssistant\b/];
 
 /**
  * A suite that reaches the loop but must NOT mock the store — e.g. one whose

@@ -103,6 +103,7 @@ export function BottomTabBar({ savedOrder = null }: BottomTabBarProps) {
         <nav
             aria-label={t('primary')}
             data-testid="bottom-tab-bar"
+            data-shell-menu
             className={cn(
                 // Mobile-only, pinned to the viewport bottom, below modals
                 // (z-50) and the drawer (z-40/50) but above page content.

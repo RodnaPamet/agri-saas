@@ -16,6 +16,7 @@
 import { type Dispatch, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
+import { useUnsavedChanges } from '@/components/ui/hooks';
 import { Modal } from '@/components/ui/modal';
 import { useTenantContext } from '@/lib/tenant-context-provider';
 import {
@@ -69,6 +70,10 @@ export function EditAssetModal({
             onSaved(updated);
         },
     });
+
+    // `isDirty` is what the person typed; what the assistant filled in is not
+    // saved either.
+    useUnsavedChanges(open && starting !== undefined);
 
     // #2209 - the hand-rolled close guard is GONE, both halves of it.
     //

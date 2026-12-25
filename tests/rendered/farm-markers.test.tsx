@@ -65,6 +65,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 }));
 
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 import { restoreViewport, setViewport } from './viewport';
 import { markerLabel, useFarmMarkers } from '@/components/locations/FarmMarkers';
 
@@ -122,6 +123,18 @@ describe.each(['mobile', 'desktop'] as const)('farm markers on the web (%s)', (v
         expect(apiPost).toHaveBeenCalledWith('/api/t/farm/map-markers', { lon: 25.2, lat: 42.6, note: 'Синтетичен камък' }, undefined, {
             headers: { 'Idempotency-Key': expect.any(String) },
         });
+    });
+
+    it('knows a note that was changed and not saved (#3903)', async () => {
+        const user = userEvent.setup();
+        render(<Harness />);
+        await user.click(screen.getByText('pin:Синтетично: мокро петно'));
+        const note = await screen.findByRole('textbox');
+        expect(hasUnsavedChanges()).toBe(false);
+        await user.type(note, ' и камък');
+        expect(hasUnsavedChanges()).toBe(true);
+        await user.click(screen.getByRole('button', { name: 'save' }));
+        await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
     });
 
     it('removes through the undo window, and «Отмени» puts the pin back', async () => {

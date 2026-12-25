@@ -52,6 +52,12 @@ jest.mock('@/app-layer/ai/routing', () => ({
 jest.mock('@/lib/feature-flags', () => ({
     assertFeatureEnabled: (...a: unknown[]) => assertFeatureEnabled(...a),
 }));
+/** Whether the farm is Agrent's own, which alone has the staff's forms. */
+const isPlatformTenant = jest.fn<boolean, unknown[]>(() => false);
+jest.mock('@/lib/auth/platform-support', () => ({
+    ...jest.requireActual('@/lib/auth/platform-support'),
+    isPlatformTenant: (...a: unknown[]) => isPlatformTenant(...a),
+}));
 jest.mock('@/app-layer/context', () => ({
     getTenantCtx: jest.fn(async () => ({
         userId: 'u1',
@@ -948,6 +954,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         propose_cost_entry: 'a draft built from the question alone; it reads nothing',
         propose_listing: 'a draft built from the question alone; it reads no stock and no yields',
         propose_offer_request: 'a draft over the published promotions, the same for every farm',
+        propose_staff_form: 'what Agrent\'s own staff publish to every farm; it reads no farm, and only the platform farm is offered it',
         propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
         open_screen: 'the app\'s own screens; without the switch it looks up only books and channels, the same for every farm',
     };
@@ -958,6 +965,10 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         expect(BASIC_TOOLS).toEqual(Object.keys(REVIEWED_BASIC).sort());
         expect(FARM_TOOLS.length).toBeGreaterThan(0);
     });
+
+    /** Offered on Agrent's own farm alone, whatever the app says it can open. */
+    const STAFF_TOOLS = ['propose_staff_form'];
+    const forAnyFarm = (tools: string[]) => tools.filter((n) => !STAFF_TOOLS.includes(n));
 
     type Sent = { messages: { role: string; content: string }[]; tools?: { name: string }[] };
     /** Everything the route handed the provider, across every call. */
@@ -990,6 +1001,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
 
     beforeEach(() => {
         jest.clearAllMocks();
+        isPlatformTenant.mockReturnValue(false);
         assertFeatureEnabled.mockResolvedValue(undefined);
         buildProfileBlock.mockResolvedValue(PROFILE);
         loadWindow.mockResolvedValue([{ role: 'user', content: 'x' }, { role: 'user', content: 'now' }]);
@@ -1012,8 +1024,16 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         expect(out.text).toContain(PROFILE);
         expect(out.text).toContain(WINDOW);
         expect(out.text).toMatch(/DRAFT/);
-        expect([...out.toolNames].sort()).toEqual(ALL_TOOLS);
+        expect([...out.toolNames].sort()).toEqual(forAnyFarm(ALL_TOOLS));
         expect(out.text).not.toContain('has NOT allowed');
+    });
+
+    it('Agrent\'s own farm is offered its staff\'s forms as well (#3891)', async () => {
+        isPlatformTenant.mockReturnValue(true);
+        assertAiConsent.mockResolvedValue({ extraData: true });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        await drain(await POST(...request()));
+        expect([...sent().toolNames].sort()).toEqual(ALL_TOOLS);
     });
 
     it('OFF: only the question and fixed instructions — no profile, window, screen or farm tool', async () => {
@@ -1028,7 +1048,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         expect(out.text).not.toMatch(/DRAFT/);
         expect(out.text).not.toContain('/journal');
         // Exactly the basic tools — every farm tool, current and future, absent.
-        expect([...out.toolNames].sort()).toEqual(BASIC_TOOLS);
+        expect([...out.toolNames].sort()).toEqual(forAnyFarm(BASIC_TOOLS));
         // Not READ either, so nothing farm-derived exists in the request.
         expect(buildProfileBlock).not.toHaveBeenCalled();
         expect(loadWindow).not.toHaveBeenCalled();
@@ -1104,5 +1124,76 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         const other = await drain(await POST(...ask({ question: 'отвори профила ми' })));
         expect(other.events.find((e) => e.type === 'answer')).not.toHaveProperty('open');
         expect(sent().toolNames.has('open_screen')).toBe(false);
+    });
+});
+
+/**
+ * The web client (#3903) reading what THIS route writes. Its own suite sends it
+ * frames; this one is what notices the two drifting apart.
+ */
+describe('the web client reads this route', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        assertFeatureEnabled.mockResolvedValue(undefined);
+        assertAiConsent.mockResolvedValue({ extraData: true });
+    });
+
+    const readByTheClient = async (question: string) => {
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const { askAssistant } = await import('@/components/assistant/stream-client');
+        const fetched = jest.spyOn(global, 'fetch').mockImplementation(async (_url, init) =>
+            POST(...ask(JSON.parse(String(init?.body)), init?.headers as Record<string, string>)),
+        );
+        const texts: string[] = [];
+        let conversation = '';
+        try {
+            const last = await new Promise<import('@/components/assistant/stream-client').AssistantAnswer>((resolve) => {
+                askAssistant(
+                    { tenantSlug: 'acme', question, pageContext: { route: '/t/[tenantSlug]/journal' } },
+                    {
+                        onConversation: (id) => void (conversation = id),
+                        onAnswer: (a) => (a.status === 'running' ? texts.push(a.text) : resolve(a)),
+                    },
+                );
+            });
+            return { last, texts, conversation };
+        } finally {
+            fetched.mockRestore();
+        }
+    };
+
+    it('an answer the server began twice', async () => {
+        completeWithRouting.mockImplementation(async (..._a: unknown[]) => {
+            const opts = _a[2] as { onTextProgress?: (c: string) => void };
+            opts.onTextProgress?.('Проверявам. ');
+            opts.onTextProgress?.('');
+            opts.onTextProgress?.('Имате 3 т. ');
+            return { text: 'Имате 3 т. Стигат.' };
+        });
+        const { last, texts, conversation } = await readByTheClient('Колко карбамид имам?');
+        expect(texts).toEqual(['Проверявам. ', 'Имате 3 т. ', 'Имате 3 т. Стигат.']);
+        expect(last).toMatchObject({ status: 'done', text: 'Имате 3 т. Стигат.', notice: null, problem: null });
+        expect(conversation).toBe('conv-1');
+    });
+
+    it('a refusal, a spent budget, and a request the route turns away', async () => {
+        completeWithRouting.mockResolvedValue({ text: '' });
+        expect((await readByTheClient('нещо')).last).toMatchObject({
+            status: 'done',
+            notice: { type: 'refusal', code: 'ASSISTANT_NO_GROUNDING' },
+        });
+
+        const { codedForbidden, notFound } = await import('@/lib/errors/types');
+        completeWithRouting.mockRejectedValue(codedForbidden('AI_BUDGET_EXCEEDED', 'spent'));
+        expect((await readByTheClient('нещо')).last).toMatchObject({
+            status: 'done',
+            notice: { type: 'halt', code: 'ASSISTANT_SPEND_CEILING' },
+        });
+
+        assertAiConsent.mockRejectedValueOnce(codedForbidden('AI_CONSENT_REQUIRED', 'agree first'));
+        expect((await readByTheClient('нещо')).last.problem).toEqual({ kind: 'consent' });
+
+        assertFeatureEnabled.mockRejectedValueOnce(notFound('Not found'));
+        expect((await readByTheClient('нещо')).last.problem).toEqual({ kind: 'switched-off' });
     });
 });

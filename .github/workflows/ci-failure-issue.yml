@@ -105,6 +105,9 @@ on:
       # #3467 — the assistant journal evals, nightly: a red night is a
       # regression in what the assistant can fill, and nobody watches a cron.
       - "Assistant evals"
+      # Dispatch-only (#3904): red when the assistant did something it must
+      # never do, or obeyed a text written by a stranger.
+      - "Assistant action evals"
       # ── the four curation missed (#805) ───────────────────────────
       - "Publish image to GHCR"
       # ...and the STATE question its cancellations cannot answer (#826).

@@ -50,6 +50,7 @@
  * person presses.
  */
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import * as React from 'react';
 import useSWR from 'swr';
@@ -59,11 +60,15 @@ import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
+import { Input } from '@/components/ui/input';
 import { Heading } from '@/components/ui/typography';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { useToastWithUndo } from '@/components/ui/hooks';
+import { useDebounce, useToastWithUndo } from '@/components/ui/hooks';
 import { apiDelete, apiGet, apiPost } from '@/lib/api-client';
+import { CHANNEL_SEARCH_MAX_LENGTH } from '@/lib/channels/search-limits';
+
+import { ChannelSearchResults, type ChannelSearchScope } from './ChannelSearchResults';
 
 interface ChannelWire {
     id: string;
@@ -75,6 +80,9 @@ interface ChannelWire {
     slowModeSeconds: number;
     joined: boolean;
     banned: boolean;
+    /** Null on a channel the caller has not joined, as is `unreadCount`. */
+    muted: boolean | null;
+    unreadCount: number | null;
 }
 
 /** The prefixes P9.2 seeds, in the order a farmer is likeliest to want them. */
@@ -95,6 +103,21 @@ export function ChannelsDirectoryClient({ tenantSlug }: { tenantSlug: string }) 
 
     const [busy, setBusy] = React.useState<string | null>(null);
     const triggerUndoToast = useToastWithUndo();
+    // The search is kept in the address, so Back from a post finds it again.
+    const params = useSearchParams();
+    const [query, setQuery] = React.useState(params?.get('q') ?? '');
+    const [scope, setScope] = React.useState<ChannelSearchScope>(
+        params?.get('scope') === 'all' ? 'all' : 'joined',
+    );
+    const words = useDebounce(query.trim());
+    React.useEffect(() => {
+        const url = new URL(window.location.href);
+        if (words) url.searchParams.set('q', words);
+        else url.searchParams.delete('q');
+        if (words && scope === 'all') url.searchParams.set('scope', 'all');
+        else url.searchParams.delete('scope');
+        if (url.search !== window.location.search) window.history.replaceState(null, '', url);
+    }, [words, scope]);
 
     const channels = data?.channels ?? [];
 
@@ -160,9 +183,28 @@ export function ChannelsDirectoryClient({ tenantSlug }: { tenantSlug: string }) 
                 <Heading level={1}>{t('title')}</Heading>
                 <p className="text-xs text-content-muted">{t('intro')}</p>
             </ListPageShell.Header>
+            <ListPageShell.Filters>
+                <Input
+                    type="search"
+                    id="channels-search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    maxLength={CHANNEL_SEARCH_MAX_LENGTH}
+                    placeholder={t('search.placeholder')}
+                    aria-label={t('search.label')}
+                />
+            </ListPageShell.Filters>
             <ListPageShell.Body>
                 <div className="min-h-0 flex-1 space-y-section overflow-y-auto pr-1">
-                    {error ? (
+                    {query.trim() ? (
+                        <ChannelSearchResults
+                            tenantSlug={tenantSlug}
+                            typed={query}
+                            words={words}
+                            scope={scope}
+                            onScope={setScope}
+                        />
+                    ) : error ? (
                         <ErrorState description={t('loadError')} onRetry={() => void mutate()} />
                     ) : isLoading && channels.length === 0 ? (
                         <div className="space-y-default" aria-busy="true">
@@ -205,6 +247,21 @@ export function ChannelsDirectoryClient({ tenantSlug }: { tenantSlug: string }) 
                                             <span className="ml-2 text-xs text-content-muted">
                                                 {t('members', { count: c.memberCount })}
                                             </span>
+                                            {/* Not on a ban: nothing there can be read off. */}
+                                            {!c.banned && (c.unreadCount || c.muted) ? (
+                                                <span className="mt-1 flex flex-wrap gap-tight">
+                                                    {c.unreadCount ? (
+                                                        <StatusBadge variant="info" icon={null}>
+                                                            {t('unread', { count: c.unreadCount })}
+                                                        </StatusBadge>
+                                                    ) : null}
+                                                    {c.muted ? (
+                                                        <StatusBadge variant="neutral" icon={null}>
+                                                            {t('mute.title')}
+                                                        </StatusBadge>
+                                                    ) : null}
+                                                </span>
+                                            ) : null}
                                         </Link>
                                         {c.banned ? (
                                             /*

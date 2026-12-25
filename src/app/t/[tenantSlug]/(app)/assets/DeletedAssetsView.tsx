@@ -71,6 +71,7 @@ function PurgeAssetDialog({
             size="sm"
             title={t('purgeTitle')}
             description={t('purgeDescription')}
+            isDirty={false}
         >
             <Modal.Header title={t('purgeTitle')} description={t('purgeDescription')} />
             <Modal.Body>

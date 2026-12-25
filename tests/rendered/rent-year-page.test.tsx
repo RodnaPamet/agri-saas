@@ -100,6 +100,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 
 import { API_TIMEOUT_CODE, ApiClientError } from '@/lib/api-client';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 import { setViewport, restoreViewport } from './viewport';
 import { RentYearClient } from '@/app/t/[tenantSlug]/(app)/rent/year/RentYearClient';
 
@@ -275,6 +276,24 @@ describe('a person\'s payouts', () => {
         // Not offered again: the season still on screen holds the sum as due.
         await waitFor(() => expect(field('rent-payout-eur').value).toBe(''));
         expect(document.getElementById('rent-payout-save')).toBeDisabled();
+    });
+
+    it('knows a payout that is typed and not recorded (#3903)', async () => {
+        mount(true);
+        openRow();
+        // The 120 EUR offered is what is due, not something typed.
+        expect(field('rent-payout-eur').value).toBe('120');
+        expect(hasUnsavedChanges()).toBe(false);
+        for (const id of ['rent-payout-kg', 'rent-payout-converted', 'rent-payout-received-by', 'rent-payout-note']) {
+            fireEvent.change(field(id), { target: { value: '5' } });
+            expect([id, hasUnsavedChanges()]).toEqual([id, true]);
+            fireEvent.change(field(id), { target: { value: '' } });
+            expect([id, hasUnsavedChanges()]).toEqual([id, false]);
+        }
+        fireEvent.change(field('rent-payout-eur'), { target: { value: '50' } });
+        expect(hasUnsavedChanges()).toBe(true);
+        fireEvent.click(document.getElementById('rent-payout-save')!);
+        await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
     });
 
     it('waits for the whole season instead of counting from the filtered row', () => {

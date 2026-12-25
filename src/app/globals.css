@@ -622,3 +622,12 @@ textarea.input { @apply resize-y min-h-[80px]; }
 [data-initials]::before {
   content: attr(data-initials);
 }
+
+/*
+ * A page shown inside the phone app (agrent-ios#910) has the app's own bar and
+ * «Затвори» around it, so ours is left out. The app sets the attribute on
+ * <html> before the page draws; nothing on the web sets it.
+ */
+html[data-embedded] [data-shell-menu] {
+    display: none !important;
+}

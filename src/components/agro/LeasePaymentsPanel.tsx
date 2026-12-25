@@ -19,6 +19,7 @@ import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { apiPost, apiDelete } from '@/lib/api-client';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useToastWithUndo } from '@/components/ui/hooks';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
@@ -40,12 +41,15 @@ export function LeasePaymentsPanel({
     rentUnit,
     canWrite,
     paidPerPerson = false,
+    starting,
     onChanged,
 }: {
     leaseId: string;
     rentUnit: string | null;
     canWrite: boolean;
     paidPerPerson?: boolean;
+    /** What the assistant was told of a payment (#3891), for the person to check. */
+    starting?: { readonly amount?: string; readonly season?: string };
     onChanged?: () => void;
 }) {
     const { formatDate } = useDateFormat();
@@ -56,8 +60,9 @@ export function LeasePaymentsPanel({
     const tenantHref = useTenantHref();
     const [rows, setRows] = useState<LeasePaymentRow[]>([]);
     const [loading, setLoading] = useState(true);
-    const [amount, setAmount] = useState('');
-    const [season, setSeason] = useState(String(new Date().getUTCFullYear()));
+    const [amount, setAmount] = useState(starting?.amount ?? '');
+    const [season, setSeason] = useState(starting?.season ?? String(new Date().getUTCFullYear()));
+    const [filled, setFilled] = useState(starting !== undefined);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -129,6 +134,7 @@ export function LeasePaymentsPanel({
             });
             writeKey.done();
             setAmount('');
+            setFilled(false);
             await load();
             onChanged?.();
         } catch (err) {
@@ -206,13 +212,14 @@ export function LeasePaymentsPanel({
                 </p>
             ) : canWrite ? (
                 <>
+                    <FilledByAssistant shown={filled} />
                     {error ? <p className="text-sm text-content-error" role="alert">{error}</p> : null}
                     <div className="grid grid-cols-3 gap-default">
                         <FormField label={t('season')}>
-                            <Input value={season} inputMode="numeric" onChange={(e) => setSeason(e.target.value)} />
+                            <Input id="lease-payment-season" value={season} inputMode="numeric" onChange={(e) => setSeason(e.target.value)} />
                         </FormField>
                         <FormField label={suffix ? t('amountWithUnit', { unit: suffix }) : t('amount')}>
-                            <Input value={amount} inputMode="decimal" onChange={(e) => setAmount(e.target.value)} />
+                            <Input id="lease-payment-amount" value={amount} inputMode="decimal" onChange={(e) => setAmount(e.target.value)} />
                         </FormField>
                         <div className="flex items-end">
                             <Button

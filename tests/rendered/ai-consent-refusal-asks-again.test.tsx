@@ -80,8 +80,6 @@ beforeEach(() => {
         aiCalls.push(url);
         return json(403, { error: { code: refusalCode, message: REFUSAL } });
     });
-    (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => 'blob:preview';
-    (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
 });
 afterEach(() => {
     restoreViewport();

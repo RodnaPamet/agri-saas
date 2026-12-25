@@ -161,3 +161,6 @@ export {
     type UseSwipeActionResult,
     type SwipePointerHandlers,
 } from "./use-swipe-action";
+
+// ─── Unsaved changes (#3903) ──────────────────────────────────────────
+export { useUnsavedChanges } from "./use-unsaved-changes";

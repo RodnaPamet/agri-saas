@@ -526,9 +526,24 @@ const ROOT = path.resolve(__dirname, '../..');
 // lot, and a trace that failed to load is never an empty genealogy.
 // 340 → 341: `offline-conflict-banner-harvest` — a harvest that has its lot is
 // not shown as an edit somebody else overtook.
+// 333 → 334 (#3857): `channel-questions-and-answers` — a question, its answers
+// and «Решено», with one sentence for a refusal on both screens.
+// 333 → 334 (#3857): `channels-unread-mute-search` — what is unread and muted,
+// when a channel is marked read, «Без известия», and the search.
+// 333 → 334 (#3857): `dm-photo-quote-card-delete` — the photo, the quote, the
+// link card and «Изтрий» in a direct conversation.
+// 342 → 343 (#3903): `filter-context-follows-address` — a link filters a list
+// that is already open, and two quick changes never jump back.
+// 342 → 343 (#3903): `unsaved-changes` — what counts as an unsaved form: open
+// windows on both surfaces, the message box, the deliveries sheet, and the
+// parcel sheet.
+// 344 → 345 (#3903): `assistant-store-hooks` — a component sees its own farm's
+// conversation only, and an open panel is open again when it comes back.
+// 345 → 346 (#3903): `assistant-panel` — asking, stopping, consent, the notes an
+// answer owes and its promotions, on a phone and on a desktop.
 // 342 → 343: `swr-saved-lists-hydration` — a list saved on the phone does not
 // contradict the HTML the server sent, and still shows without the network.
-const RENDERED_TEST_FLOOR = 343;
+const RENDERED_TEST_FLOOR = 350;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
@@ -629,6 +644,8 @@ const RENDERED_TEST_FLOOR = 343;
 //
 // 67 → 68: `mobile/trace-evidence.spec.ts` — the season label stays inside its
 // card at 360 px in Bulgarian. jsdom has no layout, so only a browser can say.
+// 67 → 68 (#3903): `assistant-web.spec.ts` — the conversation outlives the page,
+// the keyboard is enough, and nothing is there while the switch is off.
 const E2E_SPEC_FLOOR = 68;
 const REGISTRY_FLOOR = 5;
 

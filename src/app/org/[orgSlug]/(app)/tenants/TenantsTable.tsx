@@ -266,6 +266,7 @@ export function TenantsTable({ rows, orgSlug, registrationOpen }: Props) {
             <Modal
                 showModal={deleteTarget !== null}
                 setShowModal={(o) => (o ? null : closeDelete())}
+                isDirty={false}
             >
                 <Modal.Header title={t('removeModalTitle')} />
                 <Modal.Body>

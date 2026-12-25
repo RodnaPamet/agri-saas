@@ -52,12 +52,6 @@ const HINT = {
     withheld: 0,
 };
 
-beforeAll(() => {
-    // jsdom implements neither.
-    (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => 'blob:preview';
-    (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
-});
-
 afterEach(() => {
     restoreViewport();
     read.mockReset();

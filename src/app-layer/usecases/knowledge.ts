@@ -6,6 +6,7 @@ import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/commo
 import { assertActiveMembers } from '../policies/member.policies';
 import { logEvent } from '../events/audit';
 import { badRequest, forbidden, codedNotFound } from '@/lib/errors/types';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { runInTenantContext } from '@/lib/db-context';
 import { recipientLocaleForUser } from '@/lib/email/recipient-locale';
 import { articleLanguageFromText } from '@/lib/knowledge/article-language';
@@ -217,7 +218,7 @@ export interface CreateArticleInput {
     content?: string | null;
 }
 
-export async function createArticle(ctx: RequestContext, data: CreateArticleInput) {
+export async function createArticle(ctx: RequestContext, data: CreateArticleInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     assertValidBbchRange(data.bbchStageMin, data.bbchStageMax);
     // No dialog asks for the language: the text's own when it says enough to
@@ -227,7 +228,17 @@ export async function createArticle(ctx: RequestContext, data: CreateArticleInpu
         data.language ||
         articleLanguageFromText(data.title, data.summary, data.content) ||
         (await recipientLocaleForUser(ctx.userId));
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'knowledge-article',
+        body: { ...data },
+        read: (db, id) =>
+            db.knowledgeArticle.findFirst({
+                where: { id, tenantId: ctx.tenantId, deletedAt: null },
+                select: { id: true, slug: true, title: true },
+            }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         await assertActiveMembers(db, ctx, data.ownerUserId);
         // Unique slug per tenant (collision-checked, mirrors createPolicy).
         let base = slugify(data.title) || 'article';

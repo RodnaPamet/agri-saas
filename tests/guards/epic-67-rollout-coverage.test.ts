@@ -103,6 +103,13 @@ const SITE_CONTRACTS: ReadonlyArray<SiteContract> = [
         name: 'Own channel post delete (feed and permalink)',
         handlers: ['removePost'],
     },
+    {
+        // #3857: one's own direct message. The words, the photograph and the
+        // link card are destroyed for both people, with no restore.
+        file: 'src/app/t/[tenantSlug]/(app)/exchange/threads/dm/[conversationId]/DmConversationClient.tsx',
+        name: 'Own direct message delete',
+        handlers: ['removeMessage'],
+    },
 ];
 
 function loadFile(file: string): string {
@@ -303,6 +310,13 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
                 'moderation decision would also be wrong in kind — the decision, its ' +
                 'action row and its audit-chain entry commit together, and a window that ' +
                 'silently discarded a recorded decision is worse than none (#2735).',
+        },
+        {
+            file: 'src/app/t/[tenantSlug]/(app)/channels/[channelId]/ChannelMuteSwitch.tsx',
+            reason:
+                'Its only DELETE is an UN-MUTE (#3857): it lets a channel\'s alerts ' +
+                'through again and removes nothing else. The same switch sets it back, so ' +
+                'an undo window would only delay the first alert.',
         },
     ];
 

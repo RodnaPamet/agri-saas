@@ -33,6 +33,7 @@
  */
 
 import { cn } from "@/lib/cn";
+import { holdUnsaved } from "@/lib/unsaved/registry";
 import { useTranslations } from "next-intl";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
@@ -46,6 +47,8 @@ import {
     isValidElement,
     ReactNode,
     SetStateAction,
+    useEffect,
+    useRef,
     useState,
     type HTMLAttributes,
 } from "react";
@@ -138,6 +141,11 @@ export interface ModalProps extends VariantProps<typeof modalContentVariants> {
      * form first asks "Discard changes?" instead of throwing the input
      * away. The explicit Cancel button should still close directly. Wire
      * this to your form's dirty state.
+     *
+     * It also answers "is anything unsaved?" (`@/lib/unsaved/registry`). Left
+     * out, an open window with fields to fill in counts as unsaved, because
+     * nobody has said otherwise. Pass `false` when its fields hold nothing to
+     * lose: a search box, a typed confirmation.
      */
     isDirty?: boolean;
     drawerRootProps?: ComponentProps<typeof Drawer.Root>;
@@ -222,6 +230,53 @@ function contentSupplies(children: ReactNode, prop: "title" | "description"): bo
     return found;
 }
 
+/**
+ * What makes a window a form: something in it to fill in. A field that cannot be
+ * changed does not, nor a file button alone, nor a lone switch.
+ */
+const FILLABLE = [
+    "form",
+    "textarea",
+    "select",
+    '[contenteditable="true"]',
+    '[role="combobox"]',
+    'input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([readonly])',
+].join(",");
+
+/**
+ * Holds "something is unsaved" while the window around it is an open form.
+ *
+ * It looks at what is on the screen, not at the children, because most forms are
+ * drawn by a component the children only name. And it keeps looking, because a
+ * form can appear after loading and give way to a "sent" message.
+ */
+function HoldUnsaved({ open, isDirty }: { open: boolean; isDirty?: boolean }) {
+    const marker = useRef<HTMLSpanElement>(null);
+    useEffect(() => {
+        const content = marker.current?.parentElement;
+        if (!open || isDirty === false || !content) return;
+        if (isDirty) return holdUnsaved();
+
+        let release: (() => void) | null = null;
+        const look = () => {
+            if (content.querySelector(FILLABLE)) {
+                release ??= holdUnsaved();
+            } else {
+                release?.();
+                release = null;
+            }
+        };
+        look();
+        const observer = new MutationObserver(look);
+        observer.observe(content, { childList: true, subtree: true });
+        return () => {
+            observer.disconnect();
+            release?.();
+        };
+    }, [open, isDirty]);
+    return <span ref={marker} hidden />;
+}
+
 function ModalRoot({
     children,
     className,
@@ -263,6 +318,9 @@ function ModalRoot({
     };
 
     const presentation = resolveModalPresentation({ isMobile, desktopOnly });
+    const holdsUnsaved = (
+        <HoldUnsaved open={setShowModal ? !!showModal : true} isDirty={isDirty} />
+    );
 
     // Rendered as a sibling of the surface so it stacks above it when a
     // dismiss is attempted on a dirty form. Self-gated on `showDiscard`.
@@ -375,6 +433,7 @@ function ModalRoot({
                             data-modal-body-wrapper
                             className="flex flex-1 flex-col overflow-hidden rounded-t-[10px] bg-inherit"
                         >
+                            {holdsUnsaved}
                             <OverlayDepthProvider>{children}</OverlayDepthProvider>
                         </div>
                     </Drawer.Content>
@@ -413,6 +472,7 @@ function ModalRoot({
                     className={cn(modalContentVariants({ size }), className)}
                 >
                     {fallbackDialogTitle}
+                    {holdsUnsaved}
                     <OverlayDepthProvider>{children}</OverlayDepthProvider>
                     {showCloseButton && !preventDefaultClose ? (
                         <Tooltip content={tc("close")} shortcut="Esc">
@@ -701,6 +761,8 @@ function Confirm({
             description={typeof description === "string" ? description : undefined}
             onClose={onCancel}
             showCloseButton={false}
+            // A question, never a form, whatever its description holds.
+            isDirty={false}
         >
             <Header>
                 <div className="flex items-start gap-compact">

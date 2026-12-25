@@ -66,7 +66,7 @@ describe('the header an app names its forms in', () => {
     });
 
     it('a web form is named form by form, and the bare word names none', () => {
-        expect(openablePageForms('cost, page_form.season, Page_Form.Machine, page_form.lease')).toEqual(['machine', 'season']);
+        expect(openablePageForms('cost, page_form.season, Page_Form.Machine, page_form.greenhouse')).toEqual(['machine', 'season']);
         for (const header of [null, '', 'page_form', 'machine, season']) expect(openablePageForms(header)).toEqual([]);
     });
 
@@ -82,9 +82,9 @@ describe('the header an app names its forms in', () => {
         expect(opensSeveralForms(all)).toBe(true);
     });
 
-    it('reads no further than 1000 characters', () => {
-        expect(openableProposals(`${'x'.repeat(990)}, cost`)).toEqual(['cost']);
-        expect(openableProposals(`${'x'.repeat(1000)}, cost`)).toEqual([]);
+    it('reads no further than 2000 characters', () => {
+        expect(openableProposals(`${'x'.repeat(1990)}, cost`)).toEqual(['cost']);
+        expect(openableProposals(`${'x'.repeat(2000)}, cost`)).toEqual([]);
     });
 });
 

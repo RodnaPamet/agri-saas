@@ -12,11 +12,16 @@ import { Button } from '@/components/ui/button';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Heading } from '@/components/ui/typography';
 import { FormField } from '@/components/ui/form-field';
+import { useUnsavedChanges } from '@/components/ui/hooks';
 import { Input } from '@/components/ui/input';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { SkeletonInput } from '@/components/ui/skeleton';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { cn } from '@/lib/cn';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { DCA_PER_HA } from '@/lib/agro/rate-calc';
+import { startNumber, startText } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 
 import { FarmEikField, type EikVerification } from './FarmEikField';
 import { FarmLogoField } from './FarmLogoField';
@@ -61,6 +66,16 @@ const EMPTY_PROFILE: Profile = PROFILE_FIELDS.reduce(
     {} as Profile,
 );
 
+/** What the fields hold for an answer from the server. All null when unset. */
+const fieldsOf = (data: Record<string, unknown> | null) => ({
+    profile: PROFILE_FIELDS.reduce(
+        (acc, k) => ({ ...acc, [k]: data?.[k] ?? '' }),
+        {} as Profile,
+    ),
+    sizeHa: data?.sizeHa == null ? '' : String(data.sizeHa),
+    grainProduced: ((data?.grainProduced as string[] | null) ?? []).join(', '),
+});
+
 export default function AdminFarmProfilePage() {
     const t = useTranslations('admin.farmProfile');
     const apiUrl = useTenantApiUrl();
@@ -77,7 +92,16 @@ export default function AdminFarmProfilePage() {
     // The version this form was filled from. 0 until one is read, so a form whose
     // read failed cannot save its blanks over a stored profile.
     const [version, setVersion] = useState(0);
+    // What the fields held when they last matched the server.
+    const [saved, setSaved] = useState(() => fieldsOf(null));
+    useUnsavedChanges(
+        sizeHa !== saved.sizeHa ||
+            grainProduced !== saved.grainProduced ||
+            PROFILE_FIELDS.some((k) => profile[k] !== saved.profile[k]),
+    );
     const [loading, setLoading] = useState(true);
+    // Whether the saved details arrived, not only whether the wait is over.
+    const [loaded, setLoaded] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
@@ -89,22 +113,22 @@ export default function AdminFarmProfilePage() {
         setFarmVerified(data?.farmVerified === true);
     }, []);
 
+    const fillForm = useCallback((data: Record<string, unknown> | null) => {
+        const fields = fieldsOf(data);
+        setProfile(fields.profile);
+        setSizeHa(fields.sizeHa);
+        setGrainProduced(fields.grainProduced);
+        setSaved(fields);
+        setVersion((data?.version as number) ?? 0);
+        showNumbers(data);
+    }, [showNumbers]);
+
     const fetchProfile = useCallback(async () => {
         try {
             const res = await fetch(apiUrl('/admin/farm-profile'));
             if (res.ok) {
-                const data = await res.json();
-                // API returns an all-null shape when unset — coerce to strings.
-                setProfile(
-                    PROFILE_FIELDS.reduce(
-                        (acc, k) => ({ ...acc, [k]: data?.[k] ?? '' }),
-                        {} as Profile,
-                    ),
-                );
-                showNumbers(data);
-                setSizeHa(data?.sizeHa == null ? '' : String(data.sizeHa));
-                setGrainProduced((data?.grainProduced ?? []).join(', '));
-                setVersion(data?.version ?? 0);
+                fillForm(await res.json());
+                setLoaded(true);
             }
         } catch {
             setError(t('loadFailed'));
@@ -117,10 +141,33 @@ export default function AdminFarmProfilePage() {
         // satisfies the rule without making this effect re-run per render —
         // which, via `useEffect(…, [fetchProfile])` below, would refetch the
         // profile on every render.
-    }, [apiUrl, t, showNumbers]);
+    }, [apiUrl, t, fillForm]);
 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the setState lands after an await, in a later task, so this is not the synchronous render cascade the rule is about; the loader is an async useCallback whose deps cannot change while mounted, so it runs once
     useEffect(() => { fetchProfile(); }, [fetchProfile]);
+
+    // What the assistant left for this page (#3891): only what was said, over
+    // the saved details. Saving sends the whole form, so nothing is filled in
+    // until those details are here; over an empty form the rest would be lost.
+    const { start: detailsStart, done: forgetStart } = useFormStart('farm_details', true);
+    const [filled, setFilled] = useState(false);
+    useFillOnce(
+        detailsStart,
+        loaded,
+        (detailsStart) => {
+            const said = detailsStart.values;
+            setProfile((saved) =>
+                PROFILE_FIELDS.reduce((acc, k) => ({ ...acc, [k]: startText(said, k) ?? saved[k] }), saved),
+            );
+            const sizeDca = startNumber(said, 'sizeDca');
+            if (sizeDca !== undefined) setSizeHa(String(Number((sizeDca / DCA_PER_HA).toFixed(4))));
+            const produced = startText(said, 'grainProduced');
+            if (produced !== undefined) setGrainProduced(produced);
+            setSuccess(null);
+            setFilled(true);
+        },
+        forgetStart,
+    );
 
     /**
      * Staff settled a number while this page was open. Only the numbers are read
@@ -131,7 +178,10 @@ export default function AdminFarmProfilePage() {
         if (!res?.ok) return;
         const data = await res.json();
         showNumbers(data);
-        if (data?.urnVerification === 'VERIFIED') setField('urn', data?.urn ?? '');
+        if (data?.urnVerification === 'VERIFIED') {
+            setField('urn', data?.urn ?? '');
+            setSaved((s) => ({ ...s, profile: { ...s.profile, urn: data?.urn ?? '' } }));
+        }
     };
 
     const handleSave = async () => {
@@ -169,20 +219,11 @@ export default function AdminFarmProfilePage() {
                 if (data?.error?.code === 'FARM_PROFILE_URN_NOT_EDITABLE') await rereadNumbers();
                 throw new Error(data?.error?.message ?? t('saveFailed'));
             }
-            const updated = await res.json();
-            setProfile(
-                PROFILE_FIELDS.reduce(
-                    (acc, k) => ({ ...acc, [k]: updated?.[k] ?? '' }),
-                    {} as Profile,
-                ),
-            );
-            showNumbers(updated);
             // Re-read from the response rather than keeping what was typed: the
             // server normalises (trims, de-duplicates the grains, refuses a
             // negative size), and showing the typed value would hide that.
-            setSizeHa(updated?.sizeHa == null ? '' : String(updated.sizeHa));
-            setGrainProduced((updated?.grainProduced ?? []).join(', '));
-            setVersion(updated?.version ?? 0);
+            fillForm(await res.json());
+            setFilled(false);
             setSuccess(t('saved'));
             setTimeout(() => setSuccess(null), 3000);
         } catch (err) {
@@ -238,6 +279,8 @@ export default function AdminFarmProfilePage() {
 
             {error && <InlineNotice variant="error">{error}</InlineNotice>}
             {success && <InlineNotice variant="success">{success}</InlineNotice>}
+
+            <FilledByAssistant shown={filled} />
 
             {/* The phone's gold «Дом» button shows it (#3634). */}
             <FarmLogoField />

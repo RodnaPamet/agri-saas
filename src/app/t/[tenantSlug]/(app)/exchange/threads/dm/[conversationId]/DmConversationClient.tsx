@@ -30,10 +30,9 @@
  *   - `REQUEST`, opened by ME        → a stated wait. The server would refuse
  *     a second message, so offering a composer that fails is worse than not
  *     offering one.
- *
- * `DECLINED` never reaches here: the API answers not-found on every content
- * path once a decision is final, so the screen shows the same not-found a
- * missing conversation gets.
+ *   - `DECLINED`                     → a stated end, and no composer. Only the
+ *     person who declined sees it, by opening the address again: the one who
+ *     opened the request gets the not-found a missing conversation gets.
  *
  * ## Paging up, and the anchoring it needs (#2826)
  *
@@ -54,6 +53,12 @@
  * knows a prepend is happening — a timeline that anchored on every render
  * would impose one policy on every future consumer, which is the argument
  * `<SwipeRow>` makes for committing nothing.
+ *
+ * ## «Изтрий» waits, and a poll must not undo it (#3857)
+ *
+ * The message reads as deleted at once and the server is told five seconds
+ * later. The poll keeps bringing the words back meanwhile, so what was deleted
+ * here is held apart from the payload (`deletedIds`) and applied over it.
  *
  * ## The counterparty is the sender of a message that is not mine
  *
@@ -91,15 +96,17 @@ import {
     type TimelineAnchor,
     type TimelineMessage,
 } from '@/components/chat/message-timeline';
+import { usePhotoAttach } from '@/components/chat/use-photo-attach';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { BlockPersonButton } from '@/components/trust-safety/BlockPersonButton';
 import { useOwnBlocks } from '@/components/trust-safety/use-own-blocks';
 import { ReportDialog } from '@/components/trust-safety/ReportDialog';
 import { Button } from '@/components/ui/button';
 import { ErrorState } from '@/components/ui/error-state';
+import { useToast, useToastWithUndo } from '@/components/ui/hooks';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Heading } from '@/components/ui/typography';
-import { apiGet, apiPost } from '@/lib/api-client';
+import { ApiClientError, apiDelete, apiGet, apiPost, parseApiError } from '@/lib/api-client';
 import { useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
 
@@ -111,6 +118,15 @@ interface MessageWire {
     editedAt: string | null;
     deletedAt: string | null;
     reactions: { userId: string; emoji: string }[];
+    /** Optional on the wire, like `counterparty` below. */
+    attachment?: { mime: string; bytes: number; sha256: string } | null;
+    linkCard?: { url: string; title: string | null; description: string | null } | null;
+    replyTo?: {
+        id: string;
+        senderUserId: string;
+        body: string | null;
+        deleted: boolean;
+    } | null;
 }
 
 interface ConversationWire {
@@ -289,6 +305,48 @@ export function DmConversationClient({
         pendingAnchor.current = null;
     }, [older]);
 
+    // Messages deleted here. An id STAYS after the commit: an older page is not
+    // fetched again and would otherwise bring the words back on this screen.
+    const [deletedIds, setDeletedIds] = React.useState<ReadonlySet<string>>(() => new Set());
+    const toast = useToast();
+    const triggerUndoToast = useToastWithUndo();
+    const removeMessage = React.useCallback(
+        (id: string) => {
+            const restore = () => setDeletedIds((prev) => {
+                const next = new Set(prev);
+                next.delete(id);
+                return next;
+            });
+            setDeletedIds((prev) => new Set(prev).add(id));
+            triggerUndoToast({
+                message: tExchange('messageRemoved'),
+                undoMessage: tExchange('undo'),
+                action: () => apiDelete(`/api/social/messages/${encodeURIComponent(id)}`),
+                undoAction: restore,
+                onCommit: () => void mutate(),
+                onError: (err) => {
+                    // Already gone, from another device: what was asked for.
+                    if (!(err instanceof ApiClientError && err.status === 404)) {
+                        restore();
+                        toast.error(t('messageDeleteFailed'));
+                    }
+                    void mutate();
+                },
+            });
+        },
+        [mutate, t, tExchange, toast, triggerUndoToast],
+    );
+
+    // Who a quote is from. The person's name is already the heading, so the
+    // messages themselves carry none (`senderLabel: ''` below).
+    const theirName = personLabel(data?.counterparty ?? null) ?? t('personUnknown');
+    // Without the farm, which on a phone would leave no room for the quote.
+    const theirShortName = data?.counterparty?.displayName?.trim() || theirName;
+    const quoteAuthor = React.useCallback(
+        (userId: string) => (userId === myUserId ? tExchange('you') : theirShortName),
+        [myUserId, theirShortName, tExchange],
+    );
+
     const messages: TimelineMessage[] = React.useMemo(
         () =>
             [
@@ -302,11 +360,25 @@ export function DmConversationClient({
                 createdAt: m.createdAt,
                 editedAt: m.editedAt,
                 deletedAt: m.deletedAt,
+                deleted: deletedIds.has(m.id),
+                senderLabel: '',
                 reactions: m.reactions,
+                // The route that asks whether the reader is in the
+                // conversation, never the stored file.
+                attachment: m.attachment
+                    ? {
+                        kind: 'image' as const,
+                        src: `/api/social/messages/${encodeURIComponent(m.id)}/photo`,
+                        label: t('photoAttachment'),
+                    }
+                    : null,
+                linkCard: m.linkCard,
+                replyTo: m.replyTo
+                    ? { ...m.replyTo, deleted: m.replyTo.deleted || deletedIds.has(m.replyTo.id) }
+                    : null,
             })),
-        [data?.messages, data?.id, older],
+        [data?.messages, data?.id, older, deletedIds, t],
     );
-
 
     // The newest message from the other party names them. Searched from the
     // END so a long history does not make this depend on who spoke first.
@@ -350,7 +422,7 @@ export function DmConversationClient({
      * one. Reset on the next ATTEMPT rather than on a timer, so the message
      * stays until the operator does something about it.
      */
-    const [sendError, setSendError] = React.useState(false);
+    const [sendError, setSendError] = React.useState<string | null>(null);
     const [replyToId, setReplyToId] = React.useState<string | null>(null);
 
     /**
@@ -370,13 +442,51 @@ export function DmConversationClient({
     const replyingTo = React.useMemo(() => {
         if (!replyToId) return null;
         const found = messages.find((m) => m.id === replyToId) ?? null;
-        return found && !found.deletedAt ? found : null;
+        return found && !found.deletedAt && !found.deleted ? found : null;
     }, [replyToId, messages]);
+
+    // The photo route takes no quoted message, so a photo and an answer replace
+    // each other rather than the quote being dropped without a word.
+    const photo = usePhotoAttach({ sending, onChosen: () => setReplyToId(null) });
+    const clearPhoto = photo.clear;
+
+    /** Send the photograph, with the words as its caption. */
+    const sendPhoto = async (file: File, caption: string) => {
+        setSending(true);
+        setSendError(null);
+        photo.fail(null);
+        try {
+            const form = new FormData();
+            form.set('photo', file);
+            if (caption) form.set('body', caption);
+            form.set('tenantSlug', tenantSlug);
+            const res = await fetch(`${path}/photos`, { method: 'POST', body: form });
+            if (!res.ok) {
+                // A coded refusal arrives in the reader's language. The rate
+                // limit and a server fault do not, so those are worded here.
+                const { message } = await parseApiError(res);
+                photo.fail(
+                    res.status === 429
+                        ? t('photoTooMany')
+                        : (res.status < 500 && message) || t('sendFailed'),
+                );
+                return false;
+            }
+            clearPhoto();
+            await mutate();
+            return true;
+        } catch {
+            photo.fail(t('sendFailed'));
+            return false;
+        } finally {
+            setSending(false);
+        }
+    };
 
     const send = React.useCallback(
         async (body: string) => {
             setSending(true);
-            setSendError(false);
+            setSendError(null);
             try {
                 await apiPost(`${path}/messages`, {
                     body,
@@ -401,6 +511,8 @@ export function DmConversationClient({
                 // with it, or a retry sends the same words with their context
                 // silently dropped.
                 setReplyToId(null);
+                // A file refused earlier is settled: the person wrote instead.
+                clearPhoto();
                 await mutate();
                 return true;
             } catch {
@@ -422,7 +534,7 @@ export function DmConversationClient({
                 // `observability-foundation`'s console guard refuses it (and
                 // an allowlist entry on a shrink-only list is a cost paid for
                 // nothing), and a console reaches no farmer.
-                setSendError(true);
+                setSendError(t('sendFailed'));
                 // `false`, so the composer KEEPS the text. Returning nothing
                 // clears it — which is what happened before this, and it meant
                 // a failed send lost the operator's words and left them with a
@@ -432,7 +544,7 @@ export function DmConversationClient({
                 setSending(false);
             }
         },
-        [path, mutate, replyingTo, tenantSlug],
+        [path, mutate, replyingTo, tenantSlug, t, clearPhoto],
     );
 
     const respond = React.useCallback(
@@ -441,9 +553,9 @@ export function DmConversationClient({
             try {
                 await apiPost(`${path}/respond`, { decision });
                 if (decision === 'DECLINE') {
-                    // A declined conversation answers not-found on every
-                    // content path, so staying here would show the reader a
-                    // screen the server has stopped serving.
+                    // Nothing more can be written here, so back to the list.
+                    // The person who declined can still open the address and
+                    // read it; see `DECLINED` in the header.
                     router.push(tenantHref('/exchange/threads'));
                     return;
                 }
@@ -475,6 +587,12 @@ export function DmConversationClient({
 
     const theirRequest = data.state === 'REQUEST' && data.initiatedByUserId !== myUserId;
     const myRequest = data.state === 'REQUEST' && data.initiatedByUserId === myUserId;
+    const declined = data.state === 'DECLINED';
+    const closedReason = declined
+        ? t('conversationDeclined')
+        : myRequest
+            ? t('awaitingAcceptance')
+            : null;
 
     return (
         <div className="flex h-full min-h-0 flex-col">
@@ -493,7 +611,7 @@ export function DmConversationClient({
                       * published no name and no farm is recorded.
                       */}
                     <Heading level={1}>
-                        {personLabel(data.counterparty ?? null) ?? t('personUnknown')}
+                        {theirName}
                     </Heading>
                     {counterpartyUserId ? (
                         <div className="ml-auto">
@@ -551,8 +669,18 @@ export function DmConversationClient({
                 firstUnreadId={frozenUnread?.id ?? null}
                 onRequestReport={setReportingMessageId}
                 reportLabel={tReport('triggerAria')}
-                onRequestReply={setReplyToId}
+                onRequestReply={
+                    declined
+                        ? undefined
+                        : (id) => {
+                            clearPhoto();
+                            setReplyToId(id);
+                        }
+                }
                 replyLabel={t('replyToMessage')}
+                onRequestDelete={removeMessage}
+                deleteLabel={t('deleteMessage')}
+                senderLabel={quoteAuthor}
             />
 
             {theirRequest ? (
@@ -585,20 +713,22 @@ export function DmConversationClient({
                       */}
                     {sendError ? (
                         <p className="px-default pt-default text-sm text-content-error">
-                            {t('sendFailed')}
+                            {sendError}
                         </p>
                     ) : null}
                 <MessageComposer
                     // NOT `void send(body)`. The composer reads the result to
                     // decide whether to clear the text, and `void` discards it.
-                    onSend={(body) => send(body)}
-                    pending={sending}
+                    onSend={(body) => (photo.file ? sendPhoto(photo.file, body) : send(body))}
+                    pending={sending || photo.preparing}
+                    photo={{ ...photo, ready: photo.file !== null }}
                     placeholder={t('composerPlaceholder')}
                     sendLabel={t('send')}
                     quoted={
                         replyingTo
                             ? {
-                                body: replyingTo.body,
+                                // A photograph with no words is still answered.
+                                body: replyingTo.body || t('photoAttachment'),
                                 deleted: Boolean(replyingTo.deletedAt),
                             }
                             : null
@@ -606,7 +736,7 @@ export function DmConversationClient({
                     onClearQuote={() => setReplyToId(null)}
                     clearQuoteLabel={t('clearQuote')}
                     replyingToLabel={t('replyingTo')}
-                    {...(myRequest ? { disabledReason: t('awaitingAcceptance') } : {})}
+                    {...(closedReason ? { disabledReason: closedReason } : {})}
                 />
                 </>
             )}

@@ -243,6 +243,7 @@ export function registerKnowledgeArticlePaths(registry: OpenAPIRegistry): void {
         tags: TAGS,
         params: TenantParams,
         body: CreateKnowledgeArticleSchema,
+        createsOnce: true,
         success: {
             status: 201,
             description: 'The created article.',
