@@ -139,6 +139,17 @@ const FILE_ALLOWLIST: { pattern: RegExp; reason: string }[] = [
             + 'look at again. Only `areas/`: the files beside it hold no copy.',
     },
     {
+        pattern: /^src\/lib\/assistant\/screens\.ts$/,
+        reason:
+            'The same names as the entry above, for the screens nobody ACTS on '
+            + '(«Абонамент», «Функции»), which is why the action list has no title '
+            + 'for them (#3897). They go into the assistant\'s answer, which is '
+            + 'Bulgarian whatever the interface language is, and never into a page '
+            + 'of the site. Every hit in the file is such a `title:`; if the '
+            + 'assistant ever answers in a second language, both entries go '
+            + 'through the catalogue together.',
+    },
+    {
         pattern: /^src\/lib\/agriculture\/weed-options\.ts$/,
         reason:
             'NOT LANGUAGE — these are IDENTIFIERS. `Sorghum halepense`, '

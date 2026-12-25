@@ -159,6 +159,7 @@ export const EXCLUDED_ROUTES: readonly ExcludedRoutes[] = [
         why: 'The conversation with the assistant itself.',
         routes: [
             'POST /api/t/[tenantSlug]/assistant/stream',
+            'POST /api/t/[tenantSlug]/assistant/transcribe',
         ],
     },
     {

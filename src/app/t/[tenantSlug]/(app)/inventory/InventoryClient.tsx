@@ -31,6 +31,7 @@ import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { formatEuroPrice } from '@/lib/inventory/euro-price';
 import { QrCode } from '@/components/ui/qr-code';
 import { DomainCostEntriesPanel } from '@/components/agro/DomainCostEntriesPanel';
+import { CountDialog, type CountRequest, type CountResult, type StockCount } from './CountDialog';
 import { DeliveryDialog, type DeliveryReceipt, type DeliveryRequest } from './DeliveryDialog';
 import { LotPriceBox } from './LotPriceBox';
 import { saveErrorText } from './save-error';
@@ -181,6 +182,7 @@ function useInventoryCursor<T>(buildPageUrl: (cursor: string) => string) {
 
 /** One empty list, so the dialog's memos hold while the units load. */
 const NO_UNITS: UnitRow[] = [];
+const NO_ITEMS: ItemRow[] = [];
 
 interface StorageLocationRow {
     id: string;
@@ -188,7 +190,14 @@ interface StorageLocationRow {
     kind: string;
 }
 
-export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
+export function InventoryClient({
+    tenantSlug,
+    canCount = false,
+}: {
+    tenantSlug: string;
+    /** «Преброяване» is on for this person, and they may write. */
+    canCount?: boolean;
+}) {
     const { formatDate } = useDateFormat();
     const { formatDecimal } = useNumberFormat();
     const locale = useAppLocale();
@@ -279,6 +288,11 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     const [showDelivery, setShowDelivery] = useState(false);
     const [deliveryNo, setDeliveryNo] = useState(0);
     const [delivered, setDelivered] = useState<DeliveryReceipt | null>(null);
+    // The count — the same: what there is to count, and what the last one did.
+    const { data: stockCount, mutate: mutateCount } = useTenantSWR<StockCount>(canCount ? '/inventory/count' : null);
+    const [showCount, setShowCount] = useState(false);
+    const [countNo, setCountNo] = useState(0);
+    const [counted, setCounted] = useState<CountResult | null>(null);
     // Move practice on the lot detail. `null` means "not yet edited" so the
     // Combobox falls back to the lot's current location.
     const [moveLocationId, setMoveLocationId] = useState<string | null>(null);
@@ -406,6 +420,8 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
             USE_CORRECTED: t('stockReason.USE_CORRECTED'),
             USE_UNMARKED: t('stockReason.USE_UNMARKED'),
             TASK_DELETED: t('stockReason.TASK_DELETED'),
+            STOCK_COUNT: t('stockReason.STOCK_COUNT'),
+            COUNT_STANDS: t('stockReason.COUNT_STANDS'),
         }),
         [t],
     );
@@ -539,6 +555,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
 
     const openDelivery = () => {
         setDelivered(null);
+        setCounted(null);
         setDeliveryNo((n) => n + 1);
         deliverySent.current = false;
         if (deliveryRecorded.current) deliveryKey.done();
@@ -580,6 +597,27 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         // Not awaited into the result: the delivery IS saved, and a failed
         // re-read must not say otherwise.
         void Promise.allSettled([mutate(), mutateItems()]);
+    };
+
+    const openCount = () => {
+        setDelivered(null);
+        setCounted(null);
+        setCountNo((n) => n + 1);
+        setShowCount(true);
+    };
+
+    /**
+     * Rejects when it was not saved. No key: a count is a state, so sending it
+     * again after a lost answer changes nothing.
+     */
+    const saveCount = async (body: CountRequest) => {
+        try {
+            const result = await apiPost<CountResult>(buildUrl('/inventory/count'), body);
+            setShowCount(false);
+            setCounted(result);
+        } finally {
+            void Promise.allSettled([mutateCount(), mutate(), mutateItems()]);
+        }
     };
 
     /**
@@ -706,7 +744,10 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                         <Heading level={1}>{t('title')}</Heading>
                         <p className="text-sm text-content-muted">{t('subtitle')}</p>
                     </div>
-                    <div className="flex items-center gap-compact">
+                    <div className="flex flex-wrap items-center justify-end gap-compact">
+                        {stockCount && (
+                            <Button variant="secondary" size="sm" onClick={openCount}>{t('count')}</Button>
+                        )}
                         <Button variant="secondary" size="sm" onClick={openNewProduct}>{t('newProduct')}</Button>
                         <Button variant="primary" size="sm" onClick={openDelivery}>{t('newDelivery')}</Button>
                     </div>
@@ -738,6 +779,27 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                         {delivered.costEntryId ? ` ${t('purchaseRecorded')}` : ''}
                     </InlineNotice>
                 )}
+                {counted ? (
+                    <InlineNotice
+                        variant="success"
+                        className="mt-default"
+                        data-testid="count-saved"
+                        title={t('countSaved', { count: counted.products.length })}
+                        onDismiss={() => setCounted(null)}
+                        dismissLabel={t('close')}
+                    >
+                        {t('usesDeductFrom', { date: formatDate(counted.stockUseFrom) })}
+                        {counted.settledUses > 0 ? ` ${t('countUsesSettled', { count: counted.settledUses })}` : ''}
+                    </InlineNotice>
+                ) : stockCount?.stockUseFrom === null ? (
+                    <InlineNotice variant="info" className="mt-default" data-testid="count-needed" title={t('countNeeded')}>
+                        {t('countNeededHint')}
+                    </InlineNotice>
+                ) : stockCount ? (
+                    <p className="mt-default text-sm text-content-muted">
+                        {t('usesDeductFrom', { date: formatDate(stockCount.stockUseFrom) })}
+                    </p>
+                ) : null}
             </ListPageShell.Header>
             <ListPageShell.Body>
                 <DataTable
@@ -892,6 +954,17 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                 costsAvailable={costsAvailable}
                 onSave={saveDelivery}
             />
+
+            {stockCount && (
+                <CountDialog
+                    key={`count-${countNo}`}
+                    open={showCount}
+                    setOpen={setShowCount}
+                    count={stockCount}
+                    allProducts={items ?? NO_ITEMS}
+                    onSave={saveCount}
+                />
+            )}
 
             {/* Lot detail + movement */}
             <Modal showModal={!!activeLotId} setShowModal={(v) => !v && setActiveLotId(null)} size="lg" title={t('lotTitle')} description={t('lotDescriptionTop')}>

@@ -35,3 +35,48 @@ it('is a key the server accepts', () => {
     const { result } = renderHook(() => useWriteKey());
     expect(result.current.keyFor('/a', {})).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
 });
+
+describe('post', () => {
+    const fetchMock = jest.fn();
+    const keys = () => fetchMock.mock.calls.map(([, init]) => (init.headers as Record<string, string>)['Idempotency-Key']);
+    const answer = (status: number, body: unknown) => ({
+        ok: status < 400, status, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body),
+    });
+    const realFetch = global.fetch;
+
+    beforeEach(() => {
+        fetchMock.mockReset();
+        global.fetch = fetchMock;
+    });
+    afterEach(() => {
+        global.fetch = realFetch;
+    });
+
+    it('repeats its key after a lost answer, and starts a new one after a recorded one', async () => {
+        const { result } = renderHook(() => useWriteKey());
+        fetchMock
+            .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+            .mockResolvedValueOnce(answer(201, { id: 'a' }))
+            .mockResolvedValueOnce(answer(201, { id: 'b' }));
+
+        await expect(result.current.post('/a', { name: 'x' })).rejects.toThrow();
+        await expect(result.current.post('/a', { name: 'x' })).resolves.toEqual({ id: 'a' });
+        await expect(result.current.post('/a', { name: 'x' })).resolves.toEqual({ id: 'b' });
+
+        const [lost, sentAgain, second] = keys();
+        expect(sentAgain).toBe(lost);
+        expect(second).not.toBe(lost);
+    });
+
+    it('does not stay stuck on a key whose record was deleted', async () => {
+        const { result } = renderHook(() => useWriteKey());
+        fetchMock
+            .mockResolvedValueOnce(answer(409, { error: { code: 'IDEMPOTENCY_KEY_REUSED', message: 'used' } }))
+            .mockResolvedValueOnce(answer(201, { id: 'c' }));
+
+        await expect(result.current.post('/a', { name: 'x' })).rejects.toThrow();
+        await expect(result.current.post('/a', { name: 'x' })).resolves.toEqual({ id: 'c' });
+        const [used, fresh] = keys();
+        expect(fresh).not.toBe(used);
+    });
+});

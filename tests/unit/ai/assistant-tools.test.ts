@@ -121,12 +121,14 @@ jest.mock('@/lib/billing/entitlements', () => ({
     assertNotPastDueRestricted: (...a: unknown[]) => assertNotPastDueRestricted(...a),
 }));
 
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { makeRequestContext } from '../../helpers/make-context';
 import { readCatalogue } from '../../helpers/catalogue';
 import { isScopableFamily } from '@/lib/auth/api-key-scope';
 import { UNIT_SEEDS } from '../../../scripts/import-units';
-import { PROPOSAL_KINDS, STOCK_UNIT_KEYS } from '@/app-layer/ai/assistant/propose';
+import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
+import { MESSAGE_TARGETS, PROPOSAL_KINDS, STOCK_UNIT_KEYS } from '@/app-layer/ai/assistant/propose';
 import {
     ASSISTANT_TOOLS,
     runTool,
@@ -134,7 +136,7 @@ import {
     TOOL_RESULT_MAX_CHARS,
 } from '@/app-layer/ai/assistant/tools';
 /** The second AI switch on: these suites test what the tools do once allowed. */
-const FULL_TOOL_ACCESS = { farmData: true, proposals: PROPOSAL_KINDS } as const;
+const FULL_TOOL_ACCESS = { farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS, pageForms: PAGE_FORMS } as const;
 
 /** What each preparing tool needs before it runs at all. */
 const PROPOSE_ARGS: Record<string, string> = {
@@ -142,6 +144,19 @@ const PROPOSE_ARGS: Record<string, string> = {
     propose_activity: JSON.stringify({ kind: 'PRUNE' }),
     propose_cost_entry: JSON.stringify({ category: 'FUEL', amount: 300 }),
     propose_stock_receipt: JSON.stringify({ productName: 'селитра', quantity: 100 }),
+    propose_task: JSON.stringify({ title: 'Проверка на помпата', farmTaskType: 'OTHER' }),
+    propose_task_close: JSON.stringify({ taskName: 'помпата' }),
+    propose_field_note: JSON.stringify({ body: 'Има вода' }),
+    propose_weeds: JSON.stringify({ weeds: ['Балур'] }),
+    propose_change: JSON.stringify({ subject: 'task', name: 'помпата', set: { dueOn: '2026-12-28' } }),
+    propose_crop_season: JSON.stringify({ year: 2023, cropType: 'пшеница' }),
+    propose_listing: JSON.stringify({ side: 'SELL', commodity: 'пшеница', quantityTonnes: 20, region: 'Плевен' }),
+    propose_insurance_request: JSON.stringify({ parcelNumber: '3', message: 'Каква е цената?' }),
+    propose_offer_request: JSON.stringify({ offerName: 'семена', message: 'Имате ли?' }),
+    propose_message: JSON.stringify({ target: 'channel', recipient: 'Пшеница', text: 'Здравейте' }),
+    propose_machine_form: JSON.stringify({ form: 'machine', name: 'Трактор' }),
+    propose_grain_form: JSON.stringify({ form: 'bin', name: 'Силоз 3' }),
+    propose_planning_form: JSON.stringify({ form: 'season', name: 'Есен 2026' }),
 };
 
 /**

@@ -16,6 +16,7 @@
 import { z } from 'zod';
 
 import { MAX_MONEY, MAX_STOCK_QUANTITY, MAX_UNIT_COST } from '@/lib/schemas/column-limits';
+import { DAY_KEY_PATTERN } from '@/lib/calendar-day-key';
 import { requestTimestamp } from '@/lib/schemas/timestamp';
 
 import { CreateItemSchema } from './catalog.schemas';
@@ -115,6 +116,34 @@ export const ReceiveDeliverySchema = ReceiveDeliveryFields.superRefine((body, is
         });
     }
 });
+
+/**
+ * «Преброй какво имаш». A product that is not sent keeps the balance it has.
+ * The price is for a product with nothing in the books yet, and is not read for
+ * any other: a re-sent count finds the lot its first sending made.
+ */
+export const StockCountSchema = z
+    .object({
+        /** The first day whose use comes off the count: today or tomorrow, as the farm sees it. */
+        from: z.string().regex(DAY_KEY_PATTERN),
+        lines: z
+            .array(
+                z
+                    .object({
+                        itemId: z.string().min(1),
+                        /** What is there before anything used on the first day. */
+                        quantity: z.number().nonnegative().max(MAX_STOCK_QUANTITY),
+                        /** What the quantity AND the price were typed in. Omitted = the product's own unit. */
+                        unitId: z.string().min(1).nullable().optional(),
+                        /** Euro. */
+                        unitCostAmount: z.number().nonnegative().max(MAX_UNIT_COST).nullable().optional(),
+                    })
+                    .strip(),
+            )
+            .max(1000)
+            .refine((lines) => new Set(lines.map((l) => l.itemId)).size === lines.length, 'A product is counted once.'),
+    })
+    .strip();
 
 export const ReceiveSchema = z.object({ quantity: z.number().positive().max(MAX_STOCK_QUANTITY) }).strip();
 

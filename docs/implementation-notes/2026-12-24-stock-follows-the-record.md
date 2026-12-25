@@ -78,8 +78,7 @@ the line is noted `FAILED`, and the next change to it repairs the ledger.
   movement, the planner compared all with all right after a large write: 20 s for
   5,000 parcels, 0.2 s now.
 
-## Known gap
+## A record from before the first day
 
-A record moved from before the first day to after it is taken off, though its
-amount was already missing from the opening count. #3889 decides what a change to
-a record from before the count should do.
+It never changes the counted stock, in whichever direction its day is moved.
+`2026-12-24-opening-count.md` has the rule and why.

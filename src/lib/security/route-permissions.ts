@@ -240,6 +240,13 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
         note: 'Per-tenant module gating (enable/disable modules; "simple mode").',
     },
 
+    // ── Dictation switch (#3902) ────────────────────────────────────
+    {
+        path: new RegExp(`^${T}\\/admin\\/voice(\\/.*)?$`),
+        permission: 'admin.manage',
+        note: "The farm's switch for dictation, which sends the farm's names to the speech service.",
+    },
+
     // ── БАБХ farm-record — farm profile ─────────────────────────────
     {
         path: new RegExp(`^${T}\\/admin\\/farm-profile(\\/.*)?$`),

@@ -119,7 +119,9 @@ describe.each(['mobile', 'desktop'] as const)('farm markers on the web (%s)', (v
         await user.type(screen.getByRole('textbox'), 'Синтетичен камък');
         await user.click(screen.getByRole('button', { name: 'save' }));
         await waitFor(() => expect(apiPost).toHaveBeenCalled());
-        expect(apiPost).toHaveBeenCalledWith('/api/t/farm/map-markers', { lon: 25.2, lat: 42.6, note: 'Синтетичен камък' });
+        expect(apiPost).toHaveBeenCalledWith('/api/t/farm/map-markers', { lon: 25.2, lat: 42.6, note: 'Синтетичен камък' }, undefined, {
+            headers: { 'Idempotency-Key': expect.any(String) },
+        });
     });
 
     it('removes through the undo window, and «Отмени» puts the pin back', async () => {

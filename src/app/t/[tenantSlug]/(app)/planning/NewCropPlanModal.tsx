@@ -23,6 +23,9 @@ import { Input } from '@/components/ui/input';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Plus } from '@/components/ui/icons/nucleo';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startDay, startRecordId, startText, type FormStartValues } from '@/lib/assistant/form-start';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 interface SeasonOption {
     id: string;
@@ -57,6 +60,9 @@ export interface NewCropPlanModalProps {
     cropTypes: CropTypeOption[];
     varieties: VarietyOption[];
     locations: LocationOption[];
+    /** What the assistant filled in. `startVariety` is a new variety, with its crop. */
+    starting?: FormStartValues;
+    startVariety?: FormStartValues;
     onSaved?: (plan: { id: string }) => void;
 }
 
@@ -67,10 +73,15 @@ export function NewCropPlanModal({
     cropTypes,
     varieties,
     locations,
+    starting,
+    startVariety,
     onSaved,
 }: NewCropPlanModalProps) {
     const t = useTranslations('planning.newPlan');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
+    /** A season, crop or variety made on the way to the plan. */
+    const catalogKey = useWriteKey();
 
     const METHOD_OPTIONS: ComboboxOption[] = useMemo(
         () => [
@@ -121,32 +132,32 @@ export function NewCropPlanModal({
     /* eslint-disable react-hooks/set-state-in-effect -- intentional form re-seed on open. */
     useEffect(() => {
         if (!open) return;
-        setName('');
-        setSeasonId(seasons[0]?.id ?? '');
-        setCropTypeId('');
+        setName(startText(starting, 'name') ?? '');
+        setSeasonId(startRecordId(starting, 'chosenSeason') ?? seasons[0]?.id ?? '');
+        setCropTypeId(startRecordId(starting ?? startVariety, 'chosenCrop') ?? '');
         setCropVarietyId('');
-        setLocationId('');
-        setParcelId('');
+        setLocationId(startRecordId(starting, 'chosenBlock') ?? '');
+        setParcelId(startRecordId(starting, 'chosenParcel') ?? '');
         setParcels([]);
-        setMethod('DIRECT_SOW');
-        setFirstSowDate(new Date());
-        setSuccessions('1');
-        setIntervalDays('0');
+        setMethod(startText(starting, 'method') ?? 'DIRECT_SOW');
+        setFirstSowDate(startDay(starting, 'firstSowDate') ?? new Date());
+        setSuccessions(startText(starting, 'successions') ?? '1');
+        setIntervalDays(startText(starting, 'intervalDays') ?? '0');
         setPlantsPerSuccession('');
         setBedLengthM('');
         setRowsPerBed('');
         setTargetAreaM2('');
-        setNotes('');
+        setNotes(startText(starting, 'notes') ?? '');
         setGenerateNow(true);
         setError(null);
         setLocalSeasons(seasons);
         setLocalCropTypes(cropTypes);
         setLocalVarieties(varieties);
-        setShowNewVariety(false);
-        setNvName('');
-        setNvMaturity('');
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- `[open]` ONLY, and the omission is load-bearing: `localSeasons` / `localCropTypes` / `localVarieties` are a WORKING SET, seeded from the props here and then APPENDED TO locally when the user creates a season, crop type or variety from inside this modal (see the three `setLocal*((prev) => [...prev, …])` calls below). Adding `seasons`/`cropTypes`/`varieties` to these deps would re-seed on any parent refresh and DISCARD what the user just created, so the naive fix is a regression (#1730)
-    }, [open]);
+        setShowNewVariety(startVariety !== undefined);
+        setNvName(startText(startVariety, 'name') ?? '');
+        setNvMaturity(startText(startVariety, 'daysToMaturity') ?? '');
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- the lists are left out, and the omission is load-bearing: `localSeasons` / `localCropTypes` / `localVarieties` are a WORKING SET, seeded from the props here and then APPENDED TO locally when the user creates a season, crop type or variety from inside this modal (see the three `setLocal*((prev) => [...prev, …])` calls below). Adding `seasons`/`cropTypes`/`varieties` to these deps would re-seed on any parent refresh and DISCARD what the user just created, so the naive fix is a regression (#1730)
+    }, [open, starting, startVariety]);
     /* eslint-enable react-hooks/set-state-in-effect */
 
     const seasonOptions: ComboboxOption[] = useMemo(
@@ -175,7 +186,7 @@ export function NewCropPlanModal({
         if (!trimmed) return false;
         try {
             const year = new Date().getUTCFullYear();
-            const created = await apiPost<{ id: string; name: string }>(buildUrl('/planning/seasons'), {
+            const created = await catalogKey.post<{ id: string; name: string }>(buildUrl('/planning/seasons'), {
                 name: trimmed,
                 status: 'PLANNING',
                 startDate: new Date(Date.UTC(year, 2, 1)).toISOString(),
@@ -197,7 +208,7 @@ export function NewCropPlanModal({
         const trimmed = search.trim();
         if (!trimmed) return false;
         try {
-            const created = await apiPost<{ id: string; name: string }>(
+            const created = await catalogKey.post<{ id: string; name: string }>(
                 buildUrl('/planning/crop-types'),
                 { name: trimmed },
             );
@@ -218,7 +229,7 @@ export function NewCropPlanModal({
         if (!cropTypeId || !nvName.trim() || nvSaving) return;
         setNvSaving(true);
         try {
-            const created = await apiPost<{ id: string; name: string }>(
+            const created = await catalogKey.post<{ id: string; name: string }>(
                 buildUrl('/planning/crop-varieties'),
                 {
                     cropTypeId,
@@ -318,7 +329,7 @@ export function NewCropPlanModal({
         setSubmitting(true);
         setError(null);
         try {
-            const plan = await apiPost<{ id: string }>(buildUrl('/planning/crop-plans'), {
+            const plan = await writeKey.post<{ id: string }>(buildUrl('/planning/crop-plans'), {
                 name: name.trim(),
                 seasonId,
                 cropTypeId,
@@ -384,6 +395,7 @@ export function NewCropPlanModal({
                 }}
             >
                 <Modal.Body>
+                    <FilledByAssistant shown={(starting ?? startVariety) !== undefined} />
                     {error && (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"

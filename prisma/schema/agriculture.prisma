@@ -1360,6 +1360,10 @@ model TenantModuleSettings {
   // Optional per-tenant Meteobot station dashboard URL, embedded on /climate
   // via a scoped CSP frame-src (validated to a meteobot.com host — #14).
   meteobotStationUrl String?
+  /// Whether people in this farm may dictate (#3902). Off until an owner or an
+  /// admin turns it on, because dictation sends this farm's own names (parcels,
+  /// products, people) to the speech service along with the sound.
+  voiceEnabled       Boolean     @default(false)
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
 

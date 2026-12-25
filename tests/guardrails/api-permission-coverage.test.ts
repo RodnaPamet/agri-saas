@@ -201,6 +201,16 @@ const EXCLUDED_ROUTES: ReadonlyArray<{ relPath: string; reason: string }> = [
             + 'refused by the same code path an HTTP route would have used. '
             + 'Revisit again only if a tool needs data no usecase exposes.',
     },
+    // ── Dictation for the assistant (#3901) ─────────────────────────
+    {
+        relPath: 'api/t/[tenantSlug]/assistant/transcribe/route.ts',
+        reason:
+            'Whoever may use the assistant may dictate to it, so this route '
+            + 'copies the gates of `assistant/stream` above, which has no single '
+            + 'permission. It returns no farm data: only the text of the '
+            + 'recording the caller sent. It adds the farm switch and the '
+            + "person's own agreement on top.",
+    },
     // ── Catalogue READS (#P1) ───────────────────────────────────────
     // The frameworks + schemes roots are in scope because their WRITES reach
     // the global catalogue. These three are read-only: browsing a standard's

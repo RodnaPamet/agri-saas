@@ -23,6 +23,7 @@
  *     is what one of the two shapes points at.
  */
 import { z } from '@/lib/openapi/zod';
+import { VoiceConsentStateSchema } from './voice.paths';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import {
     RegisterWebPushDeviceSchema,
@@ -696,6 +697,12 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                                 + 'consent screen before any AI feature and record the answer '
                                 + 'with `recordAiConsent`.',
                         }),
+                        voiceConsent: VoiceConsentStateSchema.openapi({
+                            description:
+                                'The caller\'s agreement to send their voice to the speech '
+                                + 'service (#3902). When `required` is true, ask before the '
+                                + 'first recording and answer with `recordVoiceConsent`.',
+                        }),
                         avatarUrl: AvatarUrl,
                         deletion: z
                             .object({
@@ -1133,7 +1140,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         operationId: 'withdrawAiConsent',
         summary: "Withdraw the caller's AI-processing consent",
         description:
-            'Clears the caller\'s consent — BOTH switches. From the next request every AI route answers 403 '
+            'Clears the caller\'s consent — BOTH switches, and the agreement to send their voice '
+            + '(`getVoiceConsent`). From the next request every AI route answers 403 '
             + '`AI_CONSENT_REQUIRED` again, and the background extraction of remembered points '
             + 'from their assistant conversations stops picking them up. Nothing else is '
             + 'deleted. Idempotent.',

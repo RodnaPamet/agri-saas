@@ -8,8 +8,11 @@
  * words in the consent text cover it. A farm tool the text does not name
  * would send data the person was never told about.
  */
-import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
+import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
+import { MESSAGE_TARGETS, PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS, toolDefs } from '@/app-layer/ai/assistant/tools';
+import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { readCatalogue } from '../../helpers/catalogue';
 
 /** Offered with the second switch OFF, each with why it reads no farm data. */
@@ -22,6 +25,9 @@ const BASIC: Record<string, string> = {
     propose_activity: 'a draft built from the question alone; it reads nothing',
     propose_cost_entry: 'a draft built from the question alone; it reads nothing',
     propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
+    propose_listing: 'a draft built from the question alone; it reads no listing',
+    propose_offer_request: 'the platform catalogue of offers, the same for every farm',
+    open_screen: 'the app\'s own screens; without the switch it looks up only books and channels, the same for every farm',
 };
 
 /** Each farm tool → the words in `aiConsent.dialog.extraBody` that cover it, [bg, en]. */
@@ -34,6 +40,19 @@ const COVERED_BY: Record<string, readonly [string, string]> = {
     list_exchange_listings: ['обявите в „Борса“', 'listings in “Exchange”'],
     list_blocks: ['блокове и складове', 'blocks and stores'],
     propose_treatment: ['блокове', 'blocks'],
+    propose_change: ['дневник, задачи, разходи, блокове и складове', 'diary, tasks, costs, blocks and stores'],
+    propose_task: ['блокове', 'blocks'],
+    propose_task_close: ['задачи', 'tasks'],
+    propose_field_note: ['блокове', 'blocks'],
+    propose_weeds: ['блокове', 'blocks'],
+    propose_crop_season: ['блокове', 'blocks'],
+    propose_insurance_request: ['блокове', 'blocks'],
+    // The crop and quantity of a listing; a person's name never comes back.
+    propose_message: ['обявите в „Борса“', 'listings in “Exchange”'],
+    // Only the words that name a record come back, never another record's contents.
+    propose_machine_form: ['блокове', 'blocks'],
+    propose_grain_form: ['блокове', 'blocks'],
+    propose_planning_form: ['блокове', 'blocks'],
     analyze_block_risk: ['рисковете за полетата', 'field risks'],
     parcel_risk_trend: ['рисковете за полетата', 'field risks'],
     grain_calculator: ['„Калкулатор“', '“Calculator”'],
@@ -45,13 +64,13 @@ const farmTools = names.filter((n) => ASSISTANT_TOOLS[n]!.farmData);
 describe('without the second switch', () => {
     it('toolDefs offers exactly the reviewed basic tools', () => {
         expect(names.length).toBeGreaterThanOrEqual(18);
-        const offered = toolDefs({ farmData: false, proposals: PROPOSAL_KINDS }).map((d) => d.name).sort();
+        const offered = toolDefs({ farmData: false, proposals: PROPOSAL_KINDS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort();
         expect(offered).toEqual(Object.keys(BASIC).sort());
         for (const reason of Object.values(BASIC)) expect(reason.length).toBeGreaterThan(20);
     });
 
     it('with it, toolDefs offers every registered tool', () => {
-        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS }).map((d) => d.name).sort()).toEqual(names);
+        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS, pageForms: PAGE_FORMS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(names);
     });
 });
 

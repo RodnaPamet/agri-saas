@@ -27,6 +27,7 @@ import {
 } from '@/components/locations/parcel-overview-model';
 import type { ParcelOverview } from '@/app-layer/usecases/parcel-overview';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { DatePicker, type DateValue } from '@/components/ui/date-picker';
 import { toYMD } from '@/components/ui/date-picker/date-utils';
@@ -587,11 +588,12 @@ function LocationDetailBody() {
         failed: 'off-parcel' | 'other' | null;
     } | null>(null);
     const addingHere = adding && adding.parcelId === sheetParcelId ? adding : null;
+    const addKey = useWriteKey();
     const saveAdd = async () => {
         if (!addingHere?.geometry) return;
         setAdding({ ...addingHere, saving: true, failed: null });
         try {
-            await apiPost(buildUrl(landscapeFeaturesPath(addingHere.parcelId)), { kind: addingHere.kind, geometry: addingHere.geometry });
+            await addKey.post(buildUrl(landscapeFeaturesPath(addingHere.parcelId)), { kind: addingHere.kind, geometry: addingHere.geometry });
             await landscapeQ.mutate();
             setAdding(null);
         } catch (e) {

@@ -142,6 +142,13 @@ export const REFERENCED_FLAG_KEYS = [
     // an absent row and a disabled row behave identically to every caller, and
     // the only difference is whether the probe can see that somebody decided.
     'assistant.memory',
+    // Dictation: a person's voice sent to Google for its text (#3901). Its own
+    // key, so it can be stopped without stopping the assistant.
+    //
+    // It must STAY OFF until the processor agreement and EU storage are
+    // confirmed in writing: `docs/implementation-notes/2026-12-24-voice-transcription.md`.
+    // Under it each farm and each person still say yes for themselves.
+    'assistant.voice',
     /**
      * The once-only 18+ declaration for EXISTING accounts (OD33, owner ruling
      * 2026-12-21) — see `@/lib/legal/age`. NEW sign-ups declare regardless of
@@ -297,6 +304,17 @@ export const REFERENCED_FLAG_KEYS = [
      * so the flag gates a funnel, not an entry.
      */
     'social.referrals',
+    /**
+     * «Преброй какво имаш» — `/api/t/{tenantSlug}/inventory/count` and its
+     * button on «Склад». A farm that saves a count gets `Tenant.stockUseFrom`,
+     * and from that day its diary deducts from the store.
+     *
+     * Dark by default; the owner's farm first, which is a row with `enabled`
+     * AND cohorts. Turning it off hides the count and refuses a new one. It
+     * does NOT stop the deduction on a farm that has counted: its books would
+     * then hold some uses and miss others.
+     */
+    'stock.opening-count',
     /**
      * #493 — product-usage telemetry ingest. Default OFF, and the ONLY way to
      * turn telemetry off without shipping an image, which is why it is a
