@@ -526,7 +526,7 @@ const ROOT = path.resolve(__dirname, '../..');
 // lot, and a trace that failed to load is never an empty genealogy.
 // 340 → 341: `offline-conflict-banner-harvest` — a harvest that has its lot is
 // not shown as an edit somebody else overtook.
-// 338 → 339 (2026-12-24): `knowledge-ask-modal` — the useful / not useful
+// 342 → 343 (2026-12-24): `knowledge-ask-modal` — the useful / not useful
 // buttons send an event name and nothing the farmer wrote.
 const RENDERED_TEST_FLOOR = 343;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
