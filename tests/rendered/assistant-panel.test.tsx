@@ -298,6 +298,11 @@ it('shows an invoice under a long conversation, and marks the line that was open
     show();
     const picker = document.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(picker, { target: { files: [new File(['x'], 'f.pdf', { type: 'application/pdf' })] } });
+    // Asked before it is kept, once: the same form is not offered beside the question.
+    expect(await screen.findByText(W.attachment.keepInvoice)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: W.attachment.forms.invoice })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Дизел/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: W.attachment.keepInvoiceYes }));
     const line = await screen.findByRole('button', { name: /Дизел/ });
     expect(scrolled.mock.contexts).toContain(screen.getByTestId('assistant-attachment'));
     expect(screen.getByText(W.attachment.linesLeftOut)).toBeInTheDocument();

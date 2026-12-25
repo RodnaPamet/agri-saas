@@ -9648,6 +9648,8 @@
             "blocksMissing": "The farm has no block yet. Make one and try again.",
             "lines": "The invoice's lines. Open each one, check it and save it.",
             "linesMissing": "I found no expense lines in the invoice.",
+            "keepInvoice": "This looks like an invoice. Shall I keep it on the farm and fill in the expenses from it?",
+            "keepInvoiceYes": "Yes, keep and read it",
             "linesLeftOut": "Some of the lines are not here, because I could not read them or they are not in euro. Compare with the invoice and enter the missing ones yourself.",
             "opened": "Already opened",
             "line": "Line {n}",

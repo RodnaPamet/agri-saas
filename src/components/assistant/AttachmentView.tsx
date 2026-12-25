@@ -37,6 +37,7 @@ export function AttachmentView({
     const { formatDecimal } = useNumberFormat();
     const { file, forms, step, opened } = attachment;
     const waits = step.kind === 'recognising' || step.kind === 'reading';
+    const mayKeep = step.kind === 'known' && step.taken === 'invoice';
 
     // It is drawn under the conversation, which may be longer than the panel.
     const box = useRef<HTMLElement>(null);
@@ -57,6 +58,12 @@ export function AttachmentView({
             )}
             {step.kind === 'known' && forms.length === 0 && <p className="text-sm">{t('mayNot')}</p>}
             {step.kind === 'known' && forms.length > 0 && step.taken === null && <p className="text-sm">{t('ask')}</p>}
+            {mayKeep && (
+                <div className="space-y-1">
+                    <p className="text-sm">{t('keepInvoice')}</p>
+                    <Button variant="primary" size="sm" text={t('keepInvoiceYes')} onClick={() => onForm('invoice')} />
+                </div>
+            )}
             {step.kind === 'unreadable' && <InlineNotice variant="warning">{t('heic')}</InlineNotice>}
             {step.kind === 'too-large' && <InlineNotice variant="warning">{t('tooLarge', { mb: MAX_PHOTO_MB })}</InlineNotice>}
             {step.kind === 'failed' && <RefusalNotice refused={step.refused} otherwise={t('failed')} />}
@@ -120,7 +127,7 @@ export function AttachmentView({
             {!waits && forms.length > 0 && <p className="text-xs text-content-subtle">{t('byButton')}</p>}
             {!waits && (
                 <div className="flex flex-wrap gap-tight">
-                    {forms.map((form) => (
+                    {forms.filter((form) => !(mayKeep && form === 'invoice')).map((form) => (
                         <Button key={form} variant="ghost" size="sm" text={t(`forms.${form}`)} onClick={() => onForm(form)} />
                     ))}
                 </div>

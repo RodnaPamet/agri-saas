@@ -20,7 +20,7 @@ const ANSWERED: readonly AttachedForm[] = ['invoice', 'delivery', 'plant', 'docu
 
 export type AttachmentStep =
     | { readonly kind: 'recognising' }
-    /** What it was taken for, or null: the person is asked. */
+    /** What it was taken for, or null. The person is asked then, and before an invoice is kept. */
     | { readonly kind: 'known'; readonly taken: AttachedForm | null }
     | { readonly kind: 'reading' }
     /** `leftOut`: some of the invoice's lines are not among them. */
@@ -224,7 +224,9 @@ export function useAttachment(
                 }
             }
             if (current.current !== id) return null;
-            if (taken === null) step(id, { kind: 'known', taken: null });
+            // Reading an invoice keeps it on the farm, so that waits for a press
+            // (owner, 2026-12-25).
+            if (taken === null || taken === 'invoice') step(id, { kind: 'known', taken });
             else await prepare(id, small, taken);
             return current.current === id ? taken : null;
         },

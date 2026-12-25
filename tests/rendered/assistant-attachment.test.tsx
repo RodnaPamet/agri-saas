@@ -75,6 +75,10 @@ it('reads a recognised invoice into expenses, with the invoice on each', async (
     kind = async () => answers({ kind: 'invoice', opens: ['invoice', 'document'] });
     const at = hook();
     await act(async () => void (await at.current.take(photo(), '')));
+    // Reading keeps the file on the farm: nothing is sent before the person says so.
+    expect(at.current.attachment?.step).toEqual({ kind: 'known', taken: 'invoice' });
+    expect(calls().some((url) => url.endsWith('/invoice-scan'))).toBe(false);
+    await act(async () => at.current.choose('invoice'));
     expect(at.current.attachment?.step).toEqual({
         kind: 'lines',
         lines: [{ category: 'FUEL', amount: 12.5, supplier: 'Тест', invoiceFileId: 'file-1' }],

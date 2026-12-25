@@ -13,8 +13,10 @@ Refs #3903, #3898. Repairs to the panel of #3958 after its review.
 - **The panel cannot know that a form was saved.** So it marks what was opened
   and says «ако сте я записали…», and does not hide the button. A draft's id is
   not an `Idempotency-Key`: the person may correct the form before saving it.
-- **An invoice is read once per attached file.** Reading keeps the file on the
-  farm, so a second press shows the same lines, and a retry after a failed
+- **An invoice is asked about before it is read** (owner, 2026-12-25): reading
+  keeps the file on the farm. The other forms keep nothing, so they go on by
+  themselves.
+- **An invoice is read once per attached file.** Reading keeps it, so a second press shows the same lines, and a retry after a failed
   reading sends the id of the copy already kept.
 - **A waiting file carries the page it is for**, because the page being left is
   still on the screen, and listening, when the file is handed over.
