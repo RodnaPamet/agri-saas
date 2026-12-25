@@ -59,6 +59,9 @@ import { KpiFilterCard } from '@/components/ui/kpi-filter-card';
 import { useKpiFilter, type KpiFilterDef } from '@/components/ui/kpi-filter';
 import { FARM_TASK_FILTER_KEYS, buildFarmTaskFilters } from './filter-defs';
 import { useHydratedNow } from '@/lib/hooks/use-hydrated-now';
+import { useDailyStart, useFillOnce } from '@/lib/hooks/use-form-start';
+import type { PageFormRecord } from '@/lib/assistant/page-forms';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import {
     FARM_TASK_TYPES,
     FARM_TASK_CATEGORIES,
@@ -230,6 +233,9 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const [assigneeUserId, setAssigneeUserId] = useState<string | null>(null);
     const [locationIds, setLocationIds] = useState<string[]>([]);
     const [equipmentIds, setEquipmentIds] = useState<string[]>([]);
+    // Only the assistant sets these: this form chooses whole blocks.
+    const [parcels, setParcels] = useState<readonly PageFormRecord[]>([]);
+    const [filled, setFilled] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -258,7 +264,26 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const resetForm = () => {
         setTitle(''); setFarmTaskType(''); setDescription(''); setDueAt(null);
         setAssigneeUserId(null); setLocationIds([]); setEquipmentIds([]); setError(null);
+        setParcels([]); setFilled(false);
     };
+    // A task the assistant prepared (#3903).
+    const { start, done } = useDailyStart('task', canCreate);
+    useFillOnce(
+        start,
+        true,
+        (said) => {
+            resetForm();
+            setTitle(said.title ?? '');
+            setFarmTaskType(said.farmTaskType ?? '');
+            setDescription(said.description ?? '');
+            setDueAt(parseYMD(said.dueOn));
+            if (canAssign) setAssigneeUserId(said.assignee?.id ?? null);
+            setParcels(said.chosenParcels ?? []);
+            setFilled(true);
+            setIsCreateOpen(true);
+        },
+        done,
+    );
     const openCreate = () => { setLibraryOpen(true); };
     // A library task fills the form; «Празна задача» (null) leaves it empty.
     const chooseFromLibrary = (task: ChosenTask | null) => {
@@ -294,6 +319,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                     dueAt: dueAt ? dueAt.toISOString() : null,
                     assigneeUserId: assigneeUserId || null,
                     locationIds,
+                    ...(parcels.length > 0 ? { parcelIds: parcels.map((parcel) => parcel.id) } : {}),
                     equipmentIds,
                 },
                 label: title.trim() || t('create'),
@@ -667,6 +693,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                     onSubmit={(e) => { e.preventDefault(); void submit(); }}
                 >
                     <Modal.Body>
+                        <FilledByAssistant shown={filled} />
                         {error && (
                             <div role="alert" id="farm-task-error" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">
                                 {error}
@@ -714,6 +741,15 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                                     matchTriggerWidth
                                 />
                             </FormField>
+                            {parcels.length > 0 && (
+                                <div className="space-y-1" id="farm-task-parcels">
+                                    <p className="text-sm font-medium text-content-emphasis">{t('fieldParcels')}</p>
+                                    <p className="text-sm">{parcels.map((parcel) => parcel.label).join(', ')}</p>
+                                    <Button variant="ghost" size="sm" type="button" onClick={() => setParcels([])}>
+                                        {t('removeParcels')}
+                                    </Button>
+                                </div>
+                            )}
                             <FormField label={t('fieldEquipment')}>
                                 <Combobox
                                     id="farm-task-equipment"

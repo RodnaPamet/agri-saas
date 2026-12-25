@@ -900,7 +900,7 @@
         "изтрий файла"
       ],
       "way": "SCREEN",
-      "web": null,
+      "web": "/t/[tenantSlug]/documents",
       "covers": [
         "DELETE /api/t/[tenantSlug]/documents/[documentId]"
       ]
@@ -913,7 +913,7 @@
         "копирай документа отново"
       ],
       "way": "CARD",
-      "web": null,
+      "web": "/t/[tenantSlug]/documents",
       "covers": [
         "POST /api/t/[tenantSlug]/documents/[documentId]/drive-copy"
       ],
@@ -1049,7 +1049,7 @@
         "покажи файловете"
       ],
       "way": "COMMAND",
-      "web": null,
+      "web": "/t/[tenantSlug]/documents",
       "covers": [
         "GET /api/t/[tenantSlug]/documents/[documentId]/content"
       ]
@@ -1062,7 +1062,7 @@
         "копирай документите в Drive"
       ],
       "way": "SCREEN",
-      "web": null,
+      "web": "/t/[tenantSlug]/documents",
       "covers": [
         "PUT /api/t/[tenantSlug]/documents/settings"
       ]
@@ -1090,7 +1090,7 @@
         "запази договора"
       ],
       "way": "FILE",
-      "web": null,
+      "web": "/t/[tenantSlug]/documents",
       "covers": [
         "POST /api/t/[tenantSlug]/documents"
       ]

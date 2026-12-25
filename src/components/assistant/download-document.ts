@@ -1,0 +1,46 @@
+import type { AssistantAnswerEvent } from '@/app-layer/ai/assistant/stream-events';
+import { parseApiError } from '@/lib/api-client';
+import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
+
+type OfferedDocument = NonNullable<AssistantAnswerEvent['document']>;
+
+/** The document's own route, as its page calls it. */
+export function requestFor(farmSlug: string, document: OfferedDocument): [string, RequestInit] {
+    const farm = `/api/t/${farmSlug}`;
+    switch (document.kind) {
+        case 'farm-campaign':
+            return [`${farm}/reports/campaign-diary?campaign=${encodeURIComponent(document.campaign)}`, { method: 'POST' }];
+        case 'block-register':
+            return [
+                `${farm}/locations/${encodeURIComponent(document.locationId)}/farm-record`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ from: document.from, to: document.to }),
+                },
+            ];
+        case 'treatment':
+            return [`${farm}/journal/treatments/${encodeURIComponent(document.treatmentGroupId)}/farm-record`, {}];
+    }
+}
+
+/** Null when the browser has the file, otherwise the server's reason («» when it gave none). */
+export async function downloadOffered(farmSlug: string, offered: OfferedDocument): Promise<string | null> {
+    try {
+        const [url, init] = requestFor(farmSlug, offered);
+        // A whole farm's diary takes longer to draw than an ordinary answer.
+        const res = await fetch(url, { ...init, signal: AbortSignal.timeout(60_000) });
+        if (!res.ok) return (await parseApiError(res)).message ?? '';
+        const file = URL.createObjectURL(await res.blob());
+        const link = document.createElement('a');
+        link.href = file;
+        link.download = parseContentDispositionFilename(res.headers.get('Content-Disposition')) ?? 'dnevnik.pdf';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(file);
+        return null;
+    } catch {
+        return '';
+    }
+}
