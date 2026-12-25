@@ -73,6 +73,7 @@ import { assertChatMediaRoom, recordingChatMedia, reserveChatMedia } from '@/lib
 
 import type { UserContext } from '../types';
 import { assertMayPost, cleanCaption, replayOf, withReplayOnRace } from './channels';
+import { resolveActingFarmId } from './person-attribution';
 
 /**
  * A photograph takes the SAME ceiling as an avatar and a DM photo.
@@ -201,6 +202,15 @@ export interface PostedMedia {
     readonly createdAt: Date;
 }
 
+/** What the text post takes too, with the same meaning (`postToChannel`). */
+interface PostAs {
+    /** «Въпрос» when `QUESTION`: a photograph of a sick plant is mostly one. */
+    kind?: 'POST' | 'QUESTION';
+    /** The farm to post as, by slug. Absent, the post carries no farm. */
+    tenantSlug?: string;
+    idempotencyKey?: string;
+}
+
 /**
  * Shared door: the three refusals every upload on this path gives, in the
  * order that refuses soonest.
@@ -235,7 +245,7 @@ function checkBytes(bytes: Buffer, max: number, accepted: Set<string>, what: str
 export async function postChannelPhoto(
     ctx: UserContext,
     channelId: string,
-    input: { bytes: Buffer; body?: string | null; idempotencyKey?: string },
+    input: PostAs & { bytes: Buffer; body?: string | null },
 ): Promise<PostedMedia> {
     // A retry whose first answer was lost returns the first post (#3195) —
     // checked FIRST, before slow mode, which would otherwise refuse the retry
@@ -252,6 +262,7 @@ export async function postChannelPhoto(
     // make the server decode an image, which is the cheap-work-for-an-outsider
     // shape the rate limiter cannot help with.
     await assertPostable(ctx, channelId);
+    const authorTenantId = await resolveActingFarmId(ctx.userId, input.tenantSlug);
     // Early and lock-free; the insert decides.
     await assertChatMediaRoom(ctx, input.bytes.byteLength);
 
@@ -285,6 +296,8 @@ export async function postChannelPhoto(
         mime: sniffed,
         body: caption,
         durationMs: null,
+        authorTenantId,
+        kind: input.kind,
         idempotencyKey: input.idempotencyKey,
     });
 }
@@ -295,7 +308,7 @@ export async function postChannelPhoto(
 export async function postChannelVoiceNote(
     ctx: UserContext,
     channelId: string,
-    input: { bytes: Buffer; durationMs: number; body?: string | null; idempotencyKey?: string },
+    input: PostAs & { bytes: Buffer; durationMs: number; body?: string | null },
 ): Promise<PostedMedia> {
     // As for a photograph: a keyed retry returns the first post (#3195).
     const replay = await replayOf(ctx.userId, input.idempotencyKey, mediaTarget(channelId));
@@ -326,6 +339,7 @@ export async function postChannelVoiceNote(
     refuseIfLocated(input.bytes);
 
     await assertPostable(ctx, channelId);
+    const authorTenantId = await resolveActingFarmId(ctx.userId, input.tenantSlug);
     // Early and lock-free; the insert decides.
     await assertChatMediaRoom(ctx, input.bytes.byteLength);
 
@@ -345,6 +359,8 @@ export async function postChannelVoiceNote(
         mime: sniffed,
         body: caption,
         durationMs: input.durationMs,
+        authorTenantId,
+        kind: input.kind,
         idempotencyKey: input.idempotencyKey,
     });
 }
@@ -390,6 +406,8 @@ async function writePost(
         mime: string;
         body: string | null;
         durationMs: number | null;
+        authorTenantId: string | null;
+        kind?: 'POST' | 'QUESTION';
         idempotencyKey?: string;
     },
 ): Promise<PostedMedia> {
@@ -425,6 +443,8 @@ async function writePost(
                     attachmentMime: media.mime,
                     attachmentBytes: written.sizeBytes,
                     attachmentSha256: written.sha256,
+                    ...(media.kind ? { kind: media.kind } : {}),
+                    ...(media.authorTenantId ? { authorTenantId: media.authorTenantId } : {}),
                     ...(media.durationMs !== null ? { attachmentDurationMs: media.durationMs } : {}),
                     ...(media.idempotencyKey ? { idempotencyKey: media.idempotencyKey } : {}),
                 },

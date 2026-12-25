@@ -973,13 +973,22 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
                 .optional()
                 .openapi({ description: 'Required with `voice`. Milliseconds, 1–120000.' }),
             body: z.string().optional().openapi({ description: 'Optional caption.' }),
+            kind: z.enum(['POST', 'QUESTION']).optional().openapi({
+                description:
+                    '«Публикация» or «Въпрос», as on `POST /posts`. Any other value is `INVALID_BODY`.',
+            }),
+            tenantSlug: z.string().optional().openapi({
+                description:
+                    'The farm to post as, as on `POST /posts`. Omitted, the post shows no farm, '
+                    + 'and nothing at all where the author has published no name.',
+            }),
         }),
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: CHAT_MEDIA_413,
             503: UPLOAD_SERVER_BUSY_503,
             400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED, IMAGE_UNREADABLE, IMAGE_ANIMATED_NOT_ALLOWED (an animated or multi-page photograph — its metadata is not stripped frame by frame), VOICE_NOTE_DURATION_REQUIRED, VOICE_NOTE_TOO_LONG, VOICE_NOTE_HAS_LOCATION or CHANNEL_ARCHIVED.',
-            403: 'CHANNEL_NOT_A_MEMBER, CHANNEL_BANNED or CHANNEL_SLOW_MODE.',
+            403: 'CHANNEL_NOT_A_MEMBER, CHANNEL_BANNED or CHANNEL_SLOW_MODE; or NOT_A_MEMBER_OF_THAT_FARM, as on `POST /posts`.',
             404: 'CHANNEL_NOT_FOUND, or the flag is off.',
         }),
         success: {

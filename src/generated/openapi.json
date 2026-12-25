@@ -95768,6 +95768,18 @@
                   "body": {
                     "type": "string",
                     "description": "Optional caption."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "POST",
+                      "QUESTION"
+                    ],
+                    "description": "«Публикация» or «Въпрос», as on `POST /posts`. Any other value is `INVALID_BODY`."
+                  },
+                  "tenantSlug": {
+                    "type": "string",
+                    "description": "The farm to post as, as on `POST /posts`. Omitted, the post shows no farm, and nothing at all where the author has published no name."
                   }
                 }
               }
@@ -95819,7 +95831,7 @@
             }
           },
           "403": {
-            "description": "CHANNEL_NOT_A_MEMBER, CHANNEL_BANNED or CHANNEL_SLOW_MODE.",
+            "description": "CHANNEL_NOT_A_MEMBER, CHANNEL_BANNED or CHANNEL_SLOW_MODE; or NOT_A_MEMBER_OF_THAT_FARM, as on `POST /posts`.",
             "content": {
               "application/json": {
                 "schema": {
