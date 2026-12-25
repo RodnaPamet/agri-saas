@@ -934,6 +934,7 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/locations',
         operationId: 'createLocation',
+        createsOnce: true,
         summary: 'Create a location',
         description:
             'A plan gate runs first: a FREE tenant at its farm/field cap gets 403 with ' +
@@ -1075,11 +1076,11 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/locations/{id}/parcels',
         operationId: 'createParcel',
+        createsOnce: true,
         summary: 'Draw a parcel',
         description:
             'Enqueues an async SoilGrids fetch after commit, so `soilType` and `soilJson` stay ' +
-            'null on the next read for a while. No `Idempotency-Key` is read here — a replayed ' +
-            'create draws a SECOND parcel.',
+            'null on the next read for a while.',
         tags: ['Parcels'],
         params: LocationParams,
         body: ParcelCreateRequest,
@@ -1186,6 +1187,7 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/locations/{id}/parcels/{parcelId}/leases',
         operationId: 'createParcelLease',
+        createsOnce: true,
         summary: 'Record a lease over a parcel',
         tags: ['Leases'],
         params: ParcelParams,

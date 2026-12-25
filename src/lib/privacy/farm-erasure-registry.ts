@@ -56,6 +56,7 @@ export const FARM_DELETE_GROUPS: readonly { readonly what: string; readonly mode
             + 'its stored object has gone; the usecase handles that model itself.',
         models: [
             'Task', 'TaskKeySequence', 'TaskLink', 'TaskComment', 'TaskWatcher', 'TaskTemplate',
+            'IdempotentRequest',
             'TaskAsset', 'FileRecord', 'Evidence', 'EvidenceReview', 'FarmDocument',
             'TenantDocumentSettings', 'KnowledgeArticle', 'KnowledgeArticleVersion',
             'KnowledgeAcknowledgement', 'KnowledgeChunk', 'ReminderHistory', 'ComplianceSnapshot',

@@ -19,6 +19,7 @@ jest.mock('@/app-layer/usecases/promotions', () => ({
     hasVisiblePromotions: () => hasVisiblePromotions(),
 }));
 
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import {
     AGRENT_SERVICE_NAMES,
     AGRENT_SERVICES,
@@ -71,7 +72,7 @@ describe('the guide matches the app', () => {
     it('the whole guide fits one tool result, so asking for all of it is never truncated', async () => {
         // With every sentence about what the assistant prepares, the longest it gets.
         const all = JSON.stringify(
-            await answerAgrentServices(ctx, undefined, { perFarm: true, proposals: PROPOSAL_KINDS }),
+            await answerAgrentServices(ctx, undefined, { perFarm: true, proposals: PROPOSAL_KINDS, pageForms: PAGE_FORMS }),
         );
         console.log(`[agrent-services] full guide ${all.length} of ${TOOL_RESULT_MAX_CHARS} chars`);
         expect(all.length).toBeLessThanOrEqual(TOOL_RESULT_MAX_CHARS);
@@ -134,20 +135,20 @@ describe('what the assistant can prepare here', () => {
         (await listAgrentServices(ctx, { perFarm: true, proposals })).find((r) => r.name === 'Склад')!.what;
 
     it('is said to an app that has the form, and not to one that does not', async () => {
-        expect(await warehouse(PROPOSAL_KINDS)).toContain('подготви доставка');
-        expect(await warehouse(['treatment', 'activity', 'cost'])).not.toContain('подготви');
+        expect(await warehouse(PROPOSAL_KINDS)).toContain('подготвя: доставка.');
+        expect(await warehouse(['treatment', 'activity', 'cost'])).not.toContain('подготвя');
         // An app from before the header says nothing, and has the cost form.
-        expect(await warehouse()).not.toContain('подготви');
+        expect(await warehouse()).not.toContain('подготвя');
         const costs = (await listAgrentServices(ctx)).find((r) => r.name === 'Разходи')!.what;
-        expect(costs).toContain('подготви разход');
+        expect(costs).toContain('подготвя: разход.');
     });
 
     it('through the dispatcher the calling app decides', async () => {
         const asked = JSON.stringify({ names: ['Склад'] });
         const withForm = await runTool(ctx, 'agrent_services', asked, { farmData: true, proposals: PROPOSAL_KINDS });
         const without = await runTool(ctx, 'agrent_services', asked, { farmData: true });
-        expect(withForm.content).toContain('подготви доставка');
-        expect(without.content).not.toContain('подготви');
+        expect(withForm.content).toContain('подготвя: доставка.');
+        expect(without.content).not.toContain('подготвя');
     });
 });
 

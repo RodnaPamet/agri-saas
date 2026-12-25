@@ -376,11 +376,13 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             'The whole calculator payload, identical to what the web page renders — both call ' +
             '`buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. ' +
             'Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, ' +
-            '`cashOut`, `unallocatedToCrop`, `imputedLandCharge`, `truncated`. ' +
+            '`cashOut`, `stockUse`, `unallocatedToCrop`, `imputedLandCharge`, `truncated`. ' +
             'Every field is a number, string, boolean or array thereof — no Decimal, no Date. ' +
             '`unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never ' +
             'be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, ' +
             'so summing only the rows reports a cost that shrank. ' +
+            '`stockUse` is what was used from the store, already inside the crop costs; `cashOut` is what was ' +
+            'paid. The same bag appears in both, so the two are never added. ' +
             'Carries a weak ETag and honours `If-None-Match` with a 304. ' +
             'Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.',
         tags: ['Grain'],
@@ -424,8 +426,9 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         operationId: 'listCostEntries',
         summary: 'List cost entries',
         description:
-            'Costs attributed to crops, which the calculator sums into `cashCostTotal` and ' +
-            'the per-crop `attributedCropCost`. Filterable by `category` as a COMMA-SEPARATED ' +
+            'What the farm recorded as spent: the purchases register. The calculator reports it as `cashOut` ' +
+            'and takes only the `PAYROLL` and `CROP`-basis rows into a crop’s cost; an input reaches a crop ' +
+            'when it is USED, through `stockUse`. Filterable by `category` as a COMMA-SEPARATED ' +
             'list (`?category=SEED,FUEL`) — a multi-select facet arrives as ONE parameter, and ' +
             'a handler reading it with a bare `get()` and passing the string to Prisma as an ' +
             'enum throws a 500 that a list page renders as its EMPTY state. Carries a weak ETag.',
@@ -518,7 +521,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             '\n\n**The salary breakdown is both-or-neither, and `PAYROLL` only.** `payrollHeadcount` and `payrollAnnualPerPerson` record how a salary figure was arrived at — «брой хора × годишна заплата» — so the form can show the breakdown and a defaults read can recall it. `amount` stays authoritative and is deliberately NOT cross-checked against the product: a farm whose third hire started in May will enter a total below `headcount × perPerson`, and refusing that would block a true figure to protect an identity nobody asked for. Sending one without the other is `PAYROLL_BREAKDOWN_INCOMPLETE`, with the absent field named in `params.missing`; sending either on a non-PAYROLL category is `PAYROLL_BREAKDOWN_NOT_APPLICABLE`.' +
             '\n\n**`allocationBasis: CROP` scopes the whole cost to ONE crop** (#1530) and is the farmer\u2019s own per-crop figure rather than a spread across land. It requires `commodityCanonical` \u2014 any spelling the crop vocabulary resolves, stored canonical, so `Canola` is persisted as `rapeseed`. A commodity the vocabulary does not cover is REFUSED rather than stored as null: such a row has no commodity to sum onto and would be accepted, listed, and absent from every figure. ' +
             '\n\nThree refusals carry codes. `CROP_COST_NEEDS_COMMODITY` \u2014 basis `CROP` with no crop named. `COMMODITY_NOT_APPLICABLE` \u2014 a crop named on any other basis, with the basis in `params.basis`; refused rather than ignored because a crop left on a row whose basis later returns to `CROP` would start carrying the cost with nobody having chosen it. `CROP_COST_HAS_SPATIAL_LINK` \u2014 a `CROP` entry also linking a planting, parcel or location, with the offending fields in `params.links`; such an entry answers \u201cwhich crop\u201d, not \u201cwhich land\u201d, so a place link would store an instruction the allocator ignores. ' +
-            '\n\nA `CROP` cost **supersedes** the consumption-derived cost for its (commodity, season) rather than adding to it \u2014 the farmer\u2019s figure wins, and the season is the one containing `incurredOn`, else its calendar year. So it is a fourth slice of `cashCostTotal` on the calculator, never a second count of the same crop-year.' +
+            '\n\nA `CROP` cost **replaces** the stock used on its (commodity, season) **of the same `category`**, rather than adding to it: a typed `FERTILIZER` figure replaces measured fertiliser and leaves the measured seed in place (since 2026-12-24; before that it replaced every category). The season is the one containing `incurredOn`, else the harvest year of that day (1 October to 30 September). The calculator says how much it replaced in `stockUse.replacedByTyped`. Money typed on a journal entry has no category and is never replaced.' +
             COST_WRITE_REFUSALS,
         tags: ['Grain'],
         params: TenantParams,
@@ -750,6 +753,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/grain/bins',
         operationId: 'createGrainBin',
+        createsOnce: true,
         summary: 'Create a bin or store',
         description:
             'Answers with the id, name, kind and capacity ONLY — not the computed fill, which requires reading the stock.',

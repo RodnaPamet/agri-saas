@@ -6,6 +6,7 @@
  * absence below is paired with the same screen under the full grid, because an
  * absence alone is also what a component that never rendered looks like.
  */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import * as React from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -81,7 +82,12 @@ function gridWithout(...off: string[]): PermissionSet {
     return grid;
 }
 const has = (id: string) => document.getElementById(id) !== null;
-const show = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipProvider>);
+const show = (ui: React.ReactElement) =>
+    render(
+        <QueryClientProvider client={new QueryClient()}>
+            <TooltipProvider>{ui}</TooltipProvider>
+        </QueryClientProvider>,
+    );
 
 const task = (id: string, assignee: string | null) => ({
     id, key: null, title: `Task ${id}`, type: 'FARM_TASK', status: 'OPEN', severity: 'MEDIUM', priority: 'P2',

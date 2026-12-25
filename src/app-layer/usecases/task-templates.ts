@@ -13,6 +13,7 @@ import { logEvent } from '@/app-layer/events/audit';
 import { STANDARD_TASKS } from '@/lib/agriculture/standard-tasks';
 import { getFarmTaskType } from '@/lib/agriculture/farm-task-types';
 import { runInTenantContext } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { sanitizePlainText } from '@/lib/security/sanitize';
@@ -105,7 +106,11 @@ function bounded(value: string | null | undefined, max: number): string | null {
 }
 
 /** «Запази като шаблон»: the farm's own template, from a task or typed. */
-export async function saveTaskTemplate(ctx: RequestContext, input: SaveTaskTemplateInput): Promise<{ id: string }> {
+export async function saveTaskTemplate(
+    ctx: RequestContext,
+    input: SaveTaskTemplateInput,
+    idempotencyKey?: string | null,
+): Promise<{ id: string }> {
     assertCanWrite(ctx);
     const title = bounded(input.title, 200);
     if (!title) throw codedBadRequest('TASK_TEMPLATE_TITLE_REQUIRED', 'A template needs a name.');
@@ -117,7 +122,13 @@ export async function saveTaskTemplate(ctx: RequestContext, input: SaveTaskTempl
         );
     }
     const description = sanitizePlainText(input.description ?? '').slice(0, 4000) || null;
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'task-template',
+        body: { ...input },
+        read: (db, id) => db.taskTemplate.findFirst({ where: { id, tenantId: ctx.tenantId }, select: { id: true } }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const row = await db.taskTemplate.create({
             data: {
                 tenantId: ctx.tenantId,

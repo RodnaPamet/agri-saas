@@ -1,4 +1,5 @@
 import {
+    FieldOperationType,
     CostCategory,
     LogEntryStatus,
     LogEntryType,
@@ -60,6 +61,8 @@ export const ENUM_LABEL_NAMESPACES = {
     logType: { values: LogEntryType, ns: 'journalEnums.logType' },
     logStatus: { values: LogEntryStatus, ns: 'journalEnums.status' },
     operationParcelStatus: { values: ParcelOperationStatus, ns: 'ag.status.operationParcel' },
+    /** What was done in the field, as the diary form names it. */
+    operationType: { values: FieldOperationType, ns: 'journalEnums.operationType' },
     costCategory: { values: CostCategory, ns: 'grainEnums.costCategory' },
     taskStatus: { values: WorkItemStatus, ns: 'taskEnums.status' },
 } as const;

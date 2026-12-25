@@ -12,7 +12,7 @@ import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
-import { apiPost, apiPatch, apiDelete } from '@/lib/api-client';
+import { apiPatch, apiDelete } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { DataTable, createColumns, useColumnsDropdown } from '@/components/ui/table';
@@ -43,6 +43,7 @@ import { ScrollToTop } from '@/components/ui/scroll-to-top';
 import { GridIcon, Plus, PenWriting, Trash } from '@/components/ui/icons/nucleo';
 import { LeaseParcelsModal, type LeaseParcelsTarget } from './LeaseParcelsModal';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 interface LeaseRow {
     id: string;
@@ -90,6 +91,7 @@ export function RentClient({
     const tl = useTranslations('ag.lease');
     const tc = useTranslations('common');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const tenantHref = useTenantHref();
     const triggerUndoToast = useToastWithUndo();
 
@@ -185,7 +187,7 @@ export function RentClient({
         setError(null);
         try {
             if (editingId) await apiPatch(buildUrl(`/leases/${editingId}`), body);
-            else await apiPost(buildUrl('/leases'), { ...body, parcelId: form.parcelId });
+            else await writeKey.post(buildUrl('/leases'), { ...body, parcelId: form.parcelId });
             setShowModal(false);
             await Promise.all([leasesQ.mutate(), rentRollQ.mutate()]);
         } catch (err) {

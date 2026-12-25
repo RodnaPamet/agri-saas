@@ -502,6 +502,7 @@ export function registerAssetPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/assets',
         operationId: 'createAsset',
+        createsOnce: true,
         summary: 'Add an asset to the register',
         description:
             '`name` and `type` are required; everything else is optional.\n\n'
@@ -748,6 +749,7 @@ export function registerAssetPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/assets/{id}/maintenance',
         operationId: 'createAssetMaintenance',
+        createsOnce: true,
         summary: 'Open or record a maintenance entry',
         description:
             'One endpoint for both "this machine is in the workshop now" and "record the '

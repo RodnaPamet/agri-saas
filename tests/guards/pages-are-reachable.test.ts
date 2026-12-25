@@ -460,7 +460,12 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
     //     back link is a way OUT of a subpage rather than a way IN to the page
     //     whose name it prints.
     //
-    // Those last two were added by #3483, and what they were hiding is the
+    //   * `src/lib/assistant/screens.ts` lists which screens the assistant
+    //     may open (#3897) and, in `NOT_OPENED`, which it never does and why.
+    //     `/reset-password` is there to be REFUSED. The page paths it does open
+    //     come from the action list, which is excluded already.
+    //
+    // `page-segregation.ts` and `BackAffordance.tsx` were added by #3483, and what they were hiding is the
     // reason this guard keeps earning its place: FIVE pages were held out of
     // the map by them, four redirect shims and `/access-reviews` — a live,
     // CERTIFICATION-gated screen that no sidebar section named, whose only
@@ -471,6 +476,7 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
         'src/generated/',
         'src/lib/assistant/generated/page-routes.ts',
         'src/lib/assistant/actions/',
+        'src/lib/assistant/screens.ts',
         'src/lib/nav/canonical-parents.ts',
         'src/app/robots.ts',
         'src/app/sitemap.ts',

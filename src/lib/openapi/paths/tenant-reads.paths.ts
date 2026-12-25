@@ -99,7 +99,8 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
-import { KINDS_BEFORE_THE_HEADER, OPENABLE_PROPOSALS_HEADER } from '@/app-layer/ai/assistant/openable-proposals';
+import { KINDS_BEFORE_THE_HEADER, OPENABLE_PROPOSALS_HEADER, SEVERAL_FORMS } from '@/app-layer/ai/assistant/openable-proposals';
+import { OPENABLE_SCREENS_HEADER } from '@/app-layer/ai/assistant/openable-screens';
 import { ManualPriceSeriesSchema } from '@/app-layer/schemas/market-manual.schemas';
 
 import { op } from './helpers';
@@ -185,8 +186,27 @@ export function registerTenantReadPaths(registry: OpenAPIRegistry): void {
                         + 'order. The assistant offers to prepare only these, so an `answer` never '
                         + 'carries a proposal the app cannot open. A name this server does not know is '
                         + 'ignored. Without the header the server assumes the kinds that shipped before '
-                        + `it: \`${KINDS_BEFORE_THE_HEADER.join(', ')}\`.`,
+                        + `it: \`${KINDS_BEFORE_THE_HEADER.join(', ')}\`. `
+                        + `An app that shows every prepared form of an answer adds the word \`${SEVERAL_FORMS}\` `
+                        + 'and gets `proposals`, a list of `{ id, kind, draft }` in order. Each is saved on '
+                        + 'its own, with its `id` as the idempotency key. `proposal` still repeats the last one. '
+                        + 'Without the word only `proposal` is sent.',
                     example: 'treatment, activity, cost',
+                }),
+            [OPENABLE_SCREENS_HEADER]: z
+                .string()
+                .optional()
+                .openapi({
+                    description:
+                        'Which screens the assistant may open in this app: `web` for the web app, which '
+                        + 'has them all, or the screen keys the app can open, comma-separated in any '
+                        + 'order. A key this server does not know is ignored. A screen left out is '
+                        + 'answered with where it is instead of being opened. An `answer` may then carry `open` '
+                        + '(`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of '
+                        + 'the same, when several records match. `mode: "now"` opens as the answer '
+                        + 'arrives, `"tap"` is a button. `web` is relative to the farm\'s own pages '
+                        + 'unless `outsideFarm` is true. Without the header neither is ever sent.',
+                    example: 'diary.open, tasks.open-one, map.open-block',
                 }),
         }),
         body: z

@@ -19,6 +19,21 @@
  * someone thought to write down, and the shape is what a well-meaning
  * refactor breaks.
  *
+ * ── The one place a typed cost and a measured use meet ──────────────
+ *
+ * A cost typed FOR A CROP does reach the cost side, and stays single by
+ * replacing measured use. Since 2026-12-24 (owner request, narrowing the
+ * ruling of 2026-10-10) it replaces only the use of ITS OWN KIND: typed
+ * fertiliser takes out measured fertiliser on that crop and season, and typed
+ * fuel takes out none of it. Two ways to break that look fine on screen:
+ *
+ *   · a key without the category puts the old rule back, and a crop gets
+ *     cheaper the more of its costs are typed in;
+ *   · a use added before the key is asked about counts the bag twice.
+ *
+ * And a use never BECOMES a `CostEntry`: «Разходи» is what was bought, so a row
+ * written for the use would bill one bag in both lists.
+ *
  * ── Why this is a source scan and not a behaviour test ──────────────
  *
  * Per CLAUDE.md, a guard asserting on source text contributes zero
@@ -35,6 +50,7 @@ import * as path from 'path';
 
 const ROOT = path.resolve(__dirname, '../..');
 const NET_WORTH = path.join(ROOT, 'src/app-layer/usecases/grain-net-worth.ts');
+const STOCK_USE = path.join(ROOT, 'src/app-layer/usecases/stock-use-cost.ts');
 const COST_METRICS = path.join(ROOT, 'src/lib/grain/cost-metrics.ts');
 
 const source = fs.readFileSync(NET_WORTH, 'utf-8');
@@ -42,6 +58,7 @@ const source = fs.readFileSync(NET_WORTH, 'utf-8');
 /** The accumulator fields that feed a commodity's COST side. */
 const COST_SIDE_FIELDS = [
     'attributedCropCost',
+    'stockUseByCategory',
     'payrollCost',
     'rentCostMoneyAmount',
     'rentCostProduceKg',
@@ -72,6 +89,31 @@ function costSideWritesInCashOutReducer(src: string): string[] {
     const end = src.indexOf('\n}', start);
     const body = src.slice(start, end);
     return COST_SIDE_FIELDS.filter((f) => body.includes(f));
+}
+
+/** What is wrong with the typed-against-measured rule, if anything. */
+function replacementRuleFaults(src: string): string[] {
+    const typed = functionBody(src, 'computeTypedCropCost');
+    const used = functionBody(src, 'computeStockUseCost');
+    if (!typed || !used) return ['the two functions of the rule were not found'];
+    const faults: string[] = [];
+    if (!/cropSeasonKey\(commodity, row\.category, \w+\)/.test(typed)) {
+        faults.push('the typed cost is keyed without its category');
+    }
+    if (!/cropSeasonKey\(commodity, use\.category, /.test(used)) {
+        faults.push('the use is matched without its category');
+    }
+    const asked = used.indexOf('supersededByTyped.has(');
+    const added = used.indexOf('a.attributedCropCost =');
+    if (asked === -1 || added === -1 || added < asked) {
+        faults.push('a use is added before the typed costs are asked about');
+    }
+    return faults;
+}
+
+function functionBody(src: string, name: string): string | null {
+    const start = src.indexOf(`function ${name}(`);
+    return start === -1 ? null : src.slice(start, src.indexOf('\n}\n', start));
 }
 
 describe('CostEntry ↔ crop cost — purchases never enter the cost side', () => {
@@ -122,6 +164,24 @@ describe('CostEntry ↔ crop cost — purchases never enter the cost side', () =
     });
 });
 
+describe('a typed crop cost replaces the measured use of its own kind only', () => {
+    it('both sides of the key carry the category, and it is asked before adding', () => {
+        expect(replacementRuleFaults(source)).toEqual([]);
+    });
+
+    it('used stock has one path to the cost side: the planting rollup adds only journal money', () => {
+        // The rollup reads the same movements for the entries of a planting, so
+        // its total on top of the uses would bill them twice.
+        const journal = functionBody(source, 'computeJournalCost');
+        expect(journal).toContain('row.logEntryCost');
+        expect(journal).not.toMatch(/totalCost|stockCost/);
+    });
+
+    it('the read of used stock never touches the cost register', () => {
+        expect(fs.readFileSync(STOCK_USE, 'utf-8')).not.toMatch(/costEntry\b/);
+    });
+});
+
 describe('the detector actually detects (mutation proof)', () => {
     it('fails when a cost-side write is planted in the cash-out reducer', () => {
         // Plant the violation in a COPY of the source and confirm the
@@ -141,5 +201,17 @@ describe('the detector actually detects (mutation proof)', () => {
     it('fails when the reducer is renamed out from under it', () => {
         const mutated = source.replace('function computeCashOut', 'function computeSomethingElse');
         expect(costSideWritesInCashOutReducer(mutated)[0]).toMatch(/wrong shape/);
+    });
+
+    it('fails when either side of the replacement key loses its category', () => {
+        const typed = source.replace('cropSeasonKey(commodity, row.category, key)', "cropSeasonKey(commodity, '', key)");
+        const used = source.replace('cropSeasonKey(commodity, use.category, ', "cropSeasonKey(commodity, '', ");
+        expect(replacementRuleFaults(typed)).toEqual(['the typed cost is keyed without its category']);
+        expect(replacementRuleFaults(used)).toEqual(['the use is matched without its category']);
+    });
+
+    it('fails when a use is added without asking', () => {
+        const mutated = source.replace('if (supersededByTyped.has(', 'if (new Set<string>().has(');
+        expect(replacementRuleFaults(mutated)).toEqual(['a use is added before the typed costs are asked about']);
     });
 });

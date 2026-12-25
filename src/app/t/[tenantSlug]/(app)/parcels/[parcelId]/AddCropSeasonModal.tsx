@@ -9,8 +9,8 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
-import { apiPost } from '@/lib/api-client';
 import { localizedCropOptions } from '@/lib/agriculture/crop-options';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 /** Record what the parcel grew in a harvest year. Back-filling is the point. */
 export function AddCropSeasonModal({
@@ -28,6 +28,7 @@ export function AddCropSeasonModal({
 }) {
     const t = useTranslations('ag.parcelHistory');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const [year, setYear] = useState(String(new Date().getUTCFullYear()));
     const [crop, setCrop] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
@@ -38,7 +39,7 @@ export function AddCropSeasonModal({
         setSaving(true);
         setErr(null);
         try {
-            await apiPost(buildUrl(`/agro/parcels/${parcelId}/crop-seasons`), {
+            await writeKey.post(buildUrl(`/agro/parcels/${parcelId}/crop-seasons`), {
                 year: Number(year),
                 cropType: crop,
             });

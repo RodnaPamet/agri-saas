@@ -255,6 +255,15 @@ export type RlsBypassReason =
     | 'person-push-devices'
     | 'person-push-deferral'
     /**
+     * One person's dictation allowance for the day (#3901,
+     * `usecases/voice-allowance.ts`). The 30 minutes are the PERSON's, over
+     * every farm they work in, so the sum has to see their rows in other farms.
+     * Bounded by the WHERE: this caller's own `userId`, or this farm's id, and
+     * the dictation task only. Two sums come back and no row, no farm and no
+     * other person; the one row written is this farm's own.
+     */
+    | 'voice-person-allowance'
+    /**
      * Request-time read across the tenants of ONE organization, for the
      * Epic O-3 portfolio summary. Reads aggregate `ComplianceSnapshot` rows
      * and tenant metadata (id/slug/name) only — never per-tenant business
@@ -481,6 +490,7 @@ const REASON_REGISTRY: Record<RlsBypassReason, true> = {
     'push-device-token-handover': true,
     'person-push-devices': true,
     'person-push-deferral': true,
+    'voice-person-allowance': true,
 };
 
 const KNOWN_REASONS: ReadonlySet<string> = new Set(Object.keys(REASON_REGISTRY));

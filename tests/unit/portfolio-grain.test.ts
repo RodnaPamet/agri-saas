@@ -63,8 +63,8 @@ interface FakeTenantData {
     stockCost: string | null;
     /**
      * Raw stock movements. When set, the fake APPLIES the query's
-     * `where.type.in` to both the cost sum and the currency read, so a test
-     * proves the movement filter for real instead of trusting `stockCost`.
+     * `where.type.in`, so a test proves the movement filter for real instead
+     * of trusting `stockCost`.
      */
     stockMovements?: Array<{ type: string; costAmount: string; costCurrency: string }>;
     bins: Array<{ id: string; capacityTonnes: string | null }>;
@@ -126,6 +126,13 @@ const contractGroupByArgs: RecordedGroupByArgs[] = [];
  *  journal-linked subset are two different questions and a test should be
  *  able to prove BOTH were asked. */
 const yieldAggregateArgs: RecordedAggregateArgs[] = [];
+
+/** The tenant's movements: spelled out, or one use worth `stockCost`. */
+function stockMovementsOf(d: FakeTenantData): NonNullable<FakeTenantData['stockMovements']> {
+    if (d.stockMovements) return d.stockMovements;
+    if (d.stockCost == null) return [];
+    return [{ type: 'CONSUMPTION', costAmount: d.stockCost, costCurrency: d.costCurrencies?.[0] ?? 'EUR' }];
+}
 
 /** The movements a query's `where.type.in` lets through; no filter, no loss. */
 function matchingMovements(
@@ -226,21 +233,16 @@ function fakeDbFor(tenantId: string) {
             findMany: jest.fn(async () => (d.costCurrencies ?? []).map((c) => ({ costCurrency: c }))),
         },
         stockTransaction: {
-            aggregate: jest.fn(async (args?: RecordedStockArgs) => ({
-                _sum: {
-                    costAmount: d.stockMovements
-                        ? String(
-                              matchingMovements(d.stockMovements, args).reduce(
-                                  (sum, m) => sum + Number(m.costAmount),
-                                  0,
-                              ),
-                          )
-                        : d.stockCost,
-                },
-            })),
-            findMany: jest.fn(async (args?: RecordedStockArgs) =>
-                matchingMovements(d.stockMovements ?? [], args).map((m) => ({
+            // One lot per movement, none of them priced, so each use is worth
+            // the amount stored on it.
+            groupBy: jest.fn(async (args?: RecordedStockArgs) =>
+                matchingMovements(stockMovementsOf(d), args).map((m, i) => ({
+                    logEntryId: null,
+                    lotId: `lot-${i}`,
+                    unitId: 'unit-kg',
                     costCurrency: m.costCurrency,
+                    _sum: { quantityDelta: '-1', costAmount: m.costAmount },
+                    _max: { occurredAt: new Date('2026-04-01T00:00:00Z') },
                 })),
             ),
         },
@@ -250,7 +252,18 @@ function fakeDbFor(tenantId: string) {
                 return d.bins;
             }),
         },
-        inventoryLot: { groupBy: jest.fn(async () => d.stored) },
+        inventoryLot: {
+            groupBy: jest.fn(async () => d.stored),
+            findMany: jest.fn(async (args: { where: { id: { in: string[] } } }) =>
+                args.where.id.in.map((id) => ({
+                    id,
+                    unitId: 'unit-kg',
+                    unitCostAmount: null,
+                    unitCostCurrency: null,
+                    item: { id: `item-${id}`, name: 'Product', category: 'FERTILIZER', defaultUnitId: 'unit-kg' },
+                })),
+            ),
+        },
         unit: { findMany: jest.fn(async () => d.units ?? TONNE_UNITS) },
     };
 }
