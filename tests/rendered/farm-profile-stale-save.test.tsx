@@ -30,6 +30,7 @@ jest.mock('@/lib/tenant-context-provider', () => {
 
 import { mobileOnly } from './viewport';
 
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 import AdminFarmProfilePage from '@/app/t/[tenantSlug]/(app)/admin/farm-profile/page';
 
 type Answer = { status: number; body: object };
@@ -77,6 +78,21 @@ describe('saving the farm profile', () => {
         await save();
         expect(await screen.findByText('Данните бяха променени от друг.')).toBeInTheDocument();
         expect(screen.getByLabelText('fields.address')).toHaveValue('Плевен');
+    });
+
+    it('is unsaved from the first change until it is saved (#3903)', async () => {
+        await open({ status: 200, body: { ...PROFILE, version: 4 } }, [
+            { status: 200, body: { ...PROFILE, address: 'Плевен', version: 5 } },
+        ]);
+        expect(hasUnsavedChanges()).toBe(false);
+        await userEvent.type(screen.getByLabelText('fields.address'), 'Плевен');
+        expect(hasUnsavedChanges()).toBe(true);
+        await save();
+        await screen.findByText('saved');
+        expect(hasUnsavedChanges()).toBe(false);
+        // The ЕИК is sent by its own button, so it counts on its own.
+        await userEvent.type(screen.getByLabelText('fields.eik'), '1');
+        expect(hasUnsavedChanges()).toBe(true);
     });
 
     it('a form that never loaded cannot replace a stored profile', async () => {

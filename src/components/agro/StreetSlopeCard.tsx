@@ -198,7 +198,7 @@ export function StreetSlopeDialog({ open, setOpen }: { open: boolean; setOpen: (
     const t = useTranslations('ag.streetSlope');
     if (!open) return null;
     return (
-        <Modal showModal={open} setShowModal={(v) => setOpen(typeof v === 'function' ? v(open) : v)} size="lg">
+        <Modal showModal={open} setShowModal={(v) => setOpen(typeof v === 'function' ? v(open) : v)} size="lg" isDirty={false}>
             <Modal.Header title={t('title')} />
             <Modal.Body>
                 <StreetSlopeCard />

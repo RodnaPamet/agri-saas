@@ -59,6 +59,7 @@ jest.mock('@/components/ui/hooks', () => ({
 
 import { PublicProfileClient } from '@/app/t/[tenantSlug]/(app)/admin/public-profile/PublicProfileClient';
 import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 
 const BASE = 'https://app.agrent.bg';
 
@@ -156,6 +157,17 @@ describe('the public-profile editor', () => {
         // field, so the join is part of what the form has to get right.
         expect(screen.getByDisplayValue('пшеница, слънчоглед')).toBeInTheDocument();
         expect(screen.getByDisplayValue('pobeda')).toBeInTheDocument();
+    });
+
+    it('is unsaved only while the text differs from what is stored (#3903)', async () => {
+        mockFetch([{ ok: true, body: DRAFT }]);
+        render(<PublicProfileClient baseUrl={BASE} />);
+        const tagline = await screen.findByDisplayValue('Зърно от Добруджа');
+        expect(hasUnsavedChanges()).toBe(false);
+        await userEvent.type(tagline, '!');
+        expect(hasUnsavedChanges()).toBe(true);
+        await userEvent.type(tagline, '{Backspace}');
+        expect(hasUnsavedChanges()).toBe(false);
     });
 
     it('starts with the page private, and does not publish when switched on', async () => {

@@ -187,7 +187,7 @@ export function SharePointFilePicker({
     };
 
     return (
-        <Modal showModal={showModal} setShowModal={setShowModal} size="lg" title={t('title')}>
+        <Modal showModal={showModal} setShowModal={setShowModal} size="lg" title={t('title')} isDirty={false}>
             <Modal.Header title={t('title')} description={t('description')} />
             <Modal.Body className="space-y-default">
                 {error && <InlineNotice variant="error">{error}</InlineNotice>}

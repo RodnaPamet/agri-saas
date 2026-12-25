@@ -612,6 +612,7 @@ export default function JournalDetailPage() {
                 size="sm"
                 title={t('dnevnikTitle')}
                 description={t('dnevnikDescription')}
+                isDirty={false}
             >
                 <Modal.Header title={t('dnevnikTitle')} description={t('dnevnikDescription')} />
                 <Modal.Body>

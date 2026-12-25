@@ -7,7 +7,7 @@
  * — so the easy wrong fix is to pass that. Both cases below set the two to
  * opposite values.
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
 jest.mock('next-intl', () => ({ useTranslations: (ns: string) => (k: string) => `${ns}.${k}`, useLocale: () => 'en' }));
@@ -33,6 +33,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 
 import { ThreadClient } from '@/app/t/[tenantSlug]/(app)/exchange/threads/[threadId]/ThreadClient';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 
 import { restoreViewport, setViewport, type Viewport } from './viewport';
 
@@ -77,6 +78,15 @@ describe.each(VIEWPORTS)('the person block on a thread header (%s)', (viewport) 
         await screen.findByRole('button', { name: 'trustSafety.blockPerson.trigger' });
         expect(apiGet).toHaveBeenCalledWith('/api/social/blocks');
         expect(screen.queryByRole('button', { name: 'trustSafety.blockPerson.unblockTrigger' })).toBeNull();
+    });
+
+    it('knows a message that is written and not sent (#3903)', async () => {
+        mount({ exchangeBlocked: false, personBlocked: false });
+        expect(hasUnsavedChanges()).toBe(false);
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Good day' } });
+        expect(hasUnsavedChanges()).toBe(true);
+        fireEvent.click(screen.getByRole('button', { name: 'exchange.messaging.send' }));
+        await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
     });
 
     it('asks for nothing while the flag is off', () => {

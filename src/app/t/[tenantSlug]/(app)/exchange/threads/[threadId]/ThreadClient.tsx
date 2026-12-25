@@ -23,7 +23,7 @@ import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
 import { Button } from '@/components/ui/button';
 import { MetaStrip } from '@/components/ui/meta-strip';
 import { Textarea } from '@/components/ui/textarea';
-import { useEnterSubmit } from '@/components/ui/hooks';
+import { useEnterSubmit, useUnsavedChanges } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { apiDelete, apiGet, apiPost } from '@/lib/api-client';
 import { ReportButton } from '@/components/trust-safety/ReportButton';
@@ -88,6 +88,7 @@ export function ThreadClient({
     const tenantHref = useTenantHref();
     const buildApiUrl = useTenantApiUrl();
     const [draft, setDraft] = useState('');
+    useUnsavedChanges(draft.trim() !== '');
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState(false);
     const [closeError, setCloseError] = useState(false);
