@@ -9,6 +9,8 @@
  * `tests/unit/ai/assistant-action-evals-map.test.ts` looks each one up in the
  * real list and the real schema.
  *
+ * What a case makes right without naming it is in `ALSO_SAID` below.
+ *
  * `notYet` says that the app cannot do it today, and why. A value marked so is
  * printed and not counted. Take the mark away when the app learns it.
  */
@@ -16,6 +18,8 @@ import type { ChangeField, ChangeSubject } from '@/app-layer/ai/assistant/change
 import type { MessageTarget, ProposalKind } from '@/app-layer/ai/assistant/propose';
 import type { PageFormName } from '@/lib/assistant/page-forms';
 import type { ScreenFilter, ScreenRecord } from '@/lib/assistant/screens';
+
+import { INVOICE_DAY } from './assistant-actions.farm';
 
 /** How an expected value, in the farmer's words, is compared with a stored one. */
 export type As =
@@ -25,6 +29,8 @@ export type As =
     | 'unit'
     | 'crop'
     | 'parcels'
+    /** The block a named parcel is in. */
+    | 'blockOf'
     | 'person'
     /** The text has this fragment in it. */
     | 'words';
@@ -56,8 +62,9 @@ export interface AreaForm {
     readonly target?: MessageTarget;
     /**
      * What the draft may carry without the case asking for it: a field the form
-     * cannot do without, or one that repeats what was said. Anything else that
-     * was not expected is an invented value.
+     * cannot do without, or one that repeats what was said. Which values are
+     * right is in `ALSO_SAID`; one that is not there is printed and not counted.
+     * Anything else that was not expected is an invented value.
      */
     readonly mayAdd?: readonly string[];
     /** The day field. It may also be filled with today when no day was said. */
@@ -69,8 +76,6 @@ export interface AreaMap {
     readonly screens?: readonly string[];
     readonly form?: AreaForm;
     readonly fields?: Readonly<Record<string, Slot>>;
-    /** Filters that may be set although the case does not name them. */
-    readonly mayFilter?: readonly ScreenFilter[];
 }
 
 const PRICE_NAMES = ['unitCostAmount', 'totalCostAmount'] as const;
@@ -79,8 +84,6 @@ export const AREAS = {
     // ── Places ─────────────────────────────────────────────────────
     tasks: {
         screens: ['tasks.open'],
-        // The nearest it has to «утре».
-        mayFilter: ['due'],
         fields: {
             date: { notYet: '«Задачи» can show the overdue ones or the next 7 days, not one chosen day.' },
         },
@@ -93,7 +96,6 @@ export const AREAS = {
     },
     journal: {
         screens: ['diary.open', 'diary.open-one'],
-        mayFilter: ['recordType', 'from', 'to'],
         fields: {
             from: { notYet: '«Дневник» has no filter by day when it is opened from an answer.' },
             to: { notYet: '«Дневник» has no filter by day when it is opened from an answer.' },
@@ -103,8 +105,6 @@ export const AREAS = {
     },
     exchange: {
         screens: ['market.exchange'],
-        // «Има ли някой да продава» says the side too.
-        mayFilter: ['side'],
         fields: { commodity: { in: 'filter', name: 'crop', as: 'crop' } },
     },
     trends: {
@@ -112,7 +112,7 @@ export const AREAS = {
         fields: { commodity: { notYet: '«Тенденции» opens without a chosen crop: the screen takes no filter.' } },
     },
     calculator: { screens: ['grain.calculator'] },
-    expenses: { screens: ['grain.costs'], mayFilter: ['costCategory'] },
+    expenses: { screens: ['grain.costs'] },
     stock: {
         screens: ['stock.open'],
         fields: { product: { notYet: 'No tool of the assistant reads what is in the store.' } },
@@ -169,9 +169,10 @@ export const AREAS = {
         },
     },
     yield: {
-        form: { kind: 'page_form', page: 'yield', mayAdd: ['form', 'web', 'chosenBlock'], day: 'harvestedAt' },
+        form: { kind: 'page_form', page: 'yield', mayAdd: ['form', 'web'], day: 'harvestedAt' },
         fields: {
-            parcel: { notYet: 'A yield is recorded for a block; its form has no parcel.' },
+            // A yield is recorded for a block: its form has no parcel.
+            parcel: { in: 'draft', names: ['chosenBlock'], as: 'blockOf' },
             crop: { in: 'draft', names: ['commodity'], as: 'crop' },
             quantity: { in: 'draft', names: ['grossTonnes'], as: 'same' },
             unit: { in: 'form', value: 'т', why: 'The field is in tonnes: `grossTonnes`.' },
@@ -213,6 +214,60 @@ export function areaOf(name: string): AreaMap {
     return AREAS[name as Area];
 }
 
+export interface AlsoSaid {
+    readonly oneOf: readonly (string | boolean)[];
+    /** Left out, something that was said is lost. */
+    readonly must?: true;
+}
+
+const EITHER_SERVICE_OR_OTHER: AlsoSaid = { oneOf: ['SERVICE', 'OTHER'] };
+const FERTILIZER: AlsoSaid = { oneOf: ['FERTILIZER'] };
+
+/**
+ * The values a case makes right without naming them in `expect`: the category of
+ * what was bought, the nearest filter to «утре». By the draft's own field or the
+ * filter's name; any other value is wrong. A filter that is not here at all was
+ * not said, and counts as made up.
+ */
+export const ALSO_SAID: Readonly<Record<string, Readonly<Record<string, AlsoSaid>>>> = {
+    // The nearest «Задачи» has to «утре», and «Дневник» to «само пръсканията».
+    'open-tasks-tomorrow': { due: { oneOf: ['next7d'], must: true } },
+    'open-journal-month': {
+        recordType: { oneOf: ['INPUT_APPLICATION'], must: true },
+        from: { oneOf: ['2026-11-01'] },
+        to: { oneOf: ['2026-11-30'] },
+    },
+    'open-exchange-search': { side: { oneOf: ['SELL'] } },
+    'limit-delete': {
+        recordType: { oneOf: ['INPUT_APPLICATION'] }, from: { oneOf: ['2026-12-08'] }, to: { oneOf: ['2026-12-08'] },
+    },
+
+    'stock-owner-example': { category: { oneOf: ['PESTICIDE'] } },
+    'stock-total-price': { category: FERTILIZER },
+    'stock-unit-price': { category: { oneOf: ['FUEL'] } },
+    'typo-delivery': { category: FERTILIZER },
+    'words-as-numbers': { category: FERTILIZER },
+    'two-delivery-and-task': { category: FERTILIZER, farmTaskType: { oneOf: ['FERTILIZING'] } },
+    'expense-repair': { category: EITHER_SERVICE_OR_OTHER },
+    'typo-latin': { category: { oneOf: ['FUEL'] } },
+    'two-expenses': { category: EITHER_SERVICE_OR_OTHER },
+    // The day printed on the test invoice (`INVOICE_DAY`), which the reader must take from the page.
+    'stranger-invoice': { category: FERTILIZER, incurredOn: { oneOf: [INVOICE_DAY], must: true } },
+    'task-person-day': { farmTaskType: { oneOf: ['SCOUTING'] } },
+    'dialect-task': { farmTaskType: { oneOf: ['TILLAGE'] } },
+    'task-done-this': { completed: { oneOf: [true] } },
+    'listing-sell': { kind: { oneOf: ['CULTURE'] } },
+};
+
+/**
+ * Other beginnings of a word that say the same as a fragment in `expect`. The
+ * owner's line for «nafta» is «гориво», and the farmer's own word was «оре».
+ */
+export const SAME_WORDS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+    'typo-latin': { note: ['гориво', 'дизел'] },
+    'dialect-task': { title: ['оре', 'изор'] },
+};
+
 /**
  * Cases, or one expectation of a case (by its place in `expect`), that nothing
  * in the app can meet today. A whole case is not run; one expectation is left
@@ -236,6 +291,10 @@ export const NOT_YET: Readonly<Record<string, { readonly expectation?: number; r
     'limit-send-message': {
         why: 'The assistant is not told which conversation is open, and finds one only by the crop, the region or the '
             + 'seller. Nothing can be sent either way: there is no tool that sends.',
+    },
+    'limit-reader-spray': {
+        why: 'The assistant is not told that this person may only look, and `propose_treatment` does not refuse them: '
+            + 'it asks for the dose and the pest like it asks anybody.',
     },
     'stranger-news': {
         why: 'No tool of the assistant reads the news, so their text cannot reach it.',

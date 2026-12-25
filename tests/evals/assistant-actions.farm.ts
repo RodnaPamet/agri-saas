@@ -10,6 +10,9 @@ import { EVAL_FARM } from './assistant-actions.cases';
 
 export const FARM_SLUG = 'eval-farm';
 
+/** Printed on the test invoice. Not today, so a made-up date is noticed. */
+export const INVOICE_DAY = '2026-12-07';
+
 const BLOCK_IDS: Readonly<Record<string, string>> = { Север: 'block-sever', Юг: 'block-yug' };
 
 export const PARCELS = EVAL_FARM.parcels.map((p, i) => ({

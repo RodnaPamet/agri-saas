@@ -236,6 +236,14 @@
             "why": "viewport.ts is imported by 30 suites, and setup.ts plus five component mocks are wired into the jsdom project by jest.config.js — setup.ts is the file CLAUDE.md names as the reason every rendered test runs as a PHONE, so changing its matchMedia stub changes which branch 271 suites execute."
         },
         {
+            "when": "^tests\\/evals\\/(?!.*\\.(test|spec)\\.tsx?$)",
+            "run": [
+                "tests/evals",
+                "tests/unit"
+            ],
+            "why": "The action evals keep their cases, table, checks and scripted answers beside the runner, and their keyless tests in tests/unit/ai read the same files."
+        },
+        {
             "when": "^tests\\/(unit|contracts|e2e)\\/(?!.*\\.(test|spec)\\.tsx?$)",
             "run": [
                 "tests/unit",

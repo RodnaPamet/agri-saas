@@ -5,7 +5,7 @@ name: Assistant action evals
 # tests/evals/assistant-actions.test.ts and
 # docs/implementation-notes/2026-12-25-assistant-action-evals.md.
 #
-#   - On demand only: a run asks a real model about 36 questions and costs about
+#   - On demand only: a run asks a real model about 35 questions and costs about
 #     USD 1.5 to 2. The nightly journal evals are `assistant-evals.yml`.
 #   - The same key as those: AGRENT_EVAL_ANTHROPIC_KEY, with its own spend
 #     limit. Without it the run says NOT RUN and passes.

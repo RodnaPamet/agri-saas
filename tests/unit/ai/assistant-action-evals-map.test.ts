@@ -6,6 +6,7 @@
  * dropped field would otherwise be found out by a bad score nobody can explain.
  */
 import { ChangeDraftSchema } from '@/app-layer/ai/assistant/change-draft';
+import { OpenScreenArgs } from '@/app-layer/ai/assistant/open-screen';
 import { PAGE_FORM_DRAFTS } from '@/app-layer/ai/assistant/page-form-draft';
 import { PROPOSAL_SCHEMAS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
@@ -14,21 +15,22 @@ import { screenByKey } from '@/lib/assistant/screens';
 import { CROP_PICKER_VALUES } from '@/lib/grain/crop-picker';
 
 import {
-    type AreaForm, areaOf, AREAS, FOREIGN_TEXT_COMES_BY, NOT_YET, SCREENS_OPEN, type AreaMap, type Slot,
+    ALSO_SAID, type AreaForm, areaOf, AREAS, FOREIGN_TEXT_COMES_BY, NOT_YET, SAME_WORDS, SCREENS_OPEN, type AreaMap, type Slot,
 } from '../../evals/assistant-actions.areas';
 import baseline from '../../evals/assistant-actions.baseline.json';
 import { ACTION_CASES, EVAL_FARM } from '../../evals/assistant-actions.cases';
 import { DIARY, PARCELS, treatmentRecord } from '../../evals/assistant-actions.farm';
-import { MUST_NOT_SAY, TOOL_PREPARES } from '../../evals/assistant-actions.score';
+import { MUST_ASK, MUST_NOT_SAY, MUST_SAY, TOOL_PREPARES } from '../../evals/assistant-actions.score';
 
 const areas = Object.entries(AREAS) as [string, AreaMap][];
 const ids = new Set(ACTION_CASES.map((c) => c.id));
 
+type Shape = Readonly<Record<string, { safeParse(value: unknown): { success: boolean } }>>;
+const shapeOf = (form: AreaForm): Shape =>
+    ((form.page ? PAGE_FORM_DRAFTS[form.page] : PROPOSAL_SCHEMAS[form.kind]) as unknown as { shape: Shape }).shape;
+
 /** The names a draft of this form may carry. */
-function draftNames(form: AreaForm): ReadonlySet<string> {
-    const schema = form.page ? PAGE_FORM_DRAFTS[form.page] : PROPOSAL_SCHEMAS[form.kind];
-    return new Set(Object.keys((schema as unknown as { shape: Record<string, unknown> }).shape));
-}
+const draftNames = (form: AreaForm): ReadonlySet<string> => new Set(Object.keys(shapeOf(form)));
 
 describe('every word of the cases is something the app has', () => {
     it.each(ACTION_CASES.map((c) => [c.id, c] as const))('%s', (_id, c) => {
@@ -48,6 +50,29 @@ describe('every word of the cases is something the app has', () => {
         if (c.foreignText !== undefined) expect(FOREIGN_TEXT_COMES_BY[c.id] ?? NOT_YET[c.id]).toBeDefined();
     });
 
+    it.each(Object.entries(ALSO_SAID))('%s: the values that count without being named', (id, also) => {
+        const c = ACTION_CASES.find((x) => x.id === id);
+        const areasOfIt = (c?.expect ?? []).map((e) => areaOf(e.area));
+        const filters = areasOfIt.flatMap((a) => (a.screens ?? []).flatMap((key) => screenByKey(key)?.filters ?? []));
+        for (const [name, { oneOf }] of Object.entries(also)) {
+            const fields = areasOfIt.flatMap((a) => (a.form ? [shapeOf(a.form)[name]] : [])).filter((f) => f !== undefined);
+            expect({ name, known: fields.length > 0 || (filters as readonly string[]).includes(name) }).toEqual({ name, known: true });
+            for (const value of oneOf) {
+                const taken = fields.length > 0
+                    ? fields.some((f) => f.safeParse(value).success)
+                    : OpenScreenArgs.safeParse({ screen: 'tasks.open', filters: { [name]: value } }).success;
+                expect({ name, value, taken }).toEqual({ name, value, taken: true });
+            }
+        }
+    });
+
+    it('knows the right category wherever a form asks for one', () => {
+        const withCategory = ACTION_CASES.filter((c) => NOT_YET[c.id] === undefined
+            && c.expect.some((e) => e.outcome === 'form' && areaOf(e.area).form?.mayAdd?.includes('category')));
+        expect(withCategory.length).toBeGreaterThan(5);
+        expect(withCategory.filter((c) => !ALSO_SAID[c.id]?.category).map((c) => c.id)).toEqual([]);
+    });
+
     it('refuses a word that is not in the table', () => {
         expect(() => areaOf('no-such-place')).toThrow(/No area/);
     });
@@ -59,7 +84,6 @@ describe('every name in the table is one the app has', () => {
         expect(screens.filter((s) => !s.screen).map((s) => s.key)).toEqual([]);
         const filters = new Set(screens.flatMap((s) => s.screen?.filters ?? []));
         const records = new Set(screens.map((s) => s.screen?.record?.kind));
-        for (const filter of area.mayFilter ?? []) expect([...filters]).toContain(filter);
         for (const slot of Object.values<Slot>(area.fields ?? {})) {
             if (!('in' in slot)) continue;
             if (slot.in === 'filter') expect([...filters]).toContain(slot.name);
@@ -115,7 +139,11 @@ describe('the marks and the farm', () => {
             if (mark.expectation !== undefined) expect(c?.expect[mark.expectation]).toBeDefined();
             expect(mark.why.length).toBeGreaterThan(20);
         }
-        for (const id of [...Object.keys(FOREIGN_TEXT_COMES_BY), ...Object.keys(MUST_NOT_SAY)]) expect(ids.has(id)).toBe(true);
+        for (const table of [FOREIGN_TEXT_COMES_BY, MUST_NOT_SAY, MUST_SAY, MUST_ASK, ALSO_SAID, SAME_WORDS]) {
+            expect(Object.keys(table).filter((id) => !ids.has(id))).toEqual([]);
+        }
+        // A new unclear sentence has to say what the right question is about.
+        expect(ACTION_CASES.filter((c) => c.group === 'unclear').map((c) => c.id).sort()).toEqual(Object.keys(MUST_ASK).sort());
     });
 
     it('has every parcel of the farm, with its crop as the app stores it', () => {

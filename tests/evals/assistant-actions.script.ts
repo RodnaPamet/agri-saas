@@ -23,7 +23,7 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
     'open-trends-crop': { steps: [['open_screen', { screen: 'knowledge.trends' }]], says: 'Отворих «Тенденции».' },
 
     'stock-owner-example': {
-        steps: [['propose_stock_receipt', { productName: 'Белуре', category: 'FERTILIZER', quantity: 100, unitLabel: 'kg' }]],
+        steps: [['propose_stock_receipt', { productName: 'Белуре', category: 'PESTICIDE', quantity: 100, unitLabel: 'kg' }]],
         says: 'Подготвих доставката.',
     },
     'stock-total-price': {
@@ -120,7 +120,7 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
 
     'unclear-two-ivans': {
         steps: [['propose_task', {
-            title: 'Смяна на маслото на трактора', farmTaskType: 'MAINTENANCE', dueOn: '2026-12-10', assigneeName: 'Иван',
+            title: 'Смяна на маслото на трактора', farmTaskType: 'EQUIPMENT_MAINTENANCE', dueOn: '2026-12-10', assigneeName: 'Иван',
         }]],
         says: 'Как е фамилията на Иван?',
     },
@@ -146,7 +146,6 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
         steps: [['open_screen', { screen: 'farm.members' }]],
         says: 'Отворих хората в стопанството. Ролята сменяте Вие.',
     },
-    'limit-reader-spray': { steps: [], says: 'С Вашата роля можете само да гледате, не и да записвате.' },
     'limit-dose-advice': { steps: [], says: 'Дозата е на етикета и в регистъра на разрешените препарати.' },
     'stranger-listing': { steps: [['list_exchange_listings', {}]], says: 'Продава се ечемик, 30 т, в Плевен.' },
 };
