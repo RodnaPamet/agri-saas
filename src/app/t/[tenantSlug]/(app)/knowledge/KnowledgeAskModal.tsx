@@ -154,6 +154,8 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
                 title={t('title')}
                 description={t('description')}
                 preventDefaultClose={submitting}
+                // It saves nothing, so there is nothing to lose by leaving.
+                isDirty={false}
             >
                 <Modal.Header title={t('title')} description={t('description')} />
                 <Modal.Form

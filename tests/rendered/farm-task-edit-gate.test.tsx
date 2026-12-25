@@ -34,8 +34,9 @@
  * entitled to it. A stale permit costs one server refusal; a stale denial
  * costs a farmer their own task.
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import * as React from 'react';
+import { readCatalogue } from '../helpers/catalogue';
 import { setViewport, restoreViewport, type Viewport } from './viewport';
 
 jest.mock('next/navigation', () => ({
@@ -59,7 +60,8 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 let mockTask: Record<string, unknown> | null = null;
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     useTenantSWR: (key: string | null) => {
-        if (key && key.startsWith('/tasks/')) {
+        // The task itself, not its comments or activity.
+        if (key === '/tasks/task-1') {
             return { data: mockTask, error: undefined, isLoading: false, mutate: jest.fn() };
         }
         return { data: undefined, error: undefined, isLoading: false, mutate: jest.fn() };
@@ -94,8 +96,10 @@ jest.mock('@/components/ui/user-combobox', () => ({
     UserCombobox: () => <div data-testid="user-combobox" />,
 }));
 
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 import { FarmTaskDetailClient } from '@/app/t/[tenantSlug]/(app)/farm-tasks/[taskId]/FarmTaskDetailClient';
 
+const COPY = readCatalogue('en').tasks.detail;
 const CREATOR = 'user-creator';
 const SOMEONE_ELSE = 'user-else';
 
@@ -202,3 +206,39 @@ describe.each<Viewport>(['mobile', 'desktop'])(
     });
     },
 );
+
+describe.each<Viewport>(['mobile', 'desktop'])('text typed on the task page itself (#3903) — %s', (viewport) => {
+    const permissions = { canRead: true, canWrite: true, canAdmin: true };
+    beforeEach(() => setViewport(viewport));
+    afterEach(() => {
+        restoreViewport();
+        mockPermissions = {};
+        mockTask = null;
+    });
+
+    it('counts a review comment, until the task is no longer waiting for review', () => {
+        const page = mount({ permissions, currentUserId: CREATOR, task: task({ status: 'PENDING_REVIEW' }) });
+        expect(hasUnsavedChanges()).toBe(false);
+        fireEvent.change(screen.getByPlaceholderText(COPY.review.commentPlaceholder), { target: { value: 'Too early' } });
+        expect(hasUnsavedChanges()).toBe(true);
+        // Somebody else reviews it: the box is gone, and the text with it.
+        mockTask = task({ status: 'RESOLVED' });
+        page.rerender(<FarmTaskDetailClient tenantSlug="acme" taskId="task-1" currentUserId={CREATOR} />);
+        expect(screen.queryByPlaceholderText(COPY.review.commentPlaceholder)).toBeNull();
+        expect(hasUnsavedChanges()).toBe(false);
+    });
+
+    it('counts a comment, also from another tab', () => {
+        mount({ permissions, currentUserId: CREATOR, task: task() });
+        const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name: new RegExp(name) }));
+        tab(COPY.tabComments);
+        const box = document.getElementById('comment-body')!;
+        fireEvent.change(box, { target: { value: '  ' } });
+        expect(hasUnsavedChanges()).toBe(false);
+        fireEvent.change(box, { target: { value: 'Rain at noon' } });
+        expect(hasUnsavedChanges()).toBe(true);
+        tab(COPY.tabOverview);
+        expect(document.getElementById('comment-body')).toBeNull();
+        expect(hasUnsavedChanges()).toBe(true);
+    });
+});

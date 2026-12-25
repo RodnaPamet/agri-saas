@@ -15,7 +15,7 @@ import {
     EntityPicker,
     type EntityPickerKind,
 } from '@/components/ui/entity-picker';
-import { useToastWithUndo } from '@/components/ui/hooks';
+import { useToastWithUndo, useUnsavedChanges } from '@/components/ui/hooks';
 import { useToast } from '@/components/ui/hooks/use-toast';
 import { SkeletonLine } from '@/components/ui/skeleton';
 import { InlineEmptyState } from '@/components/ui/inline-empty-state';
@@ -251,6 +251,12 @@ export function FarmTaskDetailClient({
     // Review gate (#6) — approve / request-changes a PENDING_REVIEW field op.
     const [reviewComment, setReviewComment] = useState('');
     const [reviewing, setReviewing] = useState(false);
+    // The review box goes away once somebody else has reviewed the task, and
+    // nobody can send or clear what was left in it.
+    useUnsavedChanges(
+        commentBody.trim() !== '' ||
+            (reviewComment.trim() !== '' && task?.status === 'PENDING_REVIEW'),
+    );
     const submitReview = async (action: 'APPROVE' | 'REQUEST_CHANGES') => {
         setReviewing(true);
         setStatusError('');

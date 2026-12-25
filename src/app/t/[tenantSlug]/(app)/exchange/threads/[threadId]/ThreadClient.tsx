@@ -88,7 +88,6 @@ export function ThreadClient({
     const tenantHref = useTenantHref();
     const buildApiUrl = useTenantApiUrl();
     const [draft, setDraft] = useState('');
-    useUnsavedChanges(draft.trim() !== '');
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState(false);
     const [closeError, setCloseError] = useState(false);
@@ -109,6 +108,8 @@ export function ThreadClient({
         `/exchange/threads/${threadId}`,
         { refreshInterval: 5_000 },
     );
+    // Not while the box is closed: nobody can send or clear what is in it.
+    useUnsavedChanges(draft.trim() !== '' && !data?.counterpartyUnavailable);
 
     useEffect(() => {
         // Once per mount, and only once the thread has loaded — a read receipt

@@ -37,6 +37,15 @@ import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 
 import { restoreViewport, setViewport, type Viewport } from './viewport';
 
+const provider = () => new Map();
+const ui = (enabled: boolean) => (
+    <SWRConfig value={{ provider }}>
+        <TooltipProvider>
+            <ThreadClient threadId="th1" personBlocksEnabled={enabled} />
+        </TooltipProvider>
+    </SWRConfig>
+);
+
 function mount(opts: { exchangeBlocked: boolean; personBlocked: boolean; enabled?: boolean }) {
     thread.mockReturnValue({
         id: 'th1', listingId: 'l1', listingCommodity: 'Wheat', role: 'inquirer',
@@ -53,13 +62,7 @@ function mount(opts: { exchangeBlocked: boolean; personBlocked: boolean; enabled
             ? [{ blockedUserId: 'u-them', createdAt: '2026-09-20T08:00:00.000Z', name: null }]
             : [],
     });
-    render(
-        <SWRConfig value={{ provider: () => new Map() }}>
-            <TooltipProvider>
-                <ThreadClient threadId="th1" personBlocksEnabled={opts.enabled ?? true} />
-            </TooltipProvider>
-        </SWRConfig>,
-    );
+    return render(ui(opts.enabled ?? true));
 }
 
 const VIEWPORTS: Viewport[] = ['mobile', 'desktop'];
@@ -87,6 +90,17 @@ describe.each(VIEWPORTS)('the person block on a thread header (%s)', (viewport) 
         expect(hasUnsavedChanges()).toBe(true);
         fireEvent.click(screen.getByRole('button', { name: 'exchange.messaging.send' }));
         await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
+    });
+
+    it('lets go of a message that can no longer be sent (#3903)', () => {
+        const page = mount({ exchangeBlocked: false, personBlocked: false });
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Good day' } });
+        expect(hasUnsavedChanges()).toBe(true);
+        // As the five-second poll can answer.
+        thread.mockReturnValue({ ...thread(), counterpartyUnavailable: true });
+        page.rerender(ui(true));
+        expect(screen.getByRole('textbox')).toBeDisabled();
+        expect(hasUnsavedChanges()).toBe(false);
     });
 
     it('asks for nothing while the flag is off', () => {

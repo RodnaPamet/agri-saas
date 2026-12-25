@@ -11,9 +11,10 @@ import * as React from 'react';
 
 jest.mock('next-intl', () => {
     const t = Object.assign((key: string) => key, { has: () => false });
-    return { useTranslations: () => t, useLocale: () => 'bg' };
+    return { useTranslations: () => t, useLocale: () => 'bg', useFormatter: () => ({ number: String }) };
 });
 jest.mock('next/navigation', () => ({
+    useParams: () => ({ tenantSlug: 'acme' }),
     useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
     usePathname: () => '/',
     useSearchParams: () => new URLSearchParams(),
@@ -24,13 +25,20 @@ jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantContext: () => ({ tenantSlug: 'acme' }),
 }));
 
+// Agreed already: who is asked is `ai-consent-refusal-asks-again`'s subject.
+jest.mock('@/components/ai/ai-consent', () => ({
+    useAiConsentGate: () => ({ ensure: async () => true, dialog: null }),
+}));
+
 import { EditAssetModal } from '@/app/t/[tenantSlug]/(app)/assets/EditAssetModal';
 import { NewAssetModal } from '@/app/t/[tenantSlug]/(app)/assets/NewAssetModal';
 import { DeliveriesSheet } from '@/app/t/[tenantSlug]/(app)/grain/contracts/DeliveriesSheet';
 import type { ContractRow } from '@/app/t/[tenantSlug]/(app)/grain/contracts/ContractsClient';
+import { KnowledgeAskModal } from '@/app/t/[tenantSlug]/(app)/knowledge/KnowledgeAskModal';
 import { MessageComposer } from '@/components/chat/message-composer';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useUnsavedChanges } from '@/components/ui/hooks';
+import { ParcelDetailSheet } from '@/components/ui/map/ParcelDetailSheet';
 import { Modal } from '@/components/ui/modal';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { hasUnsavedChanges, holdUnsaved, subscribeUnsaved } from '@/lib/unsaved/registry';
@@ -236,6 +244,63 @@ describe('the deliveries of a contract', () => {
         fireEvent.change(screen.getByLabelText(/tonnesLabel/), { target: { value: '12' } });
         expect(hasUnsavedChanges()).toBe(true);
         rerender(sheet(false));
+        expect(hasUnsavedChanges()).toBe(false);
+    });
+});
+
+describe.each(VIEWPORTS)('spraying a parcel from the map (%s)', (viewport) => {
+    const realFetch = global.fetch;
+    beforeEach(() => {
+        setViewport(viewport);
+        global.fetch = jest.fn(async () => ({
+            ok: true, status: 200, headers: new Headers(), json: async () => [],
+        })) as unknown as typeof fetch;
+    });
+    afterEach(() => {
+        restoreViewport();
+        global.fetch = realFetch;
+    });
+    const field = (id: string) => document.getElementById(`parcel-sheet-${id}`) as HTMLInputElement;
+
+    it('counts each thing typed, only while the sheet is open', async () => {
+        const client = new QueryClient();
+        const sheet = (open: boolean) => (
+            <QueryClientProvider client={client}>
+                <TooltipProvider>
+                    <ParcelDetailSheet
+                        open={open}
+                        onOpenChange={() => {}}
+                        parcel={{ id: 'p1', name: 'Synthetic parcel', cropType: 'wheat' }}
+                        locationId="l1"
+                    />
+                </TooltipProvider>
+            </QueryClientProvider>
+        );
+        const { rerender } = render(sheet(true));
+        await waitFor(() => expect(field('item-name')).toBeInTheDocument());
+        await act(async () => {});
+        // The crop, the units and the operator were not typed here.
+        expect(hasUnsavedChanges()).toBe(false);
+        for (const id of ['dose', 'water', 'note', 'item-name']) {
+            fireEvent.change(field(id), { target: { value: '12' } });
+            expect([id, hasUnsavedChanges()]).toEqual([id, true]);
+            if (id === 'item-name') break;
+            fireEvent.change(field(id), { target: { value: '' } });
+            expect([id, hasUnsavedChanges()]).toEqual([id, false]);
+        }
+        rerender(sheet(false));
+        expect(hasUnsavedChanges()).toBe(false);
+    });
+});
+
+describe.each(VIEWPORTS)('a question to the knowledge base (%s)', (viewport) => {
+    beforeEach(() => setViewport(viewport));
+    afterEach(restoreViewport);
+
+    it('has nothing to lose, because it saves nothing', async () => {
+        render(<TooltipProvider><KnowledgeAskModal trigger={<button type="button">Ask</button>} /></TooltipProvider>);
+        fireEvent.click(screen.getByText('Ask'));
+        fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'When do I sow wheat?' } });
         expect(hasUnsavedChanges()).toBe(false);
     });
 });

@@ -527,7 +527,8 @@ const ROOT = path.resolve(__dirname, '../..');
 // 333 → 334 (#3857): `dm-photo-quote-card-delete` — the photo, the quote, the
 // link card and «Изтрий» in a direct conversation.
 // 342 → 343 (#3903): `unsaved-changes` — what counts as an unsaved form: open
-// windows on both surfaces, the message box, and the deliveries sheet.
+// windows on both surfaces, the message box, the deliveries sheet, and the
+// parcel sheet.
 const RENDERED_TEST_FLOOR = 343;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
