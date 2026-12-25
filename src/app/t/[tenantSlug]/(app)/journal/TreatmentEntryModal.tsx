@@ -219,6 +219,17 @@ function emptyDraft(): Draft {
 }
 
 
+type Said = DailyValues<'treatment'>;
+
+const kindSaid = (said: Said) =>
+    said.kind === 'FERTILIZE' || (!said.productName && said.fertilizerName) ? 'FERTILIZE' : 'SPRAY';
+
+/** This form records one crop at a time: parcels of several are not chosen. */
+function parcelsOfOneCrop(said: Said) {
+    const parcels = said.chosenParcels ?? [];
+    return parcels.every((p) => p.crop !== undefined && p.crop === parcels[0].crop) ? parcels : [];
+}
+
 export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, start = null }: Props) {
     const t = useTranslations('journal.treatmentForm');
     const apiUrl = useTenantApiUrl();
@@ -276,42 +287,45 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
     const unitList = useMemo(() => (Array.isArray(units) ? units : (units?.units ?? [])), [units]);
     // What was said and has no field here, or no product by that name.
     const [left, setLeft] = useState<string[]>([]);
+    // At once, and not with the lists below: by then the person may have typed.
     useFillOnce(
         start,
-        open && items !== undefined && units !== undefined,
+        open,
         (said) => {
-            const kind = said.kind === 'FERTILIZE' || (!said.productName && said.fertilizerName) ? 'FERTILIZE' : 'SPRAY';
-            const name = (kind === 'SPRAY' ? said.productName : said.fertilizerName) ?? said.productName;
-            const product = name ? treatmentItems.find((i) => sameProductName(i.name, name)) : undefined;
-            const heard = said.doseUnitLabel;
-            const unit = heard ? unitList.find((u) => sameUnit(u.symbol, heard)) : undefined;
-            // This form records one crop at a time.
-            const parcels = said.chosenParcels ?? [];
-            const [first] = parcels;
-            const oneCrop = first?.crop !== undefined && parcels.every((p) => p.crop === first.crop);
-            if (oneCrop) {
-                setCrop(first.crop ?? null);
+            const parcels = parcelsOfOneCrop(said);
+            if (parcels.length > 0) {
+                setCrop(parcels[0].crop ?? null);
                 setSelected(parcels.map((p) => p.id));
             }
             setDraft((d) => ({
                 ...d,
-                kind,
-                doseUnitId: unit?.id ?? null,
+                kind: kindSaid(said),
                 occurredOn: said.occurredOn ?? d.occurredOn,
-                productItemId: product?.id ?? null,
                 doseValue: said.doseValue === undefined ? '' : String(said.doseValue),
                 targetNote: said.targetNote ?? '',
                 applicationTechnique: said.applicationTechnique ?? '',
                 quarantinePeriodDays:
                     said.quarantinePeriodDays === undefined ? '' : String(said.quarantinePeriodDays),
             }));
+        },
+        NOTHING,
+    );
+    useFillOnce(
+        start,
+        open && items !== undefined && units !== undefined,
+        (said) => {
+            const name = (kindSaid(said) === 'SPRAY' ? said.productName : said.fertilizerName) ?? said.productName;
+            const product = name ? treatmentItems.find((i) => sameProductName(i.name, name)) : undefined;
+            const heard = said.doseUnitLabel;
+            const unit = heard ? unitList.find((u) => sameUnit(u.symbol, heard)) : undefined;
+            setDraft((d) => ({ ...d, productItemId: product?.id ?? null, doseUnitId: unit?.id ?? null }));
             setLeft(
                 [
                     product ? undefined : name,
                     unit ? undefined : heard,
                     said.phenophase,
                     said.pppRegistrationNo,
-                    ...(oneCrop ? [] : parcels.map((p) => p.label)),
+                    ...(parcelsOfOneCrop(said).length > 0 ? [] : (said.chosenParcels ?? []).map((p) => p.label)),
                 ].filter((one): one is string => one !== undefined),
             );
         },

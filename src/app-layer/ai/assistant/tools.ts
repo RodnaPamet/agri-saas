@@ -57,7 +57,7 @@ import {
 } from '@/app-layer/usecases/parcel-risk';
 import { getPriceTrends } from '@/app-layer/usecases/trends';
 import { getGrainNetWorth } from '@/app-layer/usecases/grain-net-worth';
-import { assertCanRead } from '@/app-layer/policies/common';
+import { assertCanRead, isWithheld } from '@/app-layer/policies/common';
 import { enforceApiKeyScope } from '@/lib/auth/api-key-auth';
 import { forbidden } from '@/lib/errors/types';
 import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
@@ -89,7 +89,7 @@ import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
 import { cropValue, weedValue } from './catalogue-words';
 import { CHANGE_SUBJECTS, type ChangeSubject } from './change-draft';
 import { prepareChange, proposeChangeDef, ProposeChangeToolArgs } from './changes';
-import { formsOf, pageFormDef, type PageFormTool, preparePageForm } from './farm-drafts';
+import { formsOf, NO_FORM_FOR_THEM, pageFormDef, type PageFormTool, preparePageForm } from './farm-drafts';
 import {
     prepareInsurance,
     prepareListing,
@@ -2933,7 +2933,9 @@ export async function runTool(
         // would be asked for a dose, and refused when they save (#3945). A
         // message is a person's own; the ones that need the right ask for it.
         const mayNotSave = tool.proposes !== undefined && tool.proposes !== 'message' && !ctx.permissions.canWrite;
-        const result = mayNotSave ? { prepared: false, note: MAY_ONLY_LOOK } : await tool.run(ctx, check.data, access);
+        const noForm = tool.proposes === 'task' && isWithheld(ctx, 'tasks.create');
+        const refused = mayNotSave ? MAY_ONLY_LOOK : noForm ? NO_FORM_FOR_THEM : null;
+        const result = refused !== null ? { prepared: false, note: refused } : await tool.run(ctx, check.data, access);
         // A propose tool's validated draft, lifted onto the outcome so the
         // loop can attach it to the answer. Re-validated rather than trusted
         // from `result`: one source of truth for what a draft may contain.

@@ -127,6 +127,17 @@ export interface ParsedApiError {
     readonly message: string | null;
     readonly details?: unknown;
     readonly requestId?: string;
+    readonly params?: Readonly<Record<string, string | number>>;
+}
+
+/** The same with what the response itself says, for a caller that keeps it. */
+export interface ApiRefusal extends ParsedApiError {
+    readonly status: number;
+    readonly retryAfterSeconds?: number;
+}
+
+export async function readRefusal(res: Response): Promise<ApiRefusal> {
+    return { ...(await parseApiError(res)), status: res.status, retryAfterSeconds: parseRetryAfterSeconds(res) };
 }
 
 /**
@@ -139,7 +150,7 @@ export interface ParsedApiError {
  * the stale memo.
  */
 export async function parseApiError(res: Response): Promise<ParsedApiError> {
-    let body: { error?: { code?: string; message?: string; details?: unknown; requestId?: string } } | null = null;
+    let body: { error?: { code?: string; message?: string; details?: unknown; requestId?: string; params?: ParsedApiError['params'] } } | null = null;
     try {
         body = await res.json();
     } catch {
@@ -152,6 +163,7 @@ export async function parseApiError(res: Response): Promise<ParsedApiError> {
         message: body?.error?.message || null,
         details: body?.error?.details,
         requestId: body?.error?.requestId,
+        params: body?.error?.params,
     };
 }
 

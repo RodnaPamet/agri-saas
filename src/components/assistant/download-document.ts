@@ -1,5 +1,6 @@
 import type { AssistantAnswerEvent } from '@/app-layer/ai/assistant/stream-events';
-import { parseApiError } from '@/lib/api-client';
+import type { Refused } from '@/components/assistant/RefusalNotice';
+import { readRefusal } from '@/lib/api-client';
 import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
 
 type OfferedDocument = NonNullable<AssistantAnswerEvent['document']>;
@@ -24,13 +25,13 @@ export function requestFor(farmSlug: string, document: OfferedDocument): [string
     }
 }
 
-/** Null when the browser has the file, otherwise the server's reason («» when it gave none). */
-export async function downloadOffered(farmSlug: string, offered: OfferedDocument): Promise<string | null> {
+/** Null when the browser has the file, otherwise the server's refusal, if it gave one. */
+export async function downloadOffered(farmSlug: string, offered: OfferedDocument): Promise<{ refused: Refused | null } | null> {
     try {
         const [url, init] = requestFor(farmSlug, offered);
         // A whole farm's diary takes longer to draw than an ordinary answer.
         const res = await fetch(url, { ...init, signal: AbortSignal.timeout(60_000) });
-        if (!res.ok) return (await parseApiError(res)).message ?? '';
+        if (!res.ok) return { refused: await readRefusal(res) };
         const file = URL.createObjectURL(await res.blob());
         const link = document.createElement('a');
         link.href = file;
@@ -41,6 +42,6 @@ export async function downloadOffered(farmSlug: string, offered: OfferedDocument
         URL.revokeObjectURL(file);
         return null;
     } catch {
-        return '';
+        return { refused: null };
     }
 }

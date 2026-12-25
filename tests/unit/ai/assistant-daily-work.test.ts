@@ -65,6 +65,18 @@ beforeEach(() => {
 describe('propose_task', () => {
     const TASK = { title: 'Проверка на помпата', farmTaskType: 'IRRIGATION_REPAIR' };
 
+    it('is not prepared for somebody whose page has no such form', async () => {
+        const as = (who: typeof ctx) =>
+            runTool(who, 'propose_task', JSON.stringify(TASK), { farmData: true, proposals: PROPOSAL_KINDS });
+        expect((await as(makeRequestContext('READER'))).proposal).toBeNull();
+        const { appPermissions } = makeRequestContext('EDITOR');
+        const withheld = await as(
+            makeRequestContext('EDITOR', { appPermissions: { ...appPermissions, tasks: { ...appPermissions.tasks, create: false } } }),
+        );
+        expect(withheld.proposal).toBeNull();
+        expect(withheld.content).toContain('may not record this');
+    });
+
     it('is ready with only the work, and asks for nothing more', async () => {
         const out = await ask('propose_task', TASK);
         expect(out.proposal).toEqual({ kind: 'task', draft: TASK });

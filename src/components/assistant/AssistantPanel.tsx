@@ -8,14 +8,14 @@
  * on while the person moves between them. It opens pages and filled forms; the
  * person looks and saves.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useTransition } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { AssistantTurnView } from '@/components/assistant/AssistantTurnView';
 import { AttachmentView } from '@/components/assistant/AttachmentView';
 import { useAssistant } from '@/components/assistant/use-assistant';
-import { useAttachment } from '@/components/assistant/use-attachment';
+import { ACCEPTED, useAttachment, type AttachedForm } from '@/components/assistant/use-attachment';
 import { useTypedOnPage } from '@/components/assistant/use-typed-on-page';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -29,9 +29,12 @@ import type { ScreenTarget } from '@/app-layer/ai/assistant/open-screen';
 import { isDailyForm } from '@/lib/assistant/daily-forms';
 import { writeDailyStart, writeFormStart } from '@/lib/assistant/form-start';
 import { leaveFile } from '@/lib/assistant/waiting-file';
+import { useTenantContext } from '@/lib/tenant-context-provider';
 
 /** The longest question the server takes. */
 const MAX_QUESTION = 2000;
+/** A second press this soon belongs to the double click whose first one changed what is under it. */
+const DOUBLE_CLICK_MS = 500;
 
 export interface AssistantPanelProps {
     farmSlug: string;
@@ -45,45 +48,90 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
     const pathname = usePathname();
     // Beside the page only where both have room; a tablet gets the sheet.
     const { isDesktop } = useMediaQuery();
-    const hasTyped = useTypedOnPage(pathname);
+    const wouldLose = useTypedOnPage(pathname);
+    const { permissions, appPermissions } = useTenantContext();
     const { ensure, dialog } = useAiConsentGate();
     const [draft, setDraft] = useState('');
     /** What to do once the person agrees to lose what they typed. */
     const [waiting, setWaiting] = useState<(() => void) | null>(null);
+    const askedAt = useRef(0);
+    const [opening, startOpening] = useTransition();
 
     const go = useCallback(
         (address: string) => {
-            if (address !== window.location.pathname + window.location.search) router.push(address);
-            // Off a computer the conversation covers the page it opened.
-            if (!isDesktop) onClose();
+            if (address !== window.location.pathname + window.location.search) startOpening(() => router.push(address));
+            else if (!isDesktop) onClose();
         },
         [router, isDesktop, onClose],
     );
+    // Off a computer the conversation covers the page. It goes once the page is
+    // there, and also when the person went to another one with «Назад».
+    const before = useRef({ pathname, opening });
+    useEffect(() => {
+        const arrived = before.current.pathname !== pathname || (before.current.opening && !opening);
+        before.current = { pathname, opening };
+        if (arrived && !isDesktop) onClose();
+    }, [pathname, opening, isDesktop, onClose]);
+    // What stands at the right edge of the page moves over for the panel.
+    const docked = open && isDesktop;
+    useEffect(() => {
+        if (!docked) return;
+        document.documentElement.style.setProperty('--assistant-dock', '360px');
+        return () => void document.documentElement.style.removeProperty('--assistant-dock');
+    }, [docked]);
+    const closeDocked = () => {
+        onClose();
+        document.getElementById('assistant-toggle')?.focus();
+    };
     const addressOf = (target: ScreenTarget) => (target.outsideFarm ? target.web : `/t/${farmSlug}${target.web}`);
-    const askFirst = (act: () => void) => (hasTyped() ? setWaiting(() => act) : act());
-
-    // Opened by itself only when nothing is lost by it; its button stays.
-    const { turns, asking, ask, startAgain } = useAssistant(farmSlug, (target) => {
-        if (!hasTyped()) go(addressOf(target));
+    const askFirst = (act: () => void) => {
+        if (!wouldLose()) return act();
+        askedAt.current = Date.now();
+        setWaiting(() => act);
+    };
+    /** Without a press, only while the person is here and nothing is lost by it. */
+    const mayMove = () => open && !wouldLose();
+    // An answer comes later than the press it belongs to.
+    const mayMoveNow = useRef(mayMove);
+    useEffect(() => {
+        mayMoveNow.current = mayMove;
     });
 
-    const { attachment, take, choose, remove } = useAttachment(farmSlug, ensure);
+    // Its button stays either way.
+    const { turns, asking, ask, stop, startAgain, markOpened } = useAssistant(farmSlug, (target) => {
+        const may = mayMove();
+        if (may) go(addressOf(target));
+        return may;
+    });
+
+    const mayUse = (form: AttachedForm) =>
+        form === 'plant' || (form === 'document' ? appPermissions.documents.upload : permissions.canWrite);
+    const file = useAttachment(farmSlug, ensure, mayUse);
+    const { attachment } = file;
     /** «Документи» and a block's import are on their own pages: the file goes there. */
-    const toDocuments = (file: File) =>
-        askFirst(() => {
-            leaveFile('document', farmSlug, file);
-            go(`/t/${farmSlug}/documents`);
-        });
-    const attach = async (file: File) => {
-        if ((await take(file, draft)) === 'document') toDocuments(file);
+    const handOver = (use: 'document' | 'boundaries', page: string, given: File) => {
+        leaveFile(use, page, given);
+        go(page);
+    };
+    const documents = `/t/${farmSlug}/documents`;
+    const attach = async (given: File) => {
+        if ((await file.take(given, draft)) !== 'document') return;
+        if (mayMoveNow.current()) handOver('document', documents, given);
+        else file.hold();
     };
 
+    const agreeing = useRef(false);
+    const sentAt = useRef(0);
     const send = async () => {
         const question = draft.trim();
-        if (question === '' || asking) return;
-        if (!(await ensure())) return;
-        setDraft('');
-        await ask(question);
+        if (question === '' || asking || agreeing.current) return;
+        agreeing.current = true;
+        const agreed = await ensure().finally(() => (agreeing.current = false));
+        if (!agreed) return;
+        // What was written meanwhile is the next question.
+        setDraft((now) => (now === draft ? '' : now));
+        sentAt.current = Date.now();
+        if (!(await ask(question))) setDraft((now) => (now === '' ? question : now));
     };
 
     const conversation = (
@@ -91,7 +139,10 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
             draft={draft}
             setDraft={setDraft}
             asking={asking}
+            opening={opening}
             onSend={() => void send()}
+            // It stands where «Попитай» was.
+            onStop={() => Date.now() - sentAt.current >= DOUBLE_CLICK_MS && stop()}
             last={turns.at(-1)?.state === 'over' ? (turns.at(-1)?.text ?? '') : ''}
             count={turns.length}
             onAttach={(file) => void attach(file)}
@@ -99,26 +150,31 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
                 attachment && (
                     <AttachmentView
                         attachment={attachment}
-                        onForm={(form) => (form === 'document' ? toDocuments(attachment.file) : void choose(form))}
-                        onLine={(line) =>
+                        onForm={(form) =>
+                            form === 'document'
+                                ? askFirst(() => handOver('document', documents, attachment.file))
+                                : void file.choose(form)
+                        }
+                        onLine={(line, index) =>
                             askFirst(() => {
                                 const page = writeDailyStart(farmSlug, 'cost', line);
-                                if (page !== null) go(page);
+                                if (page === null) return;
+                                file.markOpened(`invoice:${index}`);
+                                go(page);
                             })
                         }
-                        onGoods={(goods) =>
+                        onGoods={(goods, index) =>
                             askFirst(() => {
                                 const page = writeDailyStart(farmSlug, 'stock_receipt', goods);
-                                if (page !== null) go(page);
+                                if (page === null) return;
+                                file.markOpened(`delivery:${index}`);
+                                go(page);
                             })
                         }
                         onBlock={(id) =>
-                            askFirst(() => {
-                                leaveFile('boundaries', farmSlug, attachment.file);
-                                go(`/t/${farmSlug}/locations/${id}`);
-                            })
+                            askFirst(() => handOver('boundaries', `/t/${farmSlug}/locations/${id}`, attachment.file))
                         }
-                        onRemove={remove}
+                        onRemove={file.remove}
                     />
                 )
             }
@@ -135,7 +191,9 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
                             const page = isDailyForm(form.kind)
                                 ? writeDailyStart(farmSlug, form.kind, form.draft)
                                 : writeFormStart(farmSlug, form.draft);
-                            if (page !== null) go(page);
+                            if (page === null) return;
+                            markOpened(turn.id, form.id);
+                            go(page);
                         })
                     }
                 />
@@ -152,7 +210,7 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
                 <Sheet open={open} onOpenChange={(next) => !next && onClose()} title={t('title')}>
                     <Sheet.Header title={t('title')} />
                     {/* The answers scroll and the question's field stays. */}
-                    <Sheet.Body className="flex min-h-[50vh] flex-col overflow-hidden">
+                    <Sheet.Body className="flex min-h-0 flex-col overflow-hidden">
                         <div data-assistant className="flex min-h-0 flex-1 flex-col gap-tight">
                             {newConversation}
                             {open && conversation}
@@ -168,14 +226,14 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
                         aria-label={t('title')}
                         className="hidden w-[360px] shrink-0 flex-col border-l border-border-subtle bg-bg-default lg:flex lg:min-h-0"
                         onKeyDown={(event) => {
-                            if (event.key === 'Escape') onClose();
+                            if (event.key === 'Escape') closeDocked();
                         }}
                     >
                         <div className="flex items-center justify-between gap-tight border-b border-border-subtle px-4 py-3">
                             <Heading level={3} as="h2">{t('title')}</Heading>
                             <div className="flex items-center gap-tight">
                                 {newConversation}
-                                <IconAction variant="ghost" icon={<Xmark className="size-4" />} label={t('close')} onClick={onClose} />
+                                <IconAction variant="ghost" icon={<Xmark className="size-4" />} label={t('close')} onClick={closeDocked} />
                             </div>
                         </div>
                         <div className="flex min-h-0 flex-1 flex-col p-4">{conversation}</div>
@@ -186,6 +244,7 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
             <ConfirmDialog
                 showModal={waiting !== null}
                 setShowModal={(next) => {
+                    if (Date.now() - askedAt.current < DOUBLE_CLICK_MS) return;
                     if (!(typeof next === 'function' ? next(true) : next)) setWaiting(null);
                 }}
                 tone="warning"
@@ -205,7 +264,9 @@ function Conversation({
     draft,
     setDraft,
     asking,
+    opening,
     onSend,
+    onStop,
     last,
     count,
     onAttach,
@@ -215,8 +276,11 @@ function Conversation({
     draft: string;
     setDraft: (next: string) => void;
     asking: boolean;
+    /** A page is on its way. */
+    opening: boolean;
     onSend: () => void;
-    /** The answer that has just ended, read aloud once and whole. */
+    onStop: () => void;
+    /** The answer that has just ended. */
     last: string;
     count: number;
     onAttach: (file: File) => void;
@@ -255,8 +319,13 @@ function Conversation({
                 {attached}
             </div>
             <p role="status" className="sr-only">
-                {asking ? t('state.thinking') : last && t('answered', { text: last })}
+                {asking ? t('state.thinking') : last && t('answered')}
             </p>
+            {opening && (
+                <p role="status" className="pt-2 text-sm text-content-muted">
+                    {t('opening')}
+                </p>
+            )}
             <form
                 className="flex items-end gap-tight pt-3"
                 onSubmit={(event) => {
@@ -268,6 +337,7 @@ function Conversation({
                     ref={picker}
                     type="file"
                     className="hidden"
+                    accept={ACCEPTED}
                     aria-label={t('attachment.attach')}
                     onChange={(event) => {
                         const file = event.target.files?.[0];
@@ -301,14 +371,17 @@ function Conversation({
                         onSend();
                     }}
                 />
-                <IconAction
-                    type="submit"
-                    variant="primary"
-                    icon={<PaperPlane className="size-4" />}
-                    label={t('send')}
-                    loading={asking}
-                    disabled={draft.trim() === ''}
-                />
+                {asking ? (
+                    <Button type="button" variant="secondary" onClick={onStop} text={t('stop')} />
+                ) : (
+                    <IconAction
+                        type="submit"
+                        variant="primary"
+                        icon={<PaperPlane className="size-4" />}
+                        label={t('send')}
+                        disabled={draft.trim() === ''}
+                    />
+                )}
             </form>
         </>
     );

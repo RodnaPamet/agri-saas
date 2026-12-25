@@ -50,7 +50,8 @@ export function formatBytesIn(locale: string, bytes: number): string {
         }).format(v);
     if (bytes < 1024) return `${nf(bytes, 0)} B`;
     if (bytes < 1024 * 1024) return `${nf(bytes / 1024, 1)} KB`;
-    return `${nf(bytes / (1024 * 1024), 1)} MB`;
+    if (bytes < 1024 ** 3) return `${nf(bytes / 1024 ** 2, 1)} MB`;
+    return `${nf(bytes / 1024 ** 3, 1)} GB`;
 }
 
 /** A whole number in the reader's locale — «10 000», not «10000». */

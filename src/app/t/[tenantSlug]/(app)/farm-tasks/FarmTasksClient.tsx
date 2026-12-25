@@ -663,7 +663,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                     queueGrowing={queueGrowing} foreign={foreign}
                     storagePersisted={durability?.persisted ?? null}
                     onSyncNow={() => void flush()}
-                    className="fixed inset-x-0 bottom-0 z-40 md:left-auto md:right-4 md:bottom-4 md:max-w-sm"
+                    className="fixed inset-x-0 bottom-0 z-40 md:left-auto md:right-[calc(1rem+var(--assistant-dock,0px))] md:bottom-4 md:max-w-sm"
                 />
             )}
             <PullToRefresh onRefresh={() => mutate()} />

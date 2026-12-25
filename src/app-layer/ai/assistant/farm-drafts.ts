@@ -434,6 +434,9 @@ export function pageFormsFor(ctx: RequestContext, opens: readonly PageFormName[]
     return isPlatformTenant(ctx.tenantSlug) ? opens : opens.filter((form) => !PAGE_FORM[form].staffOnly);
 }
 
+/** What the model is told, for it to say why. */
+export const NO_FORM_FOR_THEM = 'This person may not record this on the farm, so the form does not open for them. Say so.';
+
 export async function preparePageForm(
     ctx: RequestContext,
     said: PageFormWords,
@@ -443,7 +446,7 @@ export async function preparePageForm(
     // Asked here again: this is what stands before the finders of the staff records.
     if (!pageFormsFor(ctx, opens).includes(form)) return { prepared: false, note: 'This version of the app does not open that form.' };
     if (!ctx.permissions.canWrite) {
-        return { prepared: false, note: 'This person may only look at the farm, so the form does not open for them.' };
+        return { prepared: false, note: NO_FORM_FOR_THEM };
     }
     if (PAGE_FORM[form].adminOnly && !ctx.permissions.canAdmin) {
         return { prepared: false, note: 'Only an owner or an administrator of the farm has this form. Say so.' };

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { AnswerText } from '@/components/assistant/AnswerText';
 import { downloadOffered } from '@/components/assistant/download-document';
+import { RefusalNotice, type Refused } from '@/components/assistant/RefusalNotice';
 import type { AssistantTurn } from '@/components/assistant/turns';
 import type { AssistantAnswerEvent } from '@/app-layer/ai/assistant/stream-events';
 import type { ScreenTarget } from '@/app-layer/ai/assistant/open-screen';
@@ -54,6 +55,7 @@ export function AssistantTurnView({ farmSlug, turn, onOpenScreen, onOpenRoute, o
                 <p className="text-sm text-content-muted">{t(`state.${turn.state}`)}</p>
             )}
             {turn.failed && <InlineNotice variant="warning">{t(`failed.${turn.failed}`)}</InlineNotice>}
+            {turn.refused && <RefusalNotice refused={turn.refused} otherwise={t('failed.refused')} />}
             {turn.notes.map((note) => (
                 <InlineNotice key={note} variant="info">
                     {note}
@@ -64,11 +66,18 @@ export function AssistantTurnView({ farmSlug, turn, onOpenScreen, onOpenRoute, o
                     <p className="text-sm text-content-muted">
                         {form === undefined ? t('formOnPhone') : t('formReady', { form: t(`forms.${form}`) })}
                     </p>
+                    {turn.opened?.includes(proposal.id) && <p className="text-sm">{t('openedBefore')}</p>}
                     {form !== undefined && (
-                        <Button variant="primary" size="sm" onClick={() => onOpenForm(proposal)} text={t('openForm')} />
+                        <Button
+                            variant={turn.opened?.includes(proposal.id) ? 'secondary' : 'primary'}
+                            size="sm"
+                            onClick={() => onOpenForm(proposal)}
+                            text={t('openForm')}
+                        />
                     )}
                 </div>
             ))}
+            {turn.held && <p className="text-sm text-content-muted">{t('held')}</p>}
             {screens.length > 0 && (
                 <div className="flex flex-wrap gap-tight">
                     {screens.map((screen) => (
@@ -124,7 +133,7 @@ function OfferedDocument({
 }) {
     const t = useTranslations('assistantPanel');
     const [busy, setBusy] = useState(false);
-    const [refusal, setRefusal] = useState<string | null>(null);
+    const [refusal, setRefusal] = useState<{ refused: Refused | null } | null>(null);
     return (
         <div className="space-y-1">
             <Button
@@ -139,7 +148,7 @@ function OfferedDocument({
                     setBusy(false);
                 }}
             />
-            {refusal !== null && <InlineNotice variant="error">{refusal || t('downloadFailed')}</InlineNotice>}
+            {refusal && <RefusalNotice refused={refusal.refused} otherwise={t('downloadFailed')} />}
         </div>
     );
 }

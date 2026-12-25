@@ -179,6 +179,23 @@ it('a delivery says a unit the product cannot be counted in', async () => {
     await waitFor(() => expect(screen.getByTestId(NOTICE)).toHaveTextContent('Not filled in: кг.'));
 });
 
+it('what was heard is there before the products are, and is not written over', async () => {
+    const start = { productName: 'Тест Препарат', quantity: 20, unitLabel: 'l' };
+    const form = (products?: typeof PRODUCTS) => (
+        <NextIntlClientProvider locale="en" messages={messages}>
+            <TooltipProvider>
+                <DeliveryDialog {...DELIVERY} products={products} onSave={jest.fn()} start={start} />
+            </TooltipProvider>
+        </NextIntlClientProvider>
+    );
+    const { rerender } = render(form());
+    await waitFor(() => expect(shown()).toContain('20'));
+    fireEvent.change(screen.getByDisplayValue('20'), { target: { value: '25' } });
+    rerender(form(PRODUCTS));
+    await waitFor(() => expect(shown().join()).toContain('Тест Препарат'));
+    expect(shown()).toContain('25');
+});
+
 const TREATMENT = { open: true, setOpen: jest.fn(), offlineSubmit: jest.fn(), onSaved: jest.fn() };
 
 it('a treatment, with the product and the dose unit found by their names', async () => {
@@ -198,6 +215,25 @@ it('a treatment, with the product and the dose unit found by their names', async
     );
     await waitFor(() => expect(shown()).toEqual(expect.arrayContaining(['Тест Препарат', '0.2', 'л/дка', 'ръжда'])));
     expect(screen.getByTestId(NOTICE)).not.toHaveTextContent('Not filled in');
+});
+
+it('a treatment keeps a dose typed before the products came', async () => {
+    const { '/items': items } = swr;
+    swr['/items'] = undefined;
+    const start = { kind: 'SPRAY', productName: 'Тест Препарат', doseValue: 0.2 };
+    const form = () => (
+        <NextIntlClientProvider locale="en" messages={messages}>
+            <TooltipProvider>
+                <TreatmentEntryModal {...TREATMENT} start={start} />
+            </TooltipProvider>
+        </NextIntlClientProvider>
+    );
+    const { rerender } = render(form());
+    fireEvent.change(await screen.findByDisplayValue('0.2'), { target: { value: '0.35' } });
+    swr['/items'] = items;
+    rerender(form());
+    await waitFor(() => expect(shown()).toContain('Тест Препарат'));
+    expect(shown()).toContain('0.35');
 });
 
 it('a treatment says what it has no place for', async () => {
@@ -261,5 +297,75 @@ it('weeds, those of the list ticked and the rest as they were said', async () =>
         observedAt: '2026-05-01T00:00:00.000Z',
         weeds: ['Avena fatua', 'паламида'],
         notes: 'в ниското',
+    });
+});
+
+it('weeds: pressed again after a lost answer is the same record', async () => {
+    post.mockRejectedValueOnce(new Error('lost'));
+    mount(
+        <AddWeedObservationModal open setOpen={jest.fn()} parcelId="p1" onSaved={jest.fn()} options={[]} start={{ weeds: ['паламида'] }} />,
+    );
+    const save = () => fireEvent.click(screen.getByRole('button', { name: messages.ag.parcelHistory.save }));
+    save();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await waitFor(() => {
+        save();
+        expect(post).toHaveBeenCalledTimes(2);
+    });
+    const [first, second] = post.mock.calls;
+    expect(first[3].headers['Idempotency-Key']).toBeTruthy();
+    expect(second).toEqual(first);
+});
+
+describe('an expense is recorded once', () => {
+    const start = { category: 'FUEL', amount: 120.5, incurredOn: '2026-05-01' };
+    const sent = () =>
+        (global.fetch as jest.Mock).mock.calls.filter(([, init]) => init?.method === 'POST' || init?.method === 'PATCH');
+    const save = () => fireEvent.submit(document.querySelector('form') as HTMLFormElement);
+    const reply = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 400, json: async () => body, headers: new Map() });
+
+    it('after a lost answer', async () => {
+        global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+            if (init?.method === 'POST') throw new Error('lost');
+            return reply([]);
+        }) as unknown as typeof fetch;
+        mount(<CostEntryFormModal open setOpen={jest.fn()} tenantSlug="acme" start={start} />);
+        await waitFor(() => expect(shown()).toContain('120.5'));
+        save();
+        await screen.findByText('lost');
+        save();
+        await waitFor(() => expect(sent()).toHaveLength(2));
+        const [a, b] = sent().map(([, init]) => init.headers['Idempotency-Key']);
+        expect(a).toBeTruthy();
+        expect(b).toBe(a);
+    });
+
+    it('after its invoice was refused, with what was corrected since', async () => {
+        const setOpen = jest.fn();
+        let refuse = true;
+        global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+            if (url.endsWith('/invoice')) return refuse ? reply({}, false) : reply({});
+            return reply(init?.method ? { id: 'cost-1' } : []);
+        }) as unknown as typeof fetch;
+        mount(<CostEntryFormModal open setOpen={setOpen} tenantSlug="acme" start={start} />);
+        await waitFor(() => expect(shown()).toContain('120.5'));
+        const picker = document.querySelector('input[type="file"]') as HTMLInputElement;
+        fireEvent.change(picker, { target: { files: [new File(['x'], 'f.pdf', { type: 'application/pdf' })] } });
+        save();
+        await waitFor(() => expect(sent()).toHaveLength(2));
+        await waitFor(() => expect(document.getElementById('cost-form-error')).not.toBeNull());
+        expect(setOpen).not.toHaveBeenCalled();
+        refuse = false;
+        fireEvent.change(screen.getByDisplayValue('120.5'), { target: { value: '130' } });
+        save();
+        await waitFor(() => expect(setOpen).toHaveBeenCalledWith(false));
+        expect(sent().map(([url, init]) => `${init.method} ${url}`)).toEqual([
+            'POST /api/t/acme/grain/costs',
+            'POST /api/t/acme/grain/costs/cost-1/invoice',
+            'PATCH /api/t/acme/grain/costs/cost-1',
+            'POST /api/t/acme/grain/costs/cost-1/invoice',
+        ]);
+        expect(JSON.parse(sent()[2][1].body)).toMatchObject({ amount: 130 });
     });
 });

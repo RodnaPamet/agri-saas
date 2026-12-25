@@ -49,6 +49,7 @@ describe('formatBytesIn', () => {
         expect(formatBytesIn('en', 512)).toBe('512 B');
         expect(formatBytesIn('en', 2048)).toBe('2.0 KB');
         expect(formatBytesIn('en', 6 * 1024 * 1024)).toBe('6.0 MB');
+        expect(formatBytesIn('en', 2 * 1024 ** 3)).toBe('2.0 GB');
     });
 
     it('returns an empty string for a value that is not a size', () => {
