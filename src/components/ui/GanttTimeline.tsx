@@ -244,7 +244,7 @@ export function GanttTimeline({
                                     // fill rhythm.
                                     `${getCategoryTone(ev.category).bg}/70`,
                                     getCategoryTone(ev.category).border,
-                                    ev.status === 'overdue' && 'border-status-danger',
+                                    ev.status === 'overdue' && 'border-border-error',
                                     ev.status === 'done' && 'opacity-50',
                                 )}
                                 style={{

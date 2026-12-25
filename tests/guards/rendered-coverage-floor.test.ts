@@ -514,7 +514,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // version it was filled from, and a stale one says so instead of overwriting.
 // 334 → 335: `assistant-form-start` — a form the assistant filled says so,
 // saves nothing by itself, and keeps what a correction did not name.
-const RENDERED_TEST_FLOOR = 335;
+// 329 → 330 (#3864): `for-you-dates-follow-the-language` — «За Вас» dates its
+// rows in the reader's language.
+const RENDERED_TEST_FLOOR = 336;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

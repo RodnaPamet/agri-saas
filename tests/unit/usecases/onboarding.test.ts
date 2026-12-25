@@ -2,12 +2,7 @@
  * Unit tests for src/app-layer/usecases/onboarding.ts
  *
  * Wave 4 of GAP-02. Onboarding orchestrates the first-time setup
- * wizard. The architectural decision worth pinning is the two-phase
- * step completion: lightweight DB writes inside a transaction +
- * heavy automation (e.g. installing framework packs with hundreds of
- * practices) AFTER the transaction commits. A regression that pulled
- * the automation back inside the transaction would trip Prisma's
- * 5-second interactive-tx timeout under load.
+ * wizard.
  *
  * Behaviours protected:
  *   1. assertCanManageOnboarding gate on every mutation; getOnboardingState
@@ -16,9 +11,7 @@
  *   3. saveOnboardingStep / completeOnboardingStep / skipOnboardingStep
  *      reject when state is not IN_PROGRESS.
  *   4. completeOnboardingStep is idempotent for already-completed steps.
- *   5. The automation pass runs OUTSIDE the transaction (errors are
- *      logged, never thrown).
- *   6. `getNextStep` advances through the ONE canonical list, and answers
+ *   5. `getNextStep` advances through the ONE canonical list, and answers
  *      `null` at the end rather than the current step (#3332).
  *
  * `checkCompletionCriteria`'s tests left with the function in #3332: it had no
@@ -51,11 +44,6 @@ jest.mock('@/app-layer/events/onboarding.events', () => ({
     emitOnboardingRestarted: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('@/app-layer/usecases/onboarding-automation', () => ({
-    runStepAction: jest.fn(),
-    storeActionResult: jest.fn().mockResolvedValue(undefined),
-}));
-
 import {
     startOnboarding,
     saveOnboardingStep,
@@ -64,7 +52,6 @@ import {
 } from '@/app-layer/usecases/onboarding';
 import { runInTenantContext } from '@/lib/db-context';
 import { OnboardingRepository } from '@/app-layer/repositories/OnboardingRepository';
-import { runStepAction } from '@/app-layer/usecases/onboarding-automation';
 import { makeRequestContext } from '../../helpers/make-context';
 
 const mockRunInTx = runInTenantContext as jest.MockedFunction<typeof runInTenantContext>;
@@ -72,7 +59,6 @@ const mockGetByTenantId = OnboardingRepository.getByTenantId as jest.MockedFunct
 const mockStart = OnboardingRepository.start as jest.MockedFunction<typeof OnboardingRepository.start>;
 const mockSaveStepData = OnboardingRepository.saveStepData as jest.MockedFunction<typeof OnboardingRepository.saveStepData>;
 const mockCompleteStep = OnboardingRepository.completeStep as jest.MockedFunction<typeof OnboardingRepository.completeStep>;
-const mockRunStepAction = runStepAction as jest.MockedFunction<typeof runStepAction>;
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -154,8 +140,6 @@ describe('completeOnboardingStep', () => {
         // OnboardingStepCompleted event AND bump completedSteps a second
         // time. The DB-layer idempotency is what stops the audit trail
         // from filling with redundant entries on rapid double-clicks.
-        // (Phase 2 automation may still run — by design, it is itself
-        // expected to be idempotent.)
         expect(mockCompleteStep).not.toHaveBeenCalled();
     });
 
@@ -195,26 +179,6 @@ describe('completeOnboardingStep', () => {
         expect(mockCompleteStep).toHaveBeenCalledWith(
             expect.anything(), expect.anything(), 'TEAM_SETUP', null,
         );
-    });
-
-    it('runs the automation OUTSIDE the transaction (failures do not throw)', async () => {
-        mockRunInTx.mockImplementationOnce(async (_ctx, fn) => fn({} as never));
-        mockGetByTenantId.mockResolvedValueOnce({
-            status: 'IN_PROGRESS',
-            completedSteps: [],
-            stepData: { COMPANY_PROFILE: { name: 'Acme' } },
-        } as never);
-        mockCompleteStep.mockResolvedValueOnce({
-            id: 'ob-1', stepData: { COMPANY_PROFILE: { name: 'Acme' } },
-        } as never);
-        mockRunStepAction.mockRejectedValueOnce(new Error('framework-install-failed'));
-
-        // Regression: a refactor that pulled the automation back inside
-        // the transaction would re-throw this and roll back the step
-        // completion — the user's wizard progress would silently disappear.
-        await expect(
-            completeOnboardingStep(makeRequestContext('ADMIN'), 'COMPANY_PROFILE'),
-        ).resolves.toBeDefined();
     });
 });
 

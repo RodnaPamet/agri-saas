@@ -8,8 +8,7 @@
  * is flagged for the farmer to look at, never refused.
  */
 import { useMemo, useState } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
-import { bg as bgDays, enUS } from 'date-fns/locale';
+import { useTranslations } from 'next-intl';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { cardVariants } from '@/components/ui/card-variants';
@@ -276,7 +275,6 @@ function PropertyHolders({ propertyOptions }: { propertyOptions: ComboboxOption[
 
 function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; onClose: () => void; onSaved: () => void }) {
     const t = useTranslations('ag.landOwners');
-    const locale = useLocale();
     const apiUrl = useTenantApiUrl();
     const [fullName, setFullName] = useState(owner?.fullName ?? '');
     const writeKey = useWriteKey();
@@ -331,7 +329,6 @@ function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; 
                             id="land-owner-deceased"
                             value={deceased ? new Date(`${deceased.toISOString().slice(0, 10)}T00:00:00Z`) : null}
                             onChange={(v) => setDeceased(v)}
-                            locale={locale === 'bg' ? bgDays : enUS}
                             clearable
                         />
                     </FormField>

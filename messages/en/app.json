@@ -454,7 +454,7 @@
             "fieldPractice": "Practice (optional)",
             "practicePlaceholder": "Link a practice…",
             "fieldFolder": "Folder",
-            "folderPlaceholder": "e.g. SOC2/2026 — clear to unfile",
+            "folderPlaceholder": "e.g. Contracts/2026 — clear to unfile",
             "fieldRetention": "Retention date",
             "retentionFieldDescription": "When this evidence's retention period ends. Clear to remove the retention policy.",
             "retentionPlaceholder": "No retention date",
@@ -498,7 +498,7 @@
             "fieldCategory": "Category",
             "folderLabel": "Folder",
             "folderOptional": "(optional)",
-            "folderPlaceholder": "e.g. SOC2/2026 or Quarterly access reviews",
+            "folderPlaceholder": "e.g. Contracts/2026 or Soil samples",
             "fieldContent": "Content",
             "contentPlaceholder": "Paste a link or narrative…",
             "cancel": "Cancel",
@@ -530,7 +530,7 @@
             "noPracticesMatch": "No practices match",
             "folderLabel": "Folder",
             "folderFieldDescription": "Optional — group this upload with related evidence.",
-            "folderPlaceholder": "e.g. SOC2/2026",
+            "folderPlaceholder": "e.g. Contracts/2026",
             "stop": "Stop",
             "cancel": "Cancel",
             "uploading": "Uploading…",
@@ -1813,6 +1813,21 @@
         }
     },
     "ui": {
+        "freshness": {
+            "fresh": "Fresh",
+            "stale": "Stale",
+            "outdated": "Outdated",
+            "unknown": "No refresh recorded",
+            "today": "today",
+            "yesterday": "yesterday",
+            "daysAgo": "{count}d ago",
+            "monthsAgo": "{count}mo ago",
+            "yearsAgo": "{count}y ago",
+            "noTimestamp": "No refresh timestamp on this record",
+            "explain": "Last refreshed {age}. Green under {warn} days, amber under {stale} days, then red.",
+            "aria": "Freshness: {label}",
+            "ariaWithAge": "Freshness: {label}, {age}"
+        },
         "combobox": {
             "searchPlaceholder": "Search…",
             "placeholder": "Select…",
@@ -7315,6 +7330,10 @@
             "title": "New message",
             "body": "You have a new message about {commodity}."
         }
+    },
+    "evidenceExpiryTask": {
+        "title": "Renew an expiring document: {title}",
+        "description": "\"{title}\" reaches the end of its retention period on {date} (days left: {days}). Upload a new version or extend the date."
     },
     "notificationEmail": {
         "taskAssigned": {

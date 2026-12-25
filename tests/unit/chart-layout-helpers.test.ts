@@ -18,7 +18,6 @@ import {
     buildYScale,
     computeYDomain,
     formatNumericTick,
-    formatShortDate,
     getDateExtent,
     getFactors,
     pickXAxisTickCount,
@@ -332,37 +331,6 @@ describe('getFactors', () => {
 });
 
 describe('formatters', () => {
-    it('formatShortDate renders canonical "DD Mon" (day-month, UTC)', () => {
-        // Epic 58 — formatShortDate now delegates to
-        // `formatDateCompact` from `@/lib/format-date`. That helper
-        // is locked to en-GB + UTC, so the result is deterministic
-        // regardless of host timezone: "16 Apr", not the previous
-        // "Apr 16" in en-US + host-local TZ.
-        expect(formatShortDate(new Date('2026-04-16T00:00:00Z'))).toBe('16 Apr');
-        // Day-month order; short month name; no year.
-        expect(formatShortDate(new Date('2026-12-01T12:00:00Z'))).toBe('1 Dec');
-    });
-
-    it('formatShortDate is timezone-stable for SSR parity', () => {
-        // Two inputs at the same UTC instant render identically no
-        // matter what TZ the host interprets them in. The inline
-        // `toLocaleDateString('en-US', …)` this function used to
-        // call was host-TZ-sensitive, which produced different
-        // labels on server vs. client across a UTC-midnight boundary.
-        // The PROPERTY this case is named for — a fixed, explicit zone rather
-        // than the host's — still holds; the EXAMPLE had to change, because it
-        // demonstrated the property using UTC-day truncation. 23:00Z is 02:00
-        // the next day in Sofia, so those two instants legitimately differ now.
-        //
-        // Picked instead: two instants inside the same Sofia day that straddle
-        // UTC midnight. Under a host-sensitive formatter these would disagree;
-        // under an explicit zone they agree, which is the parity being claimed.
-        const beforeUtcMidnight = new Date('2026-04-16T22:30:00Z'); // 01:30 Sofia, 17th
-        const afterUtcMidnight = new Date('2026-04-17T00:30:00Z'); // 03:30 Sofia, 17th
-        expect(formatShortDate(beforeUtcMidnight)).toBe('17 Apr');
-        expect(formatShortDate(afterUtcMidnight)).toBe('17 Apr');
-    });
-
     it('formatNumericTick renders `value.toString()`', () => {
         expect(formatNumericTick(42)).toBe('42');
         expect(formatNumericTick(3.14)).toBe('3.14');

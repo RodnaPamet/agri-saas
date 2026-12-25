@@ -10,7 +10,6 @@ import {
     emitOnboardingFinished,
     emitOnboardingRestarted,
 } from '../events/onboarding.events';
-import { runStepAction, storeActionResult } from './onboarding-automation';
 import { logger } from '@/lib/observability/logger';
 
 // ─── Step keys & ordering ───
@@ -117,20 +116,14 @@ export async function saveOnboardingStep(ctx: RequestContext, step: OnboardingSt
 // ─── Complete Step ───
 
 /**
- * Marks a step as completed, advances currentStep, and runs the automation action.
+ * Marks a step as completed and advances currentStep. It creates nothing else:
+ * the last step used to add five compliance starter tasks, removed with #3864.
  * Idempotent — completing an already-completed step is a no-op.
  * Admin-only.
- *
- * Architecture note: The step completion (lightweight DB updates) runs inside
- * a Prisma transaction for RLS enforcement. The automation action (e.g. installing
- * framework packs with dozens of practices/tasks) runs AFTER the transaction commits
- * to avoid exceeding Prisma's interactive transaction timeout (5s default).
- * The automation is fire-and-forget — failures are logged but don't block the wizard.
  */
 export async function completeOnboardingStep(ctx: RequestContext, step: OnboardingStep) {
     assertCanManageOnboarding(ctx);
 
-    // Phase 1: Complete the step inside a transaction (lightweight, fast)
     const record = await runInTenantContext(ctx, async (db) => {
         const existing = await OnboardingRepository.getByTenantId(db, ctx);
         if (!existing || existing.status !== 'IN_PROGRESS') {
@@ -157,28 +150,6 @@ export async function completeOnboardingStep(ctx: RequestContext, step: Onboardi
 
         return stepRecord;
     });
-
-    // Phase 2: Run automation AFTER the transaction commits (heavy, may be slow)
-    // This runs outside the transaction so it won't cause timeout issues.
-    // Errors are logged but don't block the wizard response.
-    try {
-
-        const allData = (record.stepData as Record<string, any>) || {};
-        const sd = allData[step] || {};
-        const result = await runStepAction(ctx, step, sd, allData);
-        if (result) {
-            logger.info('onboarding automation completed', {
-                component: 'onboarding', step, action: result.action,
-                created: result.created, skipped: result.skipped,
-            });
-            await storeActionResult(ctx, step, result);
-        }
-    } catch (e) {
-        logger.warn('onboarding automation failed', {
-            component: 'onboarding', step,
-            error: e instanceof Error ? { name: e.name, message: e.message } : { name: 'UnknownError', message: String(e) },
-        });
-    }
 
     logger.info('onboarding step completed', { component: 'onboarding', step });
     return record;

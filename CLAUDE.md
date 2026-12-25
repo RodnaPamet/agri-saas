@@ -7232,13 +7232,11 @@ AutomationRule, 0 AutomationExecution, 0 ProcessMap, 0 ProcessNode, 0
 ProcessEdge**. The engine ran for every farm and fired for none, because no farm
 ever authored a rule.
 
-Three things survive deliberately, and the first two read like the engine:
+Two things survive deliberately, and the first reads like the engine:
 
   - **`src/lib/security/webhook-safety.ts`** — MOVED out of the automation
     module rather than deleted. The rule engine's webhook action was one caller;
     integration webhooks and Web Push are the others, and they are live.
-  - **`src/app-layer/usecases/onboarding-automation.ts`** — the wizard's step
-    actions. The name is the collision; it has never touched a rule.
   - **`ModuleKey.AUTOMATION` / `.PROCESSES`**, their plan tiers in
     `MODULE_MIN_PLAN` and their `MODULE_LABELS` entries, which stay until
     `automation.prisma` is dropped (that enum is Prisma's, and the labels map is

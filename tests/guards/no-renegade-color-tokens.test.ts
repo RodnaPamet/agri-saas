@@ -33,22 +33,21 @@
  * so adding a group (P2.2 adds bubble/presence/unread) extends the guard with
  * no edit here.
  *
- * ── what this does NOT catch, said plainly ──
+ * ── the half the config cannot answer (#3864) ──
  *
- * A class whose GROUP does not exist (`bg-surface-subtle`) cannot be found by
- * deriving from the config, because the config has nothing to compare against.
- * The general form — "every namespace must be one we know" — was measured and
- * rejected: Tailwind classes live inside string literals, so the scan cannot
- * strip strings, and `data-testid="rich-text-evidence-content-input"` then
- * reads as the namespace `evidence`. Thirty-eight namespaces appear that way
- * and only five are real.
+ * A class whose GROUP does not exist cannot be found by deriving from the
+ * config: `text-brand`, `text-muted`, `border-status-danger` and
+ * `bg-status-info` all painted nothing with the arm above green. So the second
+ * arm asks Tailwind itself: every `text-` / `bg-` / `border-` / `ring-` name in
+ * `src` is handed to the compiler, and one it emits no rule for is an offence.
  *
- * So the second arm is narrow and literal instead: `surface` is asserted never
- * to appear as a colour namespace. It is the one namespace this repo has
- * actually reached for twice and never had.
+ * Strings cannot be stripped (classes live in them), so an element id reads
+ * like a class. Ids are skipped by the attribute in front of them, and the few
+ * other look-alikes are in `NOT_A_CLASS` with what they are.
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { compile } from 'tailwindcss';
 import { collectSourceFiles } from '../helpers/collect-files';
 import { blankNonCode } from '../helpers/blank-non-code';
 
@@ -114,6 +113,46 @@ function sourceFiles(): string[] {
 /** Comments stripped; strings are NOT, because classes live in them. */
 function codeOf(raw: string): string {
     return blankNonCode(raw);
+}
+
+/** Text that is spelled like a colour utility and is not one. */
+const NOT_A_CLASS: Record<string, string> = {
+    'bg-soil-groups': 'id of a knowledge document (Bulgarian soil groups)',
+    'border-box': 'CSS keyword inside an arbitrary property',
+    'border-color': 'CSS property name in a transition list',
+    'border-spacing': 'CSS property name',
+};
+
+/**
+ * `text-`/`bg-`/`border-`/`ring-` names, variants and `/opacity` left off.
+ * Not a module path (`/bg-…`) and not a CSS declaration (`border-left: …`).
+ */
+function paintClasses(code: string): string[] {
+    const re =
+        /(?<![\w/-])(?<!\b(?:id|htmlFor|form|data-testid)=["'])(?:text|bg|border|ring)-[a-z][a-z0-9-]*(?![\w-]|:)/g;
+    return [...code.matchAll(re)].map((m) => m[0]).filter((c) => !c.endsWith('-'));
+}
+
+/** The names Tailwind, compiled with this repo's config, emits no rule for. */
+async function unpainted(classes: string[]): Promise<string[]> {
+    const tailwind = path.join(ROOT, 'node_modules/tailwindcss');
+    const compiler = await compile(
+        '@import "tailwindcss"; @config "tailwind.config.js";',
+        {
+            base: ROOT,
+            loadStylesheet: async (id, base) => {
+                const file = id === 'tailwindcss' ? path.join(tailwind, 'index.css') : path.join(base, id);
+                return { path: file, base: path.dirname(file), content: fs.readFileSync(file, 'utf-8') };
+            },
+            loadModule: async (id, base) => {
+                const file = require.resolve(path.join(base, id));
+                return { path: file, base: path.dirname(file), module: require(file) };
+            },
+        },
+    );
+    const css = compiler.build(classes);
+    const emitted = new Set([...css.matchAll(/\.([a-z][a-z0-9-]*)(?=[\s{:,])/g)].map((m) => m[1]));
+    return classes.filter((c) => !emitted.has(c));
 }
 
 interface Offence {
@@ -219,6 +258,51 @@ describe('no renegade colour tokens', () => {
             );
         }
         expect(offenders).toEqual([]);
+    });
+
+    it('CONTROL: Tailwind tells a class that paints from one that does not', async () => {
+        const dead = [
+            'text-brand', // the five links of #3864
+            'text-muted',
+            'text-content', // a group with no default
+            'bg-surface-subtle',
+            'border-status-danger',
+            'border-t-border-nope', // one side
+            'ring-brand',
+            'ring-offset-bg-nope',
+        ];
+        const live = [
+            'text-content-link', 'text-sm', 'bg-bg-page', 'border-t', 'border-border-subtle',
+            'border-b-border-subtle', 'ring-ring', 'ring-offset-bg-page',
+        ];
+        expect(await unpainted([...dead, ...live])).toEqual(dead);
+        // And the reader hands over what is written, variants off, ids skipped.
+        expect(
+            paintClasses(`<a id="text-form" className="hover:text-brand md:ring-brand/40 min-w-0" />`),
+        ).toEqual(['text-brand', 'ring-brand']);
+    });
+
+    it('every text-, bg-, border- and ring- class paints something', async () => {
+        const where = new Map<string, string[]>();
+        for (const full of files) {
+            codeOf(fs.readFileSync(full, 'utf-8'))
+                .split('\n')
+                .forEach((line, i) => {
+                    for (const cls of paintClasses(line)) {
+                        const at = `${path.relative(ROOT, full)}:${i + 1}`;
+                        where.set(cls, [...(where.get(cls) ?? []), at]);
+                    }
+                });
+        }
+        console.log(`[colour-classes-paint] ${where.size} distinct classes checked against Tailwind`);
+        expect(where.size).toBeGreaterThan(120);
+
+        const dead = await unpainted([...where.keys()]);
+        expect(
+            dead.filter((c) => !(c in NOT_A_CLASS)).map((c) => `${c} — ${where.get(c)!.join(', ')}`),
+        ).toEqual([]);
+        // An exemption whose text is gone, or which now paints, comes out.
+        expect(Object.keys(NOT_A_CLASS).filter((c) => !dead.includes(c))).toEqual([]);
     });
 
     it('`surface` is never used as a colour namespace — there is no such group', () => {

@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiPost } from '@/lib/api-client';
-import { formatDate } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumberStepper } from '@/components/ui/number-stepper';
@@ -35,6 +35,7 @@ interface AccessKeyRow {
  */
 export function AccessKeysAdminClient() {
     const t = useTranslations('accessKeysAdmin');
+    const { formatDate } = useDateFormat();
     const url = useTenantApiUrl();
     const { data, isLoading, mutate } = useTenantSWR<{ keys: AccessKeyRow[] }>('/admin/access-keys');
     const [count, setCount] = useState(10);
