@@ -25,14 +25,14 @@ import { randomUUID } from 'crypto';
 
 import { withAiBudget } from '@/app-layer/ai/budget-reservation';
 import { estimateCostMicros } from '@/app-layer/ai/cost';
+import { ATTACHED_FILE_MAX_BYTES, isPhoto, mediaOfAttachedFile, readyForReading } from '@/app-layer/ai/attached-file';
 import {
-    FILE_KIND_IMAGES,
-    FILE_KIND_MEDIA,
     fileKindReaderAvailable,
     readFileKind,
     type FileKind,
     type FileKindMedia,
 } from '@/app-layer/ai/file-kind-reader';
+import { deliveryNoteReaderAvailable } from '@/app-layer/ai/delivery-note-reader';
 import { invoiceReaderAvailable } from '@/app-layer/ai/invoice-reader';
 import { photoHintReaderAvailable } from '@/app-layer/ai/photo-hint-availability';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
@@ -40,16 +40,10 @@ import { recordAiUsage } from '@/app-layer/ai/usage';
 import { assertCanRead } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
 import { isModuleAvailable } from '@/app-layer/usecases/modules';
-import { codedBadRequest } from '@/lib/errors/types';
 import { isFeatureEnabled } from '@/lib/feature-flags';
-import { pdfPageCount } from '@/lib/files/pdf-page-count';
-import { stripPdfMetadata } from '@/lib/files/strip-pdf-metadata';
-import { stripImageMetadata } from '@/lib/images/strip-metadata';
 import { sanitizePlainText } from '@/lib/security/sanitize';
-import { sniffMimeType } from '@/lib/storage/mime-sniff';
-import { scanOrRefuse } from '@/lib/upload/ingest';
 
-export const FILE_KIND_MAX_BYTES = 10 * 1024 * 1024;
+export const FILE_KIND_MAX_BYTES = ATTACHED_FILE_MAX_BYTES;
 export const FILE_KIND_MAX_WORDS = 500;
 /** Enough to tell a page of figures from a leaf, at a third of a full read's cost. */
 const MAX_DIMENSION = 1024;
@@ -59,8 +53,6 @@ const TOKENS_PER_PHOTO = 1_600;
 const TOKENS_PER_PAGE = 3_000;
 const ANSWER_TOKENS = 200;
 
-const MEDIA: ReadonlySet<string> = new Set(FILE_KIND_MEDIA);
-const IMAGES: ReadonlySet<string> = new Set(FILE_KIND_IMAGES);
 
 export type FileForm = Exclude<FileKind, 'unsure'>;
 
@@ -72,13 +64,15 @@ export interface FileKindAnswer {
 
 /** The forms for a photo or a PDF that exist for this person, on this farm. */
 async function formsFor(ctx: RequestContext, mimeType: FileKindMedia): Promise<FileForm[]> {
-    const [grain, hints] = await Promise.all([
+    const [grain, stock, hints] = await Promise.all([
         isModuleAvailable(ctx, 'GRAIN'),
+        isModuleAvailable(ctx, 'INVENTORY'),
         isFeatureEnabled('ai.photo-hint', ctx.userId),
     ]);
     const forms: FileForm[] = [];
     if (ctx.permissions.canWrite && grain && invoiceReaderAvailable()) forms.push('invoice');
-    if (IMAGES.has(mimeType) && hints && photoHintReaderAvailable() && ctx.appPermissions.knowledge.view) {
+    if (ctx.permissions.canWrite && stock && deliveryNoteReaderAvailable()) forms.push('delivery');
+    if (isPhoto(mimeType) && hints && photoHintReaderAvailable() && ctx.appPermissions.knowledge.view) {
         forms.push('plant');
     }
     if (ctx.permissions.canWrite) forms.push('document');
@@ -90,41 +84,24 @@ export async function recogniseFile(
     input: { bytes: Buffer; words: string },
 ): Promise<FileKindAnswer> {
     assertCanRead(ctx);
-    if (input.bytes.byteLength === 0) throw codedBadRequest('FILE_EMPTY', 'That file is empty.');
-    if (input.bytes.byteLength > FILE_KIND_MAX_BYTES) {
-        throw codedBadRequest('FILE_TOO_LARGE', 'That file is too large.', { maxBytes: String(FILE_KIND_MAX_BYTES) });
-    }
-    // What the bytes are, never what the caller says they are.
-    const sniffed = sniffMimeType(input.bytes);
-    if (!sniffed || !MEDIA.has(sniffed)) {
-        throw codedBadRequest('FILE_TYPE_NOT_ALLOWED', 'That is neither a photo nor a PDF.');
-    }
-    const mimeType = sniffed as FileKindMedia;
+    const mimeType = mediaOfAttachedFile(input.bytes);
 
     const opens = await formsFor(ctx, mimeType);
     // Nothing to choose between, or nobody to ask.
     if (opens.length < 2 || !fileKindReaderAvailable()) return { kind: opens.length === 1 ? opens[0]! : 'unsure', opens };
 
-    const isPdf = mimeType === 'application/pdf';
-    // Scanned before anything here opens it: counting pages and dropping the
-    // metadata both parse the caller's bytes.
-    await scanOrRefuse(input.bytes, { component: 'file-kind', subjectId: ctx.tenantId, exposure: 'private' });
-    const pages = isPdf ? await pdfPageCount(input.bytes) : 1;
-    if (pages === null || pages > MAX_PAGES) return { kind: 'unsure', opens };
-
-    // The place a photo was taken and a PDF's author stay here.
-    const bytes = isPdf
-        ? (await stripPdfMetadata(input.bytes, mimeType, { component: 'file-kind' })).bytes
-        : (await stripImageMetadata(input.bytes, mimeType, {
-              component: 'file-kind',
-              maxDimension: MAX_DIMENSION,
-              refuseMultiPage: true,
-          })).bytes;
+    const ready = await readyForReading(input.bytes, mimeType, {
+        component: 'file-kind',
+        subjectId: ctx.tenantId,
+        maxPages: MAX_PAGES,
+        maxDimension: MAX_DIMENSION,
+    });
+    if (ready === null) return { kind: 'unsure', opens };
     const words = sanitizeUntrusted(sanitizePlainText(input.words)).slice(0, FILE_KIND_MAX_WORDS);
 
-    const estimate = (isPdf ? pages * TOKENS_PER_PAGE : TOKENS_PER_PHOTO) + ANSWER_TOKENS;
+    const estimate = (isPhoto(mimeType) ? TOKENS_PER_PHOTO : ready.pages * TOKENS_PER_PAGE) + ANSWER_TOKENS;
     const read = await withAiBudget(ctx, estimate, async () => {
-        const { kind, usage } = await readFileKind({ bytes, mimeType, words });
+        const { kind, usage } = await readFileKind({ bytes: ready.bytes, mimeType, words });
         await recordAiUsage(ctx, {
             task: 'file-kind',
             model: usage.model,

@@ -8635,6 +8635,9 @@
         "DM_REQUEST_AWAITING_REPLY": "You can send one message until the request is accepted.",
         "DM_REQUEST_NOT_ACCEPTED": "This request has not been accepted yet.",
         "DM_SELF": "You cannot message yourself.",
+        "DELIVERY_NOTE_NOT_RECOGNISED": "No delivered goods could be read from this. Try a clearer photo of the whole page.",
+        "DELIVERY_NOTE_TOO_MANY_PAGES": "This PDF has more than {limitPages} pages. Upload only the pages of the note.",
+        "DELIVERY_NOTE_UNAVAILABLE": "Reading delivery notes is not configured on this installation.",
         "DOCUMENT_DELETE_NOT_ALLOWED": "Only the person who uploaded this document, or an administrator, may delete it.",
         "DOCUMENT_DRIVE_ALREADY_COPIED": "That document is already in Google Drive.",
         "DOCUMENT_DRIVE_COPY_IN_PROGRESS": "That copy is already on its way. Try again in a few minutes.",
@@ -9631,8 +9634,24 @@
             "linesMissing": "I found no expense lines in the invoice.",
             "line": "Line {n}",
             "notStored": "Photos and PDF files are recognised with artificial intelligence. Recognising does not keep them.",
+            "goods": "The goods on the note. Open each one, check it and save it.",
+            "warnings": {
+                "DELIVERY_NOTE_LINES_UNREADABLE": "{count, plural, one {# line was not read} other {# lines were not read}}. Enter them separately.",
+                "DELIVERY_NOTE_LINES_TRUNCATED": "The note has {found} lines. The first {proposed} are shown.",
+                "DELIVERY_NOTE_PRICES_NOT_IN_EURO": "The prices are not in euro and were left out.",
+                "other": "Check the lines against the note."
+            },
+            "units": {
+                "kg": "kg",
+                "g": "g",
+                "t": "t",
+                "l": "l",
+                "ml": "ml",
+                "each": "pcs"
+            },
             "forms": {
                 "invoice": "Invoice",
+                "delivery": "Delivery note",
                 "plant": "Sick plant",
                 "document": "Keep in “Documents”",
                 "boundaries": "Field boundaries"

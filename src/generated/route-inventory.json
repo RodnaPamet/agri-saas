@@ -2290,6 +2290,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/inventory/note-scan",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/inventory/receipts",
       "status": "live",
       "documented": true
