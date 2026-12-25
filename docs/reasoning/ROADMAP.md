@@ -35,8 +35,8 @@ for whom.
 - **Not known.** How often a trace is cut, or a farmer asks something the corpus cannot answer. On 22 December 2026
   production held one lot, no link and no recorded knowledge answer.
 
-When this was written, part of it was not merged yet: the trace corrections are in #3947, and the fuller trace pages, the
-crop filter and the evaluation commands are in the pull request that carries this text.
+The trace corrections were merged on 25 December 2026 (#3947, `abfd3fbd8`). The fuller trace pages, the report of a missing
+lot record, the crop filter and the evaluation commands come with the pull request that carries this text.
 
 What follows is history, in the order it happened.
 
@@ -347,7 +347,8 @@ agents reviewed the finished work, tried to break it, and did. Their repairs wer
 | Vectors serve a farm's own articles | A longer article never got vectors, and nothing said the embedding service was down | #3926 |
 | The audit chain survives | Maintenance records broke it | #3930 |
 
-#3947 was open when this was written.
+All four pull requests are merged, #3947 last, on 25 December 2026. One more fault of this kind is repaired in the pull
+request that carries this text: a trace dropped a linked lot whose record is missing and still said "complete".
 
 ## What replaced what, and did the owner agree
 
@@ -372,7 +373,7 @@ agents reviewed the finished work, tried to break it, and did. Their repairs wer
 
 ## Done, can be done now, blocked
 
-"Done" means built, tested and reviewed. What was not merged yet is named under "Current state".
+"Done" means built, tested and reviewed. What comes with the pull request that carries this text is named under "Current state".
 
 | Item | State | Waits for |
 |---|---|---|

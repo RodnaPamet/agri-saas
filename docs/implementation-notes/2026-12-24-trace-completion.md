@@ -109,11 +109,14 @@ that changed here:
 it. Each row was decided again. A PASS now needs the named checks run on a merge
 commit and an independent review; a missing measurement is BLOCKED and says what it
 waits for; a PASS the review broke is OVERTURNED, with the finding and the pull
-request that repaired it. `ROADMAP.md` says first what is true now, then what
-replaced each thing the plan asked for and whether the owner agreed, and ends with
-what is done, what can be done and what is blocked. `REVIEW.md` carries the
-corrected text of Inkquisitor's copy. CLAUDE.md has the rule the silent caps broke:
-one row past the cap, a stated order, a named reason, checked in the SQL sent.
+request that repaired it. #3947 merged after the first writing, so the rows it
+repairs were decided once more on `abfd3fbd8`: G4.H and G5.H pass, and A1′.H and
+A2.H pass but for the missing lot record, which is repaired here. `ROADMAP.md`
+says first what is true now, then what replaced each thing the plan asked for and
+whether the owner agreed, and ends with what is done, what can be done and what is
+blocked. `REVIEW.md` carries the corrected text of Inkquisitor's copy. CLAUDE.md
+has the rule the silent caps broke: one row past the cap, a stated order, a named
+reason, checked in the SQL sent.
 
 ## Files
 
