@@ -693,6 +693,13 @@ export const env = createEnv({
         GEE_PROJECT_ID: z.string().optional(),
         GEE_SERVICE_ACCOUNT_KEY: z.string().optional(),
 
+        // Dictation (#3901): the FULL service-account JSON key for Google
+        // Speech-to-Text, as a single line. OPTIONAL — unset, dictation answers
+        // "not available" and everything else works. The project is read from
+        // the key; the EU host is pinned in `lib/speech/google-speech.ts`.
+        // Separate from the GEE key so each can be revoked on its own.
+        SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY: z.string().optional(),
+
         // Audit stream delivery retry (Epic E.2)
         // '0' disables retry (single POST); anything else (or unset) keeps retry on.
         // Kill-switch for debugging a misbehaving SIEM without redeploy.
@@ -1071,6 +1078,7 @@ export const env = createEnv({
         AGRO_DATASTREAMS_ENABLED: process.env.AGRO_DATASTREAMS_ENABLED,
         GEE_PROJECT_ID: process.env.GEE_PROJECT_ID,
         GEE_SERVICE_ACCOUNT_KEY: process.env.GEE_SERVICE_ACCOUNT_KEY,
+        SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY: process.env.SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY,
 
         AUDIT_STREAM_RETRY_ENABLED: process.env.AUDIT_STREAM_RETRY_ENABLED,
         AUDIT_STREAM_LEGACY_HEADERS: process.env.AUDIT_STREAM_LEGACY_HEADERS,

@@ -53,10 +53,32 @@
  */
 import { z } from 'zod';
 
-import { RecordDiaryTreatmentSchema, RecordFarmActivitySchema } from '@/lib/schemas';
+import { CreateFarmTaskSchema, RecordDiaryTreatmentSchema, RecordFarmActivitySchema } from '@/lib/schemas';
 import { CostCategorySchema, CreateCostEntrySchema } from '@/app-layer/schemas/grain.schemas';
 import { CreateItemSchema } from '@/app-layer/schemas/catalog.schemas';
+import { CreateInquirySchema, CreateListingSchema } from '@/app-layer/schemas/exchange.schemas';
+import { CreateInsuranceLeadSchema } from '@/app-layer/schemas/insurance.schemas';
 import { ReceiveDeliverySchema } from '@/app-layer/schemas/inventory.schemas';
+import {
+    AddParcelCommentSchema,
+    CreateCropSeasonSchema,
+    CreateWeedObservationSchema,
+} from '@/app-layer/schemas/parcel-history.schemas';
+import { CreatePromotionLeadSchema } from '@/app-layer/schemas/promotions.schemas';
+import { ChangeDraftSchema } from './change-draft';
+import {
+    CalendarDay,
+    ChosenParcel,
+    FoundBySaying,
+    fieldsFrom,
+    isCalendarDay,
+    saidField,
+    saidFieldsFrom,
+} from './draft-fields';
+import { PageFormDraftSchema } from './page-form-draft';
+import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
+import { INSURANCE_PRODUCT_KEYS, MAX_AREA_DCA, MAX_SUM_INSURED_CENTS } from '@/lib/insurance';
+import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
 
 /**
  * The kinds of thing the assistant may propose. A closed set, and every member
@@ -67,16 +89,28 @@ import { ReceiveDeliverySchema } from '@/app-layer/schemas/inventory.schemas';
  * so the next reader does not take the web gap for one. The web shows such a
  * proposal as text until it grows a form.
  *
+ * `field_note` is phone-only as well: the web shows a parcel's comments and has
+ * no box to write one in.
+ *
  * A kind added here reaches only an app that says it has the form
  * (`openable-proposals.ts`): a phone stays on an old version for weeks.
  */
-export const PROPOSAL_KINDS = ['treatment', 'activity', 'cost', 'stock_receipt'] as const;
+export const PROPOSAL_KINDS = ['treatment', 'activity', 'cost', 'stock_receipt', 'task', 'field_note', 'weeds', 'crop_season', 'task_close', 'change', 'listing', 'insurance', 'offer_request', 'message', 'page_form'] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
 export interface AssistantProposal {
     readonly kind: ProposalKind;
     /** An entity create body, PARTIAL. No id — nothing has been written. */
     readonly draft: Record<string, unknown>;
+}
+
+/**
+ * One of several prepared forms (#3890). The id tells two forms of one answer
+ * apart, and is what the app saves each under, so pressing «Запази» twice on
+ * one form is one record while two alike forms stay two.
+ */
+export interface PreparedProposal extends AssistantProposal {
+    readonly id: string;
 }
 
 /**
@@ -163,43 +197,6 @@ const COST_DRAFT_FIELDS = ['category', 'amount', 'incurredOn', 'supplier', 'desc
  */
 const STOCK_DRAFT_FIELDS = ['quantity', 'unitCostAmount', 'totalCostAmount', 'supplier', 'receivedAt'] as const;
 
-/**
- * Lift named fields off a production schema's shape, refusing an unknown one.
- *
- * `.pick()` is what this would obviously be, and it does not work here:
- * `RecordDiaryTreatmentSchema` carries `.superRefine(refineParcelAreaList)`,
- * and zod throws `.pick() cannot be used on object schemas containing
- * refinements`. Worth recording how that was nearly missed — a probe asking
- * `typeof schema.pick === 'function'` answers TRUE, because the method exists;
- * only CALLING it fails. A probe that checks for a method rather than
- * performing the operation has no discriminating power.
- *
- * Reading the shape is better than `.pick()` would have been anyway: a field
- * that no longer exists on the real body throws AT MODULE LOAD naming itself,
- * rather than yielding a draft whose extra key the form silently ignores. That
- * loud failure is the whole reason to derive from production instead of
- * retyping the fields.
- */
-function fieldsFrom(
-    shape: Record<string, z.ZodTypeAny>,
-    keys: readonly string[],
-    schemaName: string,
-): Record<string, z.ZodTypeAny> {
-    const out: Record<string, z.ZodTypeAny> = {};
-    for (const key of keys) {
-        const field = shape[key];
-        if (!field) {
-            throw new Error(
-                `propose.ts: "${key}" is not a field of ${schemaName}. The production body `
-                    + `changed; update the draft field list in the same change rather than `
-                    + `dropping the field, which would silently stop prefilling it.`,
-            );
-        }
-        out[key] = field;
-    }
-    return out;
-}
-
 export const ProposeTreatmentArgs = z
     .object(
         fieldsFrom(
@@ -259,26 +256,6 @@ export const ProposeCostToolArgs = ProposeCostArgs.omit({ commodityCanonical: tr
     .strict();
 
 /**
- * A production field as a draft may carry it: present, or left out. The body
- * also takes `null` for «none», and a draft holding one would tell the form
- * the person said there is no price when they only did not mention it.
- */
-function saidField(field: z.ZodTypeAny): z.ZodTypeAny {
-    let inner = field;
-    while (inner instanceof z.ZodOptional || inner instanceof z.ZodNullable) {
-        inner = inner.unwrap() as z.ZodTypeAny;
-    }
-    return inner;
-}
-
-/** A day that exists: `new Date('2026-02-31')` parses, and means 3 March. */
-function isCalendarDay(value: unknown): boolean {
-    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-    const day = new Date(value);
-    return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
-}
-
-/**
  * The units a stock quantity can be said in: the KEYS of the global unit
  * catalogue (`scripts/import-units.ts`), which is the same on every farm. A
  * bag or a pack is not among them, because the catalogue has no such unit.
@@ -333,6 +310,252 @@ export function missingStockItems(draft: { productName?: unknown; quantity?: unk
     return missing;
 }
 
+/**
+ * The daily field work (agri-saas#3891): a task, and the three records that
+ * belong to one parcel. Taken from each body as it stands; what is left out
+ * is a decision:
+ *   - ids (`assigneeUserId`, `locationIds`, `parcelIds`, `equipmentIds`) and
+ *     every instant (`dueAt`, `observedAt`, `sownAt`, `harvestedAt`). A name
+ *     and a calendar day travel instead (`DRAFT_STAND_INS`).
+ *   - a task's `priority`: the task form no longer asks for one (owner,
+ *     2026-10-09).
+ */
+const TASK_DRAFT_FIELDS = ['title', 'description'] as const;
+const FIELD_NOTE_DRAFT_FIELDS = ['body'] as const;
+const WEEDS_DRAFT_FIELDS = ['weeds', 'notes'] as const;
+const CROP_SEASON_DRAFT_FIELDS = ['year', 'cropType', 'yieldKgPerDca', 'notes'] as const;
+
+/** The person's own words for one parcel. */
+const ONE_PARCEL_WORDS = {
+    /** A block's name, «Север». */
+    blockName: z.string().min(1).max(120).optional(),
+    /** A parcel's name or cadastral number. */
+    parcelNumber: z.string().min(1).max(64).optional(),
+};
+
+const TASK_SAID = {
+    ...saidFieldsFrom(CreateFarmTaskSchema, TASK_DRAFT_FIELDS, 'CreateFarmTaskSchema'),
+    /** From the catalogue the route checks against, so an unknown key fails here. */
+    farmTaskType: z.enum(FARM_TASK_TYPE_KEYS as [string, ...string[]]),
+    dueOn: CalendarDay,
+};
+
+/** What the MODEL may send to `propose_task`: words for the field and the person. */
+export const ProposeTaskToolArgs = z
+    .object({
+        ...TASK_SAID,
+        blockName: z.string().min(1).max(120),
+        parcelNumbers: z.array(z.string().min(1).max(64)).min(1).max(50),
+        crop: z.string().min(1).max(60),
+        /** Whoever is to do it, as said. */
+        assigneeName: z.string().min(1).max(120),
+        /** The person writing is to do it themselves. */
+        forMe: z.boolean(),
+    })
+    .partial()
+    .strict();
+
+/**
+ * A task DRAFT. `assignee.said` is the person's own word for the colleague:
+ * the member's stored name stays on the server, because the consent text does
+ * not name colleagues. The form shows the name from its own list, by the id.
+ */
+export const TaskDraftSchema = z
+    .object({
+        ...TASK_SAID,
+        chosenParcels: z.array(ChosenParcel).min(1).max(100),
+        assignee: z.object({ id: z.string().min(1), said: z.string().min(1).nullable() }).strict(),
+    })
+    .partial()
+    .strict();
+
+/** The longest note `addParcelComment` keeps, and the longest crop name. */
+const NOTE_LIMIT = 2000;
+const CROP_LIMIT = 80;
+
+const FIELD_NOTE_SAID = {
+    ...saidFieldsFrom(AddParcelCommentSchema, FIELD_NOTE_DRAFT_FIELDS, 'AddParcelCommentSchema'),
+    body: z.string().min(1).max(NOTE_LIMIT),
+};
+export const ProposeFieldNoteToolArgs = z.object({ ...FIELD_NOTE_SAID, ...ONE_PARCEL_WORDS }).partial().strict();
+export const FieldNoteDraftSchema = z.object({ ...FIELD_NOTE_SAID, chosenParcel: ChosenParcel }).partial().strict();
+
+const WEEDS_SAID = {
+    ...saidFieldsFrom(CreateWeedObservationSchema, WEEDS_DRAFT_FIELDS, 'CreateWeedObservationSchema'),
+    weeds: z.array(z.string().min(1).max(120)).min(1).max(50),
+    notes: z.string().min(1).max(NOTE_LIMIT),
+    observedOn: CalendarDay,
+};
+export const ProposeWeedsToolArgs = z.object({ ...WEEDS_SAID, ...ONE_PARCEL_WORDS }).partial().strict();
+export const WeedsDraftSchema = z.object({ ...WEEDS_SAID, chosenParcel: ChosenParcel }).partial().strict();
+
+const CROP_SEASON_SAID = {
+    ...saidFieldsFrom(CreateCropSeasonSchema, CROP_SEASON_DRAFT_FIELDS, 'CreateCropSeasonSchema'),
+    cropType: z.string().min(1).max(CROP_LIMIT),
+    notes: z.string().min(1).max(NOTE_LIMIT),
+    sownOn: CalendarDay,
+    harvestedOn: CalendarDay,
+};
+export const ProposeCropSeasonToolArgs = z.object({ ...CROP_SEASON_SAID, ...ONE_PARCEL_WORDS }).partial().strict();
+export const CropSeasonDraftSchema = z
+    .object({ ...CROP_SEASON_SAID, chosenParcel: ChosenParcel })
+    .partial()
+    .strict();
+
+/**
+ * Closing a task: the form's three questions (owner, 2026-10-08), filled only
+ * with what was said. The form writes them into the body's `resolution` and
+ * sets the status itself, so neither is here: a draft cannot cancel a task.
+ */
+const TASK_CLOSE_SAID = {
+    completed: z.boolean(),
+    weeds: z.array(z.string().min(1).max(120)).min(1).max(50),
+    noWeeds: z.literal(true),
+    comment: z.string().min(1).max(NOTE_LIMIT),
+};
+export const ProposeTaskCloseToolArgs = z
+    .object({ ...TASK_CLOSE_SAID, taskName: z.string().min(1).max(200), onScreen: z.literal(true) })
+    .partial()
+    .strict();
+export const TaskCloseDraftSchema = z
+    .object({
+        ...TASK_CLOSE_SAID,
+        chosenTask: z.object({ id: z.string().min(1), title: z.string().min(1) }).strict(),
+    })
+    .partial()
+    .strict();
+
+/**
+ * A listing for «Борса». The contact, the name shown on it and whether it
+ * carries the farm's name are left out: they decide what strangers learn about
+ * the farm, so only the person sets them, on the form.
+ */
+const LISTING_DRAFT_FIELDS = ['side', 'kind', 'commodity', 'quantityTonnes', 'pricePerTonne', 'regionCode', 'description'] as const;
+const LISTING_SAID = {
+    ...saidFieldsFrom(CreateListingSchema, LISTING_DRAFT_FIELDS, 'CreateListingSchema'),
+    // The body's own fields turn what they read into the stored value; a draft
+    // holds that value already.
+    quantityTonnes: z.number().finite().positive().max(1_000_000),
+    pricePerTonne: z.number().finite().min(0).max(10_000_000),
+    description: z.string().min(1).max(NOTE_LIMIT),
+    /** The last day it is shown. The form turns it into the body's instant. */
+    expiresOn: CalendarDay,
+};
+export const ProposeListingToolArgs = z
+    .object({
+        ...LISTING_SAID,
+        /** The crop and the oblast as said; the server finds the stored value. */
+        commodity: z.string().min(1).max(60),
+        regionCode: z.never(),
+        region: z.string().min(1).max(60),
+    })
+    .partial()
+    .strict();
+export const ListingDraftSchema = z
+    .object({ ...LISTING_SAID, commodity: z.enum(CANONICAL_COMMODITIES) })
+    .partial()
+    .strict();
+
+/**
+ * A request for an insurance offer on one parcel. The price is never here: the
+ * form shows it from the catalogue. The sum is in euro, as it is said; the
+ * form writes the body's cents.
+ */
+const INSURANCE_SAID = {
+    ...saidFieldsFrom(CreateInsuranceLeadSchema, ['message'], 'CreateInsuranceLeadSchema'),
+    message: z.string().min(1).max(NOTE_LIMIT),
+    productKey: z.enum(INSURANCE_PRODUCT_KEYS),
+    areaDca: z.number().finite().positive().max(MAX_AREA_DCA),
+    sumInsured: z.number().finite().positive().max(MAX_SUM_INSURED_CENTS / 100),
+    instalments: z.number().int().min(1).max(4),
+};
+export const ProposeInsuranceToolArgs = z.object({ ...INSURANCE_SAID, ...ONE_PARCEL_WORDS }).partial().strict();
+export const InsuranceDraftSchema = z.object({ ...INSURANCE_SAID, chosenParcel: ChosenParcel }).partial().strict();
+
+/**
+ * A question to the company behind an offer in «Оферти». The consent to share
+ * the farm's contact is not here, nor could be: the person ticks it.
+ */
+const OFFER_REQUEST_SAID = {
+    ...saidFieldsFrom(CreatePromotionLeadSchema, ['message'], 'CreatePromotionLeadSchema'),
+    message: z.string().min(1).max(NOTE_LIMIT),
+};
+export const ProposeOfferRequestToolArgs = z
+    .object({ ...OFFER_REQUEST_SAID, offerName: z.string().min(1).max(200) })
+    .partial()
+    .strict();
+export const OfferRequestDraftSchema = z
+    .object({ ...OFFER_REQUEST_SAID, chosenOffer: FoundBySaying })
+    .partial()
+    .strict();
+
+/**
+ * Where a message can go. Each has a composer of its own in the app, so each
+ * is named on its own in the header, like the subjects of a correction.
+ */
+export const MESSAGE_TARGETS = ['listing', 'thread', 'conversation', 'channel'] as const;
+export type MessageTarget = (typeof MESSAGE_TARGETS)[number];
+
+/** The text of an inquiry: the shortest of the four composers, so none has to cut a draft. */
+const MessageText = CreateInquirySchema.shape.message;
+export const ProposeMessageToolArgs = z
+    .object({
+        target: z.enum(MESSAGE_TARGETS),
+        text: MessageText,
+        /** The person, the farm or the channel, as said. */
+        recipient: z.string().min(1).max(200),
+        /** What a listing is told apart by, as said. */
+        crop: z.string().min(1).max(60),
+        region: z.string().min(1).max(60),
+    })
+    .partial()
+    .strict();
+export const MessageDraftSchema = z
+    .object({ target: z.enum(MESSAGE_TARGETS), text: MessageText, recipient: FoundBySaying })
+    .strict();
+
+/**
+ * What a listing still LACKS. Without a region the form asks for it, and
+ * without a price it reads «по договаряне», so neither is asked for here.
+ */
+export function missingListingItems(draft: { side?: unknown; commodity?: unknown; quantityTonnes?: unknown }): string[] {
+    const missing: string[] = [];
+    if (!draft.side) missing.push('whether it is for sale or wanted');
+    if (!draft.commodity) missing.push('crop');
+    if (draft.quantityTonnes === undefined) missing.push('quantity in tonnes');
+    return missing;
+}
+
+/** What a request for an insurance offer still LACKS: the rest is on the form. */
+export function missingInsuranceItems(draft: { chosenParcel?: unknown; message?: unknown; productKey?: unknown }): string[] {
+    const missing: string[] = [];
+    if (!draft.chosenParcel) missing.push('one parcel (its name or cadastral number)');
+    if (!draft.message && !draft.productKey) missing.push('what to insure against, or a question to the insurer');
+    return missing;
+}
+
+/** What a task draft still LACKS. Field, day and person are the form's to leave empty. */
+export function missingTaskItems(draft: { title?: unknown; farmTaskType?: unknown }): string[] {
+    const missing: string[] = [];
+    if (!draft.title) missing.push('title (what is to be done)');
+    if (!draft.farmTaskType) missing.push('type of work');
+    return missing;
+}
+
+/** What a parcel's record still LACKS. The day defaults to today in the form. */
+export function missingParcelRecordItems(
+    kind: 'field_note' | 'weeds' | 'crop_season',
+    draft: { chosenParcel?: unknown; body?: unknown; weeds?: unknown; year?: unknown; cropType?: unknown },
+): string[] {
+    const missing: string[] = [];
+    if (!draft.chosenParcel) missing.push('one parcel (its name or cadastral number)');
+    if (kind === 'field_note' && !draft.body) missing.push('text of the note');
+    if (kind === 'weeds' && !draft.weeds) missing.push('weeds seen');
+    if (kind === 'crop_season' && !draft.cropType) missing.push('crop');
+    if (kind === 'crop_season' && draft.year === undefined) missing.push('harvest year');
+    return missing;
+}
+
 /** The categories a cost may carry, from the production enum — never retyped. */
 export const COST_CATEGORY_VALUES = CostCategorySchema.options;
 
@@ -384,6 +607,37 @@ export const DRAFT_STAND_INS: Readonly<Record<string, string>> = {
     productName: 'itemId',
     category: 'newItem',
     unitLabel: 'unitId',
+    // Field work (#3891): a calendar day becomes the body's instant, in the
+    // farm's own time zone; the member's id is the body's assignee.
+    dueOn: 'dueAt',
+    assignee: 'assigneeUserId',
+    observedOn: 'observedAt',
+    sownOn: 'sownAt',
+    harvestedOn: 'harvestedAt',
+    // Closing a task: the three answers become the closing note.
+    completed: 'resolution',
+    weeds: 'resolution',
+    noWeeds: 'resolution',
+    comment: 'resolution',
+    // The market (#3891): the last day becomes an instant, the insured
+    // product, area and sum the body's quote.
+    expiresOn: 'expiresAt',
+    productKey: 'quote',
+    areaDca: 'quote',
+    sumInsured: 'quote',
+    instalments: 'quote',
+    chosenOffer: 'promotionId',
+};
+
+/**
+ * Draft keys the form puts into the route's PATH: a parcel's records are
+ * posted under the parcel and a task's status under the task, so neither id is
+ * on a body. The registry test holds
+ * each one to a `[segment]` of the kind's own route.
+ */
+export const DRAFT_PATH_STAND_INS: Readonly<Record<string, string>> = {
+    chosenParcel: 'parcelId',
+    chosenTask: 'taskId',
 };
 
 /**
@@ -406,6 +660,17 @@ export const PROPOSAL_SCHEMAS: Readonly<Record<ProposalKind, z.ZodType<unknown>>
     activity: ProposeActivityArgs,
     cost: ProposeCostArgs,
     stock_receipt: ProposeStockReceiptArgs,
+    task: TaskDraftSchema,
+    field_note: FieldNoteDraftSchema,
+    weeds: WeedsDraftSchema,
+    crop_season: CropSeasonDraftSchema,
+    task_close: TaskCloseDraftSchema,
+    change: ChangeDraftSchema,
+    listing: ListingDraftSchema,
+    insurance: InsuranceDraftSchema,
+    offer_request: OfferRequestDraftSchema,
+    message: MessageDraftSchema,
+    page_form: PageFormDraftSchema,
 };
 
 /**

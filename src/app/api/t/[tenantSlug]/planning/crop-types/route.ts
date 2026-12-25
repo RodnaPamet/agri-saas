@@ -7,6 +7,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
 import { CreateCropTypeSchema } from '@/app-layer/schemas/planning.schemas';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * Crop types — the tenant crop catalog (PLANNING module).
@@ -32,7 +33,7 @@ export const POST = withApiErrorHandling(
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
             await assertModuleEnabled(ctx, 'PLANNING');
-            const cropType = await createCropType(ctx, body);
+            const cropType = await createCropType(ctx, body, readIdempotencyKey(req));
             return jsonResponse(cropType, { status: 201 });
         },
     ),

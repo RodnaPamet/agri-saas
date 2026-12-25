@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server';
-import { codedBadRequest } from '@/lib/errors/types';
+import { codedBadRequest, codedConflict } from '@/lib/errors/types';
 
 /**
  * The client's `Idempotency-Key`, or null when it sent none.
@@ -16,4 +16,12 @@ export function readIdempotencyKey(req: NextRequest): string | null {
         throw codedBadRequest('IDEMPOTENCY_KEY_INVALID', 'That request key is not valid.');
     }
     return raw;
+}
+
+/** The key names a record made from a DIFFERENT body, so there is no answer to repeat. */
+export function keyReused() {
+    return codedConflict(
+        'IDEMPOTENCY_KEY_REUSED',
+        'That key was already used for a different request. Send the new one with a new key.',
+    );
 }

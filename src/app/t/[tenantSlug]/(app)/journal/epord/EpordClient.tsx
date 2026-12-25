@@ -34,6 +34,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { EPORD_URL } from '@/lib/regulatory/epord';
 import { dayKeyOf, epordInstant } from '@/lib/regulatory/epord-time';
 import { cn } from '@/lib/cn';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 export interface EpordProduct {
     productName: string;
@@ -349,6 +350,7 @@ const HOURS: ComboboxOption[] = Array.from({ length: 25 }, (_, h) => ({
 function NewNoticeModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
     const t = useTranslations('journal.epord');
     const apiUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const [day, setDay] = useState<Date | null>(() => {
         const d = new Date();
         return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 4));
@@ -398,7 +400,7 @@ function NewNoticeModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
             if (what === 'preview') {
                 setPreview(await apiPost<EpordPreview>(apiUrl('/agro/epord-notices/preview'), input));
             } else {
-                await apiPost(apiUrl('/agro/epord-notices'), input);
+                await writeKey.post(apiUrl('/agro/epord-notices'), input);
                 onSaved();
             }
         } catch (e) {

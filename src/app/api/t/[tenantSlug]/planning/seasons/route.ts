@@ -7,6 +7,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
 import { CreateSeasonSchema } from '@/app-layer/schemas/planning.schemas';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * Seasons — crop-planning season windows (PLANNING module).
@@ -32,7 +33,7 @@ export const POST = withApiErrorHandling(
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
             await assertModuleEnabled(ctx, 'PLANNING');
-            const season = await createSeason(ctx, body);
+            const season = await createSeason(ctx, body, readIdempotencyKey(req));
             return jsonResponse(season, { status: 201 });
         },
     ),

@@ -47,6 +47,8 @@ import {
     contractTypeOptions,
 } from './filter-defs';
 import type { ContractDetail, ContractRow } from './ContractsClient';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { onlySaid, startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
 
 interface SeasonOption {
     id: string;
@@ -157,12 +159,30 @@ function isoToDate(v: string | null | undefined): Date | null {
 
 // ─── Component ───────────────────────────────────────────────────────
 
+/** The fields of the form that were said, and only those. */
+function saidValues(starting: FormStartValues | undefined): Partial<FormValues> {
+    const type = startText(starting, 'type');
+    return onlySaid<FormValues>({
+        counterparty: startText(starting, 'counterparty'),
+        type: type === 'SALE' || type === 'PURCHASE' ? type : undefined,
+        commodity: startText(starting, 'commodity'),
+        volumeTonnes: startText(starting, 'volumeTonnes'),
+        pricePerTonne: startText(starting, 'pricePerTonne'),
+        deliveryStart: startDay(starting, 'deliveryStart'),
+        deliveryEnd: startDay(starting, 'deliveryEnd'),
+        key: startText(starting, 'key'),
+        terms: startText(starting, 'terms'),
+    });
+}
+
 export interface ContractFormModalProps {
     open: boolean;
     setOpen: Dispatch<SetStateAction<boolean>>;
     tenantSlug: string;
     /** When set, the modal edits this contract (PATCH); else it creates. */
     contract?: ContractRow | null;
+    /** What the assistant filled in: over the empty form, or over the contract being corrected. */
+    starting?: FormStartValues;
     /** Called after a successful create/edit so the page can refetch. */
     onSaved?: () => void;
 }
@@ -172,6 +192,7 @@ export function ContractFormModal({
     setOpen,
     tenantSlug,
     contract,
+    starting,
     onSaved,
 }: ContractFormModalProps) {
     const t = useTranslations('grain.contracts.form');
@@ -298,13 +319,14 @@ export function ContractFormModal({
                 // the list row does not carry them.
                 terms: detailQuery.data?.terms ?? '',
                 pricingNotes: detailQuery.data?.pricingNotes ?? '',
+                ...saidValues(starting),
             });
         } else {
-            reset(DEFAULT_VALUES);
+            reset({ ...DEFAULT_VALUES, ...saidValues(starting) });
         }
         const t = setTimeout(() => setFocus('counterparty'), 60);
         return () => clearTimeout(t);
-    }, [open, contract, detailQuery.data, reset, setFocus]);
+    }, [open, contract, starting, detailQuery.data, reset, setFocus]);
 
     const onSubmit = async (values: FormValues) => {
         try {
@@ -382,6 +404,7 @@ export function ContractFormModal({
             <Modal.Header title={heading} description={description} />
             <Modal.Form onSubmit={handleSubmit(onSubmit)}>
                 <Modal.Body>
+                    <FilledByAssistant shown={starting !== undefined} />
                     {apiError && (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"

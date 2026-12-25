@@ -1037,6 +1037,16 @@ export const KNOWLEDGE_ASK_LIMIT: RateLimitConfig = {
     windowMs: 60 * 1000,
 };
 
+/**
+ * Dictation (#3901): 10 a minute. A person speaking cannot send more than one
+ * or two; the daily and monthly minutes bound the cost, this bounds how fast a
+ * loop could spend them.
+ */
+export const VOICE_TRANSCRIBE_LIMIT: RateLimitConfig = {
+    maxAttempts: 10,
+    windowMs: 60 * 1000,
+};
+
 /** «Обясни» on a block's warning (#3773) — the same model call per press as the two above. */
 export const WARNING_EXPLANATION_LIMIT: RateLimitConfig = {
     maxAttempts: 10,

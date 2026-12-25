@@ -230,7 +230,12 @@ export async function withdrawExtraDataConsent(userId: string): Promise<AiConsen
     return aiConsentState(await readAiConsent(userId));
 }
 
-/** Withdraw both. AI features stop for this person on their next request. */
+/**
+ * Withdraw both. AI features stop for this person on their next request. The
+ * voice agreement goes too (`./voice-consent`): it is only of use together with
+ * this one, and left in place it would come back on its own with the next
+ * agreement.
+ */
 export async function withdrawAiConsent(userId: string): Promise<AiConsentState> {
     await prisma.user.update({
         where: { id: userId },
@@ -239,6 +244,8 @@ export async function withdrawAiConsent(userId: string): Promise<AiConsentState>
             aiConsentVersion: null,
             aiExtraDataConsentAt: null,
             aiExtraDataConsentVersion: null,
+            voiceConsentAt: null,
+            voiceConsentVersion: null,
         },
     });
     return aiConsentState(null);

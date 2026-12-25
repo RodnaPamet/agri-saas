@@ -852,6 +852,28 @@ describe('JournalRepository — cursor pagination', () => {
 
         expect(whereOf(db.logEntry.findMany)).not.toHaveProperty('AND');
     });
+
+    it('reads one record by any of its entries, under the handle they share', async () => {
+        // Break: matching on the entry's own id misses the treatment whose
+        // fold shows another of its entries.
+        db.logEntry.findFirst.mockResolvedValue({ treatmentGroupId: 'g-7' });
+
+        await JournalRepository.listPaginated(asTx(db), ctx, { filters: { entryId: 'e-9' } });
+
+        expect(argOf(db.logEntry.findFirst).where).toEqual({ id: 'e-9', tenantId: 'tenant-1', deletedAt: null });
+        const where = whereOf(db.logEntry.findMany);
+        expect(where.AND).toEqual([{ treatmentGroupId: 'g-7' }]);
+        expect(where.tenantId).toBe('tenant-1');
+    });
+
+    it('answers an empty page for a record that is gone, never the whole diary', async () => {
+        db.logEntry.findFirst.mockResolvedValue(null);
+
+        const result = await JournalRepository.listPaginated(asTx(db), ctx, { filters: { entryId: 'e-9' } });
+
+        expect(result.items).toEqual([]);
+        expect(db.logEntry.findMany).not.toHaveBeenCalled();
+    });
 });
 
 describe('JournalRepository — offline replay idempotency', () => {

@@ -171,6 +171,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/voice-consent",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/admin/agri-events",
       "status": "live",
       "documented": true
@@ -1308,6 +1313,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/admin/voice",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/agro/data-streams",
       "status": "live",
       "documented": true
@@ -1637,6 +1647,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/assistant/stream",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/assistant/transcribe",
       "status": "live",
       "documented": true
     },
@@ -2206,6 +2221,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/integrations/sharepoint/sync",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/inventory/count",
       "status": "live",
       "documented": true
     },

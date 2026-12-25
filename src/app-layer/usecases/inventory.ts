@@ -4,6 +4,7 @@ import { logEvent } from '../events/audit';
 import { badRequest, codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
 import { isUniqueViolation, uniqueViolationTargets } from '@/lib/errors/prisma';
 import { isStoredAsEuro } from '@/lib/grain/currencies';
+import { keyReused } from '@/lib/http/idempotency-key';
 import { requestDigest } from '@/lib/http/request-digest';
 import { runInTenantContext } from '@/lib/db-context';
 import { lockReplayKey } from '@/lib/db/replay-lock';
@@ -278,14 +279,6 @@ export async function createLot(
         });
         return { id: lot.id, lotCode: lot.lotCode };
     });
-}
-
-/** The key names a record made from a DIFFERENT body, so there is no answer to repeat. */
-export function keyReused() {
-    return codedConflict(
-        'IDEMPOTENCY_KEY_REUSED',
-        'That key was already used for a different request. Send the new one with a new key.',
-    );
 }
 
 export interface LotWrite {

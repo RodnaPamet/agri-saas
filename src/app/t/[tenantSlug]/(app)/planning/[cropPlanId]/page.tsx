@@ -33,6 +33,7 @@ import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { PlantingBoard } from './PlantingBoard';
 import { EditCropPlanModal } from './EditCropPlanModal';
+import { useFormStart } from '@/lib/hooks/use-form-start';
 
 /**
  * Allowed lifecycle transitions from each status. The status enum + board
@@ -106,6 +107,7 @@ export default function CropPlanDetailPage() {
     const [genError, setGenError] = useState<string | null>(null);
     const [actionsOpen, setActionsOpen] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
+    const planStart = useFormStart('crop_plan', permissions.canWrite);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [statusBusy, setStatusBusy] = useState(false);
 
@@ -408,9 +410,10 @@ export default function CropPlanDetailPage() {
             {permissions.canWrite && (
                 <>
                     <EditCropPlanModal
-                        open={editOpen}
-                        setOpen={setEditOpen}
+                        open={editOpen || planStart.start !== null}
+                        setOpen={planStart.closing(setEditOpen)}
                         plan={plan}
+                        starting={planStart.start?.values}
                         onSaved={() => void planSWR.mutate()}
                     />
                     <ConfirmDialog

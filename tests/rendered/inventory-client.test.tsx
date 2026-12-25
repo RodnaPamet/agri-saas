@@ -80,9 +80,12 @@ let traceData: Any | undefined;
 // The product-edit modal mirrors the cost register for that product.
 let costPanelData: Any | undefined;
 let traceLoading = false;
+// «Преброяване»: what the count route answers. The page asks only when it may.
+let stockCount: Any | undefined;
 const mutateLots = jest.fn(async () => undefined);
 const mutateItems = jest.fn(async () => undefined);
 const mutateLot = jest.fn(async () => undefined);
+const mutateCount = jest.fn(async () => undefined);
 
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     useTenantSWR: (key: string | null) => {
@@ -97,6 +100,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
             return { data: lotDetailData, isLoading: false, mutate: mutateLot };
         }
         if (key === '/items') return { data: itemsData, isLoading: false, mutate: mutateItems };
+        if (key === '/inventory/count') return { data: stockCount, isLoading: false, mutate: mutateCount };
         if (key === '/units') {
             return {
                 data: [
@@ -201,16 +205,16 @@ const user = () => userEvent.setup({ delay: null, pointerEventsCheck: 0 });
 // executing test for the helper itself.
 afterEach(restoreViewport);
 
-const pageElement = () => (
+const pageElement = (canCount = false) => (
     <TooltipProvider>
         <main>
-            <InventoryClient tenantSlug="acme" />
+            <InventoryClient tenantSlug="acme" canCount={canCount} />
         </main>
     </TooltipProvider>
 );
 
-function renderPage() {
-    return render(pageElement());
+function renderPage(canCount = false) {
+    return render(pageElement(canCount));
 }
 
 /** Resolve a Combobox trigger by its FormField label (aria-label is not forwarded). */
@@ -1675,5 +1679,56 @@ describe('InventoryClient — lot genealogy', () => {
         await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
 
         expect(await screen.findByText('Loading genealogy…')).toBeInTheDocument();
+    });
+});
+
+describe('InventoryClient — the count', () => {
+    const NOT_COUNTED = {
+        stockUseFrom: null,
+        days: ['2026-05-04', '2026-05-05'],
+        usedToday: false,
+        products: [{ itemId: 'item-1', name: 'Roundup', unit: { id: 'u-l', symbol: 'L' }, onHand: 40, hasLots: true }],
+    };
+    beforeEach(() => {
+        mutateCount.mockClear();
+        stockCount = NOT_COUNTED;
+        lotPage = page([LOT_A]);
+        itemsData = [ROUNDUP];
+    });
+
+    it('is not on the page of somebody who may not count', () => {
+        renderPage();
+        expect(screen.queryByRole('button', { name: 'Stock count' })).toBeNull();
+        expect(screen.queryByTestId('count-needed')).toBeNull();
+    });
+
+    it('says the diary does not deduct yet, and what the count did', async () => {
+        const u = user();
+        apiPost.mockResolvedValue({ stockUseFrom: '2026-05-04', products: [{ itemId: 'item-1' }], settledUses: 2 });
+        renderPage(true);
+        expect(screen.getByTestId('count-needed')).toBeInTheDocument();
+
+        await u.click(screen.getByRole('button', { name: 'Stock count' }));
+        fireEvent.change(screen.getByLabelText('Roundup (L)'), { target: { value: '38' } });
+        await u.click(screen.getByRole('button', { name: 'Save count' }));
+
+        await waitFor(() =>
+            expect(apiPost).toHaveBeenCalledWith('/api/t/acme/inventory/count', {
+                from: '2026-05-04',
+                lines: [{ itemId: 'item-1', quantity: 38 }],
+            }),
+        );
+        expect(await screen.findByTestId('count-saved')).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByLabelText('Roundup (L)')).toBeNull());
+        expect(mutateCount).toHaveBeenCalled();
+        expect(mutateLots).toHaveBeenCalled();
+    });
+
+    it('stops asking once the farm has counted', () => {
+        stockCount = { ...NOT_COUNTED, stockUseFrom: '2026-05-04' };
+        renderPage(true);
+        expect(screen.queryByTestId('count-needed')).toBeNull();
+        expect(screen.getByText(/The diary deducts from stock from/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Stock count' })).toBeInTheDocument();
     });
 });

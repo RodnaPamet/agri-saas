@@ -18,6 +18,7 @@ import {
     NewAssetFormSchema,
     type NewAssetFormValues,
 } from '@/lib/schemas/asset-form';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 export type NewAssetFormFields = NewAssetFormValues;
 
@@ -39,6 +40,8 @@ export interface NewAssetFormReturn {
 }
 
 export interface UseNewAssetFormOptions {
+    /** Values to open with, over the empty form. Read once, at mount. */
+    starting?: Partial<NewAssetFormFields>;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     onSuccess: (asset: any) => void;
 }
@@ -61,12 +64,14 @@ const INITIAL: NewAssetFormFields = {
 };
 
 export function useNewAssetForm({
+    starting,
     onSuccess,
 }: UseNewAssetFormOptions): NewAssetFormReturn {
     const apiUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const zod = useZodForm({
         schema: NewAssetFormSchema,
-        initial: INITIAL,
+        initial: { ...INITIAL, ...starting },
         onSubmit: async (payload) => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const body: any = {
@@ -86,15 +91,17 @@ export function useNewAssetForm({
             if (payload.purchaseDate) body.purchaseDate = payload.purchaseDate;
             if (payload.purchaseCost != null) body.purchaseCost = payload.purchaseCost;
 
-            const res = await fetch(apiUrl('/assets'), {
+            const url = apiUrl('/assets');
+            const res = await fetch(url, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'Idempotency-Key': writeKey.keyFor(url, body) },
                 body: JSON.stringify(body),
             });
             if (!res.ok) {
                 const err = await res.json().catch(() => ({}));
                 throw new Error(err.error?.message || 'Failed to create asset');
             }
+            writeKey.done();
             const asset = await res.json();
             onSuccess(asset);
         },

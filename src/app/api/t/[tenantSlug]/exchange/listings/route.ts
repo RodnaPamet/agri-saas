@@ -16,6 +16,7 @@ import { parseCsvEnumParam, parseCsvIdParam } from '@/lib/validation/query-param
 import { regionCodesMatchingName } from '@/lib/geo/bulgaria-regions';
 import { commoditiesMatchingPrefix, normalizeCommodity } from '@/lib/market/commodity-vocabulary';
 import { EXCHANGE_LISTING_CREATE_LIMIT } from '@/lib/security/rate-limit-middleware';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * Exchange listings — the cross-tenant browse feed + create (EXCHANGE module).
@@ -155,7 +156,7 @@ export const POST = withApiErrorHandling(
                 // ONE buyer whose inquiry this seller accepted.
                 sellerContact: body.sellerContact ?? null,
                 expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
-            });
+            }, readIdempotencyKey(req));
             return jsonResponse(toPublicListing(listing, ctx.tenantId), { status: 201 });
         },
     ),
