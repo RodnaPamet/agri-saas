@@ -273,6 +273,9 @@ export type AssistantStreamEvent =
  * about. Same wire format as `notifications/stream`, which both products
  * already share.
  */
+/** The finished answer, as a client keeps it. */
+export type AssistantAnswerEvent = Extract<AssistantStreamEvent, { readonly type: 'answer' }>;
+
 export function sseFormat(event: AssistantStreamEvent): string {
     return `data: ${JSON.stringify(event)}\n\n`;
 }

@@ -52,6 +52,7 @@ export const MAIN_PAGES: readonly string[] = [
     '/assets',
     '/calendar',
     '/dashboard',
+    '/documents',
     '/evidence',
     '/farm-tasks',
     '/grain/bins',

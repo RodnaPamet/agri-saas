@@ -36,6 +36,7 @@ import { apiGet, apiPost, apiDelete } from '@/lib/api-client';
 import { cropLabel, localizedCropOptions } from '@/lib/agriculture/crop-options';
 import { weedLabel, localizedWeedOptions } from '@/lib/agriculture/weed-options';
 import { MetaStrip } from '@/components/ui/meta-strip';
+import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { AddCropSeasonModal } from './AddCropSeasonModal';
 import { AddWeedObservationModal } from './AddWeedObservationModal';
 import { NitrateZoneCard } from './NitrateZoneCard';
@@ -121,6 +122,9 @@ export default function ParcelHistoryPage() {
 
     const [cropOpen, setCropOpen] = useState(false);
     const [weedOpen, setWeedOpen] = useState(false);
+    // What the assistant prepared for this parcel (#3903).
+    const crop = useDailyStart('crop_season', true);
+    const weeds = useDailyStart('weeds', true);
     const [pendingDelete, setPendingDelete] = useState<
         { kind: 'crop' | 'weed'; id: string } | null
     >(null);
@@ -329,15 +333,19 @@ export default function ParcelHistoryPage() {
             </div>
 
             <AddCropSeasonModal
-                open={cropOpen}
-                setOpen={setCropOpen}
+                key={crop.start ? 'crop-filled' : 'crop'}
+                open={cropOpen || crop.start !== null}
+                setOpen={crop.closing(setCropOpen)}
+                start={crop.start}
                 parcelId={parcelId}
                 options={cropOptions}
                 onSaved={() => void mutate()}
             />
             <AddWeedObservationModal
-                open={weedOpen}
-                setOpen={setWeedOpen}
+                key={weeds.start ? 'weeds-filled' : 'weeds'}
+                open={weedOpen || weeds.start !== null}
+                setOpen={weeds.closing(setWeedOpen)}
+                start={weeds.start}
                 parcelId={parcelId}
                 options={weedOptions}
                 onSaved={() => void mutate()}

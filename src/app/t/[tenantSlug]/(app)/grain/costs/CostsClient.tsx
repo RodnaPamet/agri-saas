@@ -57,6 +57,7 @@ import { useDebounce, useToastWithUndo } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { buildCostFilters, COST_FILTER_KEYS } from './filter-defs';
+import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { CostEntryFormModal } from './CostEntryFormModal';
 
 // ─── Types ───
@@ -147,6 +148,8 @@ function CostsPageInner({
     const { state, search, hasActive, clearAll } = useFilters();
 
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+    // An expense the assistant prepared opens the form filled (#3903).
+    const { start, closing } = useDailyStart('cost', permissions.canWrite);
     const [editing, setEditing] = useState<CostRow | null>(null);
 
     // Search is a SERVER param: an in-memory filter would only ever see
@@ -505,10 +508,11 @@ function CostsPageInner({
         >
             {permissions.canWrite && (
                 <CostEntryFormModal
-                    open={isCreateOpen}
-                    setOpen={setIsCreateOpen}
+                    open={isCreateOpen || start !== null}
+                    setOpen={closing(setIsCreateOpen)}
                     tenantSlug={tenantSlug}
-                    record={editing}
+                    record={start ? null : editing}
+                    start={start}
                     onSaved={refetch}
                 />
             )}
