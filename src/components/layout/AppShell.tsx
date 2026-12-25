@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { usePathname } from 'next/navigation';
+import { useParams, usePathname } from 'next/navigation';
 import { signOutAndPurge } from '@/lib/auth/sign-out';
 import { SidebarContent, MobileDrawer } from '@/components/layout/SidebarNav';
 import { OrgSidebarContent } from '@/components/layout/OrgSidebarNav';
@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn';
 import { BreadcrumbsProvider } from './breadcrumbs-store';
 import { TopChrome } from './TopChrome';
 import { BottomTabBar } from './BottomTabBar';
+import { AssistantPanel } from '@/components/assistant/AssistantPanel';
 
 // ─── Types ───
 
@@ -100,8 +101,8 @@ interface AppShellProps {
      * display-side half of the lockdown.
      */
     operator?: boolean;
-    /** The assistant's panel (#3903), beside the page. Absent where it is off. */
-    assistant?: React.ReactNode;
+    /** Whether this person has the assistant on the website (#3903). */
+    assistant?: boolean;
     children: React.ReactNode;
 }
 
@@ -132,9 +133,13 @@ export function AppShell({
     appName: _appName,
     variant = 'tenant',
     operator = false,
-    assistant,
+    assistant = false,
     children,
 }: AppShellProps) {
+    const farmSlug = useParams()?.tenantSlug;
+    const [assistantOpen, setAssistantOpen] = useState(false);
+    const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+    const hasAssistant = assistant && !operator && typeof farmSlug === 'string';
     const [drawerOpen, setDrawerOpen] = useState(false);
     // Desktop sidebar collapse (icon rail). Persisted so the choice survives
     // navigation + reloads. The mobile drawer is never collapsed.
@@ -256,6 +261,8 @@ export function AppShell({
                             operator={operator}
                             user={user}
                             onMobileMenuClick={openDrawer}
+                            onAssistantClick={hasAssistant ? () => setAssistantOpen((was) => !was) : undefined}
+                            assistantOpen={assistantOpen}
                         />
                     </div>
 
@@ -295,7 +302,11 @@ export function AppShell({
                 </BreadcrumbsProvider>
             </main>
 
-            {assistant}
+            {/* Beside the pages and not inside one: the conversation goes on
+                while the person moves between them (#3903). */}
+            {hasAssistant && (
+                <AssistantPanel key={farmSlug} farmSlug={farmSlug} open={assistantOpen} onClose={closeAssistant} />
+            )}
 
             {/* One-thumb mobile navigation — a fixed bottom-tab bar for the
                 five most-used field surfaces (md:hidden). The hamburger

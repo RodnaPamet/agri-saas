@@ -11,9 +11,8 @@
  *     sub-pages and per-entity settings stay out so the palette
  *     doesn't become a route dump.
  *
- *   - **Actions**: few, and all universally safe — `Toggle theme`,
- *     `Sign out` and, where its panel is on the page, `Open the
- *     assistant`. Destructive or permission-gated
+ *   - **Actions**: only two, and both are universally safe —
+ *     `Toggle theme` and `Sign out`. Destructive or permission-gated
  *     actions (delete, archive, publish, role changes) are
  *     deliberately excluded; running them from the palette bypasses
  *     the confirmation UX their dedicated surfaces provide.
@@ -37,16 +36,16 @@ import {
     LayoutDashboard,
     LogOut,
     Moon,
+    FolderOpen,
     Paperclip,
     Settings,
+    type LucideIcon,
 } from 'lucide-react';
 import { signOutAndPurge } from '@/lib/auth/sign-out';
-import { useCallback, useMemo, type ComponentType } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { openAssistant, useAssistantPanel } from '@/components/assistant/panel-state';
 import { useTheme } from '@/components/theme/ThemeProvider';
-import { Sparkle3 } from '@/components/ui/icons/nucleo';
 
 export type PaletteCommandGroup = 'Navigation' | 'Actions';
 
@@ -54,7 +53,7 @@ export interface PaletteCommand {
     id: string;
     group: PaletteCommandGroup;
     label: string;
-    icon: ComponentType<{ className?: string }>;
+    icon: LucideIcon;
     /** Populated for `Navigation` commands. */
     href?: string;
     /** Populated for `Actions`. Closes the palette automatically after invocation. */
@@ -67,7 +66,6 @@ function tenantPath(slug: string, path: string): string {
 
 export function usePaletteCommands(tenantSlug: string | null): PaletteCommand[] {
     const { toggle: toggleTheme } = useTheme();
-    const { mounted: hasAssistant } = useAssistantPanel();
     // Labels are translated like the rest of the palette chrome (group
     // headings, placeholder, empty states all already resolve through this
     // namespace). They were the one hardcoded-English surface left in a
@@ -91,6 +89,13 @@ export function usePaletteCommands(tenantSlug: string | null): PaletteCommand[] 
                 href: href('/dashboard'),
             },
             {
+                id: 'nav:documents',
+                group: 'Navigation',
+                label: t('navDocuments'),
+                icon: FolderOpen,
+                href: href('/documents'),
+            },
+            {
                 id: 'nav:evidence',
                 group: 'Navigation',
                 label: t('navEvidence'),
@@ -112,17 +117,6 @@ export function usePaletteCommands(tenantSlug: string | null): PaletteCommand[] 
                 href: href('/admin'),
             },
             // ─── Actions (safe, low-risk only) ────────────────────────
-            ...(hasAssistant
-                ? [
-                      {
-                          id: 'action:open-assistant',
-                          group: 'Actions' as const,
-                          label: t('actionOpenAssistant'),
-                          icon: Sparkle3,
-                          perform: openAssistant,
-                      },
-                  ]
-                : []),
             {
                 id: 'action:toggle-theme',
                 group: 'Actions',
@@ -138,7 +132,7 @@ export function usePaletteCommands(tenantSlug: string | null): PaletteCommand[] 
                 perform: doSignOut,
             },
         ];
-    }, [tenantSlug, toggleTheme, doSignOut, hasAssistant, t]);
+    }, [tenantSlug, toggleTheme, doSignOut, t]);
 }
 
 /**

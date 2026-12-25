@@ -13,9 +13,6 @@
 import { render, screen, act } from '@testing-library/react';
 import { toast } from 'sonner';
 import { ResponsiveToaster } from '@/app/providers';
-import { restoreViewport, setViewport } from './viewport';
-
-afterEach(restoreViewport);
 
 describe('ResponsiveToaster', () => {
     it('anchors the sonner host at the bottom on a phone viewport', async () => {
@@ -36,19 +33,5 @@ describe('ResponsiveToaster', () => {
 
         // Sanity: the toast content actually rendered through this host.
         expect(screen.getByText('Marked done')).toBeInTheDocument();
-    });
-
-    it('stays clear of the docked assistant on a desktop (#3903)', async () => {
-        setViewport('desktop');
-        render(<ResponsiveToaster />);
-        await act(async () => {
-            toast('Saved');
-            await new Promise((r) => setTimeout(r, 0));
-        });
-        const host = document.querySelector<HTMLElement>('[data-sonner-toaster]');
-        expect(host).toHaveAttribute('data-x-position', 'right');
-        expect(host?.style.getPropertyValue('--offset-right')).toContain('var(--assistant-dock, 0px)');
-        // The rest is as sonner has it.
-        expect(host?.style.getPropertyValue('--offset-top')).toBe('24px');
     });
 });

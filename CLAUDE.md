@@ -772,17 +772,10 @@ Three seams keep a PWA relaunch cheap on rural LTE — see
 
 - **Persistent SWR cache.** `providers.tsx` mounts ONE
   `<SWRConfig provider>` via `SWRPersistenceProvider`, backed by the
-  disk-backed Map in `src/lib/swr/persistent-cache.ts` (localStorage read
-  + IndexedDB backfill, versioned + 24h-evicting, graceful
+  disk-backed Map in `src/lib/swr/persistent-cache.ts` (localStorage
+  sync-hydrate + IndexedDB backfill, versioned + 24h-evicting, graceful
   fallback). **Never add a second `<SWRConfig provider>`** — extend this
   one.
-  - **On a full page load the saved rows go in AFTER hydration, and through
-    SWR's `mutate`.** The server rendered those lists empty, so a cache that
-    already holds them during hydration is React error 418: the served page is
-    discarded and redrawn. `mutate` rather than `map.set`, because a page
-    inside a Suspense boundary hydrates later and must still be given what the
-    key held before. `tests/rendered/swr-saved-lists-hydration.test.tsx` holds
-    both.
   - **An ALLOWLIST decides what reaches disk.** `PERSISTABLE_PATHS` in
     `persistent-cache.ts` — journal / farm-tasks / locations /
     exchange-listings, plus the treatment form's reads (`items`, `units`,

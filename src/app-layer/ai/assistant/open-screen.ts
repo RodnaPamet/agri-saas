@@ -191,6 +191,9 @@ async function whyNot(ctx: RequestContext, screen: AssistantScreen): Promise<str
         case 'operator':
             if (!isPlatformTenant(ctx.tenantSlug) || !admin) return NOT_AVAILABLE;
             break;
+        case 'documents':
+            if (!ctx.appPermissions.documents.view) return SWITCHED_OFF;
+            break;
         case 'evidence':
             if (isWithheld(ctx, 'evidence.view')) return SWITCHED_OFF;
             break;

@@ -5,15 +5,9 @@
  *
  * Wraps the app in a single `<SWRConfig>` whose `provider` is a
  * disk-backed Map (see `@/lib/swr/persistent-cache`). Net effect: a PWA
- * relaunch paints every list from the on-device cache without waiting for
- * the network and only revalidates in the background — no more cold-start
- * full-farm refetch over rural LTE.
- *
- * Hydration — on a full page load the server has rendered every list EMPTY,
- * because it cannot see the phone's saved copy. The first browser render has
- * to match that, so the cache starts empty and `RestoreSavedRows` fills it the
- * moment React has attached to the page. Filling it any earlier is React error
- * 418: the server's page is thrown away and drawn again on every load.
+ * relaunch paints every list from the on-device cache instantly and
+ * only revalidates in the background — no more cold-start full-farm
+ * refetch over rural LTE.
  *
  * Isolation — the bucket is namespaced by USER **and** tenant.
  *
@@ -37,13 +31,10 @@
  * in-memory cache (exactly today's behaviour) rather than crashing.
  */
 
-import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { useMemo } from 'react';
 import { usePathname } from 'next/navigation';
-import { SWRConfig, useSWRConfig, type Cache } from 'swr';
-import {
-    connectPersistentCache,
-    createPersistentCacheProvider,
-} from '@/lib/swr/persistent-cache';
+import { SWRConfig } from 'swr';
+import { createPersistentCacheProvider } from '@/lib/swr/persistent-cache';
 
 /** Extract the tenant slug from a `/t/<slug>/…` path, else `global`. */
 export function tenantNamespaceFromPath(pathname: string | null): string {
@@ -78,51 +69,18 @@ export function SWRPersistenceProvider({
     const pathname = usePathname();
     const namespace = cacheNamespace(userId, tenantNamespaceFromPath(pathname));
 
-    // The key remounts the cache (and thus reads the correct bucket) only when
-    // the user or tenant changes — never on ordinary in-tenant navigation.
-    return (
-        <NamespacedCache key={namespace} namespace={namespace}>
-            {children}
-        </NamespacedCache>
+    // Recreate the provider (and thus re-hydrate from the correct
+    // bucket) only when the tenant namespace changes — never on ordinary
+    // in-tenant navigation. SWR calls this factory once per SWRConfig
+    // mount; the `key` below forces that remount on a tenant switch.
+    const provider = useMemo(
+        () => () => createPersistentCacheProvider({ namespace }),
+        [namespace],
     );
-}
-
-const neverChanges = () => () => {};
-
-function NamespacedCache({ namespace, children }: { namespace: string; children: React.ReactNode }) {
-    // True on the server and while React matches its HTML; false when the
-    // provider mounts later, on a tenant switch. There is no served HTML to
-    // match then, so the saved rows can be in the very first render.
-    const hydrating = useSyncExternalStore(neverChanges, () => false, () => true);
-    // Decided once, at mount: SWR reads `provider` a single time, and a stable
-    // `value` spares every list on the page a re-render.
-    const [value] = useState(() => ({
-        provider: (): Cache =>
-            hydrating ? new Map() : createPersistentCacheProvider({ namespace }),
-    }));
 
     return (
-        <SWRConfig value={value}>
-            {/* FIRST: layout effects run in tree order, and the saved rows must
-                be in place before any list below starts its request. */}
-            <RestoreSavedRows namespace={namespace} />
+        <SWRConfig key={namespace} value={{ provider }}>
             {children}
         </SWRConfig>
     );
-}
-
-/**
- * Fills a cache that started empty. It goes through SWR's own `mutate` rather
- * than writing to the Map, for two reasons: the lists already on screen are
- * told, and SWR keeps what each key held before, which is what it hands to a
- * part of the page that hydrates later.
- */
-function RestoreSavedRows({ namespace }: { namespace: string }) {
-    const { cache, mutate } = useSWRConfig();
-    useLayoutEffect(() => {
-        connectPersistentCache(cache as Map<string, object>, { namespace }, (key, data) => {
-            void mutate(key, data, { revalidate: false });
-        });
-    }, [cache, mutate, namespace]);
-    return null;
 }

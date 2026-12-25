@@ -149,12 +149,8 @@ export const REFERENCED_FLAG_KEYS = [
     // confirmed in writing: `docs/implementation-notes/2026-12-24-voice-transcription.md`.
     // Under it each farm and each person still say yes for themselves.
     'assistant.voice',
-    /**
-     * The assistant's panel on the web (#3903). Its own key because
-     * `assistant.enabled` is on for the phone app already, and alone it would
-     * show the panel to everybody who has the assistant there. The panel needs
-     * BOTH. An operator adds the row, off, when this ships.
-     */
+    // The assistant's panel on the website (#3903). Its own key, so the
+    // website can be tried by a few people while the phone's keeps running.
     'assistant.web',
     /**
      * The once-only 18+ declaration for EXISTING accounts (OD33, owner ruling

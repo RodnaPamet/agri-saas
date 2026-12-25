@@ -37,6 +37,7 @@ import {
     JOURNAL_FILTER_KEYS,
     LOG_ENTRY_TYPE_LABELS,
 } from './filter-defs';
+import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { TreatmentEntryModal, type TreatmentSaved } from './TreatmentEntryModal';
 import { JOURNAL_PAGE_SIZE } from './page-size';
 
@@ -135,6 +136,8 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
     const fanfare = useDownloadFanfare();
     const toast = useToast();
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+    // A treatment the assistant prepared opens the form filled (#3903).
+    const { start: treatmentStart, closing } = useDailyStart('treatment', permissions.canWrite);
 
     const filterCtx = useFilters();
     const { state, search, hasActive } = filterCtx;
@@ -891,8 +894,9 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                         with different semantics — which is the web/phone
                         divergence this closes, reproduced inside the web. */}
                     <TreatmentEntryModal
-                        open={isCreateOpen}
-                        setOpen={setIsCreateOpen}
+                        open={isCreateOpen || treatmentStart !== null}
+                        setOpen={closing(setIsCreateOpen)}
+                        start={treatmentStart}
                         offlineSubmit={offlineSubmit}
                         onSaved={handleTreatmentSaved}
                     />
@@ -915,7 +919,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                             queueGrowing={queueGrowing} foreign={foreign}
                             storagePersisted={durability?.persisted ?? null}
                             onSyncNow={() => void flush()}
-                            className="fixed inset-x-0 bottom-0 z-40 md:left-auto md:right-[calc(1rem+var(--assistant-dock,0px))] md:bottom-4 md:max-w-sm"
+                            className="fixed inset-x-0 bottom-0 z-40 md:left-auto md:right-4 md:bottom-4 md:max-w-sm"
                         />
                     )}
                     <PullToRefresh onRefresh={() => page1Query.mutate()} />
