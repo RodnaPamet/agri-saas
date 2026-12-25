@@ -34,6 +34,7 @@ import {
 import { appliesAProduct } from '@/lib/operations/line-kind';
 import { treatmentKindOfOperation, type TreatmentKind } from '@/lib/operations/treatment-kind';
 import { classifyHandle } from './handle-kind';
+import { relinkFieldHarvests } from './harvest-lineage';
 import {
     readCorrectionTrail,
     type CorrectionTrail,
@@ -929,6 +930,17 @@ export async function deleteDiaryTreatment(
         // see an extension rewriting the call.
         //
         // `OperationParcel` is NOT in the allowlist, so this one is real.
+        //
+        // What the entries consumed comes back FIRST, while there are still
+        // lines and entries to find it by, and to say whose season they are in.
+        // ONE list for this and the delete below, so nothing is deleted that did
+        // not give its stock back.
+        const { seasons } = await undoEntryEffects(db, ctx, {
+            logEntryIds: entryIds,
+            lineIds,
+            reason: 'DIARY_RECORD_DELETED',
+            subject: { entityType: 'TreatmentGroup', entityId: treatmentGroupId },
+        });
         const lines = await db.operationParcel.deleteMany({
             where: { tenantId: ctx.tenantId, taskId: { in: taskIds } },
         });
@@ -948,19 +960,10 @@ export async function deleteDiaryTreatment(
         // No `deletedAt: null` filter: rows soft-deleted before this shipped
         // are taken too. There is no state left in which a withdrawn
         // treatment half-exists.
-        //
-        // What they consumed comes back first, while there is still an entry
-        // to find it by. ONE list for both, so nothing is deleted that did not
-        // give its stock back.
-        await undoEntryEffects(db, ctx, {
-            logEntryIds: entryIds,
-            lineIds,
-            reason: 'DIARY_RECORD_DELETED',
-            subject: { entityType: 'TreatmentGroup', entityId: treatmentGroupId },
-        });
         const entries = await db.logEntry.deleteMany({
             where: { tenantId: ctx.tenantId, id: { in: entryIds } },
         });
+        if (seasons) await relinkFieldHarvests(db, ctx, { ...seasons, reason: 'record_deleted' });
 
         // `clientMutationId` is RELEASED along with the task, and that is not
         // tidiness — it is what makes the handle reusable.
@@ -1883,7 +1886,7 @@ export async function correctDiaryTreatment(
             const droppedEntryIds = lockedEntries
                 .filter((e) => e.operationParcelId != null && droppedLineIds.includes(e.operationParcelId))
                 .map((e) => e.id);
-            await undoEntryEffects(db, ctx, {
+            const { seasons } = await undoEntryEffects(db, ctx, {
                 logEntryIds: droppedEntryIds,
                 lineIds: droppedLineIds,
                 reason: 'DIARY_PARCEL_REMOVED',
@@ -1895,6 +1898,9 @@ export async function correctDiaryTreatment(
             await db.operationParcel.deleteMany({
                 where: { tenantId: ctx.tenantId, id: { in: droppedLineIds } },
             });
+            if (seasons) {
+                await relinkFieldHarvests(db, ctx, { ...seasons, reason: 'parcel_removed' });
+            }
 
             // A task left with NO lines is a shell the register would print as
             // a block with an empty table. Soft-deleted, and its idempotency

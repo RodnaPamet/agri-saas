@@ -9,6 +9,7 @@
 import { readCatalogue } from '../helpers/catalogue';
 import * as React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 jest.mock('next/navigation', () => ({
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() }),
@@ -72,7 +73,11 @@ import { OwnersClient } from '@/app/t/[tenantSlug]/(app)/rent/owners/OwnersClien
 const COPY = readCatalogue('en').ag.landOwners;
 
 function mount(canWrite: boolean) {
-    return render(<TooltipProvider delayDuration={0}><OwnersClient canWrite={canWrite} /></TooltipProvider>);
+    return render(
+        <QueryClientProvider client={new QueryClient()}>
+            <TooltipProvider delayDuration={0}><OwnersClient canWrite={canWrite} /></TooltipProvider>
+        </QueryClientProvider>,
+    );
 }
 
 beforeEach(() => {

@@ -12,11 +12,16 @@
  * but the window hasn't opened) → LIVE → EXPIRED. See
  * `derivePromotionStatus`.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startText } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
-import { apiPost, apiPatch, apiDelete } from '@/lib/api-client';
+import { apiPatch, apiDelete } from '@/lib/api-client';
 import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
@@ -132,6 +137,7 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
     const tc = useTranslations('common');
     const buildUrl = useTenantApiUrl();
     const toast = useToast();
+    const writeKey = useWriteKey();
 
     const promos = useTenantSWR<{ promotions: PromotionRow[] }>('/admin/promotions');
     const companies = useTenantSWR<{ companies: CompanyRow[] }>('/admin/companies');
@@ -172,6 +178,8 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
     const [validTo, setValidTo] = useState<Date | null>(null);
     const [mediaUrl, setMediaUrl] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+    /** The assistant wrote what is in the form, and nobody has checked it yet (#3891). */
+    const [filled, setFilled] = useState(false);
 
     const companyOptions = useMemo(
         () => (companies.data?.companies ?? []).map((c) => ({ value: c.id, label: c.name })),
@@ -182,8 +190,9 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
         [t],
     );
 
-    const openCreate = () => {
+    const openCreate = useCallback(() => {
         setEditing(null);
+        setFilled(false);
         setCompanyId(null);
         setCompanyName(null);
         setTitle('');
@@ -200,10 +209,11 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
         setMediaUrl(null);
         setError(null);
         setOpen(true);
-    };
+    }, []);
 
-    const openEdit = (row: PromotionRow) => {
+    const openEdit = useCallback((row: PromotionRow) => {
         setEditing(row);
+        setFilled(false);
         setCompanyId(row.companyId);
         setCompanyName(null);
         setTitle(row.title);
@@ -217,7 +227,46 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
         setMediaUrl(row.mediaUrl);
         setError(null);
         setOpen(true);
-    };
+    }, []);
+
+    // A promotion the assistant prepared (#3891), new or a correction. Taken
+    // over once, so a list that reloads never writes over what is typed since.
+    // The permit number is not among the values: see `acceptOffer` below.
+    const { start, done: forgetStart } = useFormStart('promotion', true);
+    const startPromotion = useStartRecord<PromotionRow>({
+        id: start?.record?.id,
+        rows,
+        url: () => buildUrl('/admin/promotions'),
+        inside: 'promotions',
+        onMissing: forgetStart,
+    });
+    const suppliers = companies.data?.companies;
+    const suppliersRead = suppliers !== undefined || companies.error !== undefined;
+    useFillOnce(
+        start,
+        suppliersRead && (start?.record === undefined || startPromotion !== null),
+        (start) => {
+            const said = (field: string) => startText(start.values, field);
+            if (startPromotion) openEdit(startPromotion);
+            else openCreate();
+            const supplier = said('companyName');
+            if (supplier !== undefined) {
+                // One already on file is chosen; another name stays a new one.
+                const wanted = supplier.trim().toLowerCase();
+                const known = suppliers?.find((c) => c.name.trim().toLowerCase() === wanted);
+                setCompanyId(known?.id ?? null);
+                setCompanyName(known ? null : supplier);
+            }
+            setTitle((before) => said('title') ?? before);
+            setBody((before) => said('body') ?? before);
+            setCategory((before) => said('category') ?? before);
+            setCtaUrl((before) => said('ctaUrl') ?? before);
+            setValidFrom((before) => dayKeyToPickerDate(said('validFrom')) ?? before);
+            setValidTo((before) => dayKeyToPickerDate(said('validTo')) ?? before);
+            setFilled(true);
+        },
+        forgetStart,
+    );
 
     /**
      * Read a leaflet. Multipart, so a raw `fetch` rather than `apiPost` — the
@@ -278,6 +327,7 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
      */
     const acceptOffer = (offer: LeafletOffer) => {
         setEditing(null);
+        setFilled(false);
         setCompanyId(null);
         setCompanyName(scan?.companyName ?? null);
         setTitle(offer.productName);
@@ -321,7 +371,7 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
             if (editing) {
                 await apiPatch(buildUrl(`/admin/promotions/${editing.id}`), payload);
             } else {
-                await apiPost(buildUrl('/admin/promotions'), payload);
+                await writeKey.post(buildUrl('/admin/promotions'), payload);
             }
             await promos.mutate();
             await companies.mutate();
@@ -546,6 +596,7 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
             >
                 <Modal.Header title={heading} description={t('formDescription')} />
                 <Modal.Body>
+                    <FilledByAssistant shown={filled} />
                     <div className="space-y-default">
                         {error && (
                             <p role="alert" className="text-sm text-content-error">

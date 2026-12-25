@@ -24,6 +24,7 @@ jest.mock('@/lib/offline/outbox', () => {
 });
 
 import * as outbox from '@/lib/offline/outbox';
+import { HarvestLotExistsError } from '@/lib/offline/harvest-lot-exists';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -173,5 +174,91 @@ describe('#921 — keep-mine re-sends the server version from the REAL 409 envel
 
         const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> };
         expect(init.headers['If-Match']).toBe('12');
+    });
+});
+
+/**
+ * A harvest that has its lot is not a stale write. Parked as one, «keep mine»
+ * re-sent the same harvest without If-Match and was refused every time, and the
+ * only way out threw away every other correction in the edit.
+ */
+describe('a harvest whose lot exists already', () => {
+    const HARVEST_EDIT = { ...EDIT, body: { title: 'corrected', harvest: { itemId: 'wheat', quantity: 4000 } } };
+    const lotExists = {
+        error: {
+            code: 'JOURNAL_HARVEST_LOT_EXISTS',
+            message: 'This harvest already has a lot in stock.',
+            details: { lotId: 'lot-1', lotCode: 'WHEAT-1', currentVersion: 5 },
+        },
+    };
+    /** The server's rule: a harvest is refused, a wrong version is stale, the rest lands. */
+    const server = (currentVersion: number) =>
+        jest.fn(async (_url: string, init: RequestInit) => {
+            const sent = (init.headers as Record<string, string>)['If-Match'];
+            if (sent !== undefined && sent !== String(currentVersion)) {
+                return { ok: false, status: 409, json: async () => staleBody(currentVersion) };
+            }
+            return 'harvest' in JSON.parse(init.body as string)
+                ? { ok: false, status: 409, json: async () => lotExists }
+                : { ok: true, status: 200 };
+        });
+    const use = (mock: jest.Mock) => {
+        global.fetch = mock as never;
+        return mock;
+    };
+    beforeEach(() => {
+        store.items = [];
+        setOnline(true);
+    });
+
+    it('while the form is open, is thrown with the server’s sentence and parks nothing', async () => {
+        use(server(3));
+        const { result } = renderHook(() => useOfflineSync());
+        let thrown: unknown;
+        await act(async () => {
+            thrown = await result.current.submit(HARVEST_EDIT).catch((e) => e);
+        });
+        expect(thrown).toBeInstanceOf(HarvestLotExistsError);
+        expect(thrown).toMatchObject({ message: 'This harvest already has a lot in stock.', lotCode: 'WHEAT-1' });
+        expect(await store.all()).toEqual([]);
+    });
+
+    it('«keep mine» on a queued one ends: first the newer version, then the rest without the harvest', async () => {
+        const item = await outbox.enqueue(store, HARVEST_EDIT);
+        await store.update({ ...item, conflict: { status: 409, server: staleBody(5) } });
+        const sent = use(server(5));
+        const { result } = renderHook(() => useOfflineSync());
+        const keep = () => act(async () => result.current.resolveConflict(item.id, 'keep-mine'));
+
+        await keep();
+        expect(result.current.conflicts[0].conflict?.server).toEqual(lotExists);
+        await keep();
+        expect(await store.all()).toEqual([]);
+        expect(sent).toHaveBeenCalledTimes(2);
+        const last = sent.mock.calls[1][1] as RequestInit;
+        expect(JSON.parse(last.body as string)).toEqual({ title: 'corrected' });
+        expect((last.headers as Record<string, string>)['If-Match']).toBe('5');
+    });
+
+    it('CONTROL: «keep mine» on an ordinary conflict still sends the harvest', async () => {
+        const item = await outbox.enqueue(store, HARVEST_EDIT);
+        await store.update({ ...item, conflict: { status: 409, server: staleBody(5) } });
+        const sent = use(jest.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200 })));
+        const { result } = renderHook(() => useOfflineSync());
+        await act(async () => result.current.resolveConflict(item.id, 'keep-mine'));
+        expect(JSON.parse(sent.mock.calls[0][1].body as string)).toHaveProperty('harvest');
+    });
+
+    it('the same harvest filled in twice offline is one queued write, with the later figures', async () => {
+        setOnline(false);
+        const { result } = renderHook(() => useOfflineSync());
+        const target = { supersedes: 'journal-harvest:e1' as const };
+        for (const quantity of [4000, 4200]) {
+            await act(async () => {
+                await result.current.submit({ ...HARVEST_EDIT, ...target, body: { harvest: { itemId: 'wheat', quantity } } });
+            });
+        }
+        const queued = await store.all();
+        expect(queued.map((i: { body: unknown }) => i.body)).toEqual([{ harvest: { itemId: 'wheat', quantity: 4200 } }]);
     });
 });

@@ -110,9 +110,29 @@ const recordStockShape = z
     .nullable()
     .openapi({ description: 'What the store did for this record. Null when it has no part in it.' });
 
+/** Shared by every operation that deletes journal entries. */
+const HARVEST_STAYS_409 =
+    'Stock moves back when an entry goes: what it used returns to its lot, and a harvest leaves the store. A harvest whose lot has given something out (used, sold, blended, or taken off in a correction and not put back), or that the farm has counted since, stays, because a recall starts from that lot. Nothing is written, and retrying changes nothing.\n\n'
+    + '- `JOURNAL_HARVEST_HAS_LOT` — the lot is `details.lotId`. Withdraw that harvest instead: `POST /inventory/lots/{lotId}/withdraw`.\n'
+    + '- `JOURNAL_HARVEST_WITHDRAWN` — that harvest is withdrawn already (`details.lotId`). The entry stays as the record of the lot; there is nothing more to do.';
+
 const LogEntryDetail = z
     .object({
         ...logEntryShape,
+        harvestLot: z
+            .object({ id: z.string(), lotCode: z.string(), withdrawnAt: z.string().datetime().nullable() })
+            .nullable()
+            .optional()
+            .openapi({
+                description:
+                    'The stock lot this entry\u2019s harvest made; null when it made none, in which case a DONE harvest may still be put in stock with `harvest` on the update. Absent from servers that predate it: do not offer that then.',
+            }),
+        harvestParcelId: z.string().nullable().optional().openapi({
+            description:
+                'The field this harvest is known to come from, by the operation or the planting it records. '
+                + 'Used when `harvest.parcelId` is absent, so offer it as the selected field. Null when neither names '
+                + 'one field, when the entry is no harvest, and once its lot exists.',
+        }),
         mayEdit: z.boolean().openapi({
             description:
                 'Whether THIS caller may correct the entry. An ordinary note is open to every writer; the ' +
@@ -732,7 +752,9 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             'unique index and returns the ORIGINAL entry on a replay. Minting a fresh key on ' +
             'retry means a response lost after the server committed creates a SECOND record (#924).\n\n' +
             'A linked id that is not this farm\'s is a 400 naming which one: `INVALID_LOCATION`, ' +
-            '`INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`).',
+            '`INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`). ' +
+            'A `harvest` payload on a PLANNED entry is a 400 `HARVEST_OUTPUT_NEEDS_DONE`, and one naming a ' +
+            'field that is not this farm\'s is a 404 `PARCEL_NOT_FOUND`.',
         tags: ['Journal'],
         params: TenantParams,
         body: CreateLogEntrySchema,
@@ -1161,7 +1183,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             409:
                 '- `ACTIVITY_MIXED_AUTHORSHIP` \u2014 as on the read above.\n'
                 + '- a stale `If-Match`: someone else corrected it while this editor was open. '
-                + 'Reopen to see the current values.',
+                + 'Reopen to see the current values.\n\n'
+                + `A dropped parcel deletes its entry. ${HARVEST_STAYS_409}`,
         }),
     });
 
@@ -1234,7 +1257,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             '| `200` | withdrawn — the body reports how many tasks, entries and lines it touched |\n' +
             '| `404` `TREATMENT_NOT_FOUND` | no treatment under that handle, or it was already withdrawn |\n' +
             '| `403` `TREATMENT_DELETE_NOT_PERMITTED` | not the treatment\'s creator and not a farm admin |\n' +
-            '| `409` `TREATMENT_MIXED_AUTHORSHIP` | recorded by more than one person, so it cannot be corrected or withdrawn as a whole \u2014 admins included |\n\n' +
+            '| `409` `TREATMENT_MIXED_AUTHORSHIP` | recorded by more than one person, so it cannot be corrected or withdrawn as a whole \u2014 admins included |\n' +
+            '| `409` `JOURNAL_HARVEST_HAS_LOT` / `JOURNAL_HARVEST_WITHDRAWN` | a harvest in it has given stock out, so it stays |\n\n' +
             'Afterwards the handle stops resolving — this `GET` and `.../farm-record` both ' +
             'answer `404`. There is no deleted-treatment listing and no restore: both routes ' +
             'were removed with «Кошче».\n\n' +
@@ -1290,7 +1314,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                     + 'Declared because a client reads `responses` rather than prose (#1391): both '
                     + 'codes were named in this operation\u2019s text while the operation declared '
                     + 'neither status, so a generated client could not tell this 409 from a '
-                    + '`STALE_DATA` one and treated every conflict as a stale edit.',
+                    + '`STALE_DATA` one and treated every conflict as a stale edit.\n\n'
+                    + HARVEST_STAYS_409,
             }),
         },
     });
@@ -1455,7 +1480,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                     + 'one person, which binds admins too. `STALE_DATA` when `If-Match` named a '
                     + 'version that is no longer current \u2014 someone else corrected the treatment '
                     + 'while this editor was open. The previous state is recoverable from the '
-                    + '`TreatmentCorrection` trail either way.',
+                    + '`TreatmentCorrection` trail either way.\n\n'
+                    + `A dropped parcel deletes its entry. ${HARVEST_STAYS_409}`,
             }),
         },
     }),
@@ -1686,6 +1712,9 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                 'a 409 against your own success. ' +
                 'PATCH and PUT are the SAME handler (`export const PATCH = PUT`). ' +
                 'A linked id that is not this farm\'s is refused with the codes the create names. ' +
+                'A `harvest` payload needs the INVENTORY module (403 `MODULE_DISABLED`), a finished ' +
+                'harvest (400 `HARVEST_OUTPUT_NEEDS_DONE`), a product of this farm (404 `PRODUCT_NOT_FOUND`) and, ' +
+                'when it names a field, a field of this farm (404 `PARCEL_NOT_FOUND`). ' +
                 'A row of a recorded treatment or activity is editable by whoever recorded it ' +
                 'or a farm admin: anybody else gets 403 `TREATMENT_EDIT_NOT_PERMITTED`.',
             tags: ['Journal'],
@@ -1694,7 +1723,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             success: { status: 200, description: 'The updated entry.', schema: z.object({ success: z.literal(true), entry: LogEntryLike }) },
             extraResponses: {
                 409: {
-                    description: '`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.',
+                    description: '`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry already made a lot (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.',
                     content: { 'application/json': { schema: StaleDataError } },
                 },
             },
@@ -1705,7 +1734,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
         method: 'delete',
         path: '/api/t/{tenantSlug}/journal/{id}',
         operationId: 'deleteJournalEntry',
-        summary: 'Soft-delete a journal entry',
+        summary: 'Delete a journal entry',
         description:
             'DELETE — the row is erased, and its LogQuantity / LogLocation / '
             + 'LogEquipment / LogEntryFile children cascade with it. Owner ruling '
@@ -1718,6 +1747,9 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
         tags: ['Journal'],
         params: EntryParams,
         success: { status: 200, description: 'Deleted.', schema: z.object({ success: z.literal(true) }) },
+        extraResponses: codedErrorResponses({
+            409: HARVEST_STAYS_409,
+        }),
     });
 
     // ── The entry's files, and its soft-delete lifecycle ──
