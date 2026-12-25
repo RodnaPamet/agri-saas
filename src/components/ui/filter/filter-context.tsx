@@ -31,7 +31,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useReplaceSearch } from "@/lib/hooks/use-replace-search";
 import type { FilterDef } from "./filter-definitions";
 import {
   addFilterValue,
@@ -135,7 +136,7 @@ export function useFilterContext(
 ): FilterContextValue {
   const { syncUrl = true, urlConfig = {}, initialState, serverFilters } = options;
 
-  const router = useRouter();
+  const replaceSearch = useReplaceSearch();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -186,36 +187,30 @@ export function useFilterContext(
   // ── URL sync ──
   const pushToUrl = useCallback(
     (nextState: FilterState, nextSearch?: string) => {
-      if (!syncUrl || typeof window === "undefined") return;
-      const params = new URLSearchParams(window.location.search);
-
-      // Remove cursor on filter change
-      params.delete("cursor");
-
-      // Sync filter state
-      const prefix = urlConfig.prefix ?? "";
-      for (const key of filterKeys) {
-        params.delete(`${prefix}${key}`);
-      }
-      const sep = urlConfig.separator ?? ",";
-      for (const [key, values] of Object.entries(nextState)) {
-        if (values.length > 0) {
-          params.set(`${prefix}${key}`, values.join(sep));
+      if (!syncUrl) return;
+      replaceSearch((params) => {
+        // Sync filter state
+        const prefix = urlConfig.prefix ?? "";
+        for (const key of filterKeys) {
+          params.delete(`${prefix}${key}`);
         }
-      }
+        const sep = urlConfig.separator ?? ",";
+        for (const [key, values] of Object.entries(nextState)) {
+          if (values.length > 0) {
+            params.set(`${prefix}${key}`, values.join(sep));
+          }
+        }
 
-      // Sync search
-      const q = nextSearch ?? searchRef.current;
-      if (q) {
-        params.set("q", q);
-      } else {
-        params.delete("q");
-      }
-
-      const qs = params.toString();
-      router.replace(`${pathname}${qs ? `?${qs}` : ""}`, { scroll: false });
+        // Sync search
+        const q = nextSearch ?? searchRef.current;
+        if (q) {
+          params.set("q", q);
+        } else {
+          params.delete("q");
+        }
+      });
     },
-    [syncUrl, router, pathname, filterKeys, urlConfig],
+    [syncUrl, replaceSearch, filterKeys, urlConfig],
   );
 
   // ── Mutations ──
@@ -336,7 +331,8 @@ export function useFilterContext(
   // The filters are read again only when the address CHANGES. While a write of
   // ours is on its way the address is behind the filters but does not move, and
   // a newer navigation replaces an older one, so an old write cannot land over
-  // a newer choice.
+  // a newer choice. The newer one can be the page's own, such as a tab, and it
+  // keeps the filters because `useReplaceSearch` builds on the last request.
   //
   // A layout effect, because it runs in the same commit that changed the
   // address. After a paint, a click could already have changed the filters.

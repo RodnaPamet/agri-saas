@@ -11,6 +11,9 @@
  * could not show a list jumping back, because nothing would ever be on its
  * way.
  *
+ * The list also has a tab in the address, written by `useUrlFilters`, as the
+ * documents list does. Neither may drop what the other one asked for.
+ *
  * Both viewports: the toolbar presents its filter box differently on each.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -39,6 +42,8 @@ import {
     useFilters,
     type UseFilterContextOptions,
 } from '@/components/ui/filter';
+
+import { useUrlFilters } from '@/lib/hooks/useUrlFilters';
 
 import { restoreViewport, setViewport } from './viewport';
 
@@ -112,11 +117,26 @@ function List() {
     );
 }
 
+const TAB_KEYS = ['tab', 'view'];
+
+function Tabs() {
+    const { filters, setFilter, clearFilters } = useUrlFilters(TAB_KEYS);
+    return (
+        <>
+            <p id="tabs">{`tab=${filters.tab ?? ''} view=${filters.view ?? ''}`}</p>
+            <button type="button" onClick={() => setFilter('tab', 'archived')}>tab-archived</button>
+            <button type="button" onClick={() => setFilter('view', 'gallery')}>view-gallery</button>
+            <button type="button" onClick={clearFilters}>tab-clear</button>
+        </>
+    );
+}
+
 function Page({ options }: { options?: UseFilterContextOptions }) {
     const ctx = useFilterContext(defs, filterKeys, options);
     return (
         <FilterProvider value={ctx}>
             <List />
+            <Tabs />
             <FilterToolbar filters={defs} searchId="probe" searchPlaceholder="Search…" />
         </FilterProvider>
     );
@@ -135,6 +155,7 @@ function open(search = '', options?: UseFilterContextOptions, leaving = `${PATH}
 }
 
 const shown = () => document.querySelector('output')?.textContent;
+const tabs = () => document.querySelector('#tabs')?.textContent;
 /** Awaited, because the navigation it starts suspends until `land()`. */
 const click = (name: string) =>
     act(async () => {
@@ -259,6 +280,93 @@ describe.each(['mobile', 'desktop'] as const)('an open list follows the address 
         expect(shown()).toBe('status=OPEN,DONE q=');
         await land();
         expect(shown()).toBe('status=OPEN,DONE q=');
+    });
+
+    it.each([
+        ['a filter', 'toggle-done', 'status=DONE q=', '?status=DONE&tab=archived'],
+        ['a search', 'type-wheat', 'status= q=wheat', '?q=wheat&tab=archived'],
+    ])('%s and then a tab, before the first has landed, are both kept', async (_, first, list, address) => {
+        open();
+        await click(first);
+        await click('tab-archived');
+        await land();
+        expect(shown()).toBe(list);
+        expect(tabs()).toBe('tab=archived view=');
+        expect(window.location.search).toBe(address);
+    });
+
+    it('a tab and then a filter, before the first has landed, are both kept', async () => {
+        open('?view=gallery');
+        await click('tab-archived');
+        await click('toggle-done');
+        await land();
+        expect(shown()).toBe('status=DONE q=');
+        expect(tabs()).toBe('tab=archived view=gallery');
+        expect(window.location.search).toBe('?view=gallery&tab=archived&status=DONE');
+    });
+
+    it('clearing the tab keeps a filter that has not landed yet', async () => {
+        open('?tab=archived');
+        await click('toggle-done');
+        await click('tab-clear');
+        await land();
+        expect(shown()).toBe('status=DONE q=');
+        expect(tabs()).toBe('tab= view=');
+        expect(window.location.search).toBe('?status=DONE');
+    });
+
+    it('the tab follows a link too', async () => {
+        open('?tab=archived&view=gallery');
+        await follow(`${PATH}?status=DONE`);
+        await land();
+        expect(shown()).toBe('status=DONE q=');
+        expect(tabs()).toBe('tab= view=');
+
+        await follow(`${PATH}?status=DONE&tab=archived`);
+        await land();
+        expect(shown()).toBe('status=DONE q=');
+        expect(tabs()).toBe('tab=archived view=');
+        expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('a filter that landed does not come back after a link cleared it', async () => {
+        open();
+        await click('toggle-done');
+        await land();
+        await follow(PATH);
+        await land();
+        await click('tab-archived');
+        await land();
+        expect(shown()).toBe('status= q=');
+        expect(window.location.search).toBe('?tab=archived');
+    });
+
+    it('a filter cancelled by Back does not come back with the next tab', async () => {
+        open();
+        await click('toggle-done');
+        // Back to an entry with the same address, before the filter landed.
+        await act(async () => {
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            go(PATH);
+        });
+        await land();
+        await click('tab-archived');
+        await land();
+        expect(shown()).toBe('status= q=');
+        expect(window.location.search).toBe('?tab=archived');
+    });
+
+    it('a filter that never landed does not come back when the list is opened again', async () => {
+        const first = open();
+        await click('toggle-done');
+        window.history.replaceState(null, '', '/t/acme/journal');
+        first.unmount();
+
+        open();
+        await click('tab-archived');
+        await land();
+        expect(shown()).toBe('status= q=');
+        expect(window.location.search).toBe('?tab=archived');
     });
 
     it('opening a list asks once and settles', async () => {
