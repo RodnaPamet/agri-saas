@@ -7,9 +7,10 @@ import { useTranslations } from 'next-intl';
 import { useQueryClient } from '@tanstack/react-query';
 import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { startRecordId, startText } from '@/lib/assistant/form-start';
-import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
+import { useDailyStart, useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
+import type { DailyValues } from '@/lib/assistant/daily-forms';
 import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { apiGet, apiPost, apiPatch } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
@@ -581,7 +582,22 @@ export function InventoryClient({
         return answer;
     };
 
+    // A delivery the assistant prepared (#3903): a form of its own, like one
+    // opened by the button. `deliveryStart` stays until that form closes.
+    const { start: waitingDelivery, done: takeDelivery } = useDailyStart('stock_receipt', true);
+    const [deliveryStart, setDeliveryStart] = useState<DailyValues<'stock_receipt'> | null>(null);
+    useFillOnce(
+        waitingDelivery,
+        true,
+        (said) => {
+            openDelivery();
+            setDeliveryStart(said);
+        },
+        takeDelivery,
+    );
+
     const openDelivery = () => {
+        setDeliveryStart(null);
         setDelivered(null);
         setCounted(null);
         setDeliveryNo((n) => n + 1);
@@ -1003,6 +1019,7 @@ export function InventoryClient({
                 categoryOptions={categoryOptions}
                 locationOptions={locationOptions}
                 costsAvailable={costsAvailable}
+                start={deliveryStart}
                 onSave={saveDelivery}
             />
 

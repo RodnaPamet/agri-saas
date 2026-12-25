@@ -162,8 +162,11 @@ async function readInvoiceBytes(storageProvider: string, pathKey: string): Promi
  * Returns `null` when the line cannot be represented, which is NOT the same as
  * refusing the scan: one unreadable line among nine good ones should cost the
  * farmer that line, not the whole invoice.
+ *
+ * Exported for the action evals (`tests/evals/assistant-actions.test.ts`), so
+ * what they score is what this makes of a line.
  */
-function toProposedLine(
+export function toProposedLine(
     draft: InvoiceLineDraft,
     invoiceFileId: string,
 ): { line: CreateCostEntryInput } | { skip: string } {

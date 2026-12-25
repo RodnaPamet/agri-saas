@@ -68,6 +68,7 @@ export type ScreenNeed =
     | 'scim'
     | 'company_sign_in'
     | 'operator'
+    | 'documents'
     | 'evidence'
     | 'tasks'
     | 'channels'
@@ -157,6 +158,7 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     // Machines, documents, reading
     { key: 'machines.open' },
     { key: 'machines.open-one', record: { kind: 'machine', list: 'machines.open' } },
+    { key: 'documents.open', need: 'documents' },
     { key: 'documents.evidence-open', need: 'evidence' },
     { key: 'knowledge.open' },
     { key: 'knowledge.open-one', record: { kind: 'article', list: 'knowledge.open' } },

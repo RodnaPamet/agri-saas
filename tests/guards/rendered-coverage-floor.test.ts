@@ -532,9 +532,7 @@ const ROOT = path.resolve(__dirname, '../..');
 // when a channel is marked read, «Без известия», and the search.
 // 333 → 334 (#3857): `dm-photo-quote-card-delete` — the photo, the quote, the
 // link card and «Изтрий» in a direct conversation.
-// 345 → 346 (2026-12-24): `knowledge-ask-modal` — the useful / not useful
-// buttons send an event name and nothing the farmer wrote.
-const RENDERED_TEST_FLOOR = 346;
+const RENDERED_TEST_FLOOR = 351;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

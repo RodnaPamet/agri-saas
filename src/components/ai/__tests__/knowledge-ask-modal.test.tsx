@@ -31,8 +31,8 @@ jest.mock('@/lib/telemetry/usage-client', () => ({
 }));
 
 import { KnowledgeAskModal } from '@/app/t/[tenantSlug]/(app)/knowledge/KnowledgeAskModal';
-import { restoreViewport, setViewport } from './viewport';
-import en from '../../messages/en/app.json';
+import { restoreViewport, setViewport } from '../../../../tests/rendered/viewport';
+import en from '../../../../messages/en/app.json';
 
 const copy = en.knowledge.ask;
 const SOURCE = { id: 's1', source: 'Agronomy desk', sourceType: 'EXTERNAL', language: 'bg' };

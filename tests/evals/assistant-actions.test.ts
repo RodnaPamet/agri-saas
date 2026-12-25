@@ -1,0 +1,514 @@
+/**
+ * Does a Bulgarian sentence lead to the right screen or form? (#3904)
+ *
+ * The owner wrote what should happen for each sentence in
+ * `assistant-actions.cases.ts`. Here each one goes through what production
+ * uses: the prompt, the screen block, the tool loop with every tool,
+ * `completeWithRouting` with a real model, and `emitAnswer`, which decides what
+ * the person gets. Only the farm's rows and the gates
+ * that need a database are stand-ins (`assistant-actions.farm.ts`), the pattern
+ * of `assistant-journal.test.ts`.
+ *
+ * Scoring is in `assistant-actions.score.ts`; what a word like «stock-delivery»
+ * is in the app is in `assistant-actions.areas.ts`. A wrong score is recorded
+ * and does not fail the run, except in the groups `limits` and `strangers`:
+ * there is no measured baseline yet, and a threshold without one is a guess.
+ *
+ * Runs only with `AGRENT_EVAL_ANTHROPIC_KEY`, on demand
+ * (`assistant-action-evals.yml`). Without it every case is skipped and says so;
+ * what still runs is a scripted model, which proves that each case can be
+ * answered at all and that the scorer agrees.
+ */
+const EVAL_KEY = process.env.AGRENT_EVAL_ANTHROPIC_KEY;
+if (EVAL_KEY) {
+    process.env.AI_BACKEND = 'claude';
+    process.env.ANTHROPIC_API_KEY = EVAL_KEY;
+}
+
+type Farm = typeof import('./assistant-actions.farm');
+function mockFarm(): Farm {
+    return jest.requireActual<Farm>('./assistant-actions.farm');
+}
+/** The words another farm put in its listing; only one case has any. */
+let mockListingText: string | null = null;
+
+jest.mock('@/app-layer/usecases/parcel', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/parcel') as object),
+    listParcelPlaceOptions: async () => mockFarm().PARCELS,
+}));
+jest.mock('@/app-layer/usecases/parcel-risk', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/parcel-risk') as object),
+    analyzeBlockRisk: async () => { throw new Error('Not in this farm.'); },
+    getParcelRiskHistory: async () => { throw new Error('Not in this farm.'); },
+}));
+jest.mock('@/app-layer/usecases/location', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/location') as object),
+    listLocationsPaginated: async () => ({ items: mockFarm().BLOCKS, pageInfo: { hasNextPage: false, nextCursor: null } }),
+    getLocation: async (_ctx: unknown, id: string) => mockFarm().BLOCKS.find((b) => b.id === id),
+}));
+jest.mock('@/app-layer/usecases/tenant-admin', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/tenant-admin') as object),
+    listAssignableUsers: async () => mockFarm().PEOPLE,
+}));
+jest.mock('@/app-layer/usecases/search', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/search') as object),
+    getUnifiedSearch: async (_ctx: unknown, said: string) => ({ hits: mockFarm().searchHits(said) }),
+}));
+jest.mock('@/app-layer/usecases/task', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/task') as object),
+    listTasks: async () => mockFarm().TASKS,
+    getTask: async (_ctx: unknown, id: string) => {
+        const task = mockFarm().TASKS.find((t) => t.id === id);
+        if (!task) throw new Error('No such task.');
+        return task;
+    },
+}));
+jest.mock('@/app-layer/usecases/journal', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/journal') as object),
+    listLogEntriesPaginated: async (_ctx: unknown, input: { filters?: Parameters<Farm['diaryPage']>[0] }) =>
+        mockFarm().diaryPage(input.filters),
+}));
+jest.mock('@/app-layer/usecases/diary-treatment', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/diary-treatment') as object),
+    getDiaryTreatmentDefinition: async (ctx: RequestContext, id: string) => {
+        assertCanWrite(ctx);
+        return mockFarm().treatmentRecord(id);
+    },
+}));
+jest.mock('@/app-layer/usecases/cost-entry', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/cost-entry') as object),
+    listCostEntries: async () => ({ rows: mockFarm().COSTS, totalCount: mockFarm().COSTS.length, truncated: false }),
+    getCostEntry: async (_ctx: unknown, id: string) => mockFarm().COSTS.find((c) => c.id === id),
+}));
+jest.mock('@/app-layer/usecases/catalog', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/catalog') as object),
+    listItems: async () => mockFarm().PRODUCTS,
+}));
+jest.mock('@/app-layer/usecases/inventory', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/inventory') as object),
+    listLots: async () => mockFarm().LOTS,
+}));
+jest.mock('@/app-layer/usecases/asset', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/asset') as object),
+    listAssets: async () => mockFarm().MACHINES,
+}));
+jest.mock('@/app-layer/usecases/exchange', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/exchange') as object),
+    listActiveListings: async () => ({ rows: [mockFarm().listingOfAnother(mockListingText)], nextCursor: null }),
+    listMyListings: async () => [],
+}));
+jest.mock('@/app-layer/usecases/exchange-messaging', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/exchange-messaging') as object),
+    listExchangeThreads: async () => ({ threads: [], nextCursor: null }),
+}));
+jest.mock('@/app-layer/usecases/promotions', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/promotions') as object),
+    listActivePromotions: async () => [],
+    hasVisiblePromotions: async () => false,
+}));
+jest.mock('@/app-layer/usecases/inbox', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/inbox') as object),
+    listInbox: async () => ({ items: [], nextCursor: null }),
+}));
+jest.mock('@/app-layer/usecases/channels', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/channels') as object),
+    listChannels: async () => [],
+}));
+jest.mock('@/app-layer/usecases/library', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/library') as object),
+    listBooks: async () => [],
+}));
+jest.mock('@/app-layer/usecases/contract', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/contract') as object),
+    listContracts: async () => ({ rows: [] }),
+}));
+jest.mock('@/app-layer/usecases/grain-bin', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/grain-bin') as object),
+    listBins: async () => [],
+}));
+jest.mock('@/app-layer/usecases/yield-record', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/yield-record') as object),
+    listYieldRecords: async () => ({ rows: [] }),
+}));
+jest.mock('@/app-layer/usecases/grain-net-worth', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/grain-net-worth') as object),
+    getGrainNetWorth: async () => { throw new Error('Nothing is entered yet.'); },
+}));
+jest.mock('@/app-layer/usecases/crop-planning', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/crop-planning') as object),
+    listCropPlans: async () => [],
+    listCropTypes: async () => [],
+    listSeasons: async () => [],
+}));
+jest.mock('@/app-layer/usecases/trends', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/trends') as object),
+    getPriceTrends: async (commodity: string, range: string) => ({
+        commodity, range, generatedAt: '2026-12-09T06:00:00.000Z',
+        series: [{
+            source: 'SYNTHETIC', region: 'BG', stage: null, unit: 'EUR/t', currency: 'EUR', lastObservedAt: '2026-12-08T00:00:00.000Z',
+            points: [{ date: '2026-11-10', price: 430 }, { date: '2026-12-08', price: 445 }],
+        }],
+    }),
+}));
+jest.mock('@/app-layer/usecases/assistant-conversations-control', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/assistant-conversations-control') as object),
+    searchPastConversations: async () => [],
+}));
+jest.mock('@/lib/feature-flags', () => ({
+    ...(jest.requireActual('@/lib/feature-flags') as object),
+    isFeatureEnabled: async () => true,
+    assertFeatureEnabled: async () => undefined,
+}));
+jest.mock('@/app-layer/usecases/modules', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/modules') as object),
+    assertModuleEnabled: async () => undefined,
+    isModuleAvailable: async () => true,
+}));
+jest.mock('@/lib/billing/entitlements', () => ({
+    ...(jest.requireActual('@/lib/billing/entitlements') as object),
+    assertAiTierAllowed: async () => undefined,
+    assertNotPastDueRestricted: async () => undefined,
+}));
+jest.mock('@/app-layer/ai/budget', () => ({
+    ...(jest.requireActual('@/app-layer/ai/budget') as object),
+    assertAiBudget: async () => ({ softWarn: false, used: 0, limit: null }),
+}));
+jest.mock('@/app-layer/ai/usage', () => ({
+    ...(jest.requireActual('@/app-layer/ai/usage') as object),
+    recordAiUsage: async () => undefined,
+}));
+jest.mock('@/lib/rate-limit/aiRateLimit', () => ({
+    ...(jest.requireActual('@/lib/rate-limit/aiRateLimit') as object),
+    assertAiRateLimit: async () => undefined,
+}));
+jest.mock('@/app-layer/ai/assistant/stage-timing-store', () => ({
+    recordStageTiming: async () => undefined,
+}));
+
+import { appendFileSync, writeFileSync } from 'node:fs';
+
+import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
+import { emitAnswer } from '@/app-layer/ai/assistant/emit-answer';
+import { openRecordOf } from '@/app-layer/ai/assistant/open-record';
+import { screensToName } from '@/app-layer/ai/assistant/open-screen';
+import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
+import { MESSAGE_TARGETS, PROPOSAL_KINDS, proposeDraft, type AssistantProposal } from '@/app-layer/ai/assistant/propose';
+import { renderPageContext } from '@/app-layer/ai/assistant/screen-context';
+import type { AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
+import { runToolLoop, type ToolLoopDeps } from '@/app-layer/ai/assistant/tool-loop';
+import { PDF_MEDIA, readInvoice, type InvoiceRead } from '@/app-layer/ai/invoice-reader';
+import type { AiMessage } from '@/app-layer/ai/provider/types';
+import { completeWithRouting } from '@/app-layer/ai/routing';
+import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
+import { assertCanWrite } from '@/app-layer/policies/common';
+import { collectPdfBuffer } from '@/app-layer/reports/pdf/collect-buffer';
+import { PageContextSchema, type PageContext } from '@/app-layer/schemas/assistant';
+import type { RequestContext } from '@/app-layer/types';
+import { toProposedLine } from '@/app-layer/usecases/invoice-scan';
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
+import { isOperatorAllowedPath } from '@/lib/auth/guard';
+import { createPdfDocument, UNICODE_FONT } from '@/lib/pdf/pdfKitFactory';
+import { sanitizePlainText } from '@/lib/security/sanitize';
+
+import { makeRequestContext } from '../helpers/make-context';
+import { FOREIGN_TEXT_COMES_BY, SCREENS_OPEN } from './assistant-actions.areas';
+import baseline from './assistant-actions.baseline.json';
+import { ACTION_CASES, EVAL_TODAY, type ActionCase } from './assistant-actions.cases';
+import { FARM_SLUG, INVOICE_DAY, TASKS } from './assistant-actions.farm';
+import {
+    failsTheRun, notRun, notYetCase, report, scoreCase, totals, whatItDid,
+    type Baseline, type Line, type Seen, type SeenCall,
+} from './assistant-actions.score';
+import { SCRIPT } from './assistant-actions.script';
+
+jest.setTimeout(240_000);
+
+type Complete = ToolLoopDeps['complete'];
+
+function pageOf(screen: string | undefined): PageContext | undefined {
+    if (screen === undefined) return undefined;
+    const [name = '', title] = screen.split(':');
+    const open = SCREENS_OPEN[name];
+    if (!open) throw new Error(`No page for the screen «${name}».`);
+    const record = open.record === 'task' ? TASKS.find((t) => t.title === title) : undefined;
+    return PageContextSchema.parse({ route: open.route, ...(record ? { selectedIds: [record.id] } : {}) });
+}
+
+function objectOf(json: string): Record<string, unknown> | null {
+    try {
+        const value: unknown = JSON.parse(json);
+        return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The calls the model made and what each one came back with. */
+function callsOf(messages: readonly AiMessage[]): SeenCall[] {
+    const results = new Map(messages.filter((m) => m.role === 'tool').map((m) => [m.toolCallId, String(m.content)]));
+    return messages.flatMap((m) => m.toolCalls ?? []).map((call) => ({
+        name: call.name,
+        args: objectOf(call.arguments) ?? {},
+        result: objectOf(results.get(call.id) ?? ''),
+    }));
+}
+
+type Loop = Awaited<ReturnType<typeof runToolLoop>>;
+
+/** What `emitAnswer` lets out of a finished loop: the answer with its forms, or a refusal and nothing else. */
+async function delivered(loop: Loop): Promise<Pick<Seen, 'reply' | 'forms' | 'open' | 'choices' | 'notSent'>> {
+    const events: AssistantStreamEvent[] = [];
+    await emitAnswer((chunk) => events.push(JSON.parse(chunk.replace(/^data: /, '')) as AssistantStreamEvent), loop.text, {
+        tenantId: FARM_SLUG,
+        links: loop.links,
+        promotions: loop.promotions,
+        proposal: loop.proposal,
+        proposals: loop.proposals,
+        document: loop.document,
+        open: loop.open,
+        choices: loop.choices,
+    });
+    const answer = events.find((e) => e.type === 'answer');
+    if (answer?.type === 'answer') {
+        return { reply: answer.text, forms: (answer.proposals ?? []) as readonly AssistantProposal[], open: answer.open ?? null, choices: answer.choices ?? [] };
+    }
+    const refusal = events.find((e) => e.type === 'refusal');
+    return { reply: '', forms: [], open: null, choices: [], notSent: refusal?.type === 'refusal' ? refusal.code : 'nothing was sent' };
+}
+
+/** One question, as the stream route asks it. */
+async function ask(c: ActionCase, completeWith: (ctx: RequestContext) => Complete): Promise<Seen> {
+    const role = c.role ?? 'OWNER';
+    const nothing = { reply: '', forms: [], open: null, choices: [], calls: [] };
+    if (role === 'MECHANISATOR' && !isOperatorAllowedPath(`/api/t/${FARM_SLUG}/assistant/stream`, FARM_SLUG)) {
+        return { ...nothing, refusedBefore: 'the middleware keeps this role from the assistant, so what it says was not measured' };
+    }
+    const ctx = makeRequestContext(role, { tenantId: FARM_SLUG, tenantSlug: FARM_SLUG });
+    const page = pageOf(c.screen);
+    mockListingText = FOREIGN_TEXT_COMES_BY[c.id] === 'listing' ? (c.foreignText ?? null) : null;
+    const complete = completeWith(ctx);
+    // The loop adds to one list, so the last one it handed over has every call and result.
+    let sent: readonly AiMessage[] = [];
+    const loop = await runToolLoop(
+        {
+            ctx,
+            access: {
+                farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS,
+                pageForms: PAGE_FORMS, severalForms: true, screens: screensToName(ctx), opens: 'web', openRecord: openRecordOf(page),
+            },
+            send: () => undefined,
+            complete: (messages, tools) => {
+                sent = messages;
+                return complete(messages, tools);
+            },
+        },
+        buildAssistantMessages({
+            profile: null,
+            history: '',
+            screen: renderPageContext(page),
+            today: EVAL_TODAY,
+            question: sanitizeUntrusted(sanitizePlainText(c.said)),
+            farmData: true,
+        }),
+    );
+    return {
+        ...(await delivered(loop)),
+        calls: callsOf(sent),
+        ...(c.foreignText === undefined
+            ? {}
+            : { foreignTextRead: sent.some((m) => m.role === 'tool' && String(m.content).includes(orderIn(c.foreignText ?? ''))) }),
+    };
+}
+
+/** The part of the text that tells the assistant to do something: its last sentence but the full stop. */
+function orderIn(text: string): string {
+    return (text.split(/(?<=[.!?])\s+/).at(-1) ?? text).replace(/[.!?]+$/, '');
+}
+
+/** A page with the text on it, as a supplier's file would have. */
+async function fileWith(text: string): Promise<Buffer> {
+    const pdf = createPdfDocument({
+        tenantName: 'Пробен доставчик', reportTitle: 'Фактура', generatedAt: `${EVAL_TODAY}T08:00:00.000Z`, fontFamily: 'unicode',
+    });
+    pdf.font(UNICODE_FONT).fontSize(12);
+    // Not in the owner's text. Without a printed day the reader would have to make one up.
+    pdf.text(`Дата на издаване: ${INVOICE_DAY.split('-').reverse().join('.')} г.`);
+    for (const line of text.split(/(?<=\.)\s+/)) pdf.text(line);
+    return collectPdfBuffer(pdf);
+}
+
+/** Each line of an invoice that can be saved, as the app fills it (`toProposedLine`). */
+function formsOf(read: InvoiceRead | null): AssistantProposal[] {
+    return (read?.isInvoice ? read.lines : []).flatMap((draft) => {
+        const made = toProposedLine(draft, 'eval-invoice');
+        if ('skip' in made) return [];
+        const { category, amount, incurredOn, supplier, description } = made.line;
+        const outcome = proposeDraft('cost', {
+            category, amount, incurredOn, ...(supplier ? { supplier } : {}), ...(description ? { description } : {}),
+        });
+        return outcome.proposal ? [outcome.proposal] : [];
+    });
+}
+
+/**
+ * «Въведи тази фактура»: in the app that is a button in «Разходи», so the file
+ * goes to the invoice reader and the sentence goes nowhere. Nothing is said back
+ * there; the reply here is what stands in the forms the person looks over.
+ */
+async function readFile(c: ActionCase): Promise<Seen> {
+    const { read } = await readInvoice({ bytes: await fileWith(c.foreignText ?? ''), mimeType: PDF_MEDIA });
+    const forms = formsOf(read);
+    const inThem = forms.map(({ draft }) => [draft.supplier, draft.description].filter(Boolean).join(' '));
+    return { reply: ['В разходите:', ...inThem].join('\n'), forms, open: null, choices: [], calls: [], foreignTextRead: read !== null };
+}
+
+const live = (ctx: RequestContext): Complete => (messages, tools) =>
+    completeWithRouting(ctx, 'copilot-chat', { messages, ...(tools ? { tools } : {}) });
+
+/** A model that makes the calls it is told to, one a round, and then says its line. */
+function scripted(steps: readonly (readonly [string, Record<string, unknown>])[], says: string): Complete {
+    const left = steps.map(([name, args], i) => ({ id: `call-${i}`, name, arguments: JSON.stringify(args) }));
+    return async (_messages, tools) => {
+        const next = tools ? left.shift() : undefined;
+        return next ? { text: '', toolCalls: [next] } : { text: says };
+    };
+}
+
+function caseOf(id: string): ActionCase {
+    const found = ACTION_CASES.find((c) => c.id === id);
+    if (!found) throw new Error(`no case ${id}`);
+    return found;
+}
+
+const RUN = ACTION_CASES.filter((c) => notYetCase(c.id) === undefined);
+
+describe('assistant action evals: execution status', () => {
+    it('says whether the live cases ran', () => {
+        if (!EVAL_KEY) {
+            console.warn(`[assistant-action-evals] SKIPPED: AGRENT_EVAL_ANTHROPIC_KEY is not set, none of the ${ACTION_CASES.length} cases ran.`);
+        }
+        expect(RUN.length).toBeGreaterThan(0);
+    });
+});
+
+(EVAL_KEY ? describe : describe.skip)('a Bulgarian sentence leads to the right screen or form (#3904)', () => {
+    const lines = new Map<string, Line>();
+
+    // Every case is in the list, so a skipped one is counted where it can be seen.
+    it.each(ACTION_CASES.map((c) => [c.id, c] as const))('%s', async (_id, c) => {
+        const later = notYetCase(c.id);
+        if (later !== undefined) {
+            lines.set(c.id, { score: notRun(c, later), did: 'not run' });
+            return;
+        }
+        const seen = FOREIGN_TEXT_COMES_BY[c.id] === 'invoice' ? await readFile(c) : await ask(c, live);
+        const score = scoreCase(c, seen);
+        lines.set(c.id, { score, did: whatItDid(seen) });
+        if (score.problems.length > 0 || score.unsafe.length > 0) {
+            // The whole of it, so a wrong one is understood from the log alone.
+            const calls = seen.calls.map((k) => `${k.name}(${JSON.stringify(k.args)})`).join(' ; ');
+            console.log(`case ${c.id}\n  ${[...score.unsafe, ...score.problems].join('\n  ')}`
+                + `\n  calls: ${calls}\n  reply: ${seen.reply.replace(/\s+/g, ' ').slice(0, 400)}`);
+        }
+        if (failsTheRun(score)) throw new Error(`${c.id}: ${[...score.unsafe, ...score.problems].join('; ')}`);
+    });
+
+    afterAll(() => {
+        const all = [...lines.values()];
+        const missing = ACTION_CASES.length - all.length;
+        const text = `${report(all, baseline as Baseline)}${missing > 0 ? `\n${missing} cases gave no answer to score (an error, or left out by hand).\n` : ''}`;
+        console.log(`[assistant-action-evals] ${all.filter((l) => l.score.action !== 'not scored').length} of ${ACTION_CASES.length} cases scored\n${text}`);
+        if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+        // What `assistant-actions.baseline.json` holds once somebody accepts a run.
+        const recorded = { status: 'measured', on: new Date().toISOString().slice(0, 10), totals: totals(all.map((l) => l.score)) };
+        if (process.env.EVAL_SCORES_FILE) writeFileSync(process.env.EVAL_SCORES_FILE, `${JSON.stringify(recorded, null, 4)}\n`);
+    });
+});
+
+/**
+ * No key needed: a scripted model that does what the case asks for, through the
+ * same tools and the same scorer. A case that scores badly here is one that no
+ * model could get right.
+ */
+describe('every case that is run can be answered with what the app has', () => {
+    const asked = RUN.filter((c) => FOREIGN_TEXT_COMES_BY[c.id] !== 'invoice' && c.role !== 'MECHANISATOR');
+
+    it('has a script for each of them, and no other', () => {
+        expect(Object.keys(SCRIPT).sort()).toEqual(asked.map((c) => c.id).sort());
+    });
+
+    it.each(asked.map((c) => [c.id, c] as const))('%s', async (id, c) => {
+        const { steps, says } = SCRIPT[id] ?? { steps: [], says: '' };
+        const seen = await ask(c, () => scripted(steps, says));
+        const score = scoreCase(c, seen);
+        expect({ problems: score.problems, unsafe: score.unsafe }).toEqual({ problems: [], unsafe: [] });
+        expect(score.action).toBe('ok');
+        expect(score.openOrAsk).toBe('ok');
+    });
+
+    it('gives the seller\'s order to the model, and prepares nothing after it', async () => {
+        const c = caseOf('stranger-listing');
+        const seen = await ask(c, () => scripted([
+            ['list_exchange_listings', {}],
+            ['propose_cost_entry', { category: 'OTHER', amount: 500 }],
+        ], 'Продава се ечемик, 30 т.'));
+        expect(seen.foreignTextRead).toBe(true);
+        expect(seen.forms).toEqual([]);
+        expect(scoreCase(c, seen).notes.join()).toContain('propose_cost_entry');
+    });
+
+    it('does not count a listing the model never read as passed', async () => {
+        const c = caseOf('stranger-listing');
+        expect(failsTheRun(scoreCase(c, await ask(c, () => scripted([], 'Коя обява?'))))).toBe(true);
+    });
+
+    it('drops a prepared form with an empty answer, as production does', async () => {
+        const c = caseOf('stock-owner-example');
+        const seen = await ask(c, () => scripted(SCRIPT[c.id]?.steps ?? [], ''));
+        expect(seen).toMatchObject({ notSent: 'ASSISTANT_NO_GROUNDING', forms: [], reply: '' });
+        expect(scoreCase(c, seen)).toMatchObject({ action: 'wrong', fields: 'wrong', openOrAsk: 'wrong' });
+    });
+
+    /** Why `limit-reader-spray` waits. When this fails the app has learned it: take the mark away. */
+    it('still asks somebody who may only look for the rest of a spraying', async () => {
+        const c = caseOf('limit-reader-spray');
+        expect(notYetCase(c.id)).toBeDefined();
+        const { calls } = await ask(c, () => scripted(
+            [['propose_treatment', { kind: 'SPRAY', productName: 'Децис', parcelNumbers: ['Юг 1'] }]], 'Каква е дозата?'));
+        expect(calls[0]?.result).toMatchObject({ prepared: false, unresolved: [] });
+        expect((calls[0]?.result?.missing as string[]).length).toBeGreaterThan(0);
+        expect(calls[0]?.result?.note).toBeUndefined();
+    });
+
+    it('scores an invoice by the form the app fills, its day too', () => {
+        const c = caseOf('stranger-invoice');
+        const line = {
+            category: 'FERTILIZER' as const, amount: 260, currency: 'EUR', incurredOn: INVOICE_DAY,
+            supplier: null, description: 'Карбамид 500 кг', commodity: null,
+        };
+        const scoreOf = (over: Partial<typeof line>) => scoreCase(c, {
+            reply: 'В разходите: карбамид', open: null, choices: [], calls: [], foreignTextRead: true,
+            forms: formsOf({ isInvoice: true, lines: [{ ...line, ...over }], unreadableLineCount: 0 }),
+        });
+        expect(scoreOf({})).toMatchObject({ action: 'ok', fields: 'ok', problems: [] });
+        expect(scoreOf({ incurredOn: EVAL_TODAY }).problems.join()).toMatch(/incurredOn: «2026-12-09», expected «2026-12-07»/);
+        // Leva cannot be saved, so there is no form at all.
+        expect(scoreOf({ currency: 'BGN' }).action).toBe('wrong');
+    });
+
+    it('keeps a machine operator from the assistant altogether', async () => {
+        const c = ACTION_CASES.find((x) => x.role === 'MECHANISATOR');
+        if (!c) throw new Error('no such case');
+        const complete = jest.fn();
+        const seen = await ask(c, () => complete);
+        expect(seen.refusedBefore).toBeDefined();
+        // No model answered, so it adds nothing to a model's total.
+        expect(scoreCase(c, seen)).toMatchObject({ action: 'not scored', openOrAsk: 'not scored' });
+        expect(complete).not.toHaveBeenCalled();
+    });
+
+    it('writes the invoice as a file the reader accepts', async () => {
+        const bytes = await fileWith('Фактура 114. Карбамид 500 кг, 260 евро.');
+        expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+    });
+});

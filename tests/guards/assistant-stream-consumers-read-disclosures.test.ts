@@ -14,7 +14,7 @@
  *   iOS before agrent-ios#497  — no: it stopped reading at the halt, so a
  *                                `done` after one was dropped unread
  *   iOS after #497             — yes
- *   web                        — no assistant UI exists at all
+ *   web, until #3903           — no assistant UI existed at all
  *   anything else in `src/`    — none
  *
  * So since the flag was introduced, a turn that truncated a result AND hit a
@@ -104,7 +104,7 @@ describe('an assistant-stream consumer reads the disclosures (#2649)', () => {
         floor: 100,
     });
 
-    it('the population is printed, because today it is EMPTY', () => {
+    it('the population is printed, and holds the website\'s panel', () => {
         const consumers = files
             .map((f) => ({ rel: path.relative(REPO_ROOT, f), code: blankNonCode(readFileSync(f, 'utf8')) }))
             .filter(({ rel, code }) => isConsumer(code) && !NOT_A_CLIENT.some((e) => e.file === rel))
@@ -112,11 +112,11 @@ describe('an assistant-stream consumer reads the disclosures (#2649)', () => {
 
         console.log(
             `[assistant-stream-consumers] ${files.length} client file(s) scanned, `
-                + `${consumers.length} consumer(s): ${consumers.join(', ') || '(none — no web assistant UI yet)'}`,
+                + `${consumers.length} consumer(s): ${consumers.join(', ') || '(none)'}`,
         );
-        // No assertion on the count. Zero is the CORRECT answer today and the
-        // reason this guard exists; a floor would make it fail on a true state.
-        expect(Array.isArray(consumers)).toBe(true);
+        // Zero was the true answer until #3903. Now it would mean the scan
+        // stopped seeing the panel.
+        expect(consumers.some((rel) => rel.startsWith('src/components/assistant/'))).toBe(true);
     });
 
     it('the detector matches a consumer that forgets, and not one that reads', () => {
@@ -146,16 +146,27 @@ describe('an assistant-stream consumer reads the disclosures (#2649)', () => {
         expect(isConsumer('const x = 1;')).toBe(false);
     });
 
-    it('every consumer references every disclosure field', () => {
-        const offenders: string[] = [];
+    /*
+     * By FOLDER: the panel reads the stream in one file and shows it in
+     * others, so each alone says only its part. A consumer outside a folder of
+     * its own is held together with its neighbours, which can hide it; the
+     * panel's tests hold what is really shown.
+     */
+    it('every folder with a consumer references every disclosure field', () => {
+        const byFolder = new Map<string, string>();
+        const consuming = new Set<string>();
         for (const abs of files) {
             const rel = path.relative(REPO_ROOT, abs);
             if (NOT_A_CLIENT.some((e) => e.file === rel)) continue;
             const code = blankNonCode(readFileSync(abs, 'utf8'));
-            if (!isConsumer(code)) continue;
-            const missing = missingDisclosures(code);
-            if (missing.length > 0) offenders.push(`${rel} — does not read: ${missing.join(', ')}`);
+            const folder = path.dirname(rel);
+            byFolder.set(folder, `${byFolder.get(folder) ?? ''}\n${code}`);
+            if (isConsumer(code)) consuming.add(folder);
         }
+        const offenders = [...consuming].flatMap((folder) => {
+            const missing = missingDisclosures(byFolder.get(folder) ?? '');
+            return missing.length > 0 ? [`${folder} — does not read: ${missing.join(', ')}`] : [];
+        });
         expect(offenders).toEqual([]);
     });
 });
