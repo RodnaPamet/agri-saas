@@ -18,6 +18,7 @@ import { useToastWithUndo } from '@/components/ui/hooks';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { apiDelete, apiPatch, apiPost } from '@/lib/api-client';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 export interface FarmMarkerView {
     id: string;
@@ -41,6 +42,7 @@ export function markerLabel(note: string, fallback: string): string {
 export function useFarmMarkers() {
     const t = useTranslations('farmMarkers');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const { permissions } = useTenantContext();
     const canWrite = permissions.canWrite;
     const triggerUndo = useToastWithUndo();
@@ -92,7 +94,13 @@ export function useFarmMarkers() {
                     point={newAt}
                     onClose={() => setNewAt(null)}
                     onCreate={async (note, photo) => {
-                        const created = await apiPost<FarmMarkerView>(buildUrl('/map-markers'), { ...newAt, note });
+                        const url = buildUrl('/map-markers');
+                        const body = { ...newAt, note };
+                        // Kept until the photo is on as well: a second press after
+                        // «photo failed» answers with this marker, not a twin of it.
+                        const created = await apiPost<FarmMarkerView>(url, body, undefined, {
+                            headers: { 'Idempotency-Key': writeKey.keyFor(url, body) },
+                        });
                         if (photo) {
                             const fd = new FormData();
                             fd.append('file', photo);
@@ -102,6 +110,7 @@ export function useFarmMarkers() {
                                 throw new Error(t('photoFailed'));
                             }
                         }
+                        writeKey.done();
                         await q.mutate();
                     }}
                 />

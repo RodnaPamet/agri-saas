@@ -38,10 +38,9 @@
  *                in the schema and never had.
  *   - Yield:     `aggregate` summing `grossTonnes`.
  *   - Cost:      `aggregate` summing `LogEntry.costAmount` +
- *                `aggregate` summing `StockTransaction.costAmount` over
- *                `COST_BEARING_MOVEMENTS` (cost-rollup.ts) only: a delivery
- *                is working capital until the stock is used, so summing
- *                every movement billed each purchase twice.
+ *                the used stock of `loadStockUses` (stock-use-cost.ts),
+ *                the calculator's own read: a delivery is working capital
+ *                until the stock is used, so only the use is a cost.
  *   - Bins:      `findMany` (BIN/STORAGE, bounded `take`) then ONE
  *                `inventoryLot.groupBy(['locationId','unitId'])` summing
  *                `quantityOnHand` for the HARVESTED_PRODUCE lots in
@@ -63,14 +62,16 @@
 import type { OrgContext } from '@/app-layer/types';
 import { forbidden } from '@/lib/errors/types';
 import { getPortfolioData } from '@/app-layer/usecases/portfolio-data';
-import { COST_BEARING_MOVEMENTS } from '@/app-layer/usecases/cost-rollup';
+import { loadStockUses } from '@/app-layer/usecases/stock-use-cost';
 import { withTenantDb, type PrismaTx } from '@/lib/db-context';
 import {
     CONTRACTED_COMMITMENT_STATUSES,
     CONTRACTED_SEASON_STATUSES,
 } from '@/app-layer/domain/contract-status';
+import { canonicalCostCurrency } from '@/lib/grain/currencies';
 import { summariseContractBook } from '@/lib/grain/contract-value';
 import { summariseStoredByBin } from '@/lib/grain/bin-fill';
+import { logger } from '@/lib/observability/logger';
 import type { OrgTenantMeta } from '@/app-layer/repositories/PortfolioRepository';
 
 // Bound for the per-tenant bin list. Mirrors the `PER_TENANT_LIMIT`
@@ -143,8 +144,8 @@ export interface PortfolioGrainTenantRow {
      */
     yieldAlsoInStoreTonnes: number;
     /**
-     * COST_METRICS.TENANT_ACTIVITY_SPEND — EVERY LogEntry and cost-bearing
-     * StockTransaction in the tenant, including entries attributed to no
+     * COST_METRICS.TENANT_ACTIVITY_SPEND — EVERY LogEntry and every use of
+     * stock in the tenant, including entries attributed to no
      * planting. Deliberately wider than the costs page's attributed figure:
      * an org operator comparing farms wants the money that left the
      * business, and unattributed spend is precisely the spend worth
@@ -163,8 +164,8 @@ export interface PortfolioGrainTenantRow {
      *
      * It labels `contractedValue` and NOTHING ELSE. It used to be documented
      * as the "cost/price" currency and was applied to `totalActivityCost`
-     * too — but that figure is a sum of `LogEntry.costAmount` and
-     * `StockTransaction.costAmount`, which carry their own `costCurrency`
+     * too — but that figure is a sum of `LogEntry.costAmount` and used
+     * stock, which carry their own currency
      * and have no relationship to what a grain buyer priced a contract in.
      * A tenant selling in EUR and buying inputs in BGN had its spend
      * labelled EUR, and when no live contract carried a currency the label
@@ -331,48 +332,41 @@ async function computeTenantGrainRow(
     });
     const yieldAlsoInStoreTonnes = dec(yieldFromJournalAgg._sum.grossTonnes);
 
-    // ── Cost: LogEntry.costAmount + cost-bearing StockTransaction.costAmount ──
+    // ── Cost: LogEntry.costAmount + the stock that was used ──
     //
-    // The movement filter is cost-rollup's own list, shared by the sum and the
-    // currency read below: a RECEIPT is the purchase and a CONSUMPTION is its
-    // use, so adding both bills one sack twice — and a currency only the
-    // excluded rows carry would label a figure they are not in.
-    // Tenant-level totals only (no per-planting join needed here).
+    // The uses come from the calculator's own read, priced at the lot's price
+    // of today. A SUM over the ledger held the price of the day of use instead,
+    // so a farm that typed its price later saw one fertiliser cost here and
+    // another in «Калкулатор».
+    //
+    // Unlike the calculator, nothing a typed cost replaced is taken out: this
+    // figure reads no typed cost, so there is nothing to count twice.
     const logCostAgg = await db.logEntry.aggregate({
         where: { tenantId: tenant.id, deletedAt: null },
         _sum: { costAmount: true },
     });
-    const usedStock = { tenantId: tenant.id, type: { in: [...COST_BEARING_MOVEMENTS] } };
-    const stockCostAgg = await db.stockTransaction.aggregate({
-        where: usedStock,
-        _sum: { costAmount: true },
-    });
+    const { uses, capped } = await loadStockUses(db, tenant.id);
+    if (capped) {
+        logger.warn('portfolio-grain: used stock hit its read cap, activity cost is a floor', { tenantId: tenant.id });
+    }
+    const priced = uses.filter((u) => u.amount != null);
     const totalActivityCost =
-        dec(logCostAgg._sum.costAmount) + dec(stockCostAgg._sum.costAmount);
+        dec(logCostAgg._sum.costAmount) + priced.reduce((sum, u) => sum + (u.amount ?? 0), 0);
 
     // What that spend was actually recorded in — read from the cost rows
-    // themselves rather than borrowed from a contract. Two bounded distinct
-    // reads; a tenant has a handful of currencies at most.
-    const [logCostCurrencies, stockCostCurrencies] = await Promise.all([
-        db.logEntry.findMany({
-            where: { tenantId: tenant.id, deletedAt: null, costCurrency: { not: null } },
-            select: { costCurrency: true },
-            distinct: ['costCurrency'],
-            take: 10,
-        }),
-        db.stockTransaction.findMany({
-            where: { ...usedStock, costCurrency: { not: null } },
-            select: { costCurrency: true },
-            distinct: ['costCurrency'],
-            take: 10,
-        }),
-    ]);
+    // themselves rather than borrowed from a contract. A tenant has a handful
+    // of currencies at most.
+    const logCostCurrencies = await db.logEntry.findMany({
+        where: { tenantId: tenant.id, deletedAt: null, costCurrency: { not: null } },
+        select: { costCurrency: true },
+        distinct: ['costCurrency'],
+        take: 10,
+    });
     const costCurrencies = [
-        ...new Set(
-            [...logCostCurrencies, ...stockCostCurrencies]
-                .map((r) => r.costCurrency)
-                .filter((c): c is string => c != null),
-        ),
+        ...new Set([
+            ...logCostCurrencies.map((r) => canonicalCostCurrency(r.costCurrency)),
+            ...priced.map((u) => u.currency),
+        ]),
     ].sort();
 
     // ── Bins: capacity + stored produce ──

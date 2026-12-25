@@ -1,6 +1,7 @@
 import { Prisma, LocationKind } from '@prisma/client';
 import { RequestContext } from '../types';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
@@ -316,7 +317,7 @@ export async function getBin(ctx: RequestContext, id: string): Promise<BinDetail
     });
 }
 
-export async function createBin(ctx: RequestContext, input: CreateBinInput) {
+export async function createBin(ctx: RequestContext, input: CreateBinInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     const name = sanitizePlainText(input.name ?? '');
     if (!name) throw badRequest('Bin name is required');
@@ -327,7 +328,19 @@ export async function createBin(ctx: RequestContext, input: CreateBinInput) {
     }
     const kind = input.kind ?? 'BIN';
 
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'grain-bin',
+        body: { ...input },
+        read: async (db, id) => {
+            const bin = await db.location.findFirst({
+                where: { id, tenantId: ctx.tenantId, deletedAt: null },
+                select: { id: true, name: true, kind: true, capacityTonnes: true },
+            });
+            return bin && { id: bin.id, name: bin.name, kind: bin.kind, capacityTonnes: dec(bin.capacityTonnes) };
+        },
+        recordId: (row) => row.id,
+    }, async (db) => {
         // Plan gate — the SAME `location` cap `createLocation` enforces.
         //
         // A bin IS a Location row, and the entitlement counter has always counted

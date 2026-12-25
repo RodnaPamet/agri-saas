@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { logEvent } from '../events/audit';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { badRequest, codedBadRequest, codedNotFound } from '@/lib/errors/types';
@@ -251,9 +252,20 @@ export async function listTenantParcelOptions(ctx: RequestContext) {
     });
 }
 
-export async function createParcelLease(ctx: RequestContext, parcelId: string, input: ParcelLeaseInput) {
+export async function createParcelLease(
+    ctx: RequestContext,
+    parcelId: string,
+    input: ParcelLeaseInput,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'parcel-lease',
+        body: { parcelId, ...input },
+        read: (db, id) => db.parcelLease.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null }, select: LEASE_SELECT }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const parcel = await db.parcel.findFirst({
             where: { id: parcelId, tenantId: ctx.tenantId, deletedAt: null },
             select: { id: true, name: true },

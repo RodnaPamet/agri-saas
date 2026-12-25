@@ -281,6 +281,7 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
             where: { id: erased.userId }, data: {
                 aiConsentAt: new Date(), aiConsentVersion: 'v-test',
                 aiExtraDataConsentAt: new Date(), aiExtraDataConsentVersion: 'v-test',
+                voiceConsentAt: new Date(), voiceConsentVersion: 'v-test',
             },
         });
         const turnsBefore = await db.assistantTurn.count({ where: { conversationId: seeded.a!.AssistantConversation! } });
@@ -297,10 +298,12 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
             where: { id: erased.userId }, select: {
                 aiConsentAt: true, aiConsentVersion: true,
                 aiExtraDataConsentAt: true, aiExtraDataConsentVersion: true,
+                voiceConsentAt: true, voiceConsentVersion: true,
             },
         })).toEqual({
             aiConsentAt: null, aiConsentVersion: null,
             aiExtraDataConsentAt: null, aiExtraDataConsentVersion: null,
+            voiceConsentAt: null, voiceConsentVersion: null,
         });
 
         const gone: string[] = [];

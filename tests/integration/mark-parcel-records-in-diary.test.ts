@@ -250,11 +250,11 @@ describeFn('recordedInDiary reaches the journal entry a mark emits (DB-backed)',
         expect(line.completedAt!.getTime()).toBeGreaterThan(TREATMENT_DAY.getTime());
     });
 
-    it('the DIARY path does NOT deduct stock — owner ruling 2026-10-13', async () => {
-        // The Дневник is a compliance record; stock stays managed through
-        // Задачи and adjustments. The product HAS a 500-unit lot, so this is
-        // a suppression and not an empty-shelf artefact — the operator case
-        // above deducted from the same lot.
+    it('the DIARY path does NOT deduct stock on a farm that has not counted', async () => {
+        // Nobody has vouched for the numbers in the store yet; from the first
+        // count on it deducts (`stock-count.test.ts`). The product HAS a
+        // 500-unit lot, so this is a suppression and not an empty-shelf
+        // artefact — the operator case above deducted from the same lot.
         const txForDiary = await globalPrisma.stockTransaction.findMany({
             where: { tenantId, type: 'CONSUMPTION', logEntryId: { in: await entryIdsFor(diaryLine) } },
             select: { id: true },

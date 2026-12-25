@@ -617,7 +617,7 @@ const UNDOCUMENTED_BASELINE: readonly string[] = [
     // governs, and it is independent of whether the spec names the code.
     'ASSISTANT_CONTEXT_INVALID',
     'ASSISTANT_QUESTION_INVALID',
-    'API_KEY_FAMILY_NOT_ENABLED',
+    // 'API_KEY_FAMILY_NOT_ENABLED' removed in #3901: `transcribeVoice` names it.
     'API_KEY_WRONG_SURFACE',
     // 'BLOCK_SELLER_ONLY' removed in #3351 — the shared 403 description now
     // names it (and `THREAD_BLOCKED`) as the codes whose `message` stays

@@ -31,6 +31,8 @@ import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import type { ContractFulfilmentDto, ContractRow } from './ContractsClient';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
 
 interface DeliveryRow {
     id: string;
@@ -51,6 +53,8 @@ export interface DeliveriesSheetProps {
     contract: ContractRow | null;
     tenantSlug: string;
     canWrite: boolean;
+    /** What the assistant filled in for a new delivery. Read once, when the sheet is mounted. */
+    starting?: FormStartValues;
     /** Called after any mutation so the list refetches its fulfilment. */
     onChanged?: () => void;
 }
@@ -61,6 +65,7 @@ export function DeliveriesSheet({
     contract,
     tenantSlug,
     canWrite,
+    starting,
     onChanged,
 }: DeliveriesSheetProps) {
     const { formatDate } = useDateFormat();
@@ -70,9 +75,12 @@ export function DeliveriesSheet({
     const triggerUndoToast = useToastWithUndo();
     const writeKey = useWriteKey();
 
-    const [tonnes, setTonnes] = useState('');
-    const [reference, setReference] = useState('');
-    const [deliveredAt, setDeliveredAt] = useState<Date | null>(new Date());
+    const [tonnes, setTonnes] = useState(startText(starting, 'tonnes') ?? '');
+    const [reference, setReference] = useState(startText(starting, 'reference') ?? '');
+    const [deliveredAt, setDeliveredAt] = useState<Date | null>(
+        startDay(starting, 'deliveredAt') ?? new Date(),
+    );
+    const [filled, setFilled] = useState(starting !== undefined);
     const [formError, setFormError] = useState<string | null>(null);
 
     const contractId = contract?.id ?? null;
@@ -105,6 +113,7 @@ export function DeliveriesSheet({
         deliveriesQuery.isError && rows.length === 0 ? t('loadFailed') : null;
 
     const resetForm = useCallback(() => {
+        setFilled(false);
         setTonnes('');
         setReference('');
         setDeliveredAt(new Date());
@@ -238,6 +247,7 @@ export function DeliveriesSheet({
                 {canWrite && (
                     <div className="space-y-default">
                         <Heading level={3}>{t('recordHeading')}</Heading>
+                        <FilledByAssistant shown={filled} />
                         {formError && (
                             <div
                                 role="alert"

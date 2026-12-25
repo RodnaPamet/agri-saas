@@ -61,5 +61,10 @@ describeFn('the activity cost of a farm in the organisation view', () => {
             lotId: lot.id, type: 'CONSUMPTION', quantityDelta: -100, unitId: kg.id, costAmount: 100, costCurrency: 'EUR',
         }));
         expect(await spent()).toEqual({ cost: 100, currencies: ['EUR'] });
+
+        // A price typed after the work reaches the work here as it does in
+        // «Калкулатор»: both read the use at the lot's price of today.
+        await prisma.inventoryLot.update({ where: { id: lot.id }, data: { unitCostAmount: 1.5 } });
+        expect(await spent()).toEqual({ cost: 150, currencies: ['EUR'] });
     });
 });

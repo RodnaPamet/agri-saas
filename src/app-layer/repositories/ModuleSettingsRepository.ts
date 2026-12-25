@@ -42,4 +42,13 @@ export class ModuleSettingsRepository {
             update: { meteobotStationUrl },
         });
     }
+
+    /** Dictation on or off (#3902). ALL modules on the create branch, for the reason above. */
+    static async setVoiceEnabled(db: PrismaTx, ctx: RequestContext, voiceEnabled: boolean) {
+        return db.tenantModuleSettings.upsert({
+            where: { tenantId: ctx.tenantId },
+            create: { tenantId: ctx.tenantId, enabledModules: [...ALL_MODULES], voiceEnabled },
+            update: { voiceEnabled },
+        });
+    }
 }

@@ -6,6 +6,7 @@ import { CreateParcelSchema } from '@/app-layer/schemas/geo.schemas';
 import { withValidatedBody } from '@/lib/validation/route';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 export const GET = withApiErrorHandling(async (req: NextRequest, { params: paramsPromise }: { params: Promise<{ tenantSlug: string; id: string }> }) => {
     const params = await paramsPromise;
@@ -26,7 +27,7 @@ export const POST = withApiErrorHandling(
     withValidatedBody(CreateParcelSchema, async (req, { params: paramsPromise }: { params: Promise<{ tenantSlug: string; id: string }> }, body) => {
         const params = await paramsPromise;
         const ctx = await getTenantCtx(params, req);
-        const created = await createParcel(ctx, params.id, body);
+        const created = await createParcel(ctx, params.id, body, readIdempotencyKey(req));
         return jsonResponse(created, { status: 201 });
     }),
 );

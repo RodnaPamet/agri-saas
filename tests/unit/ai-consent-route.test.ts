@@ -297,7 +297,8 @@ it('extra-data on and off leave the first switch alone', async () => {
 it('withdrawing the first switch withdraws the second too', async () => {
     await post({ agree: true, version: AI_CONSENT_VERSION, extraData: true });
     await DELETE(new NextRequest(URL, { method: 'DELETE' }), ctx);
-    expect(row).toEqual(EMPTY);
+    // The voice agreement goes with them (#3902): it is of no use without the first.
+    expect(row).toEqual({ ...EMPTY, voiceConsentAt: null, voiceConsentVersion: null });
 });
 
 it('a second switch left over from an older version, or without the first, counts for nothing', async () => {

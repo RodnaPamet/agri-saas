@@ -292,6 +292,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             aiConsentVersion: true,
             aiExtraDataConsentAt: true,
             aiExtraDataConsentVersion: true,
+            // The same for their voice (#3902).
+            voiceConsentAt: true,
+            voiceConsentVersion: true,
             suspendedAt: true,
             createdAt: true,
             updatedAt: true,

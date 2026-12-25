@@ -324,7 +324,12 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // caller), the hourly sweep. It asks which farms have knowledge chunks
         // with no vector and reads their tenant IDS only; every chunk is then
         // read and written inside that farm's own context.
-        expect(callers.length).toBeLessThanOrEqual(19);
+        //
+        // 19 → 20 by #3901: `usecases/voice-allowance.ts`, reason
+        // `voice-person-allowance`. A person's 30 minutes of dictation a day are
+        // summed over every farm they work in, which one farm's transaction
+        // cannot see. Only two sums leave it.
+        expect(callers.length).toBeLessThanOrEqual(20);
 
         // ── and the SITES, because the file count hid five of them ──
         //
@@ -486,10 +491,14 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // 39 -> 40: `syncWebPushDevice` reads the caller's own rows for ONE
         // browser, across their farms; the browser is not registered per farm.
         // 40 -> 41: the embedding sweep's list of farm ids (see the file count).
-        // 41 -> 43 (#3860): the writes beside the read above, switching that
+        //
+        // 41 -> 42 by #3901: ONE site, the dictation allowance above. The
+        // locks, the two sums and the insert are one transaction, because their
+        // order is what keeps two requests from passing the limit together.
+        // 42 -> 44 (#3860): the writes beside the read above, switching that
         // browser on and off for the caller's farms. Both name the caller and
         // one endpoint.
-        expect(sites.length).toBeLessThanOrEqual(43);
+        expect(sites.length).toBeLessThanOrEqual(44);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so
