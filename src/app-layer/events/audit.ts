@@ -1,6 +1,6 @@
 import { PrismaTx } from '@/lib/db-context';
 import { RequestContext } from '../types';
-import { appendAuditEntry } from '@/lib/audit';
+import { appendAuditEntry, type AppendAuditInput } from '@/lib/audit';
 // Imported DIRECTLY, not through `@/lib/audit`, and that is load-bearing:
 // seven unit suites `jest.mock('@/lib/audit', …)` with a partial factory that
 // supplies only `appendAuditEntry`, so anything else reached through that
@@ -41,26 +41,8 @@ export interface AuditEventPayload {
     metadata?: Record<string, any>; // Must be safe/non-secret
 }
 
-/**
- * Centralized audit event writer.
- * Routes through appendAuditEntry() for hash-chained, per-tenant audit logging.
- *
- * The row is written on the CALLER's transaction (`db`), so it commits or
- * rolls back with the write it describes.
- *
- * Record WHICH fields changed, never the values of a field we store encrypted
- * (`ENCRYPTED_FIELDS`, the PII map) and never an email address: this table is
- * plaintext, immutable and survives an erasure.
- */
-export async function logEvent(db: PrismaTx, ctx: RequestContext, payload: AuditEventPayload): Promise<void> {
-    // #1223 — `db` was `_db` and discarded: every one of the 222 call sites
-    // already hands this function the caller's transaction, and it opened its
-    // own anyway. For compliance-critical entities the row now goes on the
-    // caller's transaction, which removes the second pool connection and makes
-    // the row atomic with the write it describes. Everything else keeps the
-    // best-effort behaviour, because on the caller's transaction a tolerated
-    // failure would abort it — see `fail-closed-entities.ts`.
-    const failClosed = shouldFailClosed(payload.entityType);
+/** The chain entry for one event. Throws when `detailsJson` has no `category`. */
+function toAuditEntry(ctx: RequestContext, payload: AuditEventPayload): AppendAuditInput {
     // A plain JSON copy, with the entity's encrypted fields redacted HERE as
     // well as in the writer: the copy is also concatenated into `details`
     // below, which the writer sees as one opaque string.
@@ -79,47 +61,50 @@ export async function logEvent(db: PrismaTx, ctx: RequestContext, payload: Audit
     // and nothing about that should be easy to misread.
     shadowParseAuditDetails(payload.detailsJson, payload.action, payload.entityType);
 
-    const entry = {
-            tenantId: ctx.tenantId,
-            userId: ctx.userId,
-            actorType: 'USER',
-            entity: payload.entityType,
-            entityId: payload.entityId,
-            action: payload.action,
-            details: combinedDetails,
-            detailsJson: validateAuditDetailsJson(payload.detailsJson),
-            requestId: ctx.requestId,
-            metadataJson: safeMetadata,
+    return {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        actorType: 'USER',
+        entity: payload.entityType,
+        entityId: payload.entityId,
+        action: payload.action,
+        details: combinedDetails,
+        detailsJson: validateAuditDetailsJson(payload.detailsJson),
+        requestId: ctx.requestId,
+        metadataJson: safeMetadata,
     };
+}
 
-    // #1223 — EVERY entry now goes on the caller's transaction; only the cost
-    // of a failure differs.
+/**
+ * Centralized audit event writer.
+ * Routes through appendAuditEntry() for hash-chained, per-tenant audit logging.
+ *
+ * The row is written on the CALLER's transaction (`db`), so it commits or
+ * rolls back with the write it describes. A caller with NO transaction uses
+ * {@link logEventStandalone}; never pass the global client here. Nothing can
+ * tell the two apart at run time (Prisma 7.10 leaves `$transaction` on a
+ * transaction client, and the test for it that stood here was always true), so
+ * `log-event-takes-a-transaction` reads the call sites instead.
+ *
+ * Record WHICH fields changed, never the values of a field we store encrypted
+ * (`ENCRYPTED_FIELDS`, the PII map) and never an email address: this table is
+ * plaintext, immutable and survives an erasure.
+ */
+export async function logEvent(db: PrismaTx, ctx: RequestContext, payload: AuditEventPayload): Promise<void> {
+    // #1223 — EVERY entry goes on the caller's transaction, which removes the
+    // second pool connection; only the cost of a failure differs.
     //
-    // FAIL-CLOSED: the error propagates and the caller's write aborts. That is
-    // the point of the tier.
+    // FAIL-CLOSED: the error propagates and Postgres has aborted the caller's
+    // transaction, so its write cannot commit even if somebody above catches
+    // the error. That is the point of the tier — see `fail-closed-entities.ts`.
     //
     // BEST-EFFORT: the writer rolls the insert back to a SAVEPOINT, so the
     // transaction is usable, and the error is swallowed HERE after being
-    // reported. That is a real behaviour change worth naming: before #1223 an
-    // explicit `logEvent` failure propagated and failed the usecase, despite
-    // the documented "best-effort, never breaks the original write" contract.
-    // It now honours it — and the gap is visible, which is what #1269 added.
-    // A caller that hands over the GLOBAL client rather than a transaction
-    // (A5, 2026-12-22: the advisor's refusal audit, the session and MFA
-    // routes, the key rotations) has no transaction to share. On it the
-    // best-effort SAVEPOINT failed with 25P01 ("SAVEPOINT can only be used in
-    // transaction blocks") and was swallowed, so every such row was lost, and
-    // a fail-closed row lost the chain's advisory lock the moment its own
-    // statement ended. An interactive transaction client carries no
-    // `$transaction` of its own, so its presence says which one we were given:
-    // the global client gets the writer's own transaction, as before #1223.
-    const onCallerTransaction = !('$transaction' in (db as object));
+    // reported (#1269).
+    const failClosed = shouldFailClosed(payload.entityType);
+    const entry = toAuditEntry(ctx, payload);
     try {
-        await appendAuditEntry(
-            entry,
-            db as never,
-            onCallerTransaction ? { onCallerTransaction: true, isolateFailure: !failClosed } : undefined,
-        );
+        await appendAuditEntry(entry, db as never, { onCallerTransaction: true, isolateFailure: !failClosed });
     } catch (err) {
         if (failClosed) throw err;
         reportLostAuditRow({
@@ -130,5 +115,32 @@ export async function logEvent(db: PrismaTx, ctx: RequestContext, payload: Audit
             error: err,
             stage: 'log-event-best-effort',
         });
+    }
+}
+
+/**
+ * {@link logEvent} for a caller with no transaction to share: the advisor's
+ * refusal audit, the session and MFA paths, the key rotations. The row gets a
+ * transaction of its own, which the chain's lock needs.
+ *
+ * What it describes has already happened, so there is nothing left to abort
+ * and a lost row is REPORTED at both tiers. A fail-closed entity still throws
+ * after that; every such caller has a committed act behind it and ignores the
+ * error, which used to leave a revoked session or a failed MFA code with no
+ * audit row and no sign of it.
+ */
+export async function logEventStandalone(ctx: RequestContext, payload: AuditEventPayload): Promise<void> {
+    try {
+        await appendAuditEntry(toAuditEntry(ctx, payload));
+    } catch (err) {
+        reportLostAuditRow({
+            tenantId: ctx.tenantId,
+            requestId: ctx.requestId,
+            model: payload.entityType,
+            operation: payload.action,
+            error: err,
+            stage: 'log-event-standalone',
+        });
+        if (shouldFailClosed(payload.entityType)) throw err;
     }
 }

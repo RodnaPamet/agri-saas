@@ -16693,6 +16693,25 @@ exports[`API contract — per-schema snapshots schema: InventoryDeliveryReceipt 
     "onHandAfter": {
       "type": "number"
     },
+    "settledUses": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "quantity": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "count",
+        "quantity"
+      ],
+      "description": "Uses of this product that were recorded with no stock to come off, and were deducted now that it arrived. \`quantity\` is in the product’s unit and is already out of \`onHandAfter\`. Null when none was waiting."
+    },
     "costEntryId": {
       "type": [
         "string",
@@ -16706,6 +16725,7 @@ exports[`API contract — per-schema snapshots schema: InventoryDeliveryReceipt 
     "lot",
     "onHandBefore",
     "onHandAfter",
+    "settledUses",
     "costEntryId"
   ],
   "description": "What a delivery recorded. Quantities and the price per unit are in the PRODUCT’s unit, not the one the delivery was typed in. The on-hand pair is of the whole product, for a line like «120 → 220 kg»."
@@ -20153,6 +20173,117 @@ exports[`API contract — per-schema snapshots schema: LogEntryDetail 1`] = `
     "mayDelete": {
       "type": "boolean",
       "description": "The same question for removal, answered separately because the two rules may diverge. The delete re-checks and answers 403 \`TREATMENT_DELETE_NOT_PERMITTED\`."
+    },
+    "stock": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "FAILED",
+            "UNIT_MISMATCH",
+            "NO_STOCK",
+            "NO_QUANTITY",
+            "SHORT",
+            "DEDUCTED",
+            "BEFORE_START",
+            "MODULE_OFF",
+            "DIARY_OFF"
+          ],
+          "description": "One word for the whole record; when its parcels differ, the one that needs attention first. \`DEDUCTED\`: taken off the store. \`SHORT\`: taken off, and the product is below zero now. \`NO_STOCK\`: the product was never delivered. \`UNIT_MISMATCH\`: the dose cannot be turned into the unit of the store. \`NO_QUANTITY\`: no dose or no area. \`FAILED\`: the store refused; the next change of the record repairs it. \`BEFORE_START\`: before the farm’s first day of deducting. \`DIARY_OFF\`, \`MODULE_OFF\`: the farm does not deduct; say nothing."
+        },
+        "used": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "quantity": {
+              "type": "number"
+            },
+            "unit": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "symbol": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "symbol"
+              ]
+            }
+          },
+          "required": [
+            "quantity",
+            "unit"
+          ],
+          "description": "What is off the store for this record now. Null when nothing is."
+        },
+        "lots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lotId": {
+                "type": "string"
+              },
+              "lotCode": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "symbol": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "symbol"
+                ]
+              },
+              "priced": {
+                "type": "boolean",
+                "description": "False while the delivery has no price, and so the use has no cost."
+              }
+            },
+            "required": [
+              "lotId",
+              "lotCode",
+              "quantity",
+              "unit",
+              "priced"
+            ]
+          }
+        },
+        "shortBy": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "With \`SHORT\`: how far below zero the product is NOW, in the unit of \`used\`, whichever records caused it. A delivery typed later clears it."
+        }
+      },
+      "required": [
+        "status",
+        "used",
+        "lots",
+        "shortBy"
+      ],
+      "description": "What the store did for this record. Null when it has no part in it."
     }
   },
   "required": [
@@ -20160,7 +20291,8 @@ exports[`API contract — per-schema snapshots schema: LogEntryDetail 1`] = `
     "type",
     "status",
     "mayEdit",
-    "mayDelete"
+    "mayDelete",
+    "stock"
   ],
   "additionalProperties": {}
 }"
@@ -23136,7 +23268,9 @@ exports[`API contract — per-schema snapshots schema: OperationParcelMarkResult
             "already_applied",
             "over_consumption",
             "diary_record_only",
-            "unit_mismatch"
+            "unit_mismatch",
+            "before_start",
+            "stock_failed"
           ]
         }
       },
@@ -23145,7 +23279,7 @@ exports[`API contract — per-schema snapshots schema: OperationParcelMarkResult
         "consumed",
         "deductedFromLotId"
       ],
-      "description": "The inventory + journal effect of COMPLETING a line — non-null only when this write moved the line into DONE from a non-DONE state. \`note\` says why no stock moved, or (\`over_consumption\`) that it moved and drove the lot negative. \`unit_mismatch\`: the dose cannot be expressed in the unit the lot is kept in (litres used, kilograms in stock), so stock was left alone and the journal entry carries the amount in the unit of the dose. Un-completing does NOT reverse it; the ledger is append-only."
+      "description": "The inventory + journal effect of COMPLETING a line — non-null only when this write moved the line into DONE from a non-DONE state. \`note\` says why no stock moved, or (\`over_consumption\`) that it moved and drove the lot negative. \`unit_mismatch\`: the dose cannot be expressed in the unit the lot is kept in (litres used, kilograms in stock), so stock was left alone and the journal entry carries the amount in the unit of the dose. \`before_start\`: the work is dated before the day the farm counts its stock from. \`stock_failed\`: the work is recorded and the ledger refused the use; the next change to the line tries again. Un-completing the line gives the stock back with a reversing movement."
     },
     "version": {
       "type": "integer",
@@ -36670,6 +36804,117 @@ exports[`API contract — per-schema snapshots schema: TreatmentSummary 1`] = `
     "complete": {
       "type": "boolean",
       "description": "True only when \`completedCount === parcelCount\` and at least one line exists. False means partly recorded: retry on the SAME handle and the write finishes the rest."
+    },
+    "stock": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "FAILED",
+            "UNIT_MISMATCH",
+            "NO_STOCK",
+            "NO_QUANTITY",
+            "SHORT",
+            "DEDUCTED",
+            "BEFORE_START",
+            "MODULE_OFF",
+            "DIARY_OFF"
+          ],
+          "description": "One word for the whole record; when its parcels differ, the one that needs attention first. \`DEDUCTED\`: taken off the store. \`SHORT\`: taken off, and the product is below zero now. \`NO_STOCK\`: the product was never delivered. \`UNIT_MISMATCH\`: the dose cannot be turned into the unit of the store. \`NO_QUANTITY\`: no dose or no area. \`FAILED\`: the store refused; the next change of the record repairs it. \`BEFORE_START\`: before the farm’s first day of deducting. \`DIARY_OFF\`, \`MODULE_OFF\`: the farm does not deduct; say nothing."
+        },
+        "used": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "quantity": {
+              "type": "number"
+            },
+            "unit": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "symbol": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "symbol"
+              ]
+            }
+          },
+          "required": [
+            "quantity",
+            "unit"
+          ],
+          "description": "What is off the store for this record now. Null when nothing is."
+        },
+        "lots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lotId": {
+                "type": "string"
+              },
+              "lotCode": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "symbol": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "symbol"
+                ]
+              },
+              "priced": {
+                "type": "boolean",
+                "description": "False while the delivery has no price, and so the use has no cost."
+              }
+            },
+            "required": [
+              "lotId",
+              "lotCode",
+              "quantity",
+              "unit",
+              "priced"
+            ]
+          }
+        },
+        "shortBy": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "With \`SHORT\`: how far below zero the product is NOW, in the unit of \`used\`, whichever records caused it. A delivery typed later clears it."
+        }
+      },
+      "required": [
+        "status",
+        "used",
+        "lots",
+        "shortBy"
+      ],
+      "description": "What the store did for this record. Null when it has no part in it."
     }
   },
   "required": [
@@ -36678,7 +36923,8 @@ exports[`API contract — per-schema snapshots schema: TreatmentSummary 1`] = `
     "completedCount",
     "taskIds",
     "occurredOn",
-    "complete"
+    "complete",
+    "stock"
   ]
 }"
 `;

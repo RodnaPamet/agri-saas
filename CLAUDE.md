@@ -6360,7 +6360,7 @@ mechanism.
   `select`**: `token` is a bearer credential, a bare `include` returns it, and
   the org list served it into a page's RSC payload for as long as #1450's fix
   covered only the farm one.
-- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`. Rows older than 2026-12-22 are cleaned once, in the columns outside the hash only, by `dist/redact-audit-log.mjs` (`docs/runbooks/audit-log-cleanup.md`); the append-only trigger has no exception and must not get one.
+- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. `logEvent(db, …)` writes on the transaction it is given; a caller with NONE uses `logEventStandalone(ctx, …)`, never the global client (`log-event-takes-a-transaction`). Do not tell the two apart by `'$transaction' in db`: Prisma 7.10 leaves it on a transaction client. The three chain writers pass a payload through `toStoredJson` BEFORE redacting and hashing, so the hash covers the JSON the row stores; hashing a raw Date or Decimal writes a row that fails verification for ever. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`. Rows older than 2026-12-22 are cleaned once, in the columns outside the hash only, by `dist/redact-audit-log.mjs` (`docs/runbooks/audit-log-cleanup.md`); the append-only trigger has no exception and must not get one.
 - **Audit verbs: domain verbs are the deliberate majority, not a wart.**
   `AuditEventPayload.action` is a bare `string` with no enum, no registry
   and no guard, so the convention is the only thing holding it. Measured
@@ -6710,8 +6710,8 @@ mechanism.
       stays PURE and answers the other question — whether the ENTITY is
       compliance-critical, which no env var changes — so tests and
       enumerations keep using it while write paths use `shouldFailClosed`.
-      Both callers (the Prisma extension via the queue, and `logEvent`) go
-      through it, because two spellings of one policy is how a tier ends up
+      Every caller (the Prisma extension via the queue, `logEvent`, and
+      `logEventStandalone`) goes through it, because two spellings of one policy is how a tier ends up
       enforced on one path and not the other. Held by
       `tests/unit/audit-fail-closed-kill-switch.test.ts`, mutation-proved
       against a hoisted read (3 failures), a truthiness check (1) and an inert

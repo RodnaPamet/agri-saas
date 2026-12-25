@@ -26,7 +26,7 @@ import { createHash } from 'crypto';
 import { Prisma, PrismaClient, PlatformAuditAction } from '@prisma/client';
 import * as prismaModule from '../prisma';
 import { computePlatformEntryHash } from './platform-canonical-hash';
-import { toCanonicalTimestamp } from './canonical-hash';
+import { toCanonicalTimestamp, toStoredJson } from './canonical-hash';
 import { inChainOrder, readChainTip } from './chain-order';
 
 /**
@@ -142,7 +142,8 @@ export async function appendPlatformAuditEntryOnTx(
     const actorType = input.actorType || 'PLATFORM_ADMIN';
     const version = input.version ?? 1;
     const actorUserId = input.actorUserId ?? null;
-    const detailsForHash: unknown = input.detailsJson ?? null;
+    // Hashed as it is stored — see `toStoredJson`.
+    const detailsForHash: unknown = toStoredJson(input.detailsJson) ?? null;
 
     // 2. Per-SCOPE advisory lock. The `platform:` prefix namespaces against
     //    the `org:` locks and the bare tenant locks, so a scope named the

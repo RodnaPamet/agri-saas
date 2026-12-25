@@ -37,6 +37,7 @@ import { createHash } from 'crypto';
 import { PrismaClient, OrgAuditAction } from '@prisma/client';
 import * as prismaModule from '../prisma';
 import { computeOrgEntryHash } from './org-canonical-hash';
+import { toStoredJson } from './canonical-hash';
 import { inChainOrder, readChainTip } from './chain-order';
 
 /**
@@ -109,8 +110,8 @@ export async function appendOrgAuditEntry(
 
     // detailsJson canonicalisation — null when caller omitted it so
     // the hash is stable across "explicit null" and "undefined" call
-    // shapes.
-    const detailsForHash: unknown = input.detailsJson ?? null;
+    // shapes, and hashed as it is stored (`toStoredJson`).
+    const detailsForHash: unknown = toStoredJson(input.detailsJson) ?? null;
     const targetUserId = input.targetUserId ?? null;
 
     const db = client || getDefaultPrisma();

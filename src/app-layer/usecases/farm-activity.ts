@@ -21,11 +21,10 @@
  *
  * ## What it deliberately does NOT do
  *
- * No stock movement. `markOperationParcel` is told `recordedInDiary: true`,
- * which suppresses the deduction — the same ruling (#1740) that keeps a
- * treatment recorded in the diary from moving stock. A bare activity has no
- * product to deduct anyway, but the flag also makes the entry visible in the
- * manual-only list, which it must be.
+ * No stock movement: a bare activity has no product to deduct.
+ * `markOperationParcel` is told `recordedInDiary: true` all the same, because
+ * the flag also makes the entry visible in the manual-only list, which it must
+ * be.
  *
  * No `TreatmentCorrection` trail written HERE. `farm-activity-correction.ts`
  * writes one (#2373), through the same table and the same whole-definition

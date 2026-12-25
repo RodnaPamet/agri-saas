@@ -49,6 +49,7 @@ import ts from 'typescript';
 
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
+import { PROPOSAL_KIND_ROUTE } from '../helpers/proposal-kind-routes';
 
 const PROPOSE = 'src/app-layer/ai/assistant/propose.ts';
 
@@ -313,13 +314,7 @@ describe('the assistant proposes but never writes (#2578)', () => {
         // So: for each kind, the route it drafts for must be posted by a
         // component that some PAGE mounts. `existing-is-not-mounted`, applied
         // to a form rather than a route.
-        const KIND_ROUTE: Record<string, string> = {
-            treatment: 'journal/treatments',
-            activity: 'journal/activities',
-            // The body `CreateCostEntrySchema` validates; the phone books a
-            // proposed expense through its batch twin, `grain/costs/batch`.
-            cost: 'grain/costs',
-        };
+        const KIND_ROUTE = PROPOSAL_KIND_ROUTE;
         /**
          * Kinds with NO web form, each with the reason — this repo can only
          * see the web, and the phone is a different repository.
