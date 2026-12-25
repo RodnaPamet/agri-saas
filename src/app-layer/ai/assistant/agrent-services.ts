@@ -131,6 +131,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Карта»',
         route: '/locations',
         prepares: [
+            { kind: 'page_form', page: 'block', form: 'блок' },
             { kind: 'field_note', form: 'бележка за парцел' },
             { kind: 'weeds', form: 'плевели в парцел' },
             { kind: 'crop_season', form: 'култура и добив от минала година' },
@@ -176,13 +177,21 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Склад»',
         route: '/inventory',
         gate: moduleOn('INVENTORY'),
-        prepares: [{ kind: 'stock_receipt', form: 'доставка' }],
+        prepares: [
+            { kind: 'stock_receipt', form: 'доставка' },
+            { kind: 'page_form', page: 'product', form: 'продукт' },
+        ],
     },
     {
         name: 'Ренти',
         what: 'Договорите за наем по парцелите — ведомост за ренти и изтичащи договори.',
         where: '«Ренти»',
         route: '/rent',
+        prepares: [
+            { kind: 'page_form', page: 'lease', form: 'договор' },
+            { kind: 'page_form', page: 'land_owner', form: 'собственик' },
+            { kind: 'page_form', page: 'land_property', form: 'имот' },
+        ],
     },
     {
         name: 'Документи',
@@ -320,7 +329,7 @@ export async function listAgrentServices(
 function preparesSentence(forms: readonly string[]): string {
     return forms.length === 0
         ? ''
-        : ` Асистентът подготвя: ${forms.join(', ')}.`;
+        : ` Подготвям: ${forms.join(', ')}.`;
 }
 
 /** The guide's names, for the system prompt: static, so the cached prefix stays one entry. */

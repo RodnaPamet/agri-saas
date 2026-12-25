@@ -68,6 +68,7 @@ import {
     noteHeldChannelPush,
     releaseChannelPushSlot,
 } from '@/lib/channels/push-throttle';
+import { CHANNEL_SEARCH_MAX_LENGTH, CHANNEL_SEARCH_MIN_LENGTH } from '@/lib/channels/search-limits';
 import type { PersonPushSendPayload } from '@/app-layer/jobs/types';
 import {
     resolveActingFarmId,
@@ -1306,16 +1307,7 @@ function beforeClause(before?: Date, beforeId?: string) {
     }];
 }
 
-/** The shortest needle worth scanning for. */
-export const CHANNEL_SEARCH_MIN_LENGTH = 2;
-
-/**
- * The longest needle accepted (P11.9). An `ILIKE '%…%'` over every post costs
- * more the longer the pattern, and nobody searches a channel for a paragraph;
- * an unbounded `q` was a free way to make the database work. Counted after
- * `trim()`, in UTF-16 code units — the same measure the minimum uses.
- */
-export const CHANNEL_SEARCH_MAX_LENGTH = 100;
+export { CHANNEL_SEARCH_MAX_LENGTH, CHANNEL_SEARCH_MIN_LENGTH };
 
 /** Which channels a search covers. */
 export type ChannelSearchScope = 'joined' | 'all';

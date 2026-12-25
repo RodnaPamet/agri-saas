@@ -21,7 +21,9 @@
  * form prefilled with yesterday's numbers can be submitted whole by pressing
  * save, which would re-assert every one of them as TODAY's observation — ten
  * stale prices, all plausible, with an audit row saying a person entered them.
- * An empty field is simply not sent.
+ * An empty field is simply not sent. What the assistant fills in (#3891) is
+ * what the person said a moment ago, never a saved price, and it goes through
+ * the same check and the same confirmation.
  *
  * ── 2. Only the rows actually filled are sent ───────────────────────────
  *
@@ -61,6 +63,9 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { cardVariants } from '@/components/ui/card';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startDay } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { apiPost, apiDelete, ApiClientError } from '@/lib/api-client';
@@ -136,6 +141,22 @@ export function PriceOverridesClient() {
     const [confirmSave, setConfirmSave] = useState(false);
     const [clearTarget, setClearTarget] = useState<OverrideRow | null>(null);
 
+    // Prices the assistant was told, beside whatever is typed already.
+    const { start, done: forgetStart } = useFormStart('day_prices', true);
+    const [filled, setFilled] = useState(false);
+    useFillOnce(
+        start,
+        true,
+        (start) => {
+            const said = Object.entries(start.values).filter(([, value]) => typeof value === 'number');
+            setDraft((typed) => ({ ...typed, ...Object.fromEntries(said.map(([name, price]) => [name, String(price)])) }));
+            setDay((before) => startDay(start.values, 'priceDay') ?? before);
+            setError(null);
+            setFilled(true);
+        },
+        forgetStart,
+    );
+
     /**
      * What would be sent, and what cannot be.
      *
@@ -203,6 +224,7 @@ export function PriceOverridesClient() {
             });
             toast.success(t('savedToast', { count: entries.length }));
             setDraft({});
+            setFilled(false);
             await form.mutate();
         } catch (err) {
             setError(describeRefusal(err));
@@ -255,6 +277,7 @@ export function PriceOverridesClient() {
             <InlineNotice variant="warning">{t('reach')}</InlineNotice>
 
             {error && <InlineNotice variant="error">{error}</InlineNotice>}
+            <FilledByAssistant shown={filled} />
 
             <div className={cn(cardVariants(), 'space-y-default')}>
                 <FormField label={t('dayLabel')} description={t('dayHint')}>

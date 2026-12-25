@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { FORM_START_EVENT, takeFormStart } from '@/lib/assistant/form-start';
 import type { PageFormName, PageFormStart } from '@/lib/assistant/page-forms';
 
@@ -39,4 +39,28 @@ export function useFormStart(form: PageFormName, mayWrite: boolean) {
         [],
     );
     return { start, done, closing };
+}
+
+/**
+ * For a page that keeps the fields of its form in its own state: `fill` writes
+ * the values there once, as soon as the page is `ready` for them, and the start
+ * is forgotten. A list that reloads afterwards, or anything else the page draws
+ * again for, never writes over what the person has typed since.
+ */
+export function useFillOnce(
+    start: PageFormStart | null,
+    ready: boolean,
+    fill: (start: PageFormStart) => void,
+    done: () => void,
+) {
+    // What `fill` sees is the page as it is now, not as it was when the start came.
+    const latest = useRef(fill);
+    useEffect(() => {
+        latest.current = fill;
+    });
+    useEffect(() => {
+        if (start === null || !ready) return;
+        latest.current(start);
+        done();
+    }, [start, ready, done]);
 }

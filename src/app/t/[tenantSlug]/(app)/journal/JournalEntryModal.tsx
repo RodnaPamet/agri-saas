@@ -18,6 +18,7 @@ import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { apiPatch, isOfflineError } from '@/lib/api-client';
 import { useOfflineSync, type OfflineSync } from '@/lib/offline/use-offline-sync';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { HarvestLotExistsError } from '@/lib/offline/harvest-lot-exists';
 import { Button } from '@/components/ui/button';
 import { Plus, Trash } from '@/components/ui/icons/nucleo';
@@ -180,6 +181,8 @@ export interface JournalEntryModalProps {
      * because the client-readable module endpoint is admin-gated.
      */
     grainEnabled?: boolean;
+    /** Some of `initial` is what the assistant was told, not what is saved (#3891). */
+    filled?: boolean;
     /** INVENTORY module on. Without it a harvest makes no lot, so none is asked for. */
     inventoryEnabled?: boolean;
     /**
@@ -191,7 +194,7 @@ export interface JournalEntryModalProps {
 }
 
 
-export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved, onCreated, offlineSubmit, grainEnabled, inventoryEnabled = true }: JournalEntryModalProps) {
+export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved, onCreated, offlineSubmit, grainEnabled, inventoryEnabled = true, filled = false }: JournalEntryModalProps) {
     const buildUrl = useTenantApiUrl();
     const localSync = useOfflineSync();
     // Prefer the parent's shared submit (keeps its OfflineSyncBar pending count
@@ -609,6 +612,7 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                 }}
             >
                 <Modal.Body>
+                    <FilledByAssistant shown={filled} />
                     {shownError && (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"

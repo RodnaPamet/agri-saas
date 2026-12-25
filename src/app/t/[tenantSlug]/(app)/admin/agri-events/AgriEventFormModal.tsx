@@ -24,6 +24,7 @@
 import { useTranslations } from 'next-intl';
 import * as React from 'react';
 
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { Button } from '@/components/ui/button';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { DatePicker, parseYMD, toYMD } from '@/components/ui/date-picker';
@@ -32,8 +33,10 @@ import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { Textarea } from '@/components/ui/textarea';
 import { AGRI_EVENT_CATEGORIES, type AgriEventCategory } from '@/app-layer/schemas/agri-event.schemas';
-import { ApiClientError, apiPatch, apiPost } from '@/lib/api-client';
+import { ApiClientError, apiPatch } from '@/lib/api-client';
+import { type FormStartValues, onlySaid, startDay, startText } from '@/lib/assistant/form-start';
 import { farmWallClockOf, farmWallClockToInstant, WALL_TIME_PATTERN } from '@/lib/calendar-day-key';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
 export interface AgriEventRow {
@@ -107,6 +110,30 @@ function initialState(event: AgriEventRow | null): FormState {
     };
 }
 
+/** What the assistant was told (#3891), over an empty form or a saved event. */
+function filledState(event: AgriEventRow | null, said: FormStartValues): FormState {
+    const before = initialState(event);
+    const category = startText(said, 'category');
+    const startDate = startDay(said, 'startDate');
+    // A one-day event that moves takes its end along: only the day was said.
+    const movesWhole = startDate !== undefined && toYMD(before.endDate) === toYMD(before.startDate);
+    return {
+        ...before,
+        ...(movesWhole && before.endDate ? { endDate: startDate } : {}),
+        ...onlySaid<FormState>({
+            title: startText(said, 'title'),
+            category: category !== undefined && isCategory(category) ? category : undefined,
+            startDate,
+            startTime: startText(said, 'startTime'),
+            endDate: startDay(said, 'endDate'),
+            endTime: startText(said, 'endTime'),
+            place: startText(said, 'place'),
+            url: startText(said, 'url'),
+            description: startText(said, 'description'),
+        }),
+    };
+}
+
 /**
  * The wire body, or the field errors that stop it being sent.
  *
@@ -152,20 +179,26 @@ export function AgriEventFormModal({
     open,
     setOpen,
     event,
+    starting,
     onSaved,
 }: {
     open: boolean;
     setOpen: React.Dispatch<React.SetStateAction<boolean>>;
     /** `null` creates; a row edits it. */
     event: AgriEventRow | null;
+    /** Values the assistant prepared, for the person to check. */
+    starting?: FormStartValues;
     onSaved: () => void;
 }) {
     const t = useTranslations('agriEventsConsole');
     const tCat = useTranslations('ag.events');
     const tErr = useTranslations('errors');
     const apiUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
 
-    const [state, setState] = React.useState<FormState>(() => initialState(event));
+    const [state, setState] = React.useState<FormState>(() =>
+        starting ? filledState(event, starting) : initialState(event),
+    );
     const [errors, setErrors] = React.useState<FieldErrors>({});
     const [apiError, setApiError] = React.useState<string | null>(null);
     const [submitting, setSubmitting] = React.useState(false);
@@ -198,7 +231,7 @@ export function AgriEventFormModal({
             if (event) {
                 await apiPatch(apiUrl(`/admin/agri-events/${encodeURIComponent(event.id)}`), built.body);
             } else {
-                await apiPost(apiUrl('/admin/agri-events'), built.body);
+                await writeKey.post(apiUrl('/admin/agri-events'), built.body);
             }
             onSaved();
             setOpen(false);
@@ -226,6 +259,7 @@ export function AgriEventFormModal({
             <Modal.Header title={heading} description={description} />
             <Modal.Form onSubmit={onSubmit}>
                 <Modal.Body>
+                    <FilledByAssistant shown={starting !== undefined} />
                     {apiError ? (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"

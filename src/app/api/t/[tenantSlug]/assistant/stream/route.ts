@@ -67,6 +67,7 @@ import { getTenantCtx } from '@/app-layer/context';
 import { completeWithRouting } from '@/app-layer/ai/routing';
 import { emitAnswer } from '@/app-layer/ai/assistant/emit-answer';
 import { endingEvent } from '@/app-layer/ai/assistant/endings';
+import { pageFormsFor } from '@/app-layer/ai/assistant/farm-drafts';
 import { screensToName } from '@/app-layer/ai/assistant/open-screen';
 import {
     OPENABLE_PROPOSALS_HEADER,
@@ -243,7 +244,7 @@ export const POST = withApiErrorHandling(
         const proposals = openableProposals(req.headers.get(OPENABLE_PROPOSALS_HEADER));
         const changes = openableChanges(req.headers.get(OPENABLE_PROPOSALS_HEADER));
         const messages = openableMessages(req.headers.get(OPENABLE_PROPOSALS_HEADER));
-        const pageForms = openablePageForms(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const pageForms = pageFormsFor(ctx, openablePageForms(req.headers.get(OPENABLE_PROPOSALS_HEADER)));
         const severalForms = opensSeveralForms(req.headers.get(OPENABLE_PROPOSALS_HEADER));
         // And whether it can open a screen we name — #3897.
         const opens = screenClient(req.headers.get(OPENABLE_SCREENS_HEADER)) ?? undefined;

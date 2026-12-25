@@ -212,6 +212,7 @@ export function AppShell({
                         sidebarCollapsed ? 'md:w-14' : 'md:w-[180px]',
                     )}
                     data-collapsed={sidebarCollapsed ? 'true' : 'false'}
+                    data-shell-menu
                 >
                     <SidebarCollapseProvider collapsed={sidebarCollapsed}>
                         <Sidebar
@@ -244,12 +245,16 @@ export function AppShell({
                     chrome AND the page tree so pages can push
                     breadcrumbs from any depth. */}
                 <BreadcrumbsProvider>
-                    <TopChrome
-                        variant={variant}
-                        operator={operator}
-                        user={user}
-                        onMobileMenuClick={openDrawer}
-                    />
+                    {/* `data-shell-menu`: left out when the phone app shows
+                        one of these pages itself (globals.css). */}
+                    <div className="contents" data-shell-menu>
+                        <TopChrome
+                            variant={variant}
+                            operator={operator}
+                            user={user}
+                            onMobileMenuClick={openDrawer}
+                        />
+                    </div>
 
                 {/* Inner content container.
                     Mobile: just padding + max-width + centering.
@@ -279,6 +284,7 @@ export function AppShell({
                         <div
                             aria-hidden="true"
                             data-testid="bottom-tab-spacer"
+                            data-shell-menu
                             className="md:hidden h-[calc(3.5rem+env(safe-area-inset-bottom))]"
                         />
                     )}
