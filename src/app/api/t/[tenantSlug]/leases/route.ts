@@ -5,6 +5,7 @@ import { withValidatedBody } from '@/lib/validation/route';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { NextRequest } from 'next/server';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 type Ctx = { params: Promise<{ tenantSlug: string }> };
 
@@ -24,7 +25,7 @@ export const POST = withApiErrorHandling(
         const params = await paramsPromise;
         const ctx = await getTenantCtx(params, req);
         const { parcelId, ...input } = body;
-        const lease = await createParcelLease(ctx, parcelId, input);
+        const lease = await createParcelLease(ctx, parcelId, input, readIdempotencyKey(req));
         return jsonResponse(lease, { status: 201 });
     }),
 );

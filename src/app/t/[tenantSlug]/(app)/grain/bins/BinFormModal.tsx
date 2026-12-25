@@ -31,6 +31,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import type { BinRow } from './BinsClient';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 const KIND_OPTIONS = ['BIN', 'STORAGE'] as const;
 
@@ -84,6 +85,7 @@ export function BinFormModal({
 }: BinFormModalProps) {
     const t = useTranslations('grain.bins.form');
     const apiUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const queryClient = useQueryClient();
     const isEdit = Boolean(bin);
 
@@ -128,14 +130,15 @@ export function BinFormModal({
                 key: values.key?.trim() || null,
                 description: values.description?.trim() || null,
             };
-            const res = await fetch(
-                isEdit ? apiUrl(`/grain/bins/${bin!.id}`) : apiUrl('/grain/bins'),
-                {
-                    method: isEdit ? 'PATCH' : 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
+            const url = isEdit ? apiUrl(`/grain/bins/${bin!.id}`) : apiUrl('/grain/bins');
+            const res = await fetch(url, {
+                method: isEdit ? 'PATCH' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(isEdit ? {} : { 'Idempotency-Key': writeKey.keyFor(url, body) }),
                 },
-            );
+                body: JSON.stringify(body),
+            });
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
                 const msg =
@@ -145,6 +148,7 @@ export function BinFormModal({
                           `Failed to ${isEdit ? 'update' : 'create'} bin`;
                 throw new Error(msg);
             }
+            writeKey.done();
             queryClient.invalidateQueries({ queryKey: ['grain-bins', tenantSlug] });
             setOpen(false);
             onSaved?.();

@@ -8,6 +8,7 @@ import { withValidatedBody } from '@/lib/validation/route';
 import { CreateAssetMaintenanceSchema } from '@/lib/schemas';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * Maintenance history for one machine.
@@ -43,7 +44,7 @@ export const POST = withApiErrorHandling(
         ) => {
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
-            const result = await createAssetMaintenance(ctx, params.id, body);
+            const result = await createAssetMaintenance(ctx, params.id, body, readIdempotencyKey(req));
             return jsonResponse(result, { status: 201 });
         },
     ),

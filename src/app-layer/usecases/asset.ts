@@ -7,6 +7,7 @@ import { logEvent } from '../events/audit';
 import { assertActiveMembers } from '../policies/member.policies';
 import { codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { bumpEntityCacheVersion } from '@/lib/cache/list-cache';
 import { createAssignmentNotification } from '../notifications/assignment';
@@ -113,10 +114,16 @@ export async function getAsset(ctx: RequestContext, id: string) {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function createAsset(ctx: RequestContext, data: any) {
+export async function createAsset(ctx: RequestContext, data: any, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
 
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'asset',
+        body: { ...data },
+        read: (db, id) => AssetRepository.getById(db, ctx, id),
+        recordId: (row) => row.id,
+    }, async (db) => {
         // A person named in the body must belong to this farm (#3208).
         await assertActiveMembers(db, ctx, data.ownerUserId);
         const asset = await AssetRepository.create(db, ctx, {

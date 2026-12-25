@@ -14,6 +14,7 @@
 import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { logEvent } from '../events/audit';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { isValidCadastreIdentifier, normalizeCadastreIdentifier } from '@/lib/cadastre/identifier';
@@ -115,10 +116,26 @@ export async function listLandProperties(ctx: RequestContext): Promise<LandPrope
     return rows.map(toView);
 }
 
-export async function createLandProperty(ctx: RequestContext, input: LandPropertyInput): Promise<LandPropertyView> {
+export async function createLandProperty(
+    ctx: RequestContext,
+    input: LandPropertyInput,
+    idempotencyKey?: string | null,
+): Promise<LandPropertyView> {
     assertCanWrite(ctx);
     const cadastralId = cadastralIdOf(input.cadastralId);
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'land-property',
+        body: { ...input },
+        read: async (db, id) => {
+            const row = await db.landProperty.findFirst({
+                where: { id, tenantId: ctx.tenantId, deletedAt: null },
+                select: PROPERTY_SELECT,
+            });
+            return row && toView(row);
+        },
+        recordId: (row) => row.id,
+    }, async (db) => {
         await assertUnique(db, ctx, cadastralId);
         await assertField(db, ctx, input.parcelId);
         const row = await db.landProperty.create({

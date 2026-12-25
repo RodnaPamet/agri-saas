@@ -17,10 +17,11 @@ import { Modal } from '@/components/ui/modal';
 import { Heading } from '@/components/ui/typography';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { Plus } from '@/components/ui/icons/nucleo';
-import { apiDelete, apiPost } from '@/lib/api-client';
+import { apiDelete } from '@/lib/api-client';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { cn } from '@/lib/cn';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 export interface LandPropertyRow {
     id: string;
@@ -122,6 +123,7 @@ function PropertyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         [parcelsQ.data],
     );
     const [cadastralId, setCadastralId] = useState('');
+    const writeKey = useWriteKey();
     const [area, setArea] = useState('');
     const [locality, setLocality] = useState('');
     const [landCategory, setLandCategory] = useState('');
@@ -134,7 +136,7 @@ function PropertyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         setError(null);
         const areaDca = area.trim() ? Number(area.replace(',', '.')) : null;
         try {
-            await apiPost(apiUrl('/arenda/properties'), {
+            await writeKey.post(apiUrl('/arenda/properties'), {
                 cadastralId,
                 areaDca: areaDca != null && Number.isFinite(areaDca) ? areaDca : null,
                 locality: locality || null,

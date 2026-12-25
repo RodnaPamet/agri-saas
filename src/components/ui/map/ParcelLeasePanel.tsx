@@ -11,7 +11,7 @@ import { useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
-import { apiPost, apiPatch, apiDelete } from '@/lib/api-client';
+import { apiPatch, apiDelete } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Plus, PenWriting, Trash } from '@/components/ui/icons/nucleo';
@@ -23,6 +23,7 @@ import {
     validateLeaseForm,
     type LeaseFormState,
 } from '@/components/agro/LeaseFormFields';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 type FormState = LeaseFormState;
 const EMPTY_FORM = EMPTY_LEASE_FORM;
 
@@ -54,6 +55,7 @@ export function ParcelLeasePanel({
     const triggerUndoToast = useToastWithUndo();
     const tc = useTranslations('common');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const leasesQ = useTenantSWR<{ leases: LeaseDTO[] }>(
         `/locations/${locationId}/parcels/${parcelId}/leases`,
     );
@@ -88,7 +90,7 @@ export function ParcelLeasePanel({
         setErr(null);
         try {
             const base = buildUrl(`/locations/${locationId}/parcels/${parcelId}/leases`);
-            if (editing === 'new') await apiPost(base, payload);
+            if (editing === 'new') await writeKey.post(base, payload);
             else await apiPatch(`${base}/${editing}`, payload);
             setEditing(null);
             await leasesQ.mutate();

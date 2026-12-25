@@ -47,6 +47,7 @@ export function registerMapMarkerPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/map-markers',
         operationId: 'createFarmMarker',
+        createsOnce: true,
         summary: 'Add a map marker',
         description: 'A WGS84 point and a note, which may be empty. A photo is attached afterwards with `attachFarmMarkerPhoto`.',
         tags: ['Map'],
