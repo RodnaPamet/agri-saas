@@ -7,7 +7,7 @@
  * — so the easy wrong fix is to pass that. Both cases below set the two to
  * opposite values.
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
 jest.mock('next-intl', () => ({ useTranslations: (ns: string) => (k: string) => `${ns}.${k}`, useLocale: () => 'en' }));
@@ -33,8 +33,18 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 
 import { ThreadClient } from '@/app/t/[tenantSlug]/(app)/exchange/threads/[threadId]/ThreadClient';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 
 import { restoreViewport, setViewport, type Viewport } from './viewport';
+
+const provider = () => new Map();
+const ui = (enabled: boolean) => (
+    <SWRConfig value={{ provider }}>
+        <TooltipProvider>
+            <ThreadClient threadId="th1" personBlocksEnabled={enabled} />
+        </TooltipProvider>
+    </SWRConfig>
+);
 
 function mount(opts: { exchangeBlocked: boolean; personBlocked: boolean; enabled?: boolean }) {
     thread.mockReturnValue({
@@ -52,13 +62,7 @@ function mount(opts: { exchangeBlocked: boolean; personBlocked: boolean; enabled
             ? [{ blockedUserId: 'u-them', createdAt: '2026-09-20T08:00:00.000Z', name: null }]
             : [],
     });
-    render(
-        <SWRConfig value={{ provider: () => new Map() }}>
-            <TooltipProvider>
-                <ThreadClient threadId="th1" personBlocksEnabled={opts.enabled ?? true} />
-            </TooltipProvider>
-        </SWRConfig>,
-    );
+    return render(ui(opts.enabled ?? true));
 }
 
 const VIEWPORTS: Viewport[] = ['mobile', 'desktop'];
@@ -77,6 +81,26 @@ describe.each(VIEWPORTS)('the person block on a thread header (%s)', (viewport) 
         await screen.findByRole('button', { name: 'trustSafety.blockPerson.trigger' });
         expect(apiGet).toHaveBeenCalledWith('/api/social/blocks');
         expect(screen.queryByRole('button', { name: 'trustSafety.blockPerson.unblockTrigger' })).toBeNull();
+    });
+
+    it('knows a message that is written and not sent (#3903)', async () => {
+        mount({ exchangeBlocked: false, personBlocked: false });
+        expect(hasUnsavedChanges()).toBe(false);
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Good day' } });
+        expect(hasUnsavedChanges()).toBe(true);
+        fireEvent.click(screen.getByRole('button', { name: 'exchange.messaging.send' }));
+        await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
+    });
+
+    it('lets go of a message that can no longer be sent (#3903)', () => {
+        const page = mount({ exchangeBlocked: false, personBlocked: false });
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Good day' } });
+        expect(hasUnsavedChanges()).toBe(true);
+        // As the five-second poll can answer.
+        thread.mockReturnValue({ ...thread(), counterpartyUnavailable: true });
+        page.rerender(ui(true));
+        expect(screen.getByRole('textbox')).toBeDisabled();
+        expect(hasUnsavedChanges()).toBe(false);
     });
 
     it('asks for nothing while the flag is off', () => {

@@ -44,7 +44,7 @@
 import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
-import { useEnterSubmit } from '@/components/ui/hooks';
+import { useEnterSubmit, useUnsavedChanges } from '@/components/ui/hooks';
 import { IconAction } from '@/components/ui/icon-action';
 // `PaperPlane` from the nucleo set. The legacy icon package is on a
 // shrink-only allowlist (`no-lucide`), so importing from it adds an entry to
@@ -136,7 +136,10 @@ export function MessageComposer({
     const inset = useKeyboardInset();
 
     const trimmed = body.trim();
-    const canSend = (trimmed.length > 0 || photo?.ready === true) && !pending;
+    const hasMessage = trimmed.length > 0 || photo?.ready === true;
+    const canSend = hasMessage && !pending;
+    // Not while the box is closed: nobody can see or send what is in it.
+    useUnsavedChanges(hasMessage && !disabledReason);
 
     // `trimmed` is in the deps deliberately. An earlier draft read the body
     // inside a `setBody` updater to dodge a stale closure — there is no stale

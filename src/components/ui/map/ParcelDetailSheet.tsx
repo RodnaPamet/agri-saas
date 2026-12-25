@@ -30,6 +30,7 @@ import { Sheet } from '@/components/ui/sheet';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { ToggleGroup } from '@/components/ui/toggle-group';
 import { UserCombobox } from '@/components/ui/user-combobox';
+import { useUnsavedChanges } from '@/components/ui/hooks';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
@@ -157,6 +158,15 @@ export function ParcelDetailSheet({
     const [cropValue, setCropValue] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // Not the crop, which saves itself. Only while open: closing keeps the text
+    // until another parcel is opened.
+    useUnsavedChanges(
+        open &&
+            parcel !== null &&
+            [itemName, pppRegNo, quarantineDays, dose, waterRate, techniqueOther, note].some(
+                (typed) => typed.trim() !== '',
+            ),
+    );
 
     // Reset the whole form whenever a different parcel takes the sheet.
     /* eslint-disable react-hooks/set-state-in-effect -- intentional form re-seed. */

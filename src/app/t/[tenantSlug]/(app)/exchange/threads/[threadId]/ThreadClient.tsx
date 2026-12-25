@@ -23,7 +23,7 @@ import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
 import { Button } from '@/components/ui/button';
 import { MetaStrip } from '@/components/ui/meta-strip';
 import { Textarea } from '@/components/ui/textarea';
-import { useEnterSubmit } from '@/components/ui/hooks';
+import { useEnterSubmit, useUnsavedChanges } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { apiDelete, apiGet, apiPost } from '@/lib/api-client';
 import { ReportButton } from '@/components/trust-safety/ReportButton';
@@ -108,6 +108,8 @@ export function ThreadClient({
         `/exchange/threads/${threadId}`,
         { refreshInterval: 5_000 },
     );
+    // Not while the box is closed: nobody can send or clear what is in it.
+    useUnsavedChanges(draft.trim() !== '' && !data?.counterpartyUnavailable);
 
     useEffect(() => {
         // Once per mount, and only once the thread has loaded — a read receipt

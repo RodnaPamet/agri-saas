@@ -5,6 +5,7 @@ import prisma from '@/lib/prisma';
 import { parseBottomTabOrder } from '@/lib/account/bottom-tabs';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { getTranslations } from 'next-intl/server';
+import { AssistantMount } from '@/components/assistant/AssistantMount';
 import { AppShell } from '@/components/layout/AppShell';
 import { ClientProviders } from '@/components/layout/ClientProviders';
 import { NavigationTracker } from '@/components/nav/NavigationTracker';
@@ -58,7 +59,7 @@ export default async function AppLayout({
      * older-shaped row to `null` — "never chosen" — rather than throwing,
      * because this sits on the render path of every tenant page.
      */
-    const [userRow, pwaIntegrationOn] = session.user.id
+    const [userRow, pwaIntegrationOn, assistantOn, assistantOnWeb] = session.user.id
         ? await Promise.all([
               prisma.user.findUnique({
                   where: { id: session.user.id },
@@ -69,8 +70,12 @@ export default async function AppLayout({
               // P11.5 — the icon badge and «Какво ново». Same reason it is
               // resolved here: rendering the island IS the gate.
               isFeatureEnabled('pwa.app-integration', session.user.id),
+              // #3903 — the assistant, and its panel on the web. Both must be
+              // on: the first also serves the phone app.
+              isFeatureEnabled('assistant.enabled', session.user.id),
+              isFeatureEnabled('assistant.web', session.user.id),
           ])
-        : [null, false];
+        : [null, false, false, false];
     const bottomTabOrder = parseBottomTabOrder(userRow?.bottomTabOrder);
 
     // Operator (MECHANISATOR) mode → the app shell renders NO navigation.
@@ -105,6 +110,11 @@ export default async function AppLayout({
                 bottomTabOrder,
             }}
             appName={tc('appName')}
+            assistant={
+                assistantOn && assistantOnWeb && !operator && session.user.id ? (
+                    <AssistantMount userId={session.user.id} tenantSlug={tenantSlug} />
+                ) : null
+            }
         >
             <ClientProviders userId={session.user.id ?? null}>
                 {/* Smart-nav: records the in-tenant referrer on every

@@ -42,6 +42,7 @@ import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { FormField } from '@/components/ui/form-field';
 import { Heading } from '@/components/ui/typography';
 import { InlineNotice } from '@/components/ui/inline-notice';
+import { useUnsavedChanges } from '@/components/ui/hooks';
 import { Input } from '@/components/ui/input';
 import { ShareKitPanel } from '@/components/share/ShareKitPanel';
 import { SHARE_EVENT_NAMES } from '@/app-layer/telemetry/usage-events';
@@ -129,6 +130,16 @@ function VisibilityToggle({
     );
 }
 
+/** What the text fields hold for a draft: to fill them, and to see what changed. */
+const fieldsOf = (d: Draft | null) => ({
+    displayName: d?.displayName ?? '',
+    tagline: d?.tagline ?? '',
+    about: d?.about ?? '',
+    oblast: d?.oblast ?? '',
+    crops: (d?.crops ?? []).join(', '),
+    handle: d?.handle ?? '',
+});
+
 export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
     const t = useTranslations('admin.publicProfile');
     // The PUBLIC page's own copy, for the live preview. A second namespace
@@ -209,13 +220,25 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
     const hydrate = useCallback((d: Draft | null) => {
         setDraft(d);
         setLogo(d?.logoMediaHash ?? null);
-        setDisplayName(d?.displayName ?? '');
-        setTagline(d?.tagline ?? '');
-        setAbout(d?.about ?? '');
-        setOblast(d?.oblast ?? '');
-        setCrops((d?.crops ?? []).join(', '));
-        setHandleInput(d?.handle ?? '');
+        const fields = fieldsOf(d);
+        setDisplayName(fields.displayName);
+        setTagline(fields.tagline);
+        setAbout(fields.about);
+        setOblast(fields.oblast);
+        setCrops(fields.crops);
+        setHandleInput(fields.handle);
     }, []);
+
+    // The switches and the logo save themselves; only the text waits for a button.
+    const saved = fieldsOf(draft);
+    useUnsavedChanges(
+        displayName !== saved.displayName ||
+            tagline !== saved.tagline ||
+            about !== saved.about ||
+            oblast !== saved.oblast ||
+            crops !== saved.crops ||
+            handleInput !== saved.handle,
+    );
 
     const load = useCallback(async () => {
         try {

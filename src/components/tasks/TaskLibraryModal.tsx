@@ -99,7 +99,7 @@ export function TaskLibraryModal({ open, setOpen, onChoose }: TaskLibraryModalPr
     };
 
     return (
-        <Modal showModal={open} setShowModal={setOpen} size="lg" title={t('title')}>
+        <Modal showModal={open} setShowModal={setOpen} size="lg" title={t('title')} isDirty={false}>
             <Modal.Header title={t('title')} />
             <Modal.Body>
                 <div className="space-y-default">

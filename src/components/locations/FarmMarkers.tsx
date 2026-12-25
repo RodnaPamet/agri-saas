@@ -14,7 +14,7 @@ import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Textarea } from '@/components/ui/textarea';
-import { useToastWithUndo } from '@/components/ui/hooks';
+import { useToastWithUndo, useUnsavedChanges } from '@/components/ui/hooks';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { apiDelete, apiPatch, apiPost } from '@/lib/api-client';
@@ -141,6 +141,7 @@ function FarmMarkerSheet({
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const changed = note.trim() !== marker.note.trim();
+    useUnsavedChanges(canWrite && changed);
 
     return (
         <Sheet open onOpenChange={(v) => { if (!v) onClose(); }} title={t('title')} size="sm">

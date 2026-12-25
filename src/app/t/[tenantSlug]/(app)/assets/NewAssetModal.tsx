@@ -12,6 +12,7 @@ import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTenantHref } from '@/lib/tenant-context-provider';
 import { Button } from '@/components/ui/button';
+import { useUnsavedChanges } from '@/components/ui/hooks';
 import { Modal } from '@/components/ui/modal';
 import { queryKeys } from '@/lib/queryKeys';
 import { useNewAssetForm, type NewAssetFormFields } from './_form/useNewAssetForm';
@@ -72,6 +73,10 @@ export function NewAssetModal({
             router.push(tenantHref(`/assets/${asset.id}`));
         },
     });
+
+    // `isDirty` is what the person typed; what the assistant filled in is not
+    // saved either.
+    useUnsavedChanges(open && starting !== undefined);
 
     // #2209 - the hand-rolled close guard is GONE, both halves of it.
     //

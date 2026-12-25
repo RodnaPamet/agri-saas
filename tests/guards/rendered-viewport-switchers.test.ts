@@ -93,8 +93,10 @@ const SWITCHERS = [
  * and list suites). Both are DELETIONS: no suite learned to say which device
  * it means, the suites that could not say it are gone. Banked anyway, because
  * the slack check below is what makes this line mean anything.
+ *
+ * 75 → 74 (#3903): `responsive-toaster` runs on a desktop too.
  */
-const UNSPECIFIED_CEILING = 75;
+const UNSPECIFIED_CEILING = 74;
 
 /** Resolve an import specifier to a file on disk, or null if not ours. */
 function resolveSpec(from: string, spec: string): string | null {

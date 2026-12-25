@@ -100,6 +100,8 @@ interface AppShellProps {
      * display-side half of the lockdown.
      */
     operator?: boolean;
+    /** The assistant's panel (#3903), beside the page. Absent where it is off. */
+    assistant?: React.ReactNode;
     children: React.ReactNode;
 }
 
@@ -130,6 +132,7 @@ export function AppShell({
     appName: _appName,
     variant = 'tenant',
     operator = false,
+    assistant,
     children,
 }: AppShellProps) {
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -291,6 +294,8 @@ export function AppShell({
                 </div>
                 </BreadcrumbsProvider>
             </main>
+
+            {assistant}
 
             {/* One-thumb mobile navigation — a fixed bottom-tab bar for the
                 five most-used field surfaces (md:hidden). The hamburger

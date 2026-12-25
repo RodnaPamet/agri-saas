@@ -151,10 +151,11 @@ export function FilterSelect({
     selectedFilterKey ? reset() : setIsOpen(false);
   }, [selectedFilterKey, reset]);
 
-  // Reset state when closed
+  // Reset state when closed, and again when the search changes from outside
+  // while closed (a link to a searched list), so the box opens on that text.
   useEffect(() => {
     if (!isOpen) reset();
-  }, [isOpen]);
+  }, [isOpen, searchValue]);
 
   // The currently selected filter to display options for
   const selectedFilter = selectedFilterKey
