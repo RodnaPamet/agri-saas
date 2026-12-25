@@ -528,9 +528,8 @@ export class InventoryRepository {
                     SELECT used."lotId", op."parcelId", COALESCE(used."entryAt", op."completedAt", used."occurredAt") AS "at"
                     FROM "used"
                     JOIN LATERAL (
-                        SELECT x."parcelId", x."completedAt" FROM "OperationParcel" x
-                        WHERE x."id" = used."lineId" AND x."tenantId" = ${ctx.tenantId} AND x."status" = 'DONE'
-                        LIMIT 1
+                        SELECT x."parcelId", x."completedAt" FROM ${lineById(ctx.tenantId, Prisma.sql`used."lineId"`)} x
+                        WHERE x."status" = 'DONE'
                     ) op ON TRUE
                 ) u
                 GROUP BY 1, 2, 3
@@ -695,9 +694,8 @@ export class InventoryRepository {
                         SELECT op."parcelId", used."lotId", COALESCE(used."entryAt", op."completedAt", used."occurredAt") AS "at"
                         FROM "used"
                         JOIN LATERAL (
-                            SELECT x."parcelId", x."completedAt" FROM "OperationParcel" x
-                            WHERE x."id" = used."lineId" AND x."tenantId" = ${ctx.tenantId} AND x."status" = 'DONE'
-                            LIMIT 1
+                            SELECT x."parcelId", x."completedAt" FROM ${lineById(ctx.tenantId, Prisma.sql`used."lineId"`)} x
+                            WHERE x."status" = 'DONE'
                         ) op ON op."parcelId" = ANY(${parcelIds}::text[])
                     ) u
                     WHERE u."at" > (${after}::jsonb ->> u."parcelId")::timestamp
@@ -797,6 +795,18 @@ export class InventoryRepository {
 }
 
 /**
+ * One treatment line by its id, or nothing when it is another farm's. The farm
+ * is compared after the row is found: beside the id it would invite an index on
+ * the farm, and on a table without figures the planner takes it and reads every
+ * line of the farm for each one asked for.
+ */
+const lineById = (tenantId: string, id: Prisma.Sql) => Prisma.sql`(
+        SELECT found."parcelId", found."taskId", found."status", found."completedAt" FROM (
+            SELECT o."tenantId", o."parcelId", o."taskId", o."status", o."completedAt"
+            FROM "OperationParcel" o WHERE o."id" = ${id} LIMIT 1
+        ) found WHERE found."tenantId" = ${tenantId})`;
+
+/**
  * The farm's harvests that are in stock: each HARVEST_IN with its lot, its
  * journal entry and the field it came from. Withdrawn and archived lots are out.
  */
@@ -817,9 +827,7 @@ const harvestsInStock = (tenantId: string) => Prisma.sql`
         LIMIT 1
     ) le ON TRUE
     LEFT JOIN LATERAL (
-        SELECT x."parcelId" FROM "OperationParcel" x
-        WHERE x."id" = le."operationParcelId" AND x."tenantId" = ${tenantId}
-        LIMIT 1
+        SELECT x."parcelId" FROM ${lineById(tenantId, Prisma.sql`le."operationParcelId"`)} x
     ) op ON TRUE
     WHERE st."tenantId" = ${tenantId} AND st."type" = 'HARVEST_IN' AND st."quantityDelta" > 0`;
 
@@ -839,9 +847,8 @@ const fieldHarvests = (tenantId: string, parcelIds: Prisma.Sql) => Prisma.sql`
     SELECT op."parcelId", le."occurredAt", NULL, NULL, NULL
     FROM "LogEntry" le
     JOIN LATERAL (
-        SELECT x."parcelId", x."taskId" FROM "OperationParcel" x
-        WHERE x."id" = le."operationParcelId" AND x."tenantId" = ${tenantId} AND x."status" = 'DONE'
-        LIMIT 1
+        SELECT x."parcelId", x."taskId" FROM ${lineById(tenantId, Prisma.sql`le."operationParcelId"`)} x
+        WHERE x."status" = 'DONE'
     ) op ON op."parcelId" = ANY(${parcelIds})
     JOIN LATERAL (
         SELECT TRUE FROM "Task" x
