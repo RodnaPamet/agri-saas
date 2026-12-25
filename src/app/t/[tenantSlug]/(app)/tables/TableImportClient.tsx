@@ -168,6 +168,7 @@ export function TableImportClient({ tenantSlug, kinds }: { tenantSlug: string; k
                 {read && (
                     <DataTable
                         fillBody
+                        selectionEnabled={false}
                         mobileFallback="card"
                         data-testid="table-import-rows"
                         data={read.rows}
