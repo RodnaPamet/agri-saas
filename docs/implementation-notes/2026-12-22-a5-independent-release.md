@@ -39,6 +39,9 @@ The recovery test's last two checks failed on main, and both are fixed here.
    client too (the sessions route and the session-security usecase, the MFA challenge, both key rotations). `logEvent` now writes on the caller's
    transaction only when it was given one, recognised by the absence of `$transaction`, which an interactive
    transaction client does not carry; the global client gets the writer's own transaction, as before #1223.
+   **Correction, 2026-12-24:** the installed Prisma 7.10 does leave `$transaction` on a transaction client, so that
+   check was true for every client and every row took the global-client arm (a nested transaction, still on the
+   caller's connection). `logEventStandalone` replaces it: `2026-12-24-audit-hashes-what-it-stores.md`.
 2. **Every stock change wrote an audit row that failed chain verification.** The audit extension's diff stored a
    Decimal (`InventoryLot.quantityOnHand`) as decimal.js internals, `{"d":"[Array len=1]","e":1,"s":1}`, and the
    row's hash did not recompute (`verifyTenantChain`: `hash_mismatch`). `redactSensitiveFields` now stores a

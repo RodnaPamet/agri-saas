@@ -2978,7 +2978,9 @@
                 "markOffline": "No signal — this mark did not reach the server. Nothing was saved.",
                 "markTimeout": "The server did not answer. It is not certain the mark was saved — check the row before marking it again.",
                 "markForbidden": "You can only mark jobs assigned to you. Ask whoever this job belongs to.",
-                "stockUnitMismatch": "Marked done, but the stock was not reduced: the dose is in a different unit from the stock. Reduce the quantity by hand."
+                "stockUnitMismatch": "Marked done, but the stock was not reduced: the dose is in a different unit from the stock. Reduce the quantity by hand.",
+                "stockBeforeStart": "Marked done. The stock was not reduced, because the day is before the stock start day.",
+                "stockFailed": "Marked done, but the stock was not reduced. Open the task and mark the parcel again."
             },
             "canvas": {
                 "parcelMap": "Parcel map — {mode}",
@@ -4165,6 +4167,16 @@
             "notes": "Notes",
             "created": "Created",
             "updated": "Updated",
+            "stock": "Warehouse",
+            "stockUsed": "{quantity, number} {unit} from lot {lot}",
+            "stockStatus": {
+                "FAILED": "The warehouse was not updated. Correct the record to try again.",
+                "UNIT_MISMATCH": "The unit does not match the one in the warehouse.",
+                "NO_STOCK": "This product is not in the warehouse.",
+                "NO_QUANTITY": "There is no dose or area, so the warehouse did not change.",
+                "SHORT": "The warehouse is short by {quantity, number} {unit}.",
+                "BEFORE_START": "The work is before the first day of the warehouse."
+            },
             "quantitiesHeading": "Quantities",
             "noQuantitiesTitle": "No quantities",
             "quantitiesEmptyDescription": "This entry records no measured amount (an input application or harvest would carry one).",
@@ -5286,7 +5298,10 @@
         },
         "stockReason": {
             "DIARY_RECORD_DELETED": "diary record deleted",
-            "DIARY_PARCEL_REMOVED": "parcel removed from a diary record"
+            "DIARY_PARCEL_REMOVED": "parcel removed from a diary record",
+            "USE_CORRECTED": "record corrected",
+            "USE_UNMARKED": "marked as not done",
+            "TASK_DELETED": "task deleted"
         },
         "itemCategory": {
             "SEED": "Seed",
@@ -5309,6 +5324,7 @@
         "deliveryNoAnswer": "No answer from the server. Press “Save delivery” again. It will not be recorded twice.",
         "deliveryAlreadyRecorded": "This delivery is already recorded, as you first sent it. Close the form and check it in the list.",
         "deliverySaved": "In stock: {before} → {after} {unit}. Lot {code}.",
+        "usesSettled": "{quantity} {unit} deducted for {count, plural, one {# earlier use} other {# earlier uses}}.",
         "purchaseRecorded": "The purchase is in “Costs”.",
         "productSearch": "Search products…",
         "productNotFound": "No such product.",

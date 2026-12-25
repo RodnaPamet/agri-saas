@@ -29,6 +29,8 @@ import { JournalEntryModal } from '../JournalEntryModal';
 import { JournalPhotosTab } from './JournalPhotosTab';
 import { LOG_ENTRY_TYPE_LABELS } from '../filter-defs';
 import { useTranslations } from 'next-intl';
+import type { RecordStock } from '@/lib/inventory/record-stock';
+import { RecordStockLines } from './RecordStockLines';
 
 const STATUS_BADGE: Record<string, StatusBadgeVariant> = {
     PLANNED: 'info',
@@ -92,6 +94,8 @@ interface LogEntryDetail {
     /** The server's own answer for this caller; absent on a cached older payload. */
     mayEdit?: boolean;
     mayDelete?: boolean;
+    /** Null when the store has no part in the record; absent on a cached older payload. */
+    stock?: RecordStock | null;
 }
 
 export default function JournalDetailPage() {
@@ -527,6 +531,8 @@ export default function JournalDetailPage() {
                             </p>
                         </div>
                     </div>
+
+                    <RecordStockLines stock={entry.stock} />
 
                     <div>
                         <Eyebrow>{t('notes')}</Eyebrow>

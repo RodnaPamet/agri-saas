@@ -14,15 +14,17 @@ import { InventoryRepository } from '../repositories/InventoryRepository';
 import { LocationRepository } from '../repositories/LocationRepository';
 import { composeInputApplicationTitle } from '@/lib/journal/auto-title';
 import { createLogEntryWithAudit } from './journal-write';
-import { isConsumptionReversed } from './stock-consumption';
+import {
+    settledUses,
+    settleWaitingUses,
+    syncInputConsumption,
+    type LineStock,
+    type SettledUses,
+} from './stock-use-sync';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { AuditLogRepository } from '../repositories/AuditLogRepository';
 import { resolveEnabledModules } from '@/lib/modules';
-import {
-    appliedQuantityInUnit,
-    computeAppliedQuantity,
-    recordedAppliedQuantity,
-} from '@/lib/units/applied-quantity';
+import { computeAppliedQuantity, recordedAppliedQuantity } from '@/lib/units/applied-quantity';
 import { RATE_NUMERATOR_KEYS } from '@/lib/units/unit-conversion';
 import { storedUnitCost } from '@/lib/inventory/stored-unit-cost';
 import { walkBounded, type TraceDirectionCompleteness } from '@/lib/inventory/trace-walk';
@@ -31,7 +33,6 @@ import {
     appendLotLink,
     verifyStockChain,
     verifyLotBalances,
-    type StockAppendInput,
     type StockLedgerReconciliation,
 } from '@/lib/inventory/stock-ledger';
 import { traceAgUsecase, traceUsecase, recordAgOperationMetrics, recordTraceTruncated } from '@/lib/observability';
@@ -315,9 +316,9 @@ export interface LotWrite {
 export async function createLotOn(
     db: PrismaTx,
     ctx: RequestContext,
-    item: { id: string; name: string; defaultUnitId: string },
+    item: { id: string; name: string; defaultUnitId: string; defaultUnit: { key: string } },
     write: LotWrite,
-): Promise<{ id: string; lotCode: string; unitId: string }> {
+): Promise<{ id: string; lotCode: string; unitId: string; settled: SettledUses | null }> {
     const lotCode = sanitizePlainText(write.lotCode.trim());
     if (!lotCode) throw badRequest('Lot code is required.');
 
@@ -332,9 +333,7 @@ export async function createLotOn(
             receivedAt: write.receivedAt,
             unitCostAmount: write.unitCostAmount,
             unitCostCurrency: write.unitCostCurrency,
-            ...(write.supplier
-                ? { attributesJson: { supplier: write.supplier } satisfies Prisma.InputJsonValue }
-                : {}),
+            ...(write.supplier ? { attributesJson: lotAttributes(write) } : {}),
             clientMutationId: write.clientMutationId,
             requestDigest: write.requestDigest,
         });
@@ -350,6 +349,7 @@ export async function createLotOn(
         throw err;
     }
 
+    let settled: SettledUses | null = null;
     if (write.initialQuantity > 0) {
         await appendStockTransaction(db, ctx, {
             lotId: lot.id,
@@ -360,6 +360,17 @@ export async function createLotOn(
             costAmount: write.receiptCost,
             costCurrency: write.unitCostCurrency,
         });
+        settled = settledUses(
+            await settleWaitingUses(db, ctx, { itemId: item.id, lotId: lot.id }),
+            item.defaultUnit.key,
+        );
+        // Kept, so that a re-sent delivery is given the same answer.
+        if (settled) {
+            await db.inventoryLot.update({
+                where: { id: lot.id, tenantId: ctx.tenantId },
+                data: { attributesJson: { ...lotAttributes(write), settledUses: { ...settled } } },
+            });
+        }
     }
 
     await logEvent(db, ctx, {
@@ -376,7 +387,11 @@ export async function createLotOn(
         },
     });
 
-    return lot;
+    return { ...lot, settled };
+}
+
+function lotAttributes(write: LotWrite): Record<string, string> {
+    return write.supplier ? { supplier: write.supplier } : {};
 }
 
 /** Locations a lot may be stored in. A FIELD is a growing area, not a shelf. */
@@ -540,6 +555,12 @@ export async function receiveStock(
         });
         // A re-send moved nothing, so it is not audited as a second receipt.
         if (res.deduplicated) return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
+        // More of a product is a delivery too: what was waiting for it comes off.
+        const settled = await settleWaitingUses(db, ctx, { itemId: lot.itemId, lotId });
+        const quantityOnHand =
+            settled.used.movements === 0
+                ? res.quantityOnHand
+                : Number((await InventoryRepository.getLot(db, ctx, lotId))!.quantityOnHand);
         await logEvent(db, ctx, {
             action: 'STOCK_RECEIVED',
             entityType: 'InventoryLot',
@@ -548,10 +569,10 @@ export async function receiveStock(
             detailsJson: {
                 category: 'custom',
                 summary: `Stock received into lot ${lot.lotCode}`,
-                data: { lotId, quantity, onHand: res.quantityOnHand },
+                data: { lotId, quantity, onHand: quantityOnHand },
             },
         });
-        return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
+        return { quantityOnHand, entryHash: res.entryHash };
     });
 }
 
@@ -666,9 +687,10 @@ export interface InputApplicationResult {
         | 'zero_quantity'
         | 'already_applied'
         | 'over_consumption'
-        // A diary-recorded treatment: the journal entry was written and the
-        // stock arm was deliberately skipped (owner ruling 2026-10-13, #1740).
-        // Distinct from `inventory_disabled`, which says the MODULE is off —
+        // A diary-recorded treatment on a farm with no opening count: the
+        // journal entry was written and the stock was left alone (owner ruling
+        // 2026-10-13, #1740). With a `Tenant.stockUseFrom` the diary deducts too
+        // (owner, 2026-12-24). Distinct from `inventory_disabled`, which says the MODULE is off —
         // a caller that conflated them could not tell a farm with no stock
         // tracking from a farm whose diary does not touch it.
         | 'diary_record_only'
@@ -676,7 +698,12 @@ export interface InputApplicationResult {
         // used, kilograms in the store), so stock was left ALONE: there is no
         // honest number to take off. The journal entry was still written, in
         // the unit the farmer used.
-        | 'unit_mismatch';
+        | 'unit_mismatch'
+        // Used before the day of the farm's opening count, so it is in the count.
+        | 'before_start'
+        // The ledger refused and the record was saved without it. The next
+        // change of the record, or delivery of the product, posts the use.
+        | 'stock_failed';
 }
 
 /**
@@ -684,9 +711,8 @@ export interface InputApplicationResult {
  * Runs INSIDE the caller's tenant transaction (`db`). Module-gated via a
  * non-throwing read of TenantModuleSettings on the same handle (so no
  * nested transaction): JOURNAL drives the LogEntry, INVENTORY drives the
- * CONSUMPTION. Lot selection is FEFO; if the product has no lot with
- * stock, or the dose cannot be expressed in the lot's unit, the
- * consumption is skipped (the journal record still stands).
+ * CONSUMPTION, which is `syncInputConsumption`'s to post: it says from which
+ * lots, and when a use is left off the stock (the journal record still stands).
  */
 export async function recordInputApplication(
     db: PrismaTx,
@@ -710,25 +736,13 @@ async function recordInputApplicationImpl(
         return { journalEntryId: null, consumed: 0, deductedFromLotId: null, note: 'inventory_disabled' };
     }
 
-    // Idempotency guard (layer 1): a spray line is applied at most once.
-    // If an INPUT_APPLICATION journal entry already exists for this
-    // operationParcelId, this is a retry / double-click — return the
-    // existing entry without minting a duplicate record or a second
-    // CONSUMPTION. The race-safe DB backstop is the `spray:<id>` dedup key
-    // on the CONSUMPTION append below (layer 2), serialised by the stock
-    // advisory lock.
+    // A line has ONE application on record. Marked again (a retry, or done,
+    // un-marked and done over with another dose or day), it keeps its entry and
+    // the entry takes the day and the quantity of the latest completion.
     const existingApplication = await db.logEntry.findFirst({
         where: { tenantId: ctx.tenantId, operationParcelId: line.id, type: 'INPUT_APPLICATION' },
         select: { id: true },
     });
-    if (existingApplication) {
-        return {
-            journalEntryId: existingApplication.id,
-            consumed: 0,
-            deductedFromLotId: null,
-            note: 'already_applied',
-        };
-    }
 
     const [parcel, product, lineRow] = await Promise.all([
         db.parcel.findFirst({
@@ -749,7 +763,7 @@ async function recordInputApplicationImpl(
         // transaction and after that write, so the row is the authority.
         db.operationParcel.findFirst({
             where: { id: line.id, tenantId: ctx.tenantId },
-            select: { treatedAreaHa: true },
+            select: { treatedAreaHa: true, completedAt: true },
         }),
     ]);
     if (!parcel || !product) {
@@ -783,8 +797,16 @@ async function recordInputApplicationImpl(
     const consumed = computeAppliedQuantity({ ...doseOverArea, doseUnit, productUnit });
 
     // 1 — journal record (the compliant spray record).
-    let journalEntryId: string | null = null;
-    if (journalOn) {
+    const applied = recordedAppliedQuantity({
+        ...doseOverArea,
+        doseUnitId: line.doseUnitId,
+        productUnitId: product.defaultUnitId,
+        units,
+    });
+    let journalEntryId: string | null = existingApplication?.id ?? null;
+    if (existingApplication) {
+        await restateApplication(db, ctx, existingApplication.id, lineRow?.completedAt ?? null, applied);
+    } else if (journalOn) {
         // Goes through the audited seam so the auto-generated record gets a
         // CREATE event too — these entries are freely editable, so the audit
         // trail is what makes that safe (see createLogEntryWithAudit).
@@ -797,12 +819,6 @@ async function recordInputApplicationImpl(
         const composed = await composeInputApplicationTitle({
             product: product.name,
             parcel: parcel.name,
-        });
-        const applied = recordedAppliedQuantity({
-            ...doseOverArea,
-            doseUnitId: line.doseUnitId,
-            productUnitId: product.defaultUnitId,
-            units,
         });
         const entry = await createLogEntryWithAudit(db, ctx, {
             type: 'INPUT_APPLICATION',
@@ -826,118 +842,17 @@ async function recordInputApplicationImpl(
         journalEntryId = entry.id;
     }
 
-    // 2 — stock effect (CONSUMPTION) against the FEFO lot.
-    let deductedFromLotId: string | null = null;
-    let note: InputApplicationResult['note'];
-    // Owner ruling 2026-10-13 (#1740): a treatment recorded in the diary does
-    // NOT deduct stock. The Дневник is a compliance record; stock stays
-    // managed through Задачи and adjustments.
-    //
-    // DERIVED from `recordedInDiary` rather than carried as its own flag, so
-    // the policy is structural: there is no way to record a diary treatment
-    // that deducts, and a caller cannot violate the ruling by forgetting a
-    // second field. The journal entry above is still written — that is the
-    // JOURNAL module and the whole point of the record — and only the stock
-    // arm is suppressed.
-    //
-    // The accepted cost, stated because it is real: a farm that uses the
-    // diary as its main entry point will see stock drift ABOVE reality, since
-    // the product was used and the ledger was not told.
-    const recordOnly = line.recordedInDiary === true;
-    if (recordOnly) note = 'diary_record_only';
-    if (inventoryOn && consumed > 0 && !recordOnly) {
-        const lot = await InventoryRepository.getFefoLot(db, ctx, product.id);
-        // In the unit the LOT is kept in, straight from the dose, or `null`.
-        // `consumed` is in the PRODUCT's unit, and posting it under the lot's
-        // unit id took 20 kilograms off the store for 20 litres used.
-        const drawn = lot
-            ? appliedQuantityInUnit({ ...doseOverArea, doseUnit }, lot.unit.key)
-            : null;
-        if (!lot) {
-            note = 'no_lot_available';
-        } else if (drawn === null) {
-            note = 'unit_mismatch';
-            logger.warn('spray dose cannot be expressed in the lot unit — stock left alone', {
-                component: 'usecase',
-                operation: 'inventory.recordInputApplication',
-                tenantId: ctx.tenantId,
-                lotId: lot.id,
-                operationParcelId: line.id,
-                doseUnitId: line.doseUnitId,
-                lotUnitId: lot.unitId,
-            });
-        } else if (drawn <= 0) {
-            // A few grams against a lot kept in tonnes round to nothing.
-            note = 'zero_quantity';
-        } else {
-            // ── Value the draw-down ────────────────────────────────────
-            //
-            // `unitCostAmount` is the lot's per-unit acquisition cost. It
-            // was written at lot creation and read by NOTHING, so every
-            // CONSUMPTION posted a null costAmount and the product's input
-            // cost — the dominant variable cost on a real farm — reported
-            // as exactly zero everywhere it was summed.
-            //
-            // Dimensional care: the price is per unit of the LOT, and `drawn`
-            // is in the lot's unit, so the product of the two is money. (It
-            // used to multiply the product-unit quantity, and had to leave the
-            // draw-down unvalued whenever the two units differed.)
-            const unitCost = lot.unitCostAmount == null ? null : Number(lot.unitCostAmount);
-            const consumptionCost =
-                unitCost != null
-                    ? // StockTransaction.costAmount is Decimal(14,2).
-                      Math.round(drawn * unitCost * 100) / 100
-                    : null;
-
-            const consumption: StockAppendInput = {
-                lotId: lot.id,
-                type: 'CONSUMPTION',
-                quantityDelta: -drawn,
-                unitId: lot.unitId,
-                logEntryId: journalEntryId,
-                actorUserId: ctx.userId ?? null,
-                costAmount: consumptionCost,
-                costCurrency: lot.unitCostCurrency ?? null,
-                // Idempotency layer 2 (race-safe DB backstop): keyed on the
-                // STABLE operationParcelId, never the per-call logEntryId, so
-                // a concurrent retry can't double-deduct the lot.
-                idempotencyKey: `spray:${line.id}`,
-                // Intentionally NOT disallowNegative: the spray HAPPENED, so
-                // the ledger records the true consumption for traceability
-                // even when it exceeds tracked stock. Clamping would falsify
-                // the food-safety record; splitting across lots would break
-                // the single-key idempotency this path relies on. An
-                // over-draw surfaces here (note + warn) and is durably
-                // flagged by verifyLotBalances at reconciliation.
-            };
-            let res = await appendStockTransaction(db, ctx, consumption);
-            // The line's key was spent by an application whose diary entry was
-            // since DELETED, and that movement was given back. This is a new
-            // use of the product, so it takes a new key — one derived from the
-            // returned movement, so that a retry of THIS mark still dedupes.
-            while (res.deduplicated && (await isConsumptionReversed(db, ctx, res.id))) {
-                res = await appendStockTransaction(db, ctx, {
-                    ...consumption,
-                    idempotencyKey: `spray:${line.id}:after:${res.id}`,
-                });
-            }
-            deductedFromLotId = lot.id;
-            if (Number(res.quantityOnHand) < 0) {
-                note = 'over_consumption';
-                logger.warn('spray consumption drove lot on-hand negative', {
-                    component: 'usecase',
-                    operation: 'inventory.recordInputApplication',
-                    tenantId: ctx.tenantId,
-                    lotId: lot.id,
-                    operationParcelId: line.id,
-                    drawn,
-                    onHand: res.quantityOnHand,
-                });
-            }
-        }
-    } else if (consumed <= 0) {
-        note = 'zero_quantity';
-    }
+    // 2 — the stock. Whether this use is deducted at all, from which lots and
+    // what it cost is `syncInputConsumption`'s to say, for this and for every
+    // later change of the line.
+    const stock = await syncInputConsumption(db, ctx, [line.id], {
+        reason: 'USE_CORRECTED',
+        subject: { entityType: 'OperationParcel', entityId: line.id },
+        recordComesFirst: line.recordedInDiary === true,
+    });
+    const use = stock.lines.get(line.id);
+    const deductedFromLotId = use?.posted[0]?.lotId ?? null;
+    const note = existingApplication && !use?.posted.length ? 'already_applied' : applicationNote(use, consumed);
 
     trace.getActiveSpan()?.setAttributes({
         'ag.operationParcelId': line.id,
@@ -949,7 +864,54 @@ async function recordInputApplicationImpl(
         ...(note ? { 'ag.note': note } : {}),
     });
 
-    return { journalEntryId, consumed, deductedFromLotId, note };
+    // Nothing new was applied when the same line is only reported again.
+    return { journalEntryId, consumed: note === 'already_applied' ? 0 : consumed, deductedFromLotId, note };
+}
+
+/** What the mark's answer says about the stock, in the words it always used. */
+function applicationNote(use: LineStock | undefined, consumed: number): InputApplicationResult['note'] {
+    if (use?.overdrawn) return 'over_consumption';
+    switch (use?.note) {
+        case 'NO_STOCK':
+            return 'no_lot_available';
+        case 'UNIT_MISMATCH':
+            return 'unit_mismatch';
+        case 'NO_QUANTITY':
+            return 'zero_quantity';
+        case 'DIARY_OFF':
+            return 'diary_record_only';
+        case 'BEFORE_START':
+            return 'before_start';
+        case 'FAILED':
+            return 'stock_failed';
+        default:
+            return consumed <= 0 ? 'zero_quantity' : undefined;
+    }
+}
+
+/** Bring an existing application entry to the day and quantity just recorded. */
+async function restateApplication(
+    db: PrismaTx,
+    ctx: RequestContext,
+    entryId: string,
+    occurredAt: Date | null,
+    applied: ReturnType<typeof recordedAppliedQuantity>,
+): Promise<void> {
+    if (occurredAt) {
+        await db.logEntry.updateMany({ where: { id: entryId, tenantId: ctx.tenantId }, data: { occurredAt } });
+    }
+    // The one this app wrote. A quantity somebody added by hand is theirs.
+    const own = await db.logQuantity.findFirst({
+        where: { tenantId: ctx.tenantId, logEntryId: entryId },
+        orderBy: { id: 'asc' },
+        select: { id: true },
+    });
+    if (own) await db.logQuantity.deleteMany({ where: { tenantId: ctx.tenantId, id: own.id } });
+    if (applied) {
+        await db.logQuantity.create({
+            data: { tenantId: ctx.tenantId, logEntryId: entryId, ...applied } as Prisma.LogQuantityUncheckedCreateInput,
+        });
+    }
 }
 
 // ─── Ledger reconciliation (integrity sweep + drift alerting) ──────

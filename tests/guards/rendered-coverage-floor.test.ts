@@ -506,11 +506,13 @@ const ROOT = path.resolve(__dirname, '../..');
 // sentence on every form that sends a file, at both viewports.
 // 330 → 331: `ledger-integrity-client` — lots below zero read as missing
 // deliveries, never as a balance somebody changed; a real drift stays an alarm.
+// 331 → 332: `journal-record-stock-lines` — each product of a diary record says
+// what it took from the stock, or why it took nothing.
 // 329 → 330 (#3864): `for-you-dates-follow-the-language` — «За Вас» dates its
 // rows in the reader's language.
 // 330 → 332 (#3861): `exchange-farm-search` and `message-farm` — farms above the
 // offers, and «Пиши» opening a conversation only when pressed.
-const RENDERED_TEST_FLOOR = 334;
+const RENDERED_TEST_FLOOR = 335;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

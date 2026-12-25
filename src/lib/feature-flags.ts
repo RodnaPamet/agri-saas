@@ -45,6 +45,9 @@ import { prisma } from '@/lib/prisma';
 import { getRedis } from '@/lib/redis';
 import { logger } from '@/lib/observability/logger';
 import { notFound } from '@/lib/errors/types';
+import { flagsForcedOff } from '@/lib/feature-flags-forced-off';
+
+export { flagsForcedOff };
 
 /**
  * What a flag key may look like: dotted, lowercase, bounded.
@@ -75,18 +78,6 @@ export interface FlagRow {
 
 /** The resolved answer for one caller: flag key -> visible to THEM. */
 export type ResolvedFlags = Record<string, boolean>;
-
-/**
- * Is the global kill switch engaged?
- *
- * Read from the environment on EVERY call rather than captured at module load:
- * a module-level constant would be fixed for the life of the process, so a
- * container that started before the switch was set would ignore it until
- * restarted — which is precisely when you need it to work.
- */
-export function flagsForcedOff(): boolean {
-    return process.env.FEATURE_FLAGS_FORCE_OFF === '1';
-}
 
 /** The flag table, via a 30s Redis cache when Redis is there. */
 export async function readFlagTable(): Promise<FlagRow[]> {

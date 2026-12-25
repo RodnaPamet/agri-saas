@@ -673,6 +673,25 @@ export interface IngestCorpusOptions {
      * chunks only, so nothing else would).
      */
     keywordOnly?: boolean;
+    /**
+     * `entries` is the WHOLE corpus, so a stored passage of the agronomy desk
+     * that is not in it was withdrawn and is deleted. Never set it for a
+     * partial list: everything left out would go.
+     */
+    complete?: boolean;
+}
+
+export interface IngestCorpusResult {
+    created: number;
+    /** Entries that were already stored, corrected ones included. */
+    skipped: number;
+    /** Stored passages whose text or tags differed and were rewritten. */
+    updated: number;
+    /** Stored passages the corpus no longer has (`complete` only). */
+    removed: number;
+    /** Stored passages without a vector that were given one. */
+    backfilled: number;
+    embedded: boolean;
 }
 
 /**
@@ -694,17 +713,24 @@ export interface IngestCorpusOptions {
  * loudly and name the missing env var, never silently create a chunk with
  * no usable embedding. `keywordOnly` is the explicit way to ask for that.
  *
- * Idempotent on (source, sourceRef): existing GLOBAL chunks are not
- * written again. In the default mode, an existing GLOBAL chunk of these
- * entries whose embedding is NULL (a keyword-only seed) is embedded — in
- * the same single embed call as the new chunks — and counted as
+ * Idempotent on (source, sourceRef), and it APPLIES CORRECTIONS (2026-12-24):
+ * it used to skip whatever was already stored, so a fixed statement or a
+ * withdrawn passage never reached production and the run still reported
+ * success. A stored passage that differs is rewritten; a changed TEXT also
+ * drops its vector, which this run then replaces. In the default mode every
+ * stored passage of these entries without a vector is embedded and counted as
  * `backfilled`.
+ *
+ * Two runs at once store one copy: the partial unique index
+ * `KnowledgeChunk_global_external_key` refuses the second insert, and a vector
+ * is written only to a row that still lacks one and still holds the text it was
+ * made from.
  */
 export async function ingestGlobalCorpus(
     prisma: PrismaClient,
     entries: CorpusEntry[],
     opts: IngestCorpusOptions = {},
-): Promise<{ created: number; skipped: number; backfilled: number; embedded: boolean }> {
+): Promise<IngestCorpusResult> {
     const keywordOnly = opts.keywordOnly === true;
     if (!keywordOnly) assertEmbeddingBackendConfigured();
 
@@ -713,28 +739,79 @@ export async function ingestGlobalCorpus(
         assertNoUnregisteredRegulatedContent(e.text, e.sourceRef);
     }
 
-    // Skip already-present GLOBAL chunks (idempotent re-run).
     const refs = entries.map((e) => e.sourceRef);
     const existing = await prisma.knowledgeChunk.findMany({
-        where: { tenantId: null, sourceRef: { in: refs } },
-        select: { source: true, sourceRef: true },
+        where: { tenantId: null, sourceType: 'EXTERNAL', sourceRef: { in: refs } },
+        select: {
+            id: true, source: true, sourceRef: true, text: true, language: true,
+            cropTags: true, regions: true, bbchStageMin: true, bbchStageMax: true,
+        },
     });
-    const seen = new Set(existing.map((x) => `${x.source}::${x.sourceRef}`));
-    const todo = entries.filter((e) => !seen.has(`${e.source}::${e.sourceRef}`));
+    const stored = new Map(existing.map((x) => [`${x.source}::${x.sourceRef}`, x]));
 
-    if (keywordOnly) {
-        let created = 0;
-        for (const e of todo) {
-            await prisma.knowledgeChunk.create({ data: chunkData(e), select: { id: true } });
-            created++;
+    const todo: CorpusEntry[] = [];
+    let updated = 0;
+    for (const e of entries) {
+        const row = stored.get(`${e.source}::${e.sourceRef}`);
+        if (!row) {
+            todo.push(e);
+            continue;
         }
-        return { created, skipped: entries.length - todo.length, backfilled: 0, embedded: false };
+        const next = chunkData(e);
+        const same =
+            row.text === next.text &&
+            row.language === next.language &&
+            row.bbchStageMin === next.bbchStageMin &&
+            row.bbchStageMax === next.bbchStageMax &&
+            row.cropTags.join('\n') === next.cropTags.join('\n') &&
+            row.regions.join('\n') === next.regions.join('\n');
+        if (same) continue;
+        // Raw, because the vector has to go in the SAME statement as the text
+        // it was made from, and Prisma cannot write that column.
+        updated += await prisma.$executeRaw`
+            UPDATE "KnowledgeChunk"
+            SET "embedding" = CASE WHEN "text" = ${next.text} THEN "embedding" ELSE NULL END,
+                "text" = ${next.text},
+                "language" = ${next.language},
+                "cropTags" = ${next.cropTags}::text[],
+                "regions" = ${next.regions}::text[],
+                "bbchStageMin" = ${next.bbchStageMin}::int,
+                "bbchStageMax" = ${next.bbchStageMax}::int,
+                "updatedAt" = (now() AT TIME ZONE 'UTC')
+            WHERE "id" = ${row.id} AND "tenantId" IS NULL
+        `;
     }
 
-    // Present GLOBAL chunks of these entries still without a vector — left by
-    // a keyword-only seed. One bounded raw read (the `embedding` column is
-    // Unsupported, so Prisma cannot filter on its NULL-ness); refs is the
-    // corpus, a few dozen ids.
+    // Only the desk's own label: a passage of any other licensed source was not
+    // written from this list, so its absence here says nothing.
+    const removed =
+        opts.complete === true && refs.length > 0
+            ? (
+                  await prisma.knowledgeChunk.deleteMany({
+                      where: {
+                          tenantId: null,
+                          sourceType: 'EXTERNAL',
+                          source: AGRONOMY_SOURCE,
+                          sourceRef: { notIn: refs },
+                      },
+                  })
+              ).count
+            : 0;
+
+    const report = { skipped: entries.length - todo.length, updated, removed };
+
+    if (keywordOnly) {
+        const { count: created } = await prisma.knowledgeChunk.createMany({
+            data: todo.map(chunkData),
+            skipDuplicates: true,
+        });
+        return { created, ...report, backfilled: 0, embedded: false };
+    }
+
+    // Stored passages of these entries without a vector: left by a keyword-only
+    // seed, or just corrected above. One bounded raw read (the `embedding`
+    // column is Unsupported, so Prisma cannot filter on its NULL-ness); refs is
+    // the corpus, a few dozen ids.
     const unembedded =
         existing.length === 0
             ? []
@@ -742,12 +819,13 @@ export async function ingestGlobalCorpus(
                 SELECT "id", "text"
                 FROM "KnowledgeChunk"
                 WHERE "tenantId" IS NULL
+                  AND "sourceType" = 'EXTERNAL'
                   AND "sourceRef" = ANY(${refs})
                   AND "embedding" IS NULL
                 ORDER BY "id" ASC
             `;
     if (todo.length === 0 && unembedded.length === 0) {
-        return { created: 0, skipped: entries.length, backfilled: 0, embedded: true };
+        return { created: 0, ...report, backfilled: 0, embedded: true };
     }
 
     // getEmbeddingProvider(), NOT getAiProvider() — this resolves the EMBEDDING
@@ -764,18 +842,28 @@ export async function ingestGlobalCorpus(
         texts: asEmbeddingPassages([...todo.map((e) => e.text), ...unembedded.map((u) => u.text)]),
     });
 
-    let created = 0;
+    // Another run may have stored some of these while the embedder worked;
+    // `skipDuplicates` leaves those out, and only the rows this run created
+    // come back.
+    const createdRows =
+        todo.length === 0
+            ? []
+            : await prisma.knowledgeChunk.createManyAndReturn({
+                  data: todo.map(chunkData),
+                  skipDuplicates: true,
+                  select: { id: true, source: true, sourceRef: true },
+              });
+    const createdId = new Map(createdRows.map((r) => [`${r.source}::${r.sourceRef}`, r.id]));
     for (let i = 0; i < todo.length; i++) {
-        const row = await prisma.knowledgeChunk.create({ data: chunkData(todo[i]), select: { id: true } });
-        await writeEmbedding(prisma, row.id, embeddings[i].vector);
-        created++;
+        const id = createdId.get(`${todo[i].source}::${todo[i].sourceRef}`);
+        if (id) await writeEmbedding(prisma, id, todo[i].text, embeddings[i].vector);
     }
     let backfilled = 0;
     for (let j = 0; j < unembedded.length; j++) {
-        await writeEmbedding(prisma, unembedded[j].id, embeddings[todo.length + j].vector);
-        backfilled++;
+        const { id, text } = unembedded[j];
+        backfilled += await writeEmbedding(prisma, id, text, embeddings[todo.length + j].vector);
     }
-    return { created, skipped: entries.length - todo.length, backfilled, embedded: true };
+    return { created: createdRows.length, ...report, backfilled, embedded: true };
 }
 
 function chunkData(e: CorpusEntry) {
@@ -794,11 +882,12 @@ function chunkData(e: CorpusEntry) {
     };
 }
 
-async function writeEmbedding(prisma: PrismaClient, id: string, vector: number[]): Promise<void> {
+/** Returns 1 when the vector was stored, 0 when the row moved on meanwhile. */
+async function writeEmbedding(prisma: PrismaClient, id: string, text: string, vector: number[]): Promise<number> {
     const literal = toVectorLiteral(vector);
-    await prisma.$executeRaw`
+    return prisma.$executeRaw`
         UPDATE "KnowledgeChunk"
         SET "embedding" = ${literal}::vector
-        WHERE "id" = ${id}
+        WHERE "id" = ${id} AND "embedding" IS NULL AND "text" = ${text}
     `;
 }

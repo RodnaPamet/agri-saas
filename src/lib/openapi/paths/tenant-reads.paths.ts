@@ -99,6 +99,7 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
+import { KINDS_BEFORE_THE_HEADER, OPENABLE_PROPOSALS_HEADER } from '@/app-layer/ai/assistant/openable-proposals';
 import { ManualPriceSeriesSchema } from '@/app-layer/schemas/market-manual.schemas';
 
 import { op } from './helpers';
@@ -174,6 +175,20 @@ export function registerTenantReadPaths(registry: OpenAPIRegistry): void {
             + 'itself.',
         tags: TAGS,
         params: TenantParams,
+        headers: z.object({
+            [OPENABLE_PROPOSALS_HEADER]: z
+                .string()
+                .optional()
+                .openapi({
+                    description:
+                        'The `proposal.kind` values this app has a form for, comma-separated in any '
+                        + 'order. The assistant offers to prepare only these, so an `answer` never '
+                        + 'carries a proposal the app cannot open. A name this server does not know is '
+                        + 'ignored. Without the header the server assumes the kinds that shipped before '
+                        + `it: \`${KINDS_BEFORE_THE_HEADER.join(', ')}\`.`,
+                    example: 'treatment, activity, cost',
+                }),
+        }),
         body: z
             .object({
                 question: z.string().min(1).max(2000),

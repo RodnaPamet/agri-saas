@@ -319,7 +319,12 @@ describe('the typed bypass is actually USED — not a control that only exists',
         //
         // 17 → 18: `ended-sessions.ts`, moved out of `apns.ts` so both push
         // senders ask one question about a session. Same reason, same two calls.
-        expect(callers.length).toBeLessThanOrEqual(18);
+        //
+        // 18 -> 19: `jobs/embed-chunks.ts` (`cross-tenant-sweep`, its first
+        // caller), the hourly sweep. It asks which farms have knowledge chunks
+        // with no vector and reads their tenant IDS only; every chunk is then
+        // read and written inside that farm's own context.
+        expect(callers.length).toBeLessThanOrEqual(19);
 
         // ── and the SITES, because the file count hid five of them ──
         //
@@ -480,7 +485,8 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // the same one-recipient bound as the reads beside them.
         // 39 -> 40: `syncWebPushDevice` reads the caller's own rows for ONE
         // browser, across their farms; the browser is not registered per farm.
-        expect(sites.length).toBeLessThanOrEqual(40);
+        // 40 -> 41: the embedding sweep's list of farm ids (see the file count).
+        expect(sites.length).toBeLessThanOrEqual(41);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

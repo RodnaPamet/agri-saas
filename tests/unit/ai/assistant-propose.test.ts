@@ -27,6 +27,7 @@ import {
 } from '@/app-layer/ai/assistant/propose';
 import { RecordDiaryTreatmentSchema, RecordFarmActivitySchema } from '@/lib/schemas';
 import { CreateCostEntrySchema } from '@/app-layer/schemas/grain.schemas';
+import { ReceiveDeliverySchema } from '@/app-layer/schemas/inventory.schemas';
 
 describe('proposeDraft — treatment (#2632)', () => {
     it('prepares a partial draft with no id anywhere in it', () => {
@@ -148,7 +149,7 @@ describe('proposeDraft — activity (#2632)', () => {
 
 describe('the proposal registry', () => {
     it('the kind set is closed and every kind has a schema', () => {
-        expect([...PROPOSAL_KINDS]).toEqual(['treatment', 'activity', 'cost']);
+        expect([...PROPOSAL_KINDS]).toEqual(['treatment', 'activity', 'cost', 'stock_receipt']);
         for (const kind of PROPOSAL_KINDS) {
             expect(PROPOSAL_SCHEMAS[kind]).toBeDefined();
         }
@@ -175,7 +176,14 @@ describe('the proposal registry', () => {
                 (PROPOSAL_SCHEMAS.cost as unknown as { shape: Record<string, unknown> }).shape,
                 CreateCostEntrySchema.shape as unknown as Record<string, unknown>,
             ],
+            [
+                'stock_receipt',
+                (PROPOSAL_SCHEMAS.stock_receipt as unknown as { shape: Record<string, unknown> }).shape,
+                ReceiveDeliverySchema.shape as unknown as Record<string, unknown>,
+            ],
         ];
+        // Every kind is compared: one missing from the list would pass unread.
+        expect(pairs.map(([kind]) => kind)).toEqual([...PROPOSAL_KINDS]);
         for (const [kind, draftShape, prodShape] of pairs) {
             const draftKeys = Object.keys(draftShape);
             expect(draftKeys.length).toBeGreaterThan(0);

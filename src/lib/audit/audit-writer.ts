@@ -26,7 +26,7 @@ import { createHash } from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import * as prismaModule from '../prisma';
 import { redactProtectedValues } from '../audit-redact';
-import { computeEntryHash } from './canonical-hash';
+import { computeEntryHash, toStoredJson } from './canonical-hash';
 import { inChainOrder, readChainTip } from './chain-order';
 
 /**
@@ -155,6 +155,26 @@ type AuditWriterClient = {
  */
 let savepointSeq = 0;
 
+/**
+ * The last append queued on each caller transaction.
+ *
+ * Two appends started together on one transaction share its connection, so
+ * their statements would interleave: both would read the same chain tip and
+ * fork the chain, and releasing the first SAVEPOINT would destroy the second.
+ * They run one after the other instead. Keyed by the client object, so an
+ * entry goes with its transaction.
+ */
+const appendQueue = new WeakMap<object, Promise<unknown>>();
+
+function afterEarlierAppends<T>(tx: object, append: () => Promise<T>): Promise<T> {
+    const earlier = appendQueue.get(tx);
+    // `earlier` is the settled-either-way promise below, so one caller's
+    // failure is not thrown into the next.
+    const run = earlier ? earlier.then(append) : append();
+    appendQueue.set(tx, run.then(() => undefined, () => undefined));
+    return run;
+}
+
 export async function appendAuditEntry(
     rawInput: AppendAuditInput,
     client?: PrismaClient | AuditWriterClient,
@@ -164,11 +184,16 @@ export async function appendAuditEntry(
     // is computed, so the chain covers exactly what is stored, and before the
     // stream below, so a SIEM receives the same row. `details` is prose and is
     // the caller's to keep clean — see `redactProtectedValues`.
+    //
+    // Each payload becomes the JSON the row will store FIRST (`toStoredJson`).
+    // Then the hash cannot cover a Date or a Decimal the row holds as text,
+    // and the redaction, which walks plain objects only, reaches the inside of
+    // anything that had a `toJSON`.
     const input: AppendAuditInput = {
         ...rawInput,
-        detailsJson: redactProtectedValues(rawInput.entity, rawInput.detailsJson),
-        metadataJson: redactProtectedValues(rawInput.entity, rawInput.metadataJson),
-        diffJson: redactProtectedValues(rawInput.entity, rawInput.diffJson),
+        detailsJson: redactProtectedValues(rawInput.entity, toStoredJson(rawInput.detailsJson)),
+        metadataJson: redactProtectedValues(rawInput.entity, toStoredJson(rawInput.metadataJson)),
+        diffJson: redactProtectedValues(rawInput.entity, toStoredJson(rawInput.diffJson)),
     };
     // A job runs as `system` or `system:<job>`, which names no `User` row, and
     // `AuditLog.userId` is a foreign key: stored as it is, the insert fails and
@@ -202,9 +227,8 @@ export async function appendAuditEntry(
     // best-effort default) OR directly on a transaction the caller already
     // holds. The second form is what removes the second pool connection, and
     // it is chosen EXPLICITLY by the caller rather than sniffed from the
-    // client: a transaction client omits `$transaction` at the TYPE level, but
-    // inferring the mode from a missing property would silently pick the wrong
-    // branch the day Prisma changes that shape.
+    // client: Prisma 7.10 leaves `$transaction` on a transaction client too, so
+    // neither its type nor its shape says which one this is.
     const appendChainEntry = async (tx: AuditWriterClient) => {
         // 0. The actor's `User` row, before the chain lock: the order the
         //    account erasure takes the two in (#3836). The INSERT's foreign key
@@ -335,7 +359,9 @@ export async function appendAuditEntry(
           // point and the caller's transaction stays usable: best-effort
           // semantics WITHOUT the second pool connection that made the row
           // losable in the first place (#1223).
-          await appendChainEntryOnCaller(db as AuditWriterClient, opts?.isolateFailure === true)
+          await afterEarlierAppends(db, () =>
+              appendChainEntryOnCaller(db as AuditWriterClient, opts?.isolateFailure === true),
+          )
         : await (db as PrismaClient).$transaction(appendChainEntry);
 
     // Epic C.4 — best-effort outbound streaming. The audit row is

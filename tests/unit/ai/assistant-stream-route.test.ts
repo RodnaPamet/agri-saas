@@ -7,6 +7,7 @@
  * `scanEgress` a caller — it shipped in #2584 with none, which #2578 records.
  */
 import { NextRequest } from 'next/server';
+import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
 
 // Both declare a rest parameter, because the factories below SPREAD into
@@ -142,13 +143,13 @@ jest.mock('@/app-layer/usecases/assistant-conversation', () => ({
 // rule is that prose describes the value and never repeats it.
 const AWS_EXAMPLE = 'AKIAIOSFODNN7EXAMPLE'; // pragma: allowlist secret -- AWS's published example
 
-const ask = (body: unknown): [NextRequest, { params: Promise<{ tenantSlug: string }> }] => [
+const ask = (body: unknown, headers: Record<string, string> = {}): [NextRequest, { params: Promise<{ tenantSlug: string }> }] => [
     {
         json: async () => body,
         signal: { addEventListener: () => {} },
         nextUrl: { pathname: '/api/t/acme/assistant/stream', searchParams: new URLSearchParams() },
         method: 'POST',
-        headers: new Headers(),
+        headers: new Headers(headers),
         url: 'http://test/api/t/acme/assistant/stream',
     } as unknown as NextRequest,
     { params: Promise.resolve({ tenantSlug: 'acme' }) },
@@ -912,6 +913,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         price_trends: 'market prices, the same for every farm',
         propose_activity: 'a draft built from the question alone; it reads nothing',
         propose_cost_entry: 'a draft built from the question alone; it reads nothing',
+        propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
     };
 
     it('every registered tool is placed, and the basic side is the reviewed list', () => {
@@ -932,11 +934,15 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         };
     }
 
+    // An app that opens every form, so the switch is the only thing that decides.
     const request = () =>
-        ask({
-            question: 'Какво пръскахме миналата седмица?',
-            pageContext: { route: '/t/[tenantSlug]/journal', filters: { status: 'DRAFT' } },
-        });
+        ask(
+            {
+                question: 'Какво пръскахме миналата седмица?',
+                pageContext: { route: '/t/[tenantSlug]/journal', filters: { status: 'DRAFT' } },
+            },
+            { 'X-Agrent-Proposals': PROPOSAL_KINDS.join(', ') },
+        );
 
     beforeEach(() => {
         jest.clearAllMocks();
@@ -1012,5 +1018,17 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         // missing database would also produce in this suite.
         expect(sent().text).toContain('No such tool: list_journal_entries');
     });
-});
 
+    it('an app that names its forms is offered those, and one that says nothing the first three (#3886)', async () => {
+        assertAiConsent.mockResolvedValue({ extraData: true });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const proposing = () => [...sent().toolNames].flatMap((n) => ASSISTANT_TOOLS[n]!.proposes ?? []).sort();
+
+        await drain(await POST(...ask({ question: 'кога' }, { 'x-agrent-proposals': 'cost, something_newer' })));
+        expect(proposing()).toEqual(['cost']);
+
+        completeWithRouting.mockClear();
+        await drain(await POST(...ask({ question: 'кога' })));
+        expect(proposing()).toEqual(['activity', 'cost', 'treatment']);
+    });
+});

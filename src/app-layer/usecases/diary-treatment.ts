@@ -45,6 +45,10 @@ import { withDeleted } from '@/lib/soft-delete';
 import { createFieldOperation, markOperationParcel, resolveOperationType } from './field-operation';
 import type { CreateFieldOperationInput } from './field-operation';
 import { lockTreatmentRows, STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
+import { syncInputConsumption } from './stock-use-sync';
+import { stockOfRecord } from './stock-use-read';
+import { lockStockLedger } from '@/lib/inventory/stock-ledger';
+import type { RecordStock } from '@/lib/inventory/record-stock';
 
 /**
  * Record a treatment a farmer already carried out, across parcels in any
@@ -225,6 +229,8 @@ export interface DiaryTreatmentSummary {
      * column existed.
      */
     phenophase: string | null;
+    /** What the store did for the whole treatment; null when it has no part in it. */
+    stock: RecordStock | null;
     /**
      * True only when EVERY line is DONE.
      *
@@ -358,6 +364,7 @@ export async function getDiaryTreatment(
     const taskIds = tasks.map((t) => t.id);
     const { parcelCount, completedCount, complete } = await summariseTreatmentLines(ctx, taskIds);
     const stamped = tasks.flatMap((t) => t.operationParcels)[0];
+    const stock = await runInTenantContext(ctx, (db) => stockOfRecord(db, ctx, { taskIds }));
 
     return {
         treatmentGroupId: handle,
@@ -372,6 +379,7 @@ export async function getDiaryTreatment(
         // would hand back the wrong day.
         occurredOn: stamped?.completedAt ? stamped.completedAt.toISOString().slice(0, 10) : null,
         phenophase: stamped?.phenophase ?? null,
+        stock,
         complete,
     };
 }
@@ -894,6 +902,14 @@ export async function deleteDiaryTreatment(
         // While the lines are still there: an entry is found by its line too,
         // and a line being marked at this moment is waited for.
         const entryIds = (await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId })).map((e) => e.id);
+        // A use whose entry was never written (journal off) is found by its line.
+        const lineIds = (
+            await db.operationParcel.findMany({
+                where: { tenantId: ctx.tenantId, taskId: { in: taskIds } },
+                select: { id: true },
+                // guardrail-allow: unbounded — every line of the treatment.
+            })
+        ).map((l) => l.id);
 
         // ── The register lines, deleted EXPLICITLY ──
         //
@@ -937,6 +953,7 @@ export async function deleteDiaryTreatment(
         // give its stock back.
         await undoEntryEffects(db, ctx, {
             logEntryIds: entryIds,
+            lineIds,
             reason: 'DIARY_RECORD_DELETED',
             subject: { entityType: 'TreatmentGroup', entityId: treatmentGroupId },
         });
@@ -1545,19 +1562,16 @@ function changedTreatedAreas(
  * record was corrected. The trail is a legal-ish artefact: a row in it asserts
  * that a farmer changed a recorded treatment.
  *
- * ## No stock moves on a corrected value, and that is a ruling not an omission
+ * ## The stock follows the correction
  *
- * A diary treatment never deducted stock (owner ruling 2026-10-13, carried by
- * `recordedInDiary` suppressing the CONSUMPTION in `recordInputApplication`), so
- * correcting a dose or a product has no inventory consequence to reverse. That
- * is the property that makes it a column update at all; were there a ledger
- * entry per line, it would have to be a reversal and a re-application.
+ * A changed product, dose, area, day or parcel changes what was used, so the
+ * lines go through `syncInputConsumption` once they are corrected. It decides
+ * what that means for each: on a farm with no opening count
+ * (`Tenant.stockUseFrom`) a diary line was never deducted (owner, 2026-10-13)
+ * and nothing moves, while a line marked through Задачи was, and follows.
  *
- * A DROPPED PARCEL is the exception, because it deletes journal entries. A line
- * of this treatment can carry a movement all the same — one marked through
- * Задачи rather than the diary — and an entry must not go and leave its stock
- * deducted. `undoEntryEffects` gives it back; for the ordinary diary line it
- * finds nothing and writes nothing.
+ * A DROPPED PARCEL deletes journal entries, so its use comes back through
+ * `undoEntryEffects` instead, while there is still an entry to find it by.
  */
 export async function correctDiaryTreatment(
     ctx: RequestContext,
@@ -1850,7 +1864,13 @@ export async function correctDiaryTreatment(
         // ones: a parcel dropped while it is being marked must wait for that
         // mark, and the lines and entries that stay are written further down,
         // after the farm-wide locks are taken.
-        const lockedEntries = setChange
+        const usesChanged =
+            productChanged
+            || changedScalars.includes('doseValue')
+            || changedScalars.includes('doseUnitId')
+            || areas != null
+            || day != null;
+        const lockedEntries = setChange || usesChanged
             ? await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId: handle })
             : [];
         let remainingLineIds = lineIds;
@@ -1864,6 +1884,7 @@ export async function correctDiaryTreatment(
                 .map((e) => e.id);
             await undoEntryEffects(db, ctx, {
                 logEntryIds: droppedEntryIds,
+                lineIds: droppedLineIds,
                 reason: 'DIARY_PARCEL_REMOVED',
                 subject: { entityType: 'TreatmentGroup', entityId: handle },
             });
@@ -1930,12 +1951,12 @@ export async function correctDiaryTreatment(
         // The treated areas, which are PER LINE and so cannot ride the
         // updateMany above.
         if (areas) {
-            for (const line of lines) {
-                await db.operationParcel.updateMany({
-                    where: { tenantId: ctx.tenantId, id: line.id },
-                    data: { treatedAreaHa: areas.get(line.parcelId) ?? null },
-                });
-            }
+            const values = lines.map((l) => areas.get(l.parcelId)?.toString() ?? null);
+            await db.$executeRaw`
+                UPDATE "OperationParcel" AS l
+                   SET "treatedAreaHa" = v."area"::numeric, "updatedAt" = NOW()
+                  FROM unnest(${lines.map((l) => l.id)}::text[], ${values}::text[]) AS v("id", "area")
+                 WHERE l."id" = v."id" AND l."tenantId" = ${ctx.tenantId}`;
         }
 
         // ── The journal entries, so the Дневник does not print a stale number ──
@@ -2000,6 +2021,10 @@ export async function correctDiaryTreatment(
                         .map((e) => [e.operationParcelId as string, e]),
                 );
 
+                // One replacement for the whole treatment rather than a write
+                // per parcel: the ledger waits behind this transaction.
+                const stale: string[] = [];
+                const fresh: Prisma.LogQuantityCreateManyInput[] = [];
                 for (const line of lines) {
                     const treated = areas
                         ? (areas.get(line.parcelId) ?? null)
@@ -2024,26 +2049,13 @@ export async function correctDiaryTreatment(
                     // computation yields zero — which it does for a parcel with
                     // no area. A stale row left behind would say a quantity was
                     // applied that the arithmetic no longer supports.
-                    const existing = entry.quantities[0];
+                    if (entry.quantities[0]) stale.push(entry.quantities[0].id);
                     if (applied) {
-                        if (existing) {
-                            await db.logQuantity.updateMany({
-                                where: { id: existing.id, tenantId: ctx.tenantId },
-                                data: applied,
-                            });
-                        } else {
-                            await db.logQuantity.create({
-                                data: {
-                                    tenantId: ctx.tenantId,
-                                    logEntryId: entry.id,
-                                    ...applied,
-                                },
-                            });
-                        }
-                    } else if (existing) {
-                        await db.logQuantity.deleteMany({
-                            where: { id: existing.id, tenantId: ctx.tenantId },
-                        });
+                        fresh.push({
+                            tenantId: ctx.tenantId,
+                            logEntryId: entry.id,
+                            ...applied,
+                        } as Prisma.LogQuantityCreateManyInput);
                     }
 
                     // The title, ONLY when the product changed and ONLY when the
@@ -2070,6 +2082,8 @@ export async function correctDiaryTreatment(
                         });
                     }
                 }
+                await db.logQuantity.deleteMany({ where: { tenantId: ctx.tenantId, id: { in: stale } } });
+                await db.logQuantity.createMany({ data: fresh });
             }
         }
 
@@ -2099,6 +2113,20 @@ export async function correctDiaryTreatment(
                 data: { occurredAt: day.day },
             });
         }
+
+        // ── The stock ──
+        //
+        // Before the added parcels, which take from the lots next: what this
+        // correction gives back has to be there for them. And before any audit
+        // row, for the order on `lockStockLedger`.
+        if (usesChanged) {
+            await syncInputConsumption(db, ctx, remainingLineIds, {
+                reason: 'USE_CORRECTED',
+                subject: { entityType: 'TreatmentGroup', entityId: handle },
+                recordComesFirst: true,
+            });
+        }
+        if (setChange?.added.length) await lockStockLedger(db, ctx);
 
         // ── Added parcels ──
         //

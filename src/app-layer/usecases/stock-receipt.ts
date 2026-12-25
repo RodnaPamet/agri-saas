@@ -23,6 +23,7 @@ import { assertModuleEnabled } from './modules';
 import { createItemOn } from './catalog';
 import { createLotOn, keyReused, requireStorageLocation } from './inventory';
 import { prepareCostEntry, writeCostEntryOn } from './cost-entry';
+import type { SettledUses } from './stock-use-sync';
 import { InventoryRepository } from '../repositories/InventoryRepository';
 import { CostEntryRepository } from '../repositories/CostEntryRepository';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
@@ -52,6 +53,11 @@ export interface ReceiveDeliveryResult {
     /** Of the PRODUCT, over its live lots, in its own unit. */
     onHandBefore: number;
     onHandAfter: number;
+    /**
+     * Uses recorded before this delivery that had no stock to come off, and came
+     * off it now. In the product's unit, and already out of `onHandAfter`.
+     */
+    settledUses: SettledUses | null;
     costEntryId: string | null;
 }
 
@@ -163,6 +169,7 @@ async function receiveOnce(ctx: RequestContext, input: ReceiveDeliveryInput, key
         return answer({
             item: { ...item, unit, created: Boolean(input.newItem) },
             lot, quantity, unitCost, onHandBefore, costEntryId,
+            settled: lot.settled,
         });
     });
 }
@@ -179,9 +186,10 @@ function answer(parts: {
     quantity: number;
     unitCost: number | null;
     onHandBefore: Prisma.Decimal;
+    settled: SettledUses | null;
     costEntryId: string | null;
 }): ReceiveDeliveryResult {
-    const { item, lot, quantity, unitCost, onHandBefore, costEntryId } = parts;
+    const { item, lot, quantity, unitCost, onHandBefore, settled, costEntryId } = parts;
     return {
         item: {
             id: item.id,
@@ -192,7 +200,8 @@ function answer(parts: {
         },
         lot: { id: lot.id, lotCode: lot.lotCode, quantity, unitCostAmount: unitCost },
         onHandBefore: onHandBefore.toDecimalPlaces(4).toNumber(),
-        onHandAfter: onHandBefore.plus(quantity).toDecimalPlaces(4).toNumber(),
+        onHandAfter: onHandBefore.plus(quantity).minus(settled?.quantity ?? 0).toDecimalPlaces(4).toNumber(),
+        settledUses: settled,
         costEntryId,
     };
 }
@@ -208,6 +217,7 @@ async function findRecorded(db: PrismaTx, ctx: RequestContext, key: string) {
             id: true,
             lotCode: true,
             requestDigest: true,
+            attributesJson: true,
             item: { select: { id: true, name: true, category: true } },
             unit: { select: { id: true, key: true, symbol: true } },
             // The opening RECEIPT: the first movement the lot ever had.
@@ -241,8 +251,17 @@ async function replay(
         quantity,
         unitCost,
         onHandBefore: await onHandOf(db, ctx, recorded.item.id, recorded.unit, recorded.transactions[0]?.createdAt),
+        settled: storedSettledUses(recorded.attributesJson),
         costEntryId: purchase?.id ?? null,
     });
+}
+
+/** What `createLotOn` kept on the lot, or null. */
+function storedSettledUses(attributesJson: unknown): SettledUses | null {
+    const stored = (attributesJson as { settledUses?: Partial<SettledUses> } | null)?.settledUses;
+    return typeof stored?.count === 'number' && typeof stored.quantity === 'number'
+        ? { count: stored.count, quantity: stored.quantity }
+        : null;
 }
 
 // ─── Amounts ───────────────────────────────────────────────────────

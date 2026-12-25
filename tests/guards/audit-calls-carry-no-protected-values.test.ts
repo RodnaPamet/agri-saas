@@ -25,6 +25,7 @@ import { PII_MANAGED_MODELS, _getPiiFieldMap } from '@/lib/security/pii-middlewa
 /** The audit writers, and the local wrappers whose object argument reaches one. */
 const WRITERS = new Set([
     'logEvent',
+    'logEventStandalone',
     'appendAuditEntry',
     'appendOrgAuditEntry',
     'appendPlatformAuditEntry',
@@ -204,6 +205,7 @@ describe('audit calls carry no protected value', () => {
         ['nested', 'appendAuditEntry({ detailsJson: { after: { owner: { v: o.fullName } } } })'],
         ['conditional arm', "logEvent(db, ctx, { details: comment ? `ok: ${comment}` : 'ok' })"],
         ['spread', 'appendAuditEntry({ metadataJson: { ...a.lessorName } })'],
+        ['with no transaction', 'logEventStandalone(ctx, { details: `Paid ${lease.lessorName}` })'],
         ['transformed', 'logEvent(db, ctx, { details: comment.trim() })'],
         ['wrapper', 'emitScimAudit(t, a, id, { email, role })'],
     ])('control — finds a value that is %s', (_name, source) => {

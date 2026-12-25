@@ -176,6 +176,12 @@ describeFn('stock-ledger reconciliation + idempotency (DB)', () => {
         });
         const line = await prisma.operationParcel.findFirst({ where: { taskId: job.taskId }, select: { id: true } });
 
+        // The application of a DONE line; the mark that sets it is not under test.
+        await prisma.operationParcel.update({
+            where: { id: line!.id },
+            data: { status: 'DONE', completedAt: new Date() },
+        });
+
         const before = await onHand(lotId);
         // First application (direct usecase call inside a tenant tx).
         const first = await runInTenantContext(ctx, (db) =>
