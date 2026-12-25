@@ -66,6 +66,7 @@ import type { ExchangePublicListing } from '@/lib/exchange/public-listing';
 import { EXCHANGE_SIDE_COLORS, EXCHANGE_ACCENT_GOLD } from '@/components/exchange/ExchangeMap';
 import { buildExchangeFilters, EXCHANGE_FILTER_KEYS } from './filter-defs';
 import { commodityLabel } from '@/lib/market/commodity-label';
+import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { CreateOfferModal } from './CreateOfferModal';
 import { InquiryModal } from './InquiryModal';
 import { ExchangeNav } from './ExchangeNav';
@@ -356,6 +357,9 @@ function ExchangeInner({
     // effect below, which only performs the standalone fetch.
     const [selectedId, setSelectedId] = useState<string | null>(deepLinkId);
     const [createOpen, setCreateOpen] = useState(false);
+    // A listing the assistant prepared opens the form filled (#3903). Whether
+    // the person may publish one is the server's answer, as for the button.
+    const { start: listingStart, closing } = useDailyStart('listing', true);
     const [openingThread, setOpeningThread] = useState(false);
     const [openThreadFailed, setOpenThreadFailed] = useState(false);
     const [inquiryOpen, setInquiryOpen] = useState(false);
@@ -828,8 +832,10 @@ function ExchangeInner({
             </Sheet>
 
             <CreateOfferModal
-                open={createOpen}
-                setOpen={setCreateOpen}
+                key={listingStart ? 'filled' : 'empty'}
+                open={createOpen || listingStart !== null}
+                setOpen={closing(setCreateOpen)}
+                start={listingStart}
                 onCreated={handleCreated}
                 publicProfileEnabled={publicProfileEnabled}
             />

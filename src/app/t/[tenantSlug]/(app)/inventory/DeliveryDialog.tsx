@@ -18,14 +18,18 @@
  */
 import { useId, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
+import { parseYMD } from '@/components/ui/date-picker/date-utils';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { ToggleGroup } from '@/components/ui/toggle-group';
+import type { DailyValues } from '@/lib/assistant/daily-forms';
+import { useFillOnce } from '@/lib/hooks/use-form-start';
 import { useAppLocale } from '@/lib/i18n/use-number-format';
 import { formatEuroPrice } from '@/lib/inventory/euro-price';
 import { sameProductName, similarProducts } from '@/lib/inventory/similar-products';
@@ -85,6 +89,9 @@ export interface DeliveryReceipt {
 /** Nothing is stocked by a dose rate or a percentage. */
 const NOT_STOCK_MEASURES = ['RATE', 'OTHER'];
 
+/** The start is forgotten when the form closes, not when it is filled. */
+const NOTHING = () => {};
+
 /** Today on this person's clock, as the UTC-midnight day the DatePicker holds. */
 function today(): Date {
     const now = new Date();
@@ -99,6 +106,7 @@ export function DeliveryDialog({
     categoryOptions,
     locationOptions,
     costsAvailable,
+    start = null,
     onSave,
 }: {
     open: boolean;
@@ -110,6 +118,8 @@ export function DeliveryDialog({
     locationOptions: Option[];
     /** Does this farm have «Разходи» at all? */
     costsAvailable: boolean;
+    /** What the assistant prepared (#3903). */
+    start?: DailyValues<'stock_receipt'> | null;
     /** Sends it; rejects when it was not saved. The parent closes the dialog. */
     onSave: (body: DeliveryRequest) => Promise<void>;
 }) {
@@ -182,6 +192,27 @@ export function DeliveryDialog({
         setName(typed.trim());
         setUnitId(null);
     };
+
+    // What the assistant heard, once the products are here to find it among.
+    const [unitLeft, setUnitLeft] = useState<string[]>([]);
+    useFillOnce(
+        start,
+        products !== undefined && units.length > 0,
+        (said) => {
+            if (said.productName) startNew(said.productName);
+            if (said.category) setCategory(said.category);
+            const known = products?.find((p) => sameProductName(p.name, said.productName ?? ''));
+            const heard = units.find((u) => u.key === said.unitLabel);
+            if (heard && (known === undefined || canConvert(heard.key, known.defaultUnit.key))) setUnitId(heard.id);
+            else if (said.unitLabel) setUnitLeft([heard?.symbol ?? said.unitLabel]);
+            setQuantityText(String(said.quantity ?? ''));
+            setPriceText(String(said.totalCostAmount ?? said.unitCostAmount ?? ''));
+            setPricePer(said.totalCostAmount === undefined ? 'unit' : 'total');
+            setSupplier(said.supplier ?? '');
+            if (said.receivedAt) setReceivedOn(parseYMD(said.receivedAt));
+        },
+        NOTHING,
+    );
 
     // ── Unit ── only what the server can turn into the product's own unit.
     const unitOptions = useMemo(
@@ -298,6 +329,7 @@ export function DeliveryDialog({
             <Modal.Header title={t('newDelivery')} description={t('deliveryDescription')} />
             <Modal.Form id="delivery-form" onSubmit={submit}>
                 <Modal.Body>
+                    <FilledByAssistant shown={start !== null} left={unitLeft} />
                     {error && (
                         <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">{error}</div>
                     )}

@@ -35,6 +35,7 @@ import { usePermissions, useTenantApiUrl, useTenantHref } from '@/lib/tenant-con
 import { apiPost, apiPatch, apiDelete, ApiClientError, apiPut } from '@/lib/api-client';
 import { Popover } from '@/components/ui/popover';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { takeFile, WAITING_FILE_EVENT } from '@/lib/assistant/waiting-file';
 import { SpatialImportModal } from '@/components/ui/map/SpatialImportModal';
 import { PrescriptionPanel } from '@/components/ui/map/PrescriptionPanel';
 import { DownloadBasemapButton } from '@/components/ui/map/DownloadBasemapButton';
@@ -270,6 +271,19 @@ function LocationDetailBody() {
         () => searchParams.get('parcelId'),
     );
     const [showImport, setShowImport] = useState(false);
+    // Boundaries attached in the assistant's conversation (#3898).
+    const [attachedBoundaries, setAttachedBoundaries] = useState<File | null>(null);
+    useEffect(() => {
+        const take = () => {
+            const file = takeFile('boundaries', tenantSlug);
+            if (!file) return;
+            setAttachedBoundaries(file);
+            setShowImport(true);
+        };
+        take();
+        window.addEventListener(WAITING_FILE_EVENT, take);
+        return () => window.removeEventListener(WAITING_FILE_EVENT, take);
+    }, [tenantSlug]);
     // «Файл за СЕУ» (#3540): the upload pack, with what would be refused first.
     const [showSeuExport, setShowSeuExport] = useState(false);
     const canExport = usePermissions().reports.export;
@@ -1368,6 +1382,8 @@ function LocationDetailBody() {
             )}
 
             <SpatialImportModal
+                key={attachedBoundaries ? `${attachedBoundaries.name} ${attachedBoundaries.lastModified}` : 'import'}
+                starting={attachedBoundaries}
                 locationId={locationId}
                 open={showImport}
                 setOpen={setShowImport}

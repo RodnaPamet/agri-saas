@@ -49,16 +49,19 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateActio
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslations } from 'next-intl';
 import { z } from 'zod';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
+import { parseYMD } from '@/components/ui/date-picker/date-utils';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { isStoredAsEuro } from '@/lib/grain/currencies';
+import type { DailyValues } from '@/lib/assistant/daily-forms';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { COST_CATEGORY_VALUES } from './filter-defs';
 import { CROP_PICKER_VALUES, cropPickerValueFor } from '@/lib/grain/crop-picker';
@@ -186,12 +189,28 @@ const DEFAULT_VALUES: FormValues = {
     commodityCrop: '',
 };
 
+/** What the assistant heard, over an empty form. The crop is the one it spreads over. */
+function valuesFrom(start: DailyValues<'cost'>): FormValues {
+    const crop = cropPickerValueFor(start.commodityCanonical ?? null);
+    return {
+        ...DEFAULT_VALUES,
+        category: start.category ?? '',
+        amount: start.amount === undefined ? '' : String(start.amount),
+        incurredOn: parseYMD(start.incurredOn),
+        supplier: start.supplier ?? '',
+        description: start.description ?? '',
+        ...(crop ? { allocationBasis: 'CROP' as const, commodityCrop: crop } : {}),
+    };
+}
+
 export interface CostEntryFormModalProps {
     open: boolean;
     setOpen: Dispatch<SetStateAction<boolean>>;
     tenantSlug: string;
     /** When set, the modal edits this record (PATCH); else it creates. */
     record?: CostRow | null;
+    /** A new entry the assistant prepared (#3903). */
+    start?: DailyValues<'cost'> | null;
     onSaved?: () => void;
 }
 
@@ -200,6 +219,7 @@ export function CostEntryFormModal({
     setOpen,
     tenantSlug,
     record,
+    start = null,
     onSaved,
 }: CostEntryFormModalProps) {
     const { formatDate } = useDateFormat();
@@ -216,6 +236,12 @@ export function CostEntryFormModal({
     const apiUrl = useTenantApiUrl();
     const queryClient = useQueryClient();
     const isEdit = Boolean(record);
+    // The market knows more crops than this form's picker has.
+    const tMarketCrop = useTranslations('trends.commodities');
+    const cropLeft =
+        start?.commodityCanonical && !cropPickerValueFor(start.commodityCanonical)
+            ? [tMarketCrop(start.commodityCanonical)]
+            : [];
 
     // The chosen invoice, held OUTSIDE react-hook-form: a File is not a
     // serialisable form value, and the upload is a second request that
@@ -497,13 +523,13 @@ export function CostEntryFormModal({
                 description: '',
             });
         } else {
-            reset(DEFAULT_VALUES);
+            reset(start ? valuesFrom(start) : DEFAULT_VALUES);
         }
         setInvoice(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
         const focusTimer = setTimeout(() => setFocus('amount'), 60);
         return () => clearTimeout(focusTimer);
-    }, [open, record, reset, setFocus]);
+    }, [open, record, start, reset, setFocus]);
 
     // Seed the description when the detail read lands. Guarded on the field
     // still being untouched so a slow response cannot overwrite typing.
@@ -586,6 +612,9 @@ export function CostEntryFormModal({
                 // (COST_ENTRY_LEGACY_CURRENCY_LOCKED); this is the client half,
                 // not the constraint.
                 ...(isEdit ? {} : { currency: 'EUR' }),
+                // The invoice this line was read from (#3898), unless the
+                // person attaches another.
+                ...(!isEdit && !invoice && start?.invoiceFileId ? { invoiceFileId: start.invoiceFileId } : {}),
                 incurredOn: values.incurredOn ? values.incurredOn.toISOString() : null,
                 supplier: values.supplier?.trim() || null,
                 description: values.description?.trim() || null,
@@ -672,6 +701,7 @@ export function CostEntryFormModal({
             <Modal.Header title={heading} description={description} />
             <Modal.Form onSubmit={handleSubmit(onSubmit)}>
                 <Modal.Body>
+                    <FilledByAssistant shown={start !== null} left={cropLeft} />
                     {apiError && (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"

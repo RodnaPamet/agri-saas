@@ -39,7 +39,7 @@ import {
     NotebookPen,
     PanelLeftClose,
     PanelLeftOpen,
-    Paperclip,
+    FolderOpen,
     ScrollText,
     Settings,
     ToggleRight,
@@ -344,7 +344,7 @@ export function useNavSections(): NavSectionDef[] {
         },
         {
             // The former "Comply" section was folded into Manage — its two
-            // surfaces (Schedule, Docs) are governance/reporting work like the
+            // surfaces (Schedule, Documents) are governance/reporting work like the
             // rest of this group, and a two-item section didn't earn its own
             // eyebrow. They lead the section so their existing position above
             // Schemes / Knowledge is preserved.
@@ -357,12 +357,15 @@ export function useNavSections(): NavSectionDef[] {
                     icon: CalendarIcon,
                     badge: calendarBadge,
                 },
+                // The farm's library, as on the phone (#3898). The evidence page
+                // had this name here until the website had a library. It left the
+                // menu (owner, 2026-12-25) and is reached by search and through
+                // the assistant.
                 {
-                    href: tenantHref('/evidence'),
-                    label: t('docs'),
-                    icon: Paperclip,
-                    // The page answers 404 for a role that has this off.
-                    visible: !isSwitchedOff(tenant.role, tenant.appPermissions, 'evidence.view'),
+                    href: tenantHref('/documents'),
+                    label: t('documents'),
+                    icon: FolderOpen,
+                    visible: !isSwitchedOff(tenant.role, tenant.appPermissions, 'documents.view'),
                 },
                 // R13-PR12 — Frameworks dropped from the sidebar.
                 // The page stays reachable via the Frameworks pill on
