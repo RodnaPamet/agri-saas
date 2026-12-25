@@ -298,6 +298,17 @@ export const REFERENCED_FLAG_KEYS = [
      */
     'social.referrals',
     /**
+     * «Преброй какво имаш» — `/api/t/{tenantSlug}/inventory/count` and its
+     * button on «Склад». A farm that saves a count gets `Tenant.stockUseFrom`,
+     * and from that day its diary deducts from the store.
+     *
+     * Dark by default; the owner's farm first, which is a row with `enabled`
+     * AND cohorts. Turning it off hides the count and refuses a new one. It
+     * does NOT stop the deduction on a farm that has counted: its books would
+     * then hold some uses and miss others.
+     */
+    'stock.opening-count',
+    /**
      * #493 — product-usage telemetry ingest. Default OFF, and the ONLY way to
      * turn telemetry off without shipping an image, which is why it is a
      * runtime flag rather than a build-time constant.

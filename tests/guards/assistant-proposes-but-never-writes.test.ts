@@ -73,12 +73,16 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'assistant-conversation#neutraliseFence', // text in, text out
     'assistant-conversations-control#RECALL_MAX_EXCERPTS', // a constant
     'assistant-conversations-control#searchPastConversations',
+    'channels#listChannels',
     'cost-entry#listCostEntries',
+    'crop-planning#listCropPlans',
     'diary-treatment#getDiaryTreatment',
     'exchange#listActiveListings',
+    'grain-bin#listBins',
     'grain-net-worth#getGrainNetWorth',
     'journal#listLogEntriesPaginated',
     'knowledge#getSoilSection',
+    'library#listBooks',
     'location#getLocation',
     'location#listLocationsPaginated',
     'modules#assertModuleEnabled', // a gate; counts the visit on a metric
@@ -94,6 +98,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'promotion-disclosure#promotionDisclosures',
     'promotions#hasVisiblePromotions',
     'promotions#listPromotionsForAssistant',
+    'search#getUnifiedSearch',
     'task#listTasks',
     'trends#getPriceTrends',
 ]);

@@ -103,6 +103,7 @@
  * names the cause.
  */
 import type { HaltCode, RefusalCode } from '../safety/refusal-codes';
+import type { ScreenTarget } from './open-screen';
 
 export type AssistantStreamEvent =
     /**
@@ -199,6 +200,15 @@ export type AssistantStreamEvent =
                     readonly to: string;
                 }
               | { readonly kind: 'treatment'; readonly label: string; readonly treatmentGroupId: string };
+          /**
+           * The screen to open — #3897. Server-BUILT: the model names a screen
+           * of the action list, never an address. `mode: 'now'` opens it as
+           * the answer arrives, `tap` is a button with `label`. Sent only to an
+           * app that sent `X-Agrent-Actions`.
+           */
+          readonly open?: ScreenTarget;
+          /** The places to choose between when several records matched. Buttons. */
+          readonly choices?: readonly ScreenTarget[];
           /**
            * Supplier promotions, as a DISTINCT block the client renders apart
            * from the answer text — #2665, owner ruling 2026-11-05 ("marked as

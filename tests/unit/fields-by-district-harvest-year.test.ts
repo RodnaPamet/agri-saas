@@ -2,7 +2,7 @@
  * «Полета по землища» (agrent-ios #807): the current HARVEST year, in Sofia —
  * an autumn sowing belongs to the next harvest, so October on is next year's.
  */
-import { currentHarvestYear } from '@/app-layer/usecases/fields-by-district';
+import { currentHarvestYear } from '@/lib/grain/harvest-year';
 
 describe('currentHarvestYear', () => {
     it('is the calendar year up to the end of September', () => {

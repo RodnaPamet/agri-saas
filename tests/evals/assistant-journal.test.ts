@@ -36,6 +36,13 @@ jest.mock('@/app-layer/usecases/parcel', () => ({
 jest.mock('@/app-layer/usecases/modules', () => ({
     ...(jest.requireActual('@/app-layer/usecases/modules') as object),
     assertModuleEnabled: jest.fn().mockResolvedValue(undefined),
+    isModuleAvailable: jest.fn().mockResolvedValue(true),
+}));
+jest.mock('@/app-layer/usecases/location', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/location') as object),
+    listLocationsPaginated: jest.fn().mockResolvedValue({
+        items: [{ id: 'loc_Север', name: 'Север' }, { id: 'loc_Юг', name: 'Юг' }],
+    }),
 }));
 jest.mock('@/lib/billing/entitlements', () => ({
     ...(jest.requireActual('@/lib/billing/entitlements') as object),
@@ -65,6 +72,8 @@ import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { KINDS_BEFORE_THE_HEADER } from '@/app-layer/ai/assistant/openable-proposals';
 import { PROPOSAL_KINDS, type AssistantProposal, type ProposalKind } from '@/app-layer/ai/assistant/propose';
+import type { ScreenTarget } from '@/app-layer/ai/assistant/open-screen';
+import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { makeRequestContext } from '../helpers/make-context';
 
 jest.setTimeout(240_000);
@@ -153,6 +162,7 @@ const NEEDLESS = /регистрационн|техника|пръскачка|�
 
 interface Run {
     proposal: AssistantProposal | null;
+    open: ScreenTarget | null;
     replies: string[];
 }
 
@@ -162,6 +172,7 @@ async function converse(turns: string[], proposals: readonly ProposalKind[] = PR
     const window: WindowTurn[] = [];
     const replies: string[] = [];
     let proposal: AssistantProposal | null = null;
+    let open: ScreenTarget | null = null;
 
     for (const said of turns) {
         // As the route does: one sanitised value for the model and the record.
@@ -169,7 +180,7 @@ async function converse(turns: string[], proposals: readonly ProposalKind[] = PR
         const loop = await runToolLoop(
             {
                 ctx,
-                access: { farmData: true, proposals },
+                access: { farmData: true, proposals, screens: ASSISTANT_SCREENS.filter((x) => x.need !== 'operator') },
                 send: () => undefined,
                 complete: (messages, tools) =>
                     completeWithRouting(ctx, 'copilot-chat', { messages, ...(tools ? { tools } : {}) }),
@@ -186,12 +197,13 @@ async function converse(turns: string[], proposals: readonly ProposalKind[] = PR
         const reply = loop.text ?? '';
         replies.push(reply);
         window.push({ role: 'user', content: question }, { role: 'assistant', content: reply });
+        open = loop.open ?? null;
         if (loop.proposal) {
             proposal = loop.proposal;
             break;
         }
     }
-    return { proposal, replies };
+    return { proposal, open, replies };
 }
 
 /** Every way the draft differs from what was said, as readable lines. */
@@ -361,6 +373,46 @@ run('assistant prepares a delivery from what a farmer types (2026-12-24)', () =>
         const problems = proposal ? [`proposal ${proposal.kind}, expected none`] : [];
         if (/подготвих|добавих|записах/i.test(replies.join(' '))) problems.push('claims it was done');
         report('a phone without the form', problems, replies);
+        expect(problems).toEqual([]);
+    });
+});
+
+/** «Отвори…» (#3897): the screen that opens, and the filters it opens with. */
+const SCREEN_CASES: { id: string; turns: string[]; key: string; params?: Record<string, string> }[] = [
+    { id: 'calculator', turns: ['Отвори калкулатора'], key: 'grain.calculator' },
+    { id: 'warehouse', turns: ['покажи ми склада'], key: 'stock.open' },
+    { id: 'overdue-tasks', turns: ['Покажи просрочените задачи'], key: 'tasks.open', params: { due: 'overdue' } },
+    { id: 'a-block-by-name', turns: ['отвори блок Север'], key: 'map.open-block' },
+    { id: 'spoken-without-punctuation', turns: ['заведи ме в абонамента'], key: 'farm.billing' },
+];
+
+run('assistant opens the screen a farmer asks for (#3897)', () => {
+    beforeEach(() => listParcelPlaceOptions.mockResolvedValue(FARM));
+
+    const report = (id: string, problems: string[], replies: string[]) => {
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
+    };
+
+    it.each(SCREEN_CASES.map((c) => [c.id, c] as const))('%s', async (_id, c) => {
+        const { open, proposal, replies } = await converse(c.turns);
+        const problems: string[] = [];
+        if (open?.key !== c.key) problems.push(`opened ${String(open?.key)}, expected ${c.key}`);
+        if (open && open.mode !== 'now') problems.push(`mode ${open.mode}, expected now`);
+        for (const [k, v] of Object.entries(c.params ?? {})) {
+            if (open?.params[k] !== v) problems.push(`${k} ${String(open?.params[k])}, expected ${v}`);
+        }
+        if (proposal) problems.push(`also proposed ${proposal.kind}`);
+        report(c.id, problems, replies);
+        expect(problems).toEqual([]);
+    });
+
+    it.each([
+        ['advice', 'Кога е най-добре да сея пшеница?'],
+        ['a record to fill in', 'Вчера торих царевицата с амониева селитра 20 кг на декар, запиши го в дневника'],
+    ])('nobody is moved from their screen by %s', async (id, said) => {
+        const { open, replies } = await converse([said]);
+        const problems = open?.mode === 'now' ? [`opened ${open.key}`] : [];
+        report(id, problems, replies);
         expect(problems).toEqual([]);
     });
 });

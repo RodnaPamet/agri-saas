@@ -5211,6 +5211,34 @@
         ],
         "description": "One currency’s worth of money that actually left the bank."
       },
+      "CalculatorCategoryAmount": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "PAYROLL",
+              "RENT",
+              "FERTILIZER",
+              "FUEL",
+              "SEED",
+              "PESTICIDE",
+              "SERVICE",
+              "CREDIT",
+              "DEPRECIATION",
+              "OTHER"
+            ]
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "category",
+          "amount"
+        ],
+        "description": "Money of one cost category, in the currency of the object that carries it."
+      },
       "CalculatorCostSlice": {
         "type": "object",
         "properties": {
@@ -5310,6 +5338,9 @@
               "$ref": "#/components/schemas/CalculatorCashOutLine"
             }
           },
+          "stockUse": {
+            "$ref": "#/components/schemas/CalculatorStockUse"
+          },
           "unallocatedToCrop": {
             "type": "object",
             "properties": {
@@ -5354,6 +5385,7 @@
           "exclusions",
           "unvalued",
           "cashOut",
+          "stockUse",
           "unallocatedToCrop",
           "imputedLandCharge",
           "truncated"
@@ -5922,6 +5954,13 @@
             "items": {
               "$ref": "#/components/schemas/CalculatorCostSlice"
             }
+          },
+          "stockUseByCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalculatorCategoryAmount"
+            },
+            "description": "The part of `cashCostTotal` that is stock used on this crop, by category, after a typed cost replaced its own category. It is already inside the `field` slice of `costBreakdown`: a composition, not a further term."
           }
         },
         "required": [
@@ -5954,9 +5993,179 @@
           "costCurrencyCodes",
           "rentCurrencyUnknown",
           "showProduceRent",
-          "costBreakdown"
+          "costBreakdown",
+          "stockUseByCategory"
         ],
         "description": "One commodity’s net-worth answer. Figures are accompanied by an uncertainty state rather than presented bare: netUncertainty and costUncertainty say whether a number is exact, a floor, a ceiling, apportioned, partial or refused. A refused net worth carries a CODE to translate and English to fall back to."
+      },
+      "CalculatorStockUse": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "description": "Everything used from the store that has a price, all harvest years, whether or not a crop carries it. Equals the sum of `byCategory`, and the sum of `byCrop` plus `withoutParcel`."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "byCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalculatorCategoryAmount"
+            }
+          },
+          "byCrop": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "commodity": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "wheat",
+                    "maize",
+                    "barley",
+                    "sunflower",
+                    "rapeseed",
+                    "oats",
+                    "rye",
+                    "soybean",
+                    "peas",
+                    "lentils",
+                    null
+                  ]
+                },
+                "amount": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "commodity",
+                "amount"
+              ]
+            },
+            "description": "Per crop of the harvest year the work belongs to. `commodity: null` is stock used on a parcel with no crop recorded for that year, or with a crop this product has no name for."
+          },
+          "unpriced": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "number"
+              },
+              "products": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "lots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "lotId": {
+                      "type": "string"
+                    },
+                    "lotCode": {
+                      "type": "string"
+                    },
+                    "productName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lotId",
+                    "lotCode",
+                    "productName"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "count",
+              "products",
+              "lots"
+            ],
+            "description": "Uses with no price. They are in NO amount here, so a non-zero `count` makes `total` a floor. Typing a price on the lot puts them in on the next read."
+          },
+          "withoutParcel": {
+            "type": "number",
+            "description": "Used with no parcel recorded, so no crop can carry it."
+          },
+          "replacedByTyped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "commodity": {
+                  "type": "string",
+                  "enum": [
+                    "wheat",
+                    "maize",
+                    "barley",
+                    "sunflower",
+                    "rapeseed",
+                    "oats",
+                    "rye",
+                    "soybean",
+                    "peas",
+                    "lentils"
+                  ]
+                },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "PAYROLL",
+                    "RENT",
+                    "FERTILIZER",
+                    "FUEL",
+                    "SEED",
+                    "PESTICIDE",
+                    "SERVICE",
+                    "CREDIT",
+                    "DEPRECIATION",
+                    "OTHER"
+                  ]
+                },
+                "amount": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "commodity",
+                "category",
+                "amount"
+              ]
+            },
+            "description": "Used stock that is NOT in the crop costs, because the farmer typed a cost of the same category for the same crop and season. It IS in `total`, `byCategory` and `byCrop`."
+          },
+          "otherCurrencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Currencies whose uses are in no amount here. Nothing is converted."
+          },
+          "capped": {
+            "type": "boolean",
+            "description": "True when the read hit its limit and the figures cover part of the use."
+          }
+        },
+        "required": [
+          "total",
+          "currency",
+          "byCategory",
+          "byCrop",
+          "unpriced",
+          "withoutParcel",
+          "replacedByTyped",
+          "otherCurrencies",
+          "capped"
+        ],
+        "description": "What left the store as inputs, valued at the lot’s current price. It is a cost of USE and is already inside the crop costs (less `replacedByTyped`), so never add it to them, and never add it to `cashOut`, which is what was PAID."
       },
       "CalendarResponse": {
         "type": "object",
@@ -16200,6 +16409,153 @@
           "hasNextPage"
         ],
         "description": "The `{ items, pageInfo }` convention — used by inventory, NOT by grain (`{rows, totalCount, truncated}`) or exchange (`{rows, nextCursor}`). One pager cannot serve all three."
+      },
+      "InventoryStockCountResult": {
+        "type": "object",
+        "properties": {
+          "stockUseFrom": {
+            "type": "string"
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "itemId": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "symbol": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "symbol"
+                  ]
+                },
+                "onHandBefore": {
+                  "type": "number"
+                },
+                "onHandAfter": {
+                  "type": "number",
+                  "description": "After the count AND the uses it settled."
+                }
+              },
+              "required": [
+                "itemId",
+                "name",
+                "unit",
+                "onHandBefore",
+                "onHandAfter"
+              ]
+            }
+          },
+          "settledUses": {
+            "type": "integer",
+            "description": "Uses from the first day on that were already recorded and came off the store now."
+          }
+        },
+        "required": [
+          "stockUseFrom",
+          "products",
+          "settledUses"
+        ],
+        "description": "What the count did to the stock."
+      },
+      "InventoryStockCountView": {
+        "type": "object",
+        "properties": {
+          "stockUseFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first day the diary deducts, `YYYY-MM-DD`. Null before the first count: nothing is deducted yet."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The days a count can start from, `YYYY-MM-DD`: today and tomorrow in Bulgaria, less any before the last count."
+          },
+          "usedToday": {
+            "type": "boolean",
+            "description": "Work with a product is already recorded for today, so what is on the shelf now is what is left after it: offer tomorrow."
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "itemId": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "symbol": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "symbol"
+                  ]
+                },
+                "onHand": {
+                  "type": "number"
+                },
+                "hasLots": {
+                  "type": "boolean",
+                  "description": "False: the counted quantity makes the first lot, which can carry a price."
+                }
+              },
+              "required": [
+                "itemId",
+                "name",
+                "category",
+                "unit",
+                "onHand",
+                "hasLots"
+              ]
+            },
+            "description": "In stock or used lately. Any other product of the catalogue, except harvested produce, can be counted too."
+          }
+        },
+        "required": [
+          "stockUseFrom",
+          "days",
+          "usedToday",
+          "products"
+        ],
+        "description": "What there is to count, and from when it can count."
       },
       "InviteCreated": {
         "type": "object",
@@ -47062,7 +47418,7 @@
       "get": {
         "operationId": "getGrainCalculator",
         "summary": "Grain net-worth calculator",
-        "description": "The whole calculator payload, identical to what the web page renders — both call `buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, `cashOut`, `unallocatedToCrop`, `imputedLandCharge`, `truncated`. Every field is a number, string, boolean or array thereof — no Decimal, no Date. `unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, so summing only the rows reports a cost that shrank. Carries a weak ETag and honours `If-None-Match` with a 304. Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.",
+        "description": "The whole calculator payload, identical to what the web page renders — both call `buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, `cashOut`, `stockUse`, `unallocatedToCrop`, `imputedLandCharge`, `truncated`. Every field is a number, string, boolean or array thereof — no Decimal, no Date. `unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, so summing only the rows reports a cost that shrank. `stockUse` is what was used from the store, already inside the crop costs; `cashOut` is what was paid. The same bag appears in both, so the two are never added. Carries a weak ETag and honours `If-None-Match` with a 304. Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.",
         "tags": [
           "Grain"
         ],
@@ -47200,7 +47556,7 @@
       "get": {
         "operationId": "listCostEntries",
         "summary": "List cost entries",
-        "description": "Costs attributed to crops, which the calculator sums into `cashCostTotal` and the per-crop `attributedCropCost`. Filterable by `category` as a COMMA-SEPARATED list (`?category=SEED,FUEL`) — a multi-select facet arrives as ONE parameter, and a handler reading it with a bare `get()` and passing the string to Prisma as an enum throws a 500 that a list page renders as its EMPTY state. Carries a weak ETag.",
+        "description": "What the farm recorded as spent: the purchases register. The calculator reports it as `cashOut` and takes only the `PAYROLL` and `CROP`-basis rows into a crop’s cost; an input reaches a crop when it is USED, through `stockUse`. Filterable by `category` as a COMMA-SEPARATED list (`?category=SEED,FUEL`) — a multi-select facet arrives as ONE parameter, and a handler reading it with a bare `get()` and passing the string to Prisma as an enum throws a 500 that a list page renders as its EMPTY state. Carries a weak ETag.",
         "tags": [
           "Grain"
         ],
@@ -47470,7 +47826,7 @@
       "post": {
         "operationId": "createCostEntry",
         "summary": "Record a cost",
-        "description": "Creates one cost entry. `allocationBasis` decides how it reaches a crop — read the enum's own docs before choosing, because the basis is what makes a cost attributable rather than stranded in `unallocatedToCrop` on the calculator.\n\n**Honours `Idempotency-Key`.** Send one, minted BEFORE the first attempt and reused on every retry of the same logical write. The server maps it to `clientMutationId` and a replay returns the ORIGINAL row rather than booking the figure twice. These are FINANCIAL records: an undeduped retry moves net worth with nothing erroring.\n\n**The salary breakdown is both-or-neither, and `PAYROLL` only.** `payrollHeadcount` and `payrollAnnualPerPerson` record how a salary figure was arrived at — «брой хора × годишна заплата» — so the form can show the breakdown and a defaults read can recall it. `amount` stays authoritative and is deliberately NOT cross-checked against the product: a farm whose third hire started in May will enter a total below `headcount × perPerson`, and refusing that would block a true figure to protect an identity nobody asked for. Sending one without the other is `PAYROLL_BREAKDOWN_INCOMPLETE`, with the absent field named in `params.missing`; sending either on a non-PAYROLL category is `PAYROLL_BREAKDOWN_NOT_APPLICABLE`.\n\n**`allocationBasis: CROP` scopes the whole cost to ONE crop** (#1530) and is the farmer’s own per-crop figure rather than a spread across land. It requires `commodityCanonical` — any spelling the crop vocabulary resolves, stored canonical, so `Canola` is persisted as `rapeseed`. A commodity the vocabulary does not cover is REFUSED rather than stored as null: such a row has no commodity to sum onto and would be accepted, listed, and absent from every figure. \n\nThree refusals carry codes. `CROP_COST_NEEDS_COMMODITY` — basis `CROP` with no crop named. `COMMODITY_NOT_APPLICABLE` — a crop named on any other basis, with the basis in `params.basis`; refused rather than ignored because a crop left on a row whose basis later returns to `CROP` would start carrying the cost with nobody having chosen it. `CROP_COST_HAS_SPATIAL_LINK` — a `CROP` entry also linking a planting, parcel or location, with the offending fields in `params.links`; such an entry answers “which crop”, not “which land”, so a place link would store an instruction the allocator ignores. \n\nA `CROP` cost **supersedes** the consumption-derived cost for its (commodity, season) rather than adding to it — the farmer’s figure wins, and the season is the one containing `incurredOn`, else its calendar year. So it is a fourth slice of `cashCostTotal` on the calculator, never a second count of the same crop-year.\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.",
+        "description": "Creates one cost entry. `allocationBasis` decides how it reaches a crop — read the enum's own docs before choosing, because the basis is what makes a cost attributable rather than stranded in `unallocatedToCrop` on the calculator.\n\n**Honours `Idempotency-Key`.** Send one, minted BEFORE the first attempt and reused on every retry of the same logical write. The server maps it to `clientMutationId` and a replay returns the ORIGINAL row rather than booking the figure twice. These are FINANCIAL records: an undeduped retry moves net worth with nothing erroring.\n\n**The salary breakdown is both-or-neither, and `PAYROLL` only.** `payrollHeadcount` and `payrollAnnualPerPerson` record how a salary figure was arrived at — «брой хора × годишна заплата» — so the form can show the breakdown and a defaults read can recall it. `amount` stays authoritative and is deliberately NOT cross-checked against the product: a farm whose third hire started in May will enter a total below `headcount × perPerson`, and refusing that would block a true figure to protect an identity nobody asked for. Sending one without the other is `PAYROLL_BREAKDOWN_INCOMPLETE`, with the absent field named in `params.missing`; sending either on a non-PAYROLL category is `PAYROLL_BREAKDOWN_NOT_APPLICABLE`.\n\n**`allocationBasis: CROP` scopes the whole cost to ONE crop** (#1530) and is the farmer’s own per-crop figure rather than a spread across land. It requires `commodityCanonical` — any spelling the crop vocabulary resolves, stored canonical, so `Canola` is persisted as `rapeseed`. A commodity the vocabulary does not cover is REFUSED rather than stored as null: such a row has no commodity to sum onto and would be accepted, listed, and absent from every figure. \n\nThree refusals carry codes. `CROP_COST_NEEDS_COMMODITY` — basis `CROP` with no crop named. `COMMODITY_NOT_APPLICABLE` — a crop named on any other basis, with the basis in `params.basis`; refused rather than ignored because a crop left on a row whose basis later returns to `CROP` would start carrying the cost with nobody having chosen it. `CROP_COST_HAS_SPATIAL_LINK` — a `CROP` entry also linking a planting, parcel or location, with the offending fields in `params.links`; such an entry answers “which crop”, not “which land”, so a place link would store an instruction the allocator ignores. \n\nA `CROP` cost **replaces** the stock used on its (commodity, season) **of the same `category`**, rather than adding to it: a typed `FERTILIZER` figure replaces measured fertiliser and leaves the measured seed in place (since 2026-12-24; before that it replaced every category). The season is the one containing `incurredOn`, else the harvest year of that day (1 October to 30 September). The calculator says how much it replaced in `stockUse.replacedByTyped`. Money typed on a journal entry has no category and is never replaced.\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.",
         "tags": [
           "Grain"
         ],
@@ -81548,6 +81904,336 @@
           },
           "409": {
             "description": "`LOT_CODE_ALREADY_EXISTS` — this product already has a lot with the `lotCode` sent; ask for another. `ITEM_NAME_ALREADY_EXISTS` — `newItem` is already in the catalogue; send its `itemId` instead. `IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body; mint a new one. Re-reading helps with none of them.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/inventory/count": {
+      "get": {
+        "operationId": "getStockCount",
+        "summary": "What there is to count",
+        "description": "The products to count, the days a count can start from, and the day the diary deducts from now. Requires the INVENTORY module; 404 while «Преброяване» is not on for the caller.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "acme"
+            },
+            "required": true,
+            "name": "tenantSlug",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The count form.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryStockCountView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not permitted.\n\nFive of these come from `src/middleware.ts` rather than from any handler, so they are reachable on EVERY route and are the ones worth switching on:\n\n- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n- `CSRF_BLOCKED` — a cross-site admin request, or a cookie-authenticated write whose `Origin` is not this app. Retrying will not help; the request must originate from the app. A bearer client never receives the second.\n- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete it and retry; the credential is valid. `error.params.tenantSlug` names the farm to send the code to (`POST /api/t/{tenantSlug}/security/mfa/challenge/verify`) — the farm in the path on a farm route, the first farm still owed on a person route — and is absent when the server does not know it. It is always one of the caller’s own farms.\n- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. `POST /api/auth/accept-terms` is the way out, and the session must be re-minted afterwards because `termsPending` is a JWT claim.\n- `AGE_CONFIRMATION_REQUIRED` — an account made before the 18+ declaration existed has not made it yet, and the `auth.age-confirmation` flag is on for it (OD33). `POST /api/auth/confirm-age` with `{ \"ageConfirmed\": true }` is the way out; re-mint the session afterwards because `agePending` is a JWT claim.\n\nEach carries a `message`. Since #1677 the SERVER translates it, into the language on the signed-in person's profile (`User.uiLanguage`, default Bulgarian) — NOT negotiated from `Accept-Language`, which this API deliberately ignores.\n\n  That migration is COMPLETE: every refusal code this server raises has a Bulgarian entry, with documented exceptions that keep their English developer-facing sentence on purpose — `BLOCK_SELLER_ONLY` and `THREAD_BLOCKED`. So `message` is safe to render to a user.\n\n  Switch on `code` and hold your own copy anyway — not because `message` is unreliable, which it no longer is, but because the wording, the tone and the offline case are yours. A client that renders only the server's sentence cannot phrase a refusal in its own voice, and can say nothing at all when the request never reached a server. Route-level 403s carry their own codes and are described on the operation that returns them.\n\nOne route-level code is described HERE rather than per-operation. MOST operations cannot return it — it is confined to the five capability families named below — but it means the same thing on each of them, and one of the five (`upload`) is gated at a choke point that many unrelated routes reach, so an exhaustive per-operation list would be the kind that is wrong by omission:\n\n- `ACCOUNT_DELETION_PENDING` — this person asked to delete their account and is inside the 30-day grace period, so the account creates nothing new. It is NOT a moderator action and NOT a permission problem: do not offer an appeal. Reachable on any MUTATION outside `/api/auth/**` and `/api/account/**`, which stay open precisely so the way out stays open — `DELETE /api/account/deletion` cancels it, and the person recovers their account and their listings in full. Reads are unaffected, and `GET /api/account/export` keeps working, because a right of access does not lapse because a right of erasure was invoked.\n\n- `ENTRA_GROUP_REQUIRED` — this farm admits only members of its Microsoft Entra groups and the caller's last Microsoft sign-in matched none. Reachable on any `/api/t/{tenantSlug}/**` operation; the person's other farms are unaffected. It clears when they are added to a group and sign in with Microsoft again, so a retry with the same session changes nothing.\n\n- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send the person's data to the external AI provider: the assistant stream, `knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing`, `locations/{id}/warning-explanation` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` with `{ \"agree\": true, \"version\": <the version of the words the client showed>, \"extraData\": <the second switch> }`, then retry. A client whose words are older than `params.currentVersion` must not send that version: it asks the person to update or reload. `GET /api/auth/me` carries the same state as `user.aiConsent`, so a client can ask before the first request rather than after a refusal.\n\n- `AI_EXTRA_DATA_CONSENT_REQUIRED` — the caller agreed to AI features but has not turned on the second switch, «Асистентът да вижда данните на стопанството» (owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which exists to send the farm's data. Also a question: show the second switch with its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is untouched and nothing was exceeded. The withheld capabilities are exactly `exchange`, `trends`, `task.create`, `upload` and `journal.create`; every other surface, including reading everything already recorded, is unaffected. The tenant's own ACTIVE exchange listings stay visible to other farms and inbound threads keep arriving — this is the unpaid tenant's own view closing, not a withdrawal.\n\n  The restriction is COMPUTED per request, with no sweep and nothing to settle, so a cleared balance lifts it on the very next request — a client can honestly tell the user to resolve it and refresh. This description deliberately names no remedy beyond that: App Store guideline 3.1.1 keeps the native client from pointing anyone to pay outside the app, so a prescribed destination would be unreachable for one of the two clients (#1490). What both clients CAN do is distinguish this from `PLAN_LIMIT_EXCEEDED` and say which happened.\n\nFive billing and capability codes are described here for the same reason and with the same caveat: each is confined to the routes that reach one gate, those gates sit below many operations, and an exhaustive per-operation list would be wrong by omission. Each carries `params` so a client composes its own sentence rather than rendering ours (#1679):\n\n- `PLAN_LIMIT_EXCEEDED` — a per-plan ceiling on a COUNT was reached. Params: `plan`, `resource`, `limit`, `current`. Reachable wherever `assertWithinLimit` guards a create. It is NOT a payment problem and NOT a permission shortfall: nothing failed and no role lifts it. The remedy is a higher plan or deleting something, and this description names no destination for the same reason `PAST_DUE_RESTRICTED` does not.\n- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. Params: `plan`, `limit`, `used`, and `reason: unverified_farm` when what was spent is the smaller allowance of a farm that is not verified: verifying the farm then raises the limit at once. It resets at the start of the next **UTC** month with nothing to settle, so a client can honestly say \"next month\" — which is what distinguishes it from the one above, where waiting changes nothing. UTC is stated because it is not local: for a Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), so copy naming a DAY would be wrong for a few hours each month. Raised by agrent-ios, which got this right before the spec said it.\nTwo more AI refusals arrive at OTHER statuses. `AI_BUDGET_IN_USE` (409): the farm is near its limit and its own running AI requests have the rest reserved, so the same request may succeed in a moment. `AI_DEPLOYMENT_LIMIT_REACHED` (503): AI is paused for every farm on this installation, and nothing about this farm is exhausted.\n- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan's ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code on purpose: the refusal is on capability, not on spend, so retrying at `ceiling` succeeds immediately and retrying the same tier never will.\n- `MODULE_DISABLED` — a product module is off for this tenant. Params: `module` and `reason`. AVAILABLE is a conjunction (plan-allowed AND tenant-enabled) and `reason` says which half failed, because the remedies differ: `\"tenant\"` means an administrator of THIS farm can turn it on, `\"plan\"` means the plan does not include it and no administrator can. Do NOT name an administrator without reading `reason` — telling somebody to ask an admin who cannot help is the defect agrent-ios#241 is about, and an earlier draft of this paragraph said exactly that. A client that ignores `reason` should stay neutral; the code alone only means \"off\".\n- `BILLING_UNAVAILABLE` — this deployment runs self-hosted and exposes no in-app checkout at all. Params: `mode`. Nothing the client or the user can do lifts it; do not offer a retry or a plan picker.\n\n  TWO of the five are TRANSLATED by the server (#1677) — `MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is renderable to a user. The other three still carry an English developer-facing sentence: their Bulgarian needs ICU plural agreement, which the server-side renderer does not yet do, and shipping copy that interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into a farmer's screen would have been worse than the English. They are tracked on #1677 (closed).\n\n  All five carried a legacy `lower_snake:` prefix at the start of `message` until #1677; that prefix is GONE for all of them. If you are reading a cached copy of this spec and your client matches on `plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was removed once the only client depending on it had shipped the codes.\n\n`ROLE_PERMISSION_WITHHELD` — the caller's role in this farm, usually a CUSTOM one, has the switch this operation needs turned off. Params: `permission`, the switch, e.g. `tasks.edit`. For `reports.export` the built-in READER and MECHANISATOR get it too: every export of farm data needs that switch. Same remedy as the codes below: an administrator of that farm changes the role.\n\nTHREE PERMISSION codes are described here, and they are the most diffuse of all of them — 106, 51 and 1 call sites respectively, under most mutating and administrative operations in this document:\n\n- `WRITE_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not modify records. Params: `role`. It refuses exactly three of the six roles — READER, MECHANISATOR and AUDITOR — and no other condition produces it: it is NOT a plan ceiling, NOT a payment problem, and NOT a moderator action, so retrying, paying or waiting all change nothing. The remedy is a different role, which only an administrator of that farm can grant, and `params.role` is there so a client can name the role the person actually holds rather than guessing.\n\n  Distinguish it from `ADMIN_REQUIRED` above, which comes from the Edge and means the ROUTE is admin-only. This one comes from a usecase and means the OPERATION needs write. A role can pass the Edge and still meet this.\n\n  Uncoded until #1767, which is why a client reading a cached copy of this spec should treat its absence as \"this server predates the code\" rather than \"this server cannot refuse a write\".\n\n- `OPERATOR_SCOPE` — the caller is a MECHANISATOR (machine operator) and this route is outside that persona's scope. The Edge refuses the same persona on farm routes with `operator_scope`; this coded form comes from the routes that carry no farm in the URL.\n\n- `ADMIN_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not perform this ADMINISTRATIVE action. Params: `role`. 51 call sites, and it refuses four of the six roles — EDITOR, AUDITOR, READER and MECHANISATOR.\n\n  **Distinguish it from `ADMIN_REQUIRED` above, which is a different condition and not a variant of this one.** That one comes from the Edge and means the ROUTE is admin-only: the whole area is closed to this role. This one comes from a usecase and means the route is NOT admin-only — the caller reached the handler legitimately — and this particular OPERATION needs admin. A role can pass the Edge and still meet this check, so a client that shows one sentence for both will tell an EDITOR they lack access to a screen they are looking at.\n\n  Uncoded until #1779. `ADMIN_REQUIRED` was deliberately NOT renamed to make room for it: that code is one of the four reachable on every route and the most likely of all of them to be live in a shipped client, and a clearer name is not worth a breaking change to it.\n\n- `AUDIT_FORBIDDEN_FOR_ROLE` — the caller's role may not perform AUDIT actions. Params: `role`. ONE call site, refusing EDITOR, READER and MECHANISATOR. Coded in the same change as its sibling rather than on its own merits: three sibling helpers raising two coded refusals and one bare string is the state that invites a reader to assume the bare one is deliberate.\n\nTwo more are described here rather than per-operation, and their scope is NARROWER than the four above: they come from `getUserCtx`, so they are reachable on the PERSON-scoped routes only — `/api/account/**`, `/api/me/**` and `/api/social/**`. No tenant route can answer either. They are here because that one function is the choke point all of those routes reach and three of their paths are not in this document yet, so a per-operation list would be wrong by omission:\n\n- `API_KEY_NOT_PERSON_SCOPED` — an `iflk_` API key was presented on a route about a PERSON. A key belongs to a farm and authorises nobody in particular, so this is a category error rather than a permission shortfall: retrying with a wider-scoped key cannot work. Use a user session or a bearer token minted for one.\n- `OPERATOR_SCOPE` — the signed-in user is a MECHANISATOR and the route is a social surface. Deliberately narrower than the Edge lockdown of the same persona: an operator reaches their own account and security pages normally, because a lockdown that locks somebody out of their own credentials is a defect (owner ruling, 2026-10-02). Nothing the client can do lifts it; do not offer a retry.\n\nOn a TENANT route the lockdown answers the bare body `{ \"error\": \"operator_scope\" }` from the Edge, and this same `OPERATOR_SCOPE` in the usual envelope when the role changed after the token was minted. Treat the two alike.\n\nBoth carried their code in `error.message` with a generic `error.code` until #1645. If you are reading a cached copy of this spec, check that it carries this sentence before switching on either.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "recordStockCount",
+        "summary": "Record what is on the shelf",
+        "description": "The books take the counted quantities, and from `from` on every use the diary records comes off the stock. A product left out stays as it is; `0` means none is left. All of it is ONE transaction.\n\n`quantity` is what there was at the START of `from`: for today, before the day’s work; for tomorrow, what is left after today’s. Uses recorded for `from` or later are deducted right away (`settledUses`). Uses before it never change the counted stock, whether they are corrected, deleted or added later.\n\nA count corrects lots with ADJUSTMENT entries, and makes one lot for a product that has none. It is not a delivery: no RECEIPT and nothing in the costs. `unitCostAmount` is euro per `unitId` and is used only for such a first lot. Without `unitId` figures are in the product’s own unit.\n\nRefusal codes: `PRODUCT_NOT_FOUND` (404, also for harvested produce); `STOCK_COUNT_DAY_NOT_ALLOWED`, `DELIVERY_UNIT_NOT_CONVERTIBLE`, `DELIVERY_QUANTITY_OUT_OF_RANGE` (400).\n\nSending the same count again changes nothing, so it takes no `Idempotency-Key`. Requires the INVENTORY module; 404 while «Преброяване» is not on for the caller.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "acme"
+            },
+            "required": true,
+            "name": "tenantSlug",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "itemId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "quantity": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 999999999999
+                        },
+                        "unitId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "minLength": 1
+                        },
+                        "unitCostAmount": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 9999999999
+                        }
+                      },
+                      "required": [
+                        "itemId",
+                        "quantity"
+                      ]
+                    },
+                    "maxItems": 1000
+                  }
+                },
+                "required": [
+                  "from",
+                  "lines"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The first day, and each counted product before and after.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryStockCountResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not permitted.\n\nFive of these come from `src/middleware.ts` rather than from any handler, so they are reachable on EVERY route and are the ones worth switching on:\n\n- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n- `CSRF_BLOCKED` — a cross-site admin request, or a cookie-authenticated write whose `Origin` is not this app. Retrying will not help; the request must originate from the app. A bearer client never receives the second.\n- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete it and retry; the credential is valid. `error.params.tenantSlug` names the farm to send the code to (`POST /api/t/{tenantSlug}/security/mfa/challenge/verify`) — the farm in the path on a farm route, the first farm still owed on a person route — and is absent when the server does not know it. It is always one of the caller’s own farms.\n- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. `POST /api/auth/accept-terms` is the way out, and the session must be re-minted afterwards because `termsPending` is a JWT claim.\n- `AGE_CONFIRMATION_REQUIRED` — an account made before the 18+ declaration existed has not made it yet, and the `auth.age-confirmation` flag is on for it (OD33). `POST /api/auth/confirm-age` with `{ \"ageConfirmed\": true }` is the way out; re-mint the session afterwards because `agePending` is a JWT claim.\n\nEach carries a `message`. Since #1677 the SERVER translates it, into the language on the signed-in person's profile (`User.uiLanguage`, default Bulgarian) — NOT negotiated from `Accept-Language`, which this API deliberately ignores.\n\n  That migration is COMPLETE: every refusal code this server raises has a Bulgarian entry, with documented exceptions that keep their English developer-facing sentence on purpose — `BLOCK_SELLER_ONLY` and `THREAD_BLOCKED`. So `message` is safe to render to a user.\n\n  Switch on `code` and hold your own copy anyway — not because `message` is unreliable, which it no longer is, but because the wording, the tone and the offline case are yours. A client that renders only the server's sentence cannot phrase a refusal in its own voice, and can say nothing at all when the request never reached a server. Route-level 403s carry their own codes and are described on the operation that returns them.\n\nOne route-level code is described HERE rather than per-operation. MOST operations cannot return it — it is confined to the five capability families named below — but it means the same thing on each of them, and one of the five (`upload`) is gated at a choke point that many unrelated routes reach, so an exhaustive per-operation list would be the kind that is wrong by omission:\n\n- `ACCOUNT_DELETION_PENDING` — this person asked to delete their account and is inside the 30-day grace period, so the account creates nothing new. It is NOT a moderator action and NOT a permission problem: do not offer an appeal. Reachable on any MUTATION outside `/api/auth/**` and `/api/account/**`, which stay open precisely so the way out stays open — `DELETE /api/account/deletion` cancels it, and the person recovers their account and their listings in full. Reads are unaffected, and `GET /api/account/export` keeps working, because a right of access does not lapse because a right of erasure was invoked.\n\n- `ENTRA_GROUP_REQUIRED` — this farm admits only members of its Microsoft Entra groups and the caller's last Microsoft sign-in matched none. Reachable on any `/api/t/{tenantSlug}/**` operation; the person's other farms are unaffected. It clears when they are added to a group and sign in with Microsoft again, so a retry with the same session changes nothing.\n\n- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send the person's data to the external AI provider: the assistant stream, `knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing`, `locations/{id}/warning-explanation` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` with `{ \"agree\": true, \"version\": <the version of the words the client showed>, \"extraData\": <the second switch> }`, then retry. A client whose words are older than `params.currentVersion` must not send that version: it asks the person to update or reload. `GET /api/auth/me` carries the same state as `user.aiConsent`, so a client can ask before the first request rather than after a refusal.\n\n- `AI_EXTRA_DATA_CONSENT_REQUIRED` — the caller agreed to AI features but has not turned on the second switch, «Асистентът да вижда данните на стопанството» (owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which exists to send the farm's data. Also a question: show the second switch with its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is untouched and nothing was exceeded. The withheld capabilities are exactly `exchange`, `trends`, `task.create`, `upload` and `journal.create`; every other surface, including reading everything already recorded, is unaffected. The tenant's own ACTIVE exchange listings stay visible to other farms and inbound threads keep arriving — this is the unpaid tenant's own view closing, not a withdrawal.\n\n  The restriction is COMPUTED per request, with no sweep and nothing to settle, so a cleared balance lifts it on the very next request — a client can honestly tell the user to resolve it and refresh. This description deliberately names no remedy beyond that: App Store guideline 3.1.1 keeps the native client from pointing anyone to pay outside the app, so a prescribed destination would be unreachable for one of the two clients (#1490). What both clients CAN do is distinguish this from `PLAN_LIMIT_EXCEEDED` and say which happened.\n\nFive billing and capability codes are described here for the same reason and with the same caveat: each is confined to the routes that reach one gate, those gates sit below many operations, and an exhaustive per-operation list would be wrong by omission. Each carries `params` so a client composes its own sentence rather than rendering ours (#1679):\n\n- `PLAN_LIMIT_EXCEEDED` — a per-plan ceiling on a COUNT was reached. Params: `plan`, `resource`, `limit`, `current`. Reachable wherever `assertWithinLimit` guards a create. It is NOT a payment problem and NOT a permission shortfall: nothing failed and no role lifts it. The remedy is a higher plan or deleting something, and this description names no destination for the same reason `PAST_DUE_RESTRICTED` does not.\n- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. Params: `plan`, `limit`, `used`, and `reason: unverified_farm` when what was spent is the smaller allowance of a farm that is not verified: verifying the farm then raises the limit at once. It resets at the start of the next **UTC** month with nothing to settle, so a client can honestly say \"next month\" — which is what distinguishes it from the one above, where waiting changes nothing. UTC is stated because it is not local: for a Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), so copy naming a DAY would be wrong for a few hours each month. Raised by agrent-ios, which got this right before the spec said it.\nTwo more AI refusals arrive at OTHER statuses. `AI_BUDGET_IN_USE` (409): the farm is near its limit and its own running AI requests have the rest reserved, so the same request may succeed in a moment. `AI_DEPLOYMENT_LIMIT_REACHED` (503): AI is paused for every farm on this installation, and nothing about this farm is exhausted.\n- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan's ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code on purpose: the refusal is on capability, not on spend, so retrying at `ceiling` succeeds immediately and retrying the same tier never will.\n- `MODULE_DISABLED` — a product module is off for this tenant. Params: `module` and `reason`. AVAILABLE is a conjunction (plan-allowed AND tenant-enabled) and `reason` says which half failed, because the remedies differ: `\"tenant\"` means an administrator of THIS farm can turn it on, `\"plan\"` means the plan does not include it and no administrator can. Do NOT name an administrator without reading `reason` — telling somebody to ask an admin who cannot help is the defect agrent-ios#241 is about, and an earlier draft of this paragraph said exactly that. A client that ignores `reason` should stay neutral; the code alone only means \"off\".\n- `BILLING_UNAVAILABLE` — this deployment runs self-hosted and exposes no in-app checkout at all. Params: `mode`. Nothing the client or the user can do lifts it; do not offer a retry or a plan picker.\n\n  TWO of the five are TRANSLATED by the server (#1677) — `MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is renderable to a user. The other three still carry an English developer-facing sentence: their Bulgarian needs ICU plural agreement, which the server-side renderer does not yet do, and shipping copy that interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into a farmer's screen would have been worse than the English. They are tracked on #1677 (closed).\n\n  All five carried a legacy `lower_snake:` prefix at the start of `message` until #1677; that prefix is GONE for all of them. If you are reading a cached copy of this spec and your client matches on `plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was removed once the only client depending on it had shipped the codes.\n\n`ROLE_PERMISSION_WITHHELD` — the caller's role in this farm, usually a CUSTOM one, has the switch this operation needs turned off. Params: `permission`, the switch, e.g. `tasks.edit`. For `reports.export` the built-in READER and MECHANISATOR get it too: every export of farm data needs that switch. Same remedy as the codes below: an administrator of that farm changes the role.\n\nTHREE PERMISSION codes are described here, and they are the most diffuse of all of them — 106, 51 and 1 call sites respectively, under most mutating and administrative operations in this document:\n\n- `WRITE_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not modify records. Params: `role`. It refuses exactly three of the six roles — READER, MECHANISATOR and AUDITOR — and no other condition produces it: it is NOT a plan ceiling, NOT a payment problem, and NOT a moderator action, so retrying, paying or waiting all change nothing. The remedy is a different role, which only an administrator of that farm can grant, and `params.role` is there so a client can name the role the person actually holds rather than guessing.\n\n  Distinguish it from `ADMIN_REQUIRED` above, which comes from the Edge and means the ROUTE is admin-only. This one comes from a usecase and means the OPERATION needs write. A role can pass the Edge and still meet this.\n\n  Uncoded until #1767, which is why a client reading a cached copy of this spec should treat its absence as \"this server predates the code\" rather than \"this server cannot refuse a write\".\n\n- `OPERATOR_SCOPE` — the caller is a MECHANISATOR (machine operator) and this route is outside that persona's scope. The Edge refuses the same persona on farm routes with `operator_scope`; this coded form comes from the routes that carry no farm in the URL.\n\n- `ADMIN_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not perform this ADMINISTRATIVE action. Params: `role`. 51 call sites, and it refuses four of the six roles — EDITOR, AUDITOR, READER and MECHANISATOR.\n\n  **Distinguish it from `ADMIN_REQUIRED` above, which is a different condition and not a variant of this one.** That one comes from the Edge and means the ROUTE is admin-only: the whole area is closed to this role. This one comes from a usecase and means the route is NOT admin-only — the caller reached the handler legitimately — and this particular OPERATION needs admin. A role can pass the Edge and still meet this check, so a client that shows one sentence for both will tell an EDITOR they lack access to a screen they are looking at.\n\n  Uncoded until #1779. `ADMIN_REQUIRED` was deliberately NOT renamed to make room for it: that code is one of the four reachable on every route and the most likely of all of them to be live in a shipped client, and a clearer name is not worth a breaking change to it.\n\n- `AUDIT_FORBIDDEN_FOR_ROLE` — the caller's role may not perform AUDIT actions. Params: `role`. ONE call site, refusing EDITOR, READER and MECHANISATOR. Coded in the same change as its sibling rather than on its own merits: three sibling helpers raising two coded refusals and one bare string is the state that invites a reader to assume the bare one is deliberate.\n\nTwo more are described here rather than per-operation, and their scope is NARROWER than the four above: they come from `getUserCtx`, so they are reachable on the PERSON-scoped routes only — `/api/account/**`, `/api/me/**` and `/api/social/**`. No tenant route can answer either. They are here because that one function is the choke point all of those routes reach and three of their paths are not in this document yet, so a per-operation list would be wrong by omission:\n\n- `API_KEY_NOT_PERSON_SCOPED` — an `iflk_` API key was presented on a route about a PERSON. A key belongs to a farm and authorises nobody in particular, so this is a category error rather than a permission shortfall: retrying with a wider-scoped key cannot work. Use a user session or a bearer token minted for one.\n- `OPERATOR_SCOPE` — the signed-in user is a MECHANISATOR and the route is a social surface. Deliberately narrower than the Edge lockdown of the same persona: an operator reaches their own account and security pages normally, because a lockdown that locks somebody out of their own credentials is a defect (owner ruling, 2026-10-02). Nothing the client can do lifts it; do not offer a retry.\n\nOn a TENANT route the lockdown answers the bare body `{ \"error\": \"operator_scope\" }` from the Edge, and this same `OPERATOR_SCOPE` in the usual envelope when the role changed after the token was minted. Treat the two alike.\n\nBoth carried their code in `error.message` with a generic `error.code` until #1645. If you are reading a cached copy of this spec, check that it carries this sentence before switching on either.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
             "content": {
               "application/json": {
                 "schema": {
@@ -150735,6 +151421,17 @@
             "required": false,
             "description": "The `proposal.kind` values this app has a form for, comma-separated in any order. The assistant offers to prepare only these, so an `answer` never carries a proposal the app cannot open. A name this server does not know is ignored. Without the header the server assumes the kinds that shipped before it: `treatment, activity, cost`.",
             "name": "X-Agrent-Proposals",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Says that this app opens a screen the assistant names: `web` for the web app, and no other value yet. An `answer` may then carry `open` (`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of the same, when several records match. `mode: \"now\"` opens as the answer arrives, `\"tap\"` is a button. `web` is relative to the farm's own pages unless `outsideFarm` is true. Without the header neither is ever sent.",
+              "example": "web"
+            },
+            "required": false,
+            "description": "Says that this app opens a screen the assistant names: `web` for the web app, and no other value yet. An `answer` may then carry `open` (`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of the same, when several records match. `mode: \"now\"` opens as the answer arrives, `\"tap\"` is a button. `web` is relative to the farm's own pages unless `outsideFarm` is true. Without the header neither is ever sent.",
+            "name": "X-Agrent-Actions",
             "in": "header"
           }
         ],

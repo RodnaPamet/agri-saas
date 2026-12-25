@@ -10,6 +10,7 @@
  */
 import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS, toolDefs } from '@/app-layer/ai/assistant/tools';
+import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { readCatalogue } from '../../helpers/catalogue';
 
 /** Offered with the second switch OFF, each with why it reads no farm data. */
@@ -22,6 +23,7 @@ const BASIC: Record<string, string> = {
     propose_activity: 'a draft built from the question alone; it reads nothing',
     propose_cost_entry: 'a draft built from the question alone; it reads nothing',
     propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
+    open_screen: 'the app\'s own screens; without the switch it looks up only books and channels, the same for every farm',
 };
 
 /** Each farm tool → the words in `aiConsent.dialog.extraBody` that cover it, [bg, en]. */
@@ -45,13 +47,13 @@ const farmTools = names.filter((n) => ASSISTANT_TOOLS[n]!.farmData);
 describe('without the second switch', () => {
     it('toolDefs offers exactly the reviewed basic tools', () => {
         expect(names.length).toBeGreaterThanOrEqual(18);
-        const offered = toolDefs({ farmData: false, proposals: PROPOSAL_KINDS }).map((d) => d.name).sort();
+        const offered = toolDefs({ farmData: false, proposals: PROPOSAL_KINDS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort();
         expect(offered).toEqual(Object.keys(BASIC).sort());
         for (const reason of Object.values(BASIC)) expect(reason.length).toBeGreaterThan(20);
     });
 
     it('with it, toolDefs offers every registered tool', () => {
-        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS }).map((d) => d.name).sort()).toEqual(names);
+        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(names);
     });
 });
 
