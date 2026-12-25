@@ -13,7 +13,6 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 jest.mock('next/navigation', () => ({ useRouter: () => ({ back: jest.fn() }) }));
 
 jest.mock('next-intl', () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const bg = require('../helpers/catalogue').readCatalogue('bg');
     const lookUp = (path: string) =>
         path.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], bg);
