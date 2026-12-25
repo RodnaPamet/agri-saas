@@ -644,9 +644,9 @@ const RENDERED_TEST_FLOOR = 350;
 //
 // 67 → 68: `mobile/trace-evidence.spec.ts` — the season label stays inside its
 // card at 360 px in Bulgarian. jsdom has no layout, so only a browser can say.
-// 67 → 68 (#3903): `assistant-web.spec.ts` — the conversation outlives the page,
+// 68 → 69 (#3903): `assistant-web.spec.ts` — the conversation outlives the page,
 // the keyboard is enough, and nothing is there while the switch is off.
-const E2E_SPEC_FLOOR = 68;
+const E2E_SPEC_FLOOR = 69;
 const REGISTRY_FLOOR = 5;
 
 /** Max a live count may exceed its floor before the floor must rise. */
