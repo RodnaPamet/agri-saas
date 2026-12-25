@@ -1,0 +1,172 @@
+/**
+ * A file attached in the website's conversation (#3898).
+ *
+ * What a careless change breaks: a photo sent to be recognised before the
+ * person agreed to the AI features, a guess with no way back, a file that
+ * opens another farm's page, and an answer for a file already taken away.
+ */
+import { act, renderHook, waitFor } from '@testing-library/react';
+
+const sendPhotoHint = jest.fn();
+jest.mock('@/components/ag/photo-hint-dialog', () => ({ sendPhotoHint: (...args: unknown[]) => sendPhotoHint(...args) }));
+
+import { linesOf, possibleForms, useAttachment } from '@/components/assistant/use-attachment';
+import { leaveFile, takeFile } from '@/lib/assistant/waiting-file';
+import { documentStatus, lostOn, type DocumentRow, type DocumentSettings } from '@/app/t/[tenantSlug]/(app)/documents/document-row';
+import { restoreViewport, setViewport } from './viewport';
+
+/** What of a `Response` is read here; jsdom has none. */
+const answers = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body, headers: new Map() });
+type Answer = ReturnType<typeof answers>;
+
+const photo = () => new File(['x'], 'snimka.jpg', { type: 'image/jpeg' });
+const ensure = jest.fn();
+let kind: () => Promise<Answer>;
+const calls = () => (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+
+beforeEach(() => {
+    setViewport('desktop');
+    jest.clearAllMocks();
+    ensure.mockResolvedValue(true);
+    kind = async () => answers({ kind: 'document', opens: ['invoice', 'document'] });
+    global.fetch = jest.fn(async (url: string) => {
+        if (url.endsWith('/file-kind')) return kind();
+        if (url.endsWith('/invoice-scan')) {
+            return answers({
+                invoiceFileId: 'file-1',
+                lines: [{ category: 'FUEL', amount: 12.5, supplier: 'Тест', description: null, invoiceFileId: 'file-1', currency: 'EUR' }],
+                warnings: [],
+            });
+        }
+        return answers([{ id: 'loc-1', name: 'Блок 1' }]);
+    }) as unknown as typeof fetch;
+});
+
+afterEach(() => restoreViewport());
+
+const hook = () => renderHook(() => useAttachment('acme', ensure)).result;
+
+it('knows boundaries and office files by their type, and asks nobody', async () => {
+    expect(possibleForms(new File([], 'poleta.KMZ'))[0]).toBe('boundaries');
+    expect(possibleForms(new File([], 'sklad.xlsx'))).toEqual(['document']);
+    const at = hook();
+    await act(async () => {
+        expect(await at.current.take(new File(['x'], 'poleta.kml'), '')).toBe('boundaries');
+    });
+    expect(at.current.attachment?.step).toEqual({ kind: 'blocks', blocks: [{ id: 'loc-1', name: 'Блок 1' }] });
+    expect(calls()).toEqual(['/api/t/acme/locations']);
+});
+
+it('answers which form, and keeps the others for a wrong guess', async () => {
+    const at = hook();
+    await act(async () => {
+        expect(await at.current.take(photo(), 'договорът за аренда')).toBe('document');
+    });
+    expect(at.current.attachment?.forms).toEqual(['invoice', 'document']);
+    const [, init] = (global.fetch as jest.Mock).mock.calls[0];
+    expect((init.body as FormData).get('words')).toBe('договорът за аренда');
+});
+
+it('reads a recognised invoice into expenses, with the invoice on each', async () => {
+    kind = async () => answers({ kind: 'invoice', opens: ['invoice', 'document'] });
+    const at = hook();
+    await act(async () => void (await at.current.take(photo(), '')));
+    expect(at.current.attachment?.step).toEqual({
+        kind: 'lines',
+        lines: [{ category: 'FUEL', amount: 12.5, supplier: 'Тест', invoiceFileId: 'file-1' }],
+    });
+});
+
+it.each([
+    ['is not sure', async () => answers({ kind: 'unsure', opens: ['invoice', 'document'] })],
+    ['refuses', async () => answers({}, 429)],
+    ['does not answer', () => Promise.reject(new Error('offline'))],
+])('asks the person when the server %s', async (_name, answer) => {
+    kind = answer as () => Promise<Answer>;
+    const at = hook();
+    await act(async () => {
+        expect(await at.current.take(photo(), '')).toBeNull();
+    });
+    expect(at.current.attachment?.step).toEqual({ kind: 'known', taken: null });
+    expect(at.current.attachment?.forms).toContain('document');
+});
+
+it('sends no photo before the person agrees', async () => {
+    ensure.mockResolvedValue(false);
+    const at = hook();
+    await act(async () => void (await at.current.take(photo(), '')));
+    await act(async () => at.current.choose('plant'));
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(sendPhotoHint).not.toHaveBeenCalled();
+});
+
+it('drops the answer for a file already taken away', async () => {
+    let answer: (response: Answer) => void = () => undefined;
+    kind = () => new Promise((resolve) => (answer = resolve));
+    const at = hook();
+    let taken: Promise<unknown> = Promise.resolve();
+    act(() => void (taken = at.current.take(photo(), '')));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    act(() => at.current.remove());
+    await act(async () => {
+        answer(answers({ kind: 'invoice', opens: ['invoice'] }));
+        expect(await taken).toBeNull();
+    });
+    expect(at.current.attachment).toBeNull();
+    expect(calls()).toHaveLength(1);
+});
+
+it('leaves out an invoice line it cannot read', () => {
+    expect(linesOf({ lines: [{ category: 'FUEL', amount: 'много' }, { category: 'FUEL', amount: '3.20' }] })).toEqual([
+        { category: 'FUEL', amount: 3.2 },
+    ]);
+    expect(linesOf(null)).toEqual([]);
+});
+
+it('hands a file over once, on its own farm, to its own form', () => {
+    const file = photo();
+    leaveFile('document', 'acme', file);
+    expect(takeFile('boundaries', 'acme')).toBeNull();
+    expect(takeFile('document', 'acme')).toBe(file);
+    expect(takeFile('document', 'acme')).toBeNull();
+    leaveFile('document', 'acme', file);
+    expect(takeFile('document', 'other')).toBeNull();
+});
+
+describe('a document\'s row', () => {
+    const row = (over: Partial<DocumentRow>): DocumentRow => ({
+        id: 'd1',
+        name: 'Договор',
+        contentType: 'application/pdf',
+        sizeBytes: 1,
+        uploadedAt: '2026-01-01T00:00:00Z',
+        uploadedBy: { id: 'u1', name: null },
+        expiresOn: '2027-01-01',
+        purgedAt: null,
+        purgeReason: null,
+        purgedBy: null,
+        mayDelete: true,
+        drive: { state: 'OFF' },
+        ...over,
+    });
+
+    it('says until when, or what became of it', () => {
+        expect(documentStatus(row({}))).toEqual({ key: 'expires', day: '2027-01-01' });
+        expect(documentStatus(row({ expiresOn: null }))).toEqual({ key: 'noExpiry' });
+        const gone = { purgedAt: '2027-01-01T00:00:00Z' };
+        expect(documentStatus(row({ ...gone, purgeReason: 'EXPIRED', drive: { state: 'COPIED' } }))).toEqual({ key: 'onlyInDrive' });
+        expect(documentStatus(row({ ...gone, purgeReason: 'EXPIRED' })).key).toBe('expired');
+        expect(documentStatus(row({ ...gone, purgeReason: 'DELETED', purgedBy: { id: 'u', name: 'Тест' } }))).toMatchObject({ key: 'deletedBy', who: 'Тест' });
+    });
+
+    it('warns of a document that would be lost, and only of one', () => {
+        const settings = (over: Partial<DocumentSettings>): DocumentSettings => ({
+            retention: 'P3M', driveSync: false, usedBytes: 0, limitBytes: 1, mayEdit: true, google: { connected: false }, ...over,
+        });
+        expect(lostOn(settings({}), new Date(2026, 7, 31))?.toISOString().slice(0, 10)).toBe('2026-11-30');
+        expect(lostOn(settings({ retention: 'NONE' }), new Date())).toBeNull();
+        expect(lostOn(settings({ driveSync: true, google: { connected: true } }), new Date())).toBeNull();
+        // Switched on and connected to nothing copies nothing.
+        expect(lostOn(settings({ driveSync: true }), new Date())).not.toBeNull();
+    });
+});

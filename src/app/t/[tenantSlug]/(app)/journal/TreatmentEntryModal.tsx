@@ -90,6 +90,10 @@ const MapCanvas = dynamic(
     { ssr: false },
 );
 import { DatePicker } from '@/components/ui/date-picker';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import type { DailyValues } from '@/lib/assistant/daily-forms';
+import { useFillOnce } from '@/lib/hooks/use-form-start';
+import { sameProductName } from '@/lib/inventory/similar-products';
 
 type Kind = 'SPRAY' | 'FERTILIZE';
 
@@ -148,7 +152,18 @@ interface Props {
      */
     offlineSubmit: OfflineSync['submit'];
     onSaved: (saved: TreatmentSaved) => void;
+    /** What the assistant prepared (#3903). The person still chooses the parcels. */
+    start?: DailyValues<'treatment'> | null;
 }
+
+/** The start is forgotten when the form closes, not when it is filled. */
+const NOTHING = () => {};
+
+/** «л / дка» and «л/дка» are one unit. */
+const sameUnit = (a: string, b: string) => {
+    const plain = (unit: string) => unit.toLowerCase().replace(/[\s.]/g, '');
+    return plain(a) === plain(b);
+};
 
 /** Every field that defines the treatment — the idempotency key's input. */
 interface Draft {
@@ -204,7 +219,7 @@ function emptyDraft(): Draft {
 }
 
 
-export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved }: Props) {
+export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, start = null }: Props) {
     const t = useTranslations('journal.treatmentForm');
     const apiUrl = useTenantApiUrl();
 
@@ -258,10 +273,54 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved }: P
         () => treatmentItems.map((i) => ({ value: i.id, label: i.name })),
         [treatmentItems],
     );
-    const unitOptions: ComboboxOption[] = useMemo(() => {
-        const list = Array.isArray(units) ? units : (units?.units ?? []);
-        return list.map((u) => ({ value: u.id, label: u.symbol }));
-    }, [units]);
+    const unitList = useMemo(() => (Array.isArray(units) ? units : (units?.units ?? [])), [units]);
+    // What was said and has no field here, or no product by that name.
+    const [left, setLeft] = useState<string[]>([]);
+    useFillOnce(
+        start,
+        open && items !== undefined && units !== undefined,
+        (said) => {
+            const kind = said.kind === 'FERTILIZE' || (!said.productName && said.fertilizerName) ? 'FERTILIZE' : 'SPRAY';
+            const name = (kind === 'SPRAY' ? said.productName : said.fertilizerName) ?? said.productName;
+            const product = name ? treatmentItems.find((i) => sameProductName(i.name, name)) : undefined;
+            const heard = said.doseUnitLabel;
+            const unit = heard ? unitList.find((u) => sameUnit(u.symbol, heard)) : undefined;
+            // This form records one crop at a time.
+            const parcels = said.chosenParcels ?? [];
+            const [first] = parcels;
+            const oneCrop = first?.crop !== undefined && parcels.every((p) => p.crop === first.crop);
+            if (oneCrop) {
+                setCrop(first.crop ?? null);
+                setSelected(parcels.map((p) => p.id));
+            }
+            setDraft((d) => ({
+                ...d,
+                kind,
+                doseUnitId: unit?.id ?? null,
+                occurredOn: said.occurredOn ?? d.occurredOn,
+                productItemId: product?.id ?? null,
+                doseValue: said.doseValue === undefined ? '' : String(said.doseValue),
+                targetNote: said.targetNote ?? '',
+                applicationTechnique: said.applicationTechnique ?? '',
+                quarantinePeriodDays:
+                    said.quarantinePeriodDays === undefined ? '' : String(said.quarantinePeriodDays),
+            }));
+            setLeft(
+                [
+                    product ? undefined : name,
+                    unit ? undefined : heard,
+                    said.phenophase,
+                    said.pppRegistrationNo,
+                    ...(oneCrop ? [] : parcels.map((p) => p.label)),
+                ].filter((one): one is string => one !== undefined),
+            );
+        },
+        NOTHING,
+    );
+    const unitOptions: ComboboxOption[] = useMemo(
+        () => unitList.map((u) => ({ value: u.id, label: u.symbol })),
+        [unitList],
+    );
 
     // ── Step 2 reference data ───────────────────────────────────────────
     const { data: cropData } = useTenantSWR<{ crops?: CropTotal[] }>(
@@ -332,6 +391,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved }: P
         setCrop(null);
         setSelected([]);
         setError(null);
+        setLeft([]);
         setOpen(false);
     }, [setOpen]);
 
@@ -609,8 +669,10 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved }: P
                     else void submit();
                 }}
             >
+                <Modal.Body>
                 {step === 1 ? (
                     <div className="space-y-default">
+                        <FilledByAssistant shown={start !== null} left={left} />
                         <FormField label={t('kind')} required>
                             <Combobox
                                 selected={{ value: draft.kind, label: t(`kind_${draft.kind}`) }}
@@ -857,7 +919,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved }: P
                 )}
 
                 {error ? <p className="text-content-error">{error}</p> : null}
-
+                </Modal.Body>
                 <Modal.Footer>
                     {step > 1 ? (
                         <Button

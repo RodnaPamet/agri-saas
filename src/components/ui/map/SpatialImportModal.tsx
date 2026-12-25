@@ -29,6 +29,8 @@ export interface SpatialImportModalProps {
     locationId: string;
     open: boolean;
     setOpen: Dispatch<SetStateAction<boolean>>;
+    /** A file attached in the assistant's conversation. Read once: mount anew for it. */
+    starting?: File | null;
     /** Server-computed flag — is КАИС cadastre import configured? */
     cadastreEnabled?: boolean;
     onImported?: (result: {
@@ -84,7 +86,14 @@ const MAX_POLLS = 120; // ~2 min ceiling — the КАИС walk can take longer t
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export function SpatialImportModal({ locationId, open, setOpen, cadastreEnabled, onImported }: SpatialImportModalProps) {
+export function SpatialImportModal({
+    locationId,
+    open,
+    setOpen,
+    cadastreEnabled,
+    onImported,
+    starting = null,
+}: SpatialImportModalProps) {
     const t = useTranslations('ag.map.spatialImport');
     const tRefusal = useTranslations('ag.map.spatialImport.refusal');
     const locale = useLocale();
@@ -93,7 +102,7 @@ export function SpatialImportModal({ locationId, open, setOpen, cadastreEnabled,
     const cropOptions = localizedCropOptions(tCrops);
     const buildUrl = useTenantApiUrl();
     const [mode, setMode] = useState<ImportMode>('file');
-    const [file, setFile] = useState<File | null>(null);
+    const [file, setFile] = useState<File | null>(starting);
     // Default crop stamped on every imported parcel (#7); '' = mixed/set later.
     const [crop, setCrop] = useState<string>('');
     const [identifiers, setIdentifiers] = useState<string>('');
@@ -290,6 +299,9 @@ export function SpatialImportModal({ locationId, open, setOpen, cadastreEnabled,
 
                     {mode === 'file' ? (
                         <>
+                            {file && file === starting && (
+                                <p className="mb-2 break-words text-sm font-medium">{file.name}</p>
+                            )}
                             <FormField label={t('spatialFile')} required description={t('accepted')}>
                                 <input
                                     type="file"

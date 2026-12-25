@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { FORM_START_EVENT, takeFormStart } from '@/lib/assistant/form-start';
+import type { DailyFormName, DailyValues } from '@/lib/assistant/daily-forms';
+import { FORM_START_EVENT, takeDailyStart, takeFormStart } from '@/lib/assistant/form-start';
 import type { PageFormName, PageFormStart } from '@/lib/assistant/page-forms';
 
 /**
@@ -16,18 +17,27 @@ import type { PageFormName, PageFormStart } from '@/lib/assistant/page-forms';
  * it the start is left alone.
  */
 export function useFormStart(form: PageFormName, mayWrite: boolean) {
-    const [start, setStart] = useState<PageFormStart | null>(null);
+    return useWaitingStart(useCallback(() => takeFormStart(form), [form]), mayWrite);
+}
+
+/** The same for one of the day's records (#3903). */
+export function useDailyStart<F extends DailyFormName>(form: F, mayWrite: boolean) {
+    return useWaitingStart<DailyValues<F>>(useCallback(() => takeDailyStart(form), [form]), mayWrite);
+}
+
+function useWaitingStart<T>(takeWaiting: () => T | null, mayWrite: boolean) {
+    const [start, setStart] = useState<T | null>(null);
 
     useEffect(() => {
         if (!mayWrite) return;
         const take = () => {
-            const waiting = takeFormStart(form);
-            if (waiting !== null) setStart(waiting);
+            const waiting = takeWaiting();
+            if (waiting !== null) setStart(() => waiting);
         };
         take();
         window.addEventListener(FORM_START_EVENT, take);
         return () => window.removeEventListener(FORM_START_EVENT, take);
-    }, [form, mayWrite]);
+    }, [takeWaiting, mayWrite]);
 
     const done = useCallback(() => setStart(null), []);
     const closing = useCallback(
@@ -47,10 +57,10 @@ export function useFormStart(form: PageFormName, mayWrite: boolean) {
  * is forgotten. A list that reloads afterwards, or anything else the page draws
  * again for, never writes over what the person has typed since.
  */
-export function useFillOnce(
-    start: PageFormStart | null,
+export function useFillOnce<T = PageFormStart>(
+    start: T | null,
     ready: boolean,
-    fill: (start: PageFormStart) => void,
+    fill: (start: T) => void,
     done: () => void,
 ) {
     // What `fill` sees is the page as it is now, not as it was when the start came.

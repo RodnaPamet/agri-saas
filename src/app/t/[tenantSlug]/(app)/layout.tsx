@@ -58,7 +58,7 @@ export default async function AppLayout({
      * older-shaped row to `null` — "never chosen" — rather than throwing,
      * because this sits on the render path of every tenant page.
      */
-    const [userRow, pwaIntegrationOn] = session.user.id
+    const [userRow, pwaIntegrationOn, assistantOn] = session.user.id
         ? await Promise.all([
               prisma.user.findUnique({
                   where: { id: session.user.id },
@@ -69,8 +69,14 @@ export default async function AppLayout({
               // P11.5 — the icon badge and «Какво ново». Same reason it is
               // resolved here: rendering the island IS the gate.
               isFeatureEnabled('pwa.app-integration', session.user.id),
+              // The assistant's panel (#3903): its own switch, and none
+              // where the assistant itself is off.
+              Promise.all([
+                  isFeatureEnabled('assistant.enabled', session.user.id),
+                  isFeatureEnabled('assistant.web', session.user.id),
+              ]).then((both) => both.every(Boolean)),
           ])
-        : [null, false];
+        : [null, false, false];
     const bottomTabOrder = parseBottomTabOrder(userRow?.bottomTabOrder);
 
     // Operator (MECHANISATOR) mode → the app shell renders NO navigation.
@@ -90,6 +96,7 @@ export default async function AppLayout({
     return (
         <AppShell
             operator={operator}
+            assistant={assistantOn}
             user={{
                 name: session.user.name,
                 email: session.user.email,
