@@ -33,7 +33,7 @@ import { useTenantContext } from '@/lib/tenant-context-provider';
 
 /** The longest question the server takes. */
 const MAX_QUESTION = 2000;
-/** A second press this soon belongs to the double click that brought the question up. */
+/** A second press this soon belongs to the double click whose first one changed what is under it. */
 const DOUBLE_CLICK_MS = 500;
 
 export interface AssistantPanelProps {
@@ -121,6 +121,7 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
     };
 
     const agreeing = useRef(false);
+    const sentAt = useRef(0);
     const send = async () => {
         const question = draft.trim();
         if (question === '' || asking || agreeing.current) return;
@@ -129,6 +130,7 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
         if (!agreed) return;
         // What was written meanwhile is the next question.
         setDraft((now) => (now === draft ? '' : now));
+        sentAt.current = Date.now();
         if (!(await ask(question))) setDraft((now) => (now === '' ? question : now));
     };
 
@@ -139,7 +141,8 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
             asking={asking}
             opening={opening}
             onSend={() => void send()}
-            onStop={stop}
+            // It stands where «Попитай» was.
+            onStop={() => Date.now() - sentAt.current >= DOUBLE_CLICK_MS && stop()}
             last={turns.at(-1)?.state === 'over' ? (turns.at(-1)?.text ?? '') : ''}
             count={turns.length}
             onAttach={(file) => void attach(file)}

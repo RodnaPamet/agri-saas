@@ -190,7 +190,7 @@ export function useAttachment(
                     });
                     if (res.ok) {
                         const answer = (await res.json()) as { kind: string; opens: string[] };
-                        const opens = ANSWERED.filter((form) => answer.opens.includes(form));
+                        const opens = ANSWERED.filter((form) => answer.opens.includes(form) && mayUse(form));
                         taken = opens.find((form) => form === answer.kind) ?? null;
                         step(id, { kind: 'known', taken }, { forms: opens });
                     }

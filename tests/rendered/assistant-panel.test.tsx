@@ -385,8 +385,14 @@ it('sends one question while the person is agreeing, and keeps what they write m
 it('stops an answer, and says so', async () => {
     const letGo = holdAnswer();
     show();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
     await ask();
+    // «Спри» stands where «Попитай» was: a double click on that must not stop it.
     fireEvent.click(await screen.findByRole('button', { name: W.stop }));
+    expect(screen.queryByText(W.failed.stopped)).toBeNull();
+    now.mockReturnValue(1_001_000);
+    fireEvent.click(screen.getByRole('button', { name: W.stop }));
+    now.mockRestore();
     expect(await screen.findByText(W.failed.stopped)).toBeInTheDocument();
     await letGo();
     expect(screen.queryByText('три')).toBeNull();

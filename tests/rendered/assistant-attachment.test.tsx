@@ -210,6 +210,10 @@ it('offers only what this person and «Документи» take', async () => {
     const reader = renderHook(() => useAttachment('acme', ensure, (form) => form === 'plant')).result;
     await act(async () => void (await reader.current.take(new File(['x'], 'sklad.xlsx'), '')));
     expect(reader.current.attachment).toMatchObject({ step: { kind: 'known', taken: null }, forms: [] });
+    // The server looks at the farm and not at «Документи», which a role can have switched off.
+    kind = async () => answers({ kind: 'document', opens: ['plant', 'document'] });
+    await act(async () => void expect(await reader.current.take(photo(), '')).toBeNull());
+    expect(reader.current.attachment).toMatchObject({ step: { kind: 'known', taken: null }, forms: ['plant'] });
     kind = async () => answers({ kind: 'unsure', opens: [] });
     const at = hook();
     await act(async () => void (await at.current.take(photo(), '')));
