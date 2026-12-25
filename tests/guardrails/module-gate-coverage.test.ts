@@ -160,8 +160,8 @@ const MODULE_GATED_ROUTES: ReadonlyArray<{
         'inventory/lots/[lotId]/trace/route.ts',
         'inventory/lots/[lotId]/withdraw/route.ts',
         'inventory/receipts/route.ts',
-        'inventory/note-scan/route.ts',
         'inventory/count/route.ts',
+        'inventory/note-scan/route.ts',
     ].map((file) => ({ file: `src/app/api/t/[tenantSlug]/${file}`, module: 'INVENTORY' })),
     // Future module-gated routes add themselves here.
 ];

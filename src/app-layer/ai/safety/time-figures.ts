@@ -288,7 +288,9 @@ export function timeFigures(sentences: readonly string[], sprayed: boolean, aske
     const stated = all.some((s) => s.segments.some((x) => x.timed && isWait(x.of) && x.sure));
     return all.map((sentence, i) => {
         const { text, segments, written, loose } = sentence;
-        if (!sentence.timed && !asked && !WAITING_PERIOD.test(text) && !(sprayed && (HARVEST_WORD.test(text) || ENTRY_WORD.test(text)))) return [];
+        // Once for the sentence: asked again for each length in it, a long one took a second.
+        const namesPeriod = WAITING_PERIOD.test(text);
+        if (!sentence.timed && !asked && !namesPeriod && !(sprayed && (HARVEST_WORD.test(text) || ENTRY_WORD.test(text)))) return [];
 
         // The same for every length in the sentence, so worked out once.
         let whole: Reading | undefined;
@@ -335,7 +337,7 @@ export function timeFigures(sentences: readonly string[], sprayed: boolean, aske
         for (const l of loose) {
             const own = segments.find((x) => l.start < x.end)!;
             const reading = l.wordless && !short && own.of === null ? segments.slice(0, segments.indexOf(own)).reverse().find(says) ?? NOTHING : readingAt(l.start);
-            const counts = asked || (reading.sure && (sprayed || WAITING_PERIOD.test(text)));
+            const counts = asked || (reading.sure && (sprayed || namesPeriod));
             if (!l.wordless || (counts && !(ripens && l.kind === 'dry' && reading.of === 'harvest'))) {
                 add(l.amount, l.raw, reading, { kind: l.kind, loose: true });
             }
@@ -345,7 +347,7 @@ export function timeFigures(sentences: readonly string[], sprayed: boolean, aske
         for (const { start, ...figure } of unreadFigures(unexplained, TIME_UNITS)) {
             const reading = readingAt(start);
             const inWeather = /(?<!\p{L})(?:в|във|през|in|during)\s$/iu.test(justBefore(text, start));
-            if (asked || WAITING_PERIOD.test(text) || (isWait(reading.of) && reading.sure && !inWeather)) {
+            if (asked || namesPeriod || (isWait(reading.of) && reading.sure && !inWeather)) {
                 out.push({ ...figure, subject: reading.of as Subject, sure: reading.sure });
             }
         }
