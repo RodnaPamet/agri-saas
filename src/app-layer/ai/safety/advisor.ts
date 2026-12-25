@@ -26,8 +26,7 @@
  * an unguarded guess.
  */
 import { z } from 'zod';
-import prisma from '@/lib/prisma';
-import { logEvent } from '@/app-layer/events/audit';
+import { logEventStandalone } from '@/app-layer/events/audit';
 import { logger } from '@/lib/observability/logger';
 import { assertCanRead } from '@/app-layer/policies/common';
 import { completeWithRouting } from '@/app-layer/ai/routing';
@@ -201,7 +200,7 @@ export async function auditAdvisoryEvent(
     detail: string,
 ): Promise<void> {
     try {
-        await logEvent(prisma, ctx, {
+        await logEventStandalone(ctx, {
             action,
             entityType: 'AiAdvisory',
             entityId: ctx.requestId,

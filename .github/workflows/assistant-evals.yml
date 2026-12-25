@@ -15,7 +15,8 @@ name: Assistant evals
 #   - NOT a required check. A model's answer varies run to run, so one red run
 #     is a reason to look, not a verdict; a case red on two nights running is a
 #     regression.
-#   - Cost: six conversations, ~15 model calls, about USD 0.20 a run on Sonnet.
+#   - Cost: 17 conversations, ~40 model calls, about USD 0.55 a run on Sonnet
+#     (estimated from the first six at USD 0.20).
 
 on:
     schedule:

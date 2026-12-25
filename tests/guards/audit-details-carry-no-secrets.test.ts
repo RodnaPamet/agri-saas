@@ -103,7 +103,7 @@ function scan(): { calls: number; findings: Finding[]; files: number } {
         const code = blankNonCode(readFileSync(abs, 'utf8'));
         if (!code.includes('logEvent')) continue;
         const rel = abs.slice(REPO_ROOT.length + 1);
-        for (const m of code.matchAll(/logEvent\s*\(/g)) {
+        for (const m of code.matchAll(/logEvent(?:Standalone)?\s*\(/g)) {
             calls++;
             const extent = callExtent(code, m.index);
             for (const i of extent.matchAll(/\$\{([^}]{1,80})\}/g)) {

@@ -97,6 +97,14 @@
  *                       // All farms' AI tokens this month against
  *                       // AI_DEPLOYMENT_TOKENS_MONTHLY. No figures: this
  *                       // endpoint is anonymous.
+ *       "embeddings": { "state": "ok" | "unreachable" | "keyword_only"
+ *                                 | "unconfigured" | "unknown",
+ *                       "missingVectors": "none" | "some" | "many" | "unknown" }
+ *                       // Vector search. `unreachable` costs each question up
+ *                       // to 3 s and answers it by keyword; `missingVectors`
+ *                       // is chunks without a vector for over an hour, which
+ *                       // rank below every chunk that has one. Neither errors
+ *                       // anywhere else.
  *       "cardHealth": { "state": "ok" | "cards_missing" | "stale"
  *                                | "never_recorded" | "unknown",
  *                       "at"?: ISO, "day"?: "YYYY-MM-DD",
@@ -179,6 +187,7 @@ import { cardHealthCapability } from '@/lib/channels/card-health-capability';
 import { marketFeedsCapability } from '@/lib/market/feed-health-capability';
 import { documentStorageCapability } from '@/lib/documents/storage-capability';
 import { aiDeploymentBudgetCapability } from '@/app-layer/ai/deployment-usage';
+import { embeddingsCapability } from '@/app-layer/ai/rag/embeddings-capability';
 import { socialSloCapability } from '@/lib/slo/social-slo-capability';
 import { jsonResponse } from '@/lib/api-response';
 import { SERVICE_ID } from '@/lib/service-identity';
@@ -494,6 +503,10 @@ async function readCapabilities() {
     // else is affected, so without this the first signal would be a farmer.
     const aiDeploymentBudget = await aiDeploymentBudgetCapability(prisma);
 
+    // Is vector search answering, and does any knowledge chunk lack its
+    // vector? WATCHED, not gated: the keyword branch answers without it.
+    const embeddings = await embeddingsCapability(prisma);
+
     // P11.2 (#1202) — the social SLOs. WATCHED, not gated, like every sibling:
     // a slow push or an old DSA notice is a degraded social surface, not an
     // outage, and this endpoint is the readiness check's target. The social
@@ -515,6 +528,7 @@ async function readCapabilities() {
             worker,
             documentStorage,
             aiDeploymentBudget,
+            embeddings,
             cardHealth,
             marketFeeds,
             socialSlo,

@@ -295,8 +295,8 @@ export interface AiEmbedOptions {
      * timeout and NO retries. Retrieval sets it, because an advisor question
      * waits on the query embedding and falls back to keyword search when it
      * fails; without a deadline the SDK default (10 minutes, 2 retries) would
-     * hold the question behind a hung embedding server. Ingestion leaves it
-     * unset: a batch job may wait.
+     * hold the question behind a hung embedding server. The `embed-chunks` job
+     * sets a long one; the operator-run corpus ingest leaves it unset.
      */
     timeoutMs?: number;
 }
@@ -326,13 +326,15 @@ export interface AiProvider {
 /**
  * What decides the vector a query embeds to — the embedding cache's key
  * (`embeddingCacheIdentity()` in ./index.ts says why each part is there).
- * `dimensions` is the width REQUESTED of the backend, `null` when none is.
+ * `dimensions` is the width REQUESTED of the backend, `null` when none is;
+ * `revision` is `AI_EMBED_REVISION`, `null` when it is not set.
  */
 export interface EmbeddingCacheIdentity {
     backend: AiBackend;
     model: string;
     dimensions: number | null;
     queryPrefix: string;
+    revision: string | null;
 }
 
 /** Construction config for the OpenAI-compatible provider. */

@@ -47,6 +47,11 @@ model Tenant {
   /// silently change the day this ships — depreciation only appears
   /// once a farm opts in and sets a useful life on its machines.
   depreciationMethod       DepreciationMethod           @default(NONE)
+  /// The farm's opening stock count: uses on or after this day come off the
+  /// store, whether they were recorded as a task or in the diary. Earlier ones
+  /// are already in the count. NULL = no count yet: a completed task is
+  /// deducted, a diary record is not. Read by `syncInputConsumption`.
+  stockUseFrom             DateTime?                    @db.Date
   industry                 String?
   scope                    String?
   context                  String?

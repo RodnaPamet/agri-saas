@@ -3,7 +3,7 @@
  * 2026-12-21). This holds the wiring that makes that true, read from the
  * compose file itself:
  *
- *   - app and worker carry the SAME six `AI_EMBED_*` values. A worker that
+ *   - app and worker carry the SAME seven `AI_EMBED_*` values. A worker that
  *     embedded chunks with one model while the app embedded questions with
  *     another would search vectors in the wrong space with nothing failing;
  *   - the base URL names the `tei` service, so text goes to the container on
@@ -25,6 +25,7 @@ const EMBED_KEYS = [
     'AI_EMBED_MODEL',
     'AI_EMBED_QUERY_PREFIX',
     'AI_EMBED_PASSAGE_PREFIX',
+    'AI_EMBED_REVISION',
 ] as const;
 
 interface Svc {
@@ -46,7 +47,7 @@ function embedEnv(svc: Svc): Record<string, string | undefined> {
 describe('production embeddings: the tei service and its wiring', () => {
     const svcs = services();
 
-    it('app and worker carry the same six embedding values', () => {
+    it('app and worker carry the same seven embedding values', () => {
         const app = embedEnv(svcs.app);
         expect(app).toEqual(embedEnv(svcs.worker));
         expect(app).toEqual({
@@ -56,6 +57,7 @@ describe('production embeddings: the tei service and its wiring', () => {
             AI_EMBED_MODEL: 'intfloat/multilingual-e5-base',
             AI_EMBED_QUERY_PREFIX: 'query: ',
             AI_EMBED_PASSAGE_PREFIX: 'passage: ',
+            AI_EMBED_REVISION: 'd128750597153bb5987e10b1c3493a34e5a4502a',
         });
     });
 
@@ -71,6 +73,9 @@ describe('production embeddings: the tei service and its wiring', () => {
         const cmd = tei.command ?? [];
         expect(cmd[cmd.indexOf('--model-id') + 1]).toBe(svcs.app.environment!.AI_EMBED_MODEL);
         expect(cmd[cmd.indexOf('--revision') + 1]).toMatch(/^[0-9a-f]{40}$/);
+        // The revision is in the query-vector cache key. Left behind, a model
+        // revision change would search new passages with cached old vectors.
+        expect(cmd[cmd.indexOf('--revision') + 1]).toBe(svcs.app.environment!.AI_EMBED_REVISION);
     });
 
     it('app and worker start without waiting for tei to be healthy (keyword-only fallback)', () => {

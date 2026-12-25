@@ -52,17 +52,23 @@ const read = (rel: string): string => fs.readFileSync(path.join(REPO, rel), 'utf
 /** Comments and string literals blanked, so prose cannot satisfy a code assertion. */
 const code = (rel: string): string => blankNonCode(read(rel));
 
-describe('the task path calls delete — which the extension makes SOFT', () => {
-    it('`deleteTask` and `bulkDeleteTask` call delete / deleteMany', () => {
+describe('the task path flags the row, inside its own transaction', () => {
+    it('`deleteTask` and `bulkDeleteTask` write `deletedAt` and never call delete', () => {
+        // Until 2026-12-24 both called `delete` and left the flag to the
+        // extension. It writes on a connection of its own, so once a delete
+        // locked its rows first (the store gets its product back in the same
+        // transaction) the two waited for each other for ever.
         const c = code(HARD);
-        expect(c).toContain('db.task.delete(');
-        expect(c).toContain('db.task.deleteMany(');
+        const flag = c.slice(c.indexOf('async function flagTasksDeleted('));
+        expect(flag.slice(0, flag.indexOf('\n}'))).toMatch(/db\.task\.updateMany\([\s\S]*deletedAt: new Date\(\)/);
+        expect(c.match(/await flagTasksDeleted\(db, ctx, /g)).toHaveLength(2);
+        expect(c).not.toMatch(/db\.task\.delete(Many)?\(/);
     });
 
     it('Task is IN the soft-delete allowlist, so the call is NOT the semantics', () => {
         // The one assertion here that bridges source and behaviour, and it
-        // reads the allowlist rather than the call site. Everything above is
-        // true of the file while the delete is an update.
+        // reads the allowlist rather than the call site: the READS that hide a
+        // flagged task depend on it.
         //
         // The OBSERVABLE lives in
         // `tests/integration/task-delete-is-soft.test.ts` — a real client

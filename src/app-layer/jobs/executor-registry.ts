@@ -297,7 +297,9 @@ executorRegistry.register('health-check', async (payload) => {
 
 // ── embed-chunks (RAG — feat/ai-rag) ─────────────────────────────────
 //
-// Embeds the tenant's un-embedded KnowledgeChunk rows (bounded batch).
+// Embeds the tenant's un-embedded KnowledgeChunk rows (bounded batch), and
+// enqueues the next run while a full batch came back, so an article longer
+// than one batch is finished rather than left for the sweep.
 // tenantId scopes the run via runInTenantContext inside runEmbedChunks;
 // the executor requires it (the GLOBAL catalog is embedded by the
 // ingestion script, not this job).
@@ -310,10 +312,30 @@ executorRegistry.register('embed-chunks', async (payload) => {
     }
     const { runEmbedChunks } = await import('./embed-chunks');
     const r = await runEmbedChunks({ tenantId: payload.tenantId, batchSize: payload.batchSize });
+    if (r.more) {
+        const { enqueue } = await import('./queue');
+        await enqueue('embed-chunks', { tenantId: payload.tenantId, batchSize: payload.batchSize });
+    }
     return makeResult(
         'embed-chunks', startedAt, startMs,
         r.scanned, r.embedded, r.scanned - r.embedded,
-        { tenantId: r.tenantId, embedded: r.embedded },
+        { tenantId: r.tenantId, embedded: r.embedded, more: r.more, refused: r.refused ?? null },
+    );
+});
+
+// ── embed-chunks-sweep ───────────────────────────────────────────────
+//
+// Every farm's leftovers, one farm after another in one worker slot.
+
+executorRegistry.register('embed-chunks-sweep', async () => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runEmbedChunksSweep } = await import('./embed-chunks');
+    const r = await runEmbedChunksSweep();
+    return makeResult(
+        'embed-chunks-sweep', startedAt, startMs,
+        r.tenants, r.tenants - r.refused - r.failed - r.notReached, r.refused + r.failed + r.notReached,
+        { ...r },
     );
 });
 
@@ -321,7 +343,8 @@ executorRegistry.register('embed-chunks', async (payload) => {
 //
 // Enqueued by publishArticle/archiveArticle/unarchiveArticle. Re-reads
 // the article's current state and either paragraph-chunks + replaces its
-// KB chunk set (PUBLISHED with content) or removes it (everything else).
+// KB chunk set (PUBLISHED with content; only the tags are rewritten when the
+// paragraphs are unchanged) or removes it (everything else).
 
 executorRegistry.register('reindex-knowledge-article', async (payload) => {
     const startedAt = new Date().toISOString();

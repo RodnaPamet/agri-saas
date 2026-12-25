@@ -88,10 +88,6 @@ const REGISTERED: Readonly<Record<string, Registration>> = {
         kind: 'sentinel-write-uses-row-value',
         note: "Namespaced sentinel `'system:memory-extract'`. Its facts are written with `userId: conv.userId` — the conversation's real owner — which is also the only correct value, since a memory point belongs to the person it is about.",
     },
-    'src/app-layer/jobs/reindex-knowledge-article.ts': {
-        kind: 'sentinel-not-written',
-        note: "Namespaced sentinel `'system:reindex-knowledge-article'`. Its `createMany` writes chunks, which carry no user column.",
-    },
 };
 
 /** Mask comments so a sentinel named only in prose does not register as code. */
@@ -135,7 +131,11 @@ describe('the detector, before anything is asserted with it', () => {
         // literal `userId: 'system'` and went with the rule engine.
         // 6 since the P10.8 follow-up retired `jobs/classify-photo.ts`, which
         // built one too (owner ruling 2026-12-20). Measured on this branch.
-        expect(SITES.length).toBeGreaterThanOrEqual(6);
+        // 5 since 2026-12-24: `jobs/reindex-knowledge-article.ts` builds no
+        // context any more. Its sentinel did reach a foreign key, through the
+        // audit extension: `AuditLog.userId` is one, so every audited chunk
+        // write lost its row.
+        expect(SITES.length).toBeGreaterThanOrEqual(5);
     });
 
     it('matches BOTH spellings — the bare and the namespaced', () => {

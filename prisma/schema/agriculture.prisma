@@ -1267,6 +1267,11 @@ model OperationParcel {
   /// after the entry's own snapshot and before the membership. Nothing else
   /// writes it.
   certificatesJson     Json?
+  /// Why this line's use is NOT on the stock ledger: a `StockNote`, written by
+  /// `syncInputConsumption`, or by `undoEntryEffects` when the diary record is
+  /// erased; every new mark clears it. NULL on a done line = it is deducted, or
+  /// it was done before the column existed.
+  stockNote            String?
   /// Карантинен срок in days AS IT APPLIED ON THE DAY this line was marked
   /// done, captured per line rather than re-read from the product (#1775).
   ///

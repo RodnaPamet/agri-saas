@@ -283,44 +283,6 @@ export class InventoryRepository {
         return res.count;
     }
 
-    /**
-     * First-Expiry-First-Out lot selection for an item: the non-deleted
-     * lot with stock on hand whose contents expire soonest. Used by the
-     * spray-completion CONSUMPTION path to pick which lot to draw from.
-     * Returns null when the item has no lot with positive stock.
-     */
-    static async getFefoLot(db: PrismaTx, ctx: RequestContext, itemId: string) {
-        return db.inventoryLot.findFirst({
-            where: {
-                tenantId: ctx.tenantId,
-                itemId,
-                deletedAt: null,
-                quantityOnHand: { gt: 0 },
-            },
-            orderBy: [
-                { expiresAt: { sort: 'asc', nulls: 'last' } },
-                { receivedAt: { sort: 'asc', nulls: 'last' } },
-                { createdAt: 'asc' },
-            ],
-            // unitCostAmount / unitCostCurrency are selected because the
-            // CONSUMPTION that follows this lookup VALUES the draw-down —
-            // without them `StockTransaction.costAmount` was always null and
-            // every input cost in the product reported as zero. The column
-            // was written at lot creation and read by nothing.
-            select: {
-                id: true,
-                unitId: true,
-                // The key is what the draw-down is converted INTO: a lot keeps
-                // the unit it was opened in, which need not be the product's.
-                unit: { select: { key: true } },
-                lotCode: true,
-                quantityOnHand: true,
-                unitCostAmount: true,
-                unitCostCurrency: true,
-            },
-        });
-    }
-
     // ─── Lot genealogy + traceability (Phase 1 follow-up) ───────────
 
     /**

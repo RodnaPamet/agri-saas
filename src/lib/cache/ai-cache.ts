@@ -11,9 +11,9 @@
  *     TTL via `AI_CACHE_TTL_SECONDS` (default 3600s).
  *
  *   • EMBEDDING cache — keyed by the embedding IDENTITY (backend, model,
- *     requested width, query prefix — `embeddingCacheIdentity()`) +
- *     sha256(normalised text). Longer TTL via `AI_EMBED_CACHE_TTL_SECONDS`
- *     (default 30 days) since embeddings are fully deterministic. Until
+ *     requested width, query prefix, model revision —
+ *     `embeddingCacheIdentity()`) + sha256(normalised text). TTL via
+ *     `AI_EMBED_CACHE_TTL_SECONDS` (default 3600s; see `DEFAULT_EMBED_TTL`). Until
  *     2026-12-18 the key carried the model name alone, which was enough while
  *     one backend existed; with two to compare, another backend's or another
  *     prefix's cached vector would have been served for the same text.
@@ -51,7 +51,13 @@ type AiTaskLike = string;
 
 const PREFIX = 'inflect:cache:v1:ai';
 const DEFAULT_RESPONSE_TTL = 3600; // 1h
-const DEFAULT_EMBED_TTL = 60 * 60 * 24 * 30; // 30d
+/**
+ * One hour. A query vector is a partly recoverable form of the question, the
+ * entry names no person or farm, so an account erasure cannot find it, and the
+ * embedder is a container on the same host: a repeat is worth caching, a month
+ * of everybody's questions is not. It was 30 days until 2026-12-24.
+ */
+export const DEFAULT_EMBED_TTL = 3600;
 /** Calls hotter than this temperature are too non-deterministic to cache. */
 const MAX_CACHEABLE_TEMPERATURE = 0.2;
 
@@ -166,7 +172,13 @@ export async function setCachedCompletion<T = unknown>(
  */
 export function embeddingKey(identity: EmbeddingCacheIdentity, text: string): string {
     const spec = sha256(
-        JSON.stringify([identity.backend, identity.model, identity.dimensions, identity.queryPrefix]),
+        JSON.stringify([
+            identity.backend,
+            identity.model,
+            identity.dimensions,
+            identity.queryPrefix,
+            identity.revision,
+        ]),
     );
     return `${PREFIX}:emb:${identity.model}:${spec}:${sha256(normalizeText(text))}`;
 }

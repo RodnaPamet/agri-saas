@@ -16,8 +16,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { rotateTenantDek } from '@/lib/security/tenant-key-manager';
 import { getQueue } from '@/app-layer/jobs/queue';
-import { logEvent } from '@/app-layer/events/audit';
-import { prisma } from '@/lib/prisma';
+import { logEventStandalone } from '@/app-layer/events/audit';
 import type { RequestContext } from '@/app-layer/types';
 
 /**
@@ -40,7 +39,7 @@ export async function rotateDekPostHandler(
     // User-facing audit row — captures attribution for the moment
     // the DEK was swapped (the security-relevant event, distinct
     // from the sweep job's STARTED/COMPLETED entries).
-    await logEvent(prisma, ctx, {
+    await logEventStandalone(ctx, {
         action: 'TENANT_DEK_ROTATED',
         entityType: 'TenantKey',
         entityId: tenantId,

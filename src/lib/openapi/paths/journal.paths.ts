@@ -9,6 +9,7 @@
  * 409 is a conflict to resolve rather than a success (#921/#922).
  */
 import { z } from '@/lib/openapi/zod';
+import { RECORD_STOCK_STATUSES } from '@/lib/inventory/record-stock';
 import { TREATMENT_KINDS } from '@/lib/operations/treatment-kind';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import {
@@ -73,6 +74,42 @@ const logEntryShape = {
 
 const LogEntryLike = z.object(logEntryShape).passthrough().openapi('LogEntry');
 
+const StockUnit = z.object({ key: z.string(), symbol: z.string() });
+
+const recordStockShape = z
+    .object({
+        status: z.enum(RECORD_STOCK_STATUSES).openapi({
+            description:
+                'One word for the whole record; when its parcels differ, the one that needs attention first. '
+                + '`DEDUCTED`: taken off the store. `SHORT`: taken off, and the product is below zero now. '
+                + '`NO_STOCK`: the product was never delivered. `UNIT_MISMATCH`: the dose cannot be turned into the '
+                + 'unit of the store. `NO_QUANTITY`: no dose or no area. `FAILED`: the store refused; the next change '
+                + 'of the record repairs it. `BEFORE_START`: before the farm\u2019s first day of deducting. '
+                + '`DIARY_OFF`, `MODULE_OFF`: the farm does not deduct; say nothing.',
+        }),
+        used: z.object({ quantity: z.number(), unit: StockUnit }).nullable().openapi({
+            description: 'What is off the store for this record now. Null when nothing is.',
+        }),
+        lots: z.array(
+            z.object({
+                lotId: z.string(),
+                lotCode: z.string(),
+                quantity: z.number(),
+                unit: StockUnit,
+                priced: z.boolean().openapi({
+                    description: 'False while the delivery has no price, and so the use has no cost.',
+                }),
+            }),
+        ),
+        shortBy: z.number().nullable().openapi({
+            description:
+                'With `SHORT`: how far below zero the product is NOW, in the unit of `used`, whichever records caused '
+                + 'it. A delivery typed later clears it.',
+        }),
+    })
+    .nullable()
+    .openapi({ description: 'What the store did for this record. Null when it has no part in it.' });
+
 const LogEntryDetail = z
     .object({
         ...logEntryShape,
@@ -87,6 +124,7 @@ const LogEntryDetail = z
                 'The same question for removal, answered separately because the two rules may ' +
                 'diverge. The delete re-checks and answers 403 `TREATMENT_DELETE_NOT_PERMITTED`.',
         }),
+        stock: recordStockShape,
     })
     .passthrough()
     .openapi('LogEntryDetail');
@@ -581,6 +619,7 @@ const TreatmentSummary = z
             description:
                 'True only when `completedCount === parcelCount` and at least one line exists. False means partly recorded: retry on the SAME handle and the write finishes the rest.',
         }),
+        stock: recordStockShape,
     })
     .openapi('TreatmentSummary');
 
@@ -796,9 +835,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + 'gets the sown variety \u2014 a cell this route would leave permanently empty (owner, '
             + '2026-10-25). `SPRAY` and `FERTILIZE` likewise: they carry a dose, a ЗЗР registration '
             + 'and a quarantine period this route has nowhere to put.\n\n'
-            + '**No stock movement.** The completion marks are made with `recordedInDiary`, which '
-            + 'suppresses the deduction \u2014 the same #1740 ruling that keeps a diary-recorded '
-            + 'treatment from moving stock. A bare activity has no product to deduct in any case.\n\n'
+            + '**No stock movement.** A bare activity has no product to deduct.\n\n'
             + '**Corrected through its OWN route** (#2373): `PUT '
             + '/journal/activities/{treatmentGroupId}/definition`. The treatment correction still '
             + 'refuses a bare handle with `NOT_A_TREATMENT`, because an activity has no product or '
@@ -1358,10 +1395,11 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + 'row, `200` with the definition unchanged. The editor saves the whole form, so a save '
             + 'with no edits is the common case, and it must not invalidate every other client\u2019s '
             + '`If-Match` or file a row asserting that a farmer altered a regulated record.\n\n'
-            + '**No stock moves.** A diary treatment never deducted any (owner ruling 2026-10-13, '
-            + 'carried by `recordedInDiary` suppressing the CONSUMPTION), so a correction has no '
-            + 'inventory consequence to reverse. That is what makes this a column update rather than '
-            + 'a reversal and a re-application.\n\n'
+            + '**The warehouse follows the record.** On a farm that deducts from its diary (it has '
+            + 'a first day of the warehouse), a corrected product, quantity, day or parcel gives the '
+            + 'old use back and takes the new one, in the same transaction. A title or a note moves '
+            + 'nothing. On any other farm no stock moves. `GET /journal/treatments/{treatmentGroupId}` '
+            + 'says in `stock` what the record holds now.\n\n'
             + 'Gated exactly as the prefill is: `canWrite`, then SINGLE AUTHORSHIP '
             + '(`409 TREATMENT_MIXED_AUTHORSHIP`), then creator-or-admin '
             + '(`403 TREATMENT_EDIT_NOT_PERMITTED`). A blank `title` is `400` '

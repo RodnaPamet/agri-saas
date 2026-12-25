@@ -63,13 +63,12 @@ jest.mock('@/app-layer/jobs/queue', () => ({
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const logEventMock = jest.fn<Promise<void>, [unknown, unknown, any]>(
+const logEventMock = jest.fn<Promise<void>, [unknown, any]>(
     async () => undefined,
 );
 jest.mock('@/app-layer/events/audit', () => ({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    logEvent: (db: unknown, ctx: unknown, payload: any) =>
-        logEventMock(db, ctx, payload),
+    logEventStandalone: (ctx: unknown, payload: any) => logEventMock(ctx, payload),
 }));
 
 // ─── Imports after mocks ────────────────────────────────────────────
@@ -178,7 +177,7 @@ describe('POST /api/t/:tenantSlug/admin/key-rotation', () => {
         // Audit entry at initiation — lets auditors see who fired it
         // even if the job is later purged from BullMQ.
         expect(logEventMock).toHaveBeenCalledTimes(1);
-        const [, , payload] = logEventMock.mock.calls[0];
+        const [, payload] = logEventMock.mock.calls[0];
         expect(payload).toMatchObject({
             action: 'KEY_ROTATION_INITIATED',
             entityType: 'TenantKey',

@@ -51,6 +51,14 @@
  * rather than handed quietly worse answers under a log line blaming an
  * embedding backend that is working. See the catch for the mechanism.
  *
+ * A chunk can have no vector yet: an article published a moment ago, one whose
+ * embedding failed or was refused, every farm chunk after a model switch. A
+ * keyword-only hit scores at most 0.35 and a vector hit always scores higher,
+ * so once `topK` others have vectors such a chunk could never be returned,
+ * however well it matched. A few places are therefore RESERVED for the
+ * strongest of them (`withReservedUnembedded`). When every chunk has a vector
+ * nothing qualifies and the ranking is exactly what it was.
+ *
  * Language-aware ranking (S7, KB agronomy structure PR): the product is
  * Bulgarian-first, so a chunk whose stamped `language` matches the
  * caller's preferred language gets a small score BONUS
@@ -79,7 +87,8 @@ import { assertAiSpendAllowed } from '@/app-layer/ai/budget';
 import { isAppError } from '@/lib/errors/types';
 import type { KnowledgeChunkSourceType } from '@prisma/client';
 import { keywordTerms } from '@/app-layer/ai/rag/keyword-terms';
-import { isFeatureEnabled } from '@/lib/feature-flags';
+import { flagsForcedOff, isFeatureEnabled } from '@/lib/feature-flags';
+import { recordEmbeddingFallback } from '@/lib/observability/ai-metrics';
 
 export interface RetrieveOptions {
     query: string;
@@ -131,7 +140,7 @@ export interface RetrievedChunk {
     language: string | null;
     /** Higher is better. Vector hits carry cosine similarity; a keyword-only
      *  hit scores up to `KEYWORD_SCORE`, in proportion to the share of the
-     *  question's terms it holds, so a strong lexical match still ranks. */
+     *  question's terms it holds. */
     score: number;
 }
 
@@ -148,6 +157,14 @@ const KEYWORD_SCORE = 0.2;
  * reorder near ties in memory. Bounded by `topK`'s own ceiling (50).
  */
 const KEYWORD_OVERFETCH = 4;
+/**
+ * Places kept for chunks that have no vector yet: a third of the answer's
+ * chunks, at most two. So 2 of the usual 6, 1 of a briefing's 3, none of a
+ * `topK` under 3, where one place is too much of the answer.
+ */
+const MAX_RESERVED_UNEMBEDDED = 2;
+/** The share of the question's words such a chunk must hold to claim a place. */
+const MIN_RESERVED_TERM_SHARE = 0.5;
 /** Bulgarian-first product default — see the module doc comment. */
 const DEFAULT_LANGUAGE = 'bg';
 /**
@@ -203,12 +220,19 @@ export function resetEmbeddingsNotConfiguredNoteForTests(): void {
  * paid. A lookup that fails reads as off too, so a broken flag table never
  * silently changes how every question is ranked. The recall eval asks the
  * same function, so it labels the branch `retrieve()` really runs.
+ *
+ * `FEATURE_FLAGS_FORCE_OFF=1` reads as ON here. Every flag resolves to off
+ * under the kill switch, and this one is inverted: read plainly, the switch
+ * would turn a rolled-back vector branch back on in the middle of an incident.
+ * The kill switch selects the simpler path, so with it set every answer is
+ * keyword-only, whatever it was set for.
  */
 export const KEYWORD_ONLY_RETRIEVAL_FLAG = 'ai.keyword-only-retrieval';
 
 let keywordOnlyFlagNoted = false;
 
 export async function keywordOnlyFlagOn(): Promise<boolean> {
+    if (flagsForcedOff()) return true;
     try {
         return await isFeatureEnabled(KEYWORD_ONLY_RETRIEVAL_FLAG, null);
     } catch (err) {
@@ -256,6 +280,25 @@ function cropFilter(cropNames: readonly string[] | undefined, tenantId: string):
 /** A crop name is free text (an imported parcel's own spelling), so `%` and `_` are literal. */
 function likeLiteral(value: string): string {
     return value.replace(/[\\%_]/g, '\\$&');
+}
+
+/**
+ * The best `topK` of `ranked`, with places kept for the strongest chunks that
+ * have no vector yet (`eligible`, their ids). A chunk already in the top by its
+ * score uses one of the kept places, and only chunks outside `eligible` give
+ * theirs up, so nothing changes when `eligible` is empty.
+ */
+function withReservedUnembedded(
+    ranked: RetrievedChunk[],
+    eligible: ReadonlySet<string>,
+    topK: number,
+): RetrievedChunk[] {
+    const places = Math.min(MAX_RESERVED_UNEMBEDDED, Math.floor(topK / 3));
+    const kept = new Set(ranked.filter((c) => eligible.has(c.id)).slice(0, places).map((c) => c.id));
+    const others = new Set(
+        ranked.filter((c) => !kept.has(c.id)).slice(0, topK - kept.size).map((c) => c.id),
+    );
+    return ranked.filter((c) => kept.has(c.id) || others.has(c.id));
 }
 
 /**
@@ -354,6 +397,7 @@ export async function retrieve(
                 tenantId: ctx.tenantId,
                 error: err instanceof Error ? err.message : String(err),
             });
+            recordEmbeddingFallback();
             queryVector = null;
         }
     }
@@ -391,10 +435,12 @@ export async function retrieve(
                           sourceType: KnowledgeChunkSourceType;
                           text: string;
                           language: string | null;
+                          embedded: boolean;
                           hits: number;
                       }>
                   >(Prisma.sql`
             SELECT "id", "source", "sourceType", "text", "language",
+                   ("embedding" IS NOT NULL) AS "embedded",
                    (${Prisma.join(
                        terms.map((t) => Prisma.sql`("text" ILIKE ${`%${t}%`})::int`),
                        ' + ',
@@ -468,8 +514,17 @@ export async function retrieve(
             }
         }
 
-        return [...byId.values()]
-            .sort((a, b) => b.score - a.score)
-            .slice(0, topK);
+        const ranked = [...byId.values()].sort((a, b) => b.score - a.score);
+        // Keyword-only answers rank every chunk alike, so nothing needs a
+        // reserved place; `=== false` because only a chunk KNOWN to have no
+        // vector may take one.
+        const unembedded = new Set(
+            queryLiteral
+                ? keywordHits
+                      .filter((k) => k.embedded === false && Number(k.hits) / terms.length >= MIN_RESERVED_TERM_SHARE)
+                      .map((k) => k.id)
+                : [],
+        );
+        return withReservedUnembedded(ranked, unembedded, topK);
     });
 }

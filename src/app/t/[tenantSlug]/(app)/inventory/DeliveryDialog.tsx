@@ -77,6 +77,8 @@ export interface DeliveryReceipt {
     lot: { id: string; lotCode: string };
     onHandBefore: number;
     onHandAfter: number;
+    /** Earlier uses that came off this delivery. */
+    settledUses: { count: number; quantity: number } | null;
     costEntryId: string | null;
 }
 

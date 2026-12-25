@@ -201,6 +201,12 @@ The event writer automatically attaches:
 - `tenantId` (from `ctx.tenantId`)
 - `userId` (from `ctx.userId`)
 
+`logEvent` writes on the transaction it is given, so `db` must be one: the row
+commits or rolls back with the write it describes. With no transaction (a failed
+MFA code, a key rotation), call `logEventStandalone(ctx, payload)`. It opens one
+for the row, and reports a lost row at both audit tiers. Never pass the global
+client to `logEvent` (`tests/guards/log-event-takes-a-transaction.test.ts`).
+
 ### Choosing the `action` verb
 
 The example above says `WIDGET_CREATED`, not `CREATE`, and that is deliberate.

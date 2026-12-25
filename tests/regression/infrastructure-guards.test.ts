@@ -303,7 +303,10 @@ describe('Infrastructure Regression Guards', () => {
             // 51 -> 52: `farm-erasure-sweep`, 04:50 UTC daily — farms deleted
             // more than 30 days ago (owner, 2026-12-23); a dry run until
             // `farms.erasure-sweep` is on.
-            expect(SCHEDULED_JOBS).toHaveLength(52);
+            // 52 -> 53: `embed-chunks-sweep`, hourly at :25 — embeds the
+            // knowledge chunks a failed job or a model switch left without a
+            // vector.
+            expect(SCHEDULED_JOBS).toHaveLength(53);
         });
 
         test('scheduled job names match expected set', () => {
@@ -354,6 +357,8 @@ describe('Infrastructure Regression Guards', () => {
                 'dsa-recipient-count',
                 // #3676 — DSA trust & safety records end six years on.
                 'dsa-record-retention',
+                // Hourly at :25 — knowledge chunks still without a vector.
+                'embed-chunks-sweep',
                 // #3654 — daily 07:30 Sofia: the ЕПОРД notice question for
                 // planned sprayings 3–15 days ahead.
                 'epord-reminder',
