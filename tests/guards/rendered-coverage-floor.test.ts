@@ -508,7 +508,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // deliveries, never as a balance somebody changed; a real drift stays an alarm.
 // 331 → 332: `journal-record-stock-lines` — each product of a diary record says
 // what it took from the stock, or why it took nothing.
-const RENDERED_TEST_FLOOR = 332;
+// 332 → 333: `count-dialog` — counting the shelf shows what was on the books
+// beside what was counted, and says from which day the diary deducts.
+const RENDERED_TEST_FLOOR = 333;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
