@@ -76,7 +76,7 @@ model KnowledgeArticle {
   /// unique index (`KnowledgeArticle_slug_global_key ON (slug) WHERE
   /// "tenantId" IS NULL`, in the migration — Prisma's DSL has no
   /// `@@unique(..., where: ...)`) covers that case; same hand-authored-SQL
-  /// pattern as the `KnowledgeChunk.embedding` ivfflat index above.
+  /// pattern as the `KnowledgeChunk_global_external_key` index (one row per shared passage).
   slug             String
   title            String
   summary          String?
@@ -214,9 +214,12 @@ model KnowledgeAcknowledgement {
 //
 //  The `embedding` column is `vector(768)` (pgvector). Prisma cannot
 //  model it, so it is declared `Unsupported(...)` here and the real
-//  column type + the ivfflat cosine index are hand-authored in the
-//  migration. All vector I/O goes through src/lib/db/embeddings.ts via
-//  raw $executeRaw / $queryRaw (mirrors the PostGIS geometry pattern).
+//  column type is hand-authored in the migration. There is NO vector
+//  index: the ivfflat one was built on an empty table and would have lost
+//  passages once the planner chose it, so 20261224110000 dropped it and
+//  search is an exact scan. All vector I/O goes through
+//  src/lib/db/embeddings.ts via raw $executeRaw / $queryRaw (mirrors the
+//  PostGIS geometry pattern).
 //
 //  Back-relations added elsewhere (Prisma needs both sides):
 //    • auth.prisma      Tenant:           knowledgeChunks
@@ -251,8 +254,8 @@ model KnowledgeChunk {
   bbchStageMin Int?
   bbchStageMax Int?
   /// pgvector `vector(768)` (nomic-embed-text dims). Prisma can't model
-  /// it — real column + ivfflat index live in the migration; writes/reads
-  /// go through src/lib/db/embeddings.ts raw SQL.
+  /// it — the real column lives in the migration; writes/reads go through
+  /// src/lib/db/embeddings.ts raw SQL.
   embedding    Unsupported("vector(768)")?
   createdAt    DateTime                    @default(now())
   updatedAt    DateTime                    @updatedAt

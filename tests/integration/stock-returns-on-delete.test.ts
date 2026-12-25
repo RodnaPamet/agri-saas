@@ -39,7 +39,7 @@ import {
 } from '@/app-layer/usecases/diary-treatment';
 import { recordFarmActivity } from '@/app-layer/usecases/farm-activity';
 import { correctFarmActivity } from '@/app-layer/usecases/farm-activity-correction';
-import { adjustStock, recordInputApplication, reconcileStockLedger, traceLot } from '@/app-layer/usecases/inventory';
+import { adjustStock, reconcileStockLedger, traceLot } from '@/app-layer/usecases/inventory';
 import { reverseInputConsumption } from '@/app-layer/usecases/stock-consumption';
 import { InventoryRepository } from '@/app-layer/repositories/InventoryRepository';
 
@@ -407,26 +407,17 @@ describeFn('deleting a diary record that moved stock (DB-backed)', () => {
 
     it('a parcel marked again after its entry was deleted deducts again', async () => {
         const lotId = await pricedLot();
-        const { lineId, entryId } = await sprayThroughTask(parcelA);
+        const { taskId, lineId, entryId } = await sprayThroughTask(parcelA);
         await deleteLogEntry(ctx(), entryId);
         expect(await onHand(lotId)).toBe(100);
 
         // The line outlives the entry and its dedup key is spent. Twice, so
         // the second re-application meets the first one's key as well.
         for (let round = 0; round < 2; round++) {
-            const line = await prisma.operationParcel.findUniqueOrThrow({
-                where: { id: lineId },
-                select: { id: true, parcelId: true, productItemId: true, doseValue: true, doseUnitId: true },
-            });
-            const again = await runInTenantContext(ctx(), (db) =>
-                recordInputApplication(db, ctx(), {
-                    ...line,
-                    productItemId: line.productItemId!,
-                    doseUnitId: line.doseUnitId!,
-                }),
-            );
+            await markOperationParcel(ctx(), taskId, lineId, 'PENDING');
+            const again = await markOperationParcel(ctx(), taskId, lineId, 'DONE');
             expect(await onHand(lotId)).toBe(80);
-            await deleteLogEntry(ctx(), again.journalEntryId!);
+            await deleteLogEntry(ctx(), again.application!.journalEntryId!);
             expect(await onHand(lotId)).toBe(100);
         }
         expect(await netCost(lotId)).toBe(0);

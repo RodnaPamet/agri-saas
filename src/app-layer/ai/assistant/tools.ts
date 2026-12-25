@@ -86,6 +86,7 @@ import { oneCropProblem, resolvePlace } from './place';
 import { buildDiaryOffer, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, type DiaryDocumentOffer } from './documents';
 import { linksFromPages, linksFromRows, type AssistantLink, type LinkShape } from './links';
 import { answerAgrentServices } from './agrent-services';
+import { KINDS_BEFORE_THE_HEADER } from './openable-proposals';
 import {
     ACTIVITY_KIND_VALUES,
     COST_CATEGORY_VALUES,
@@ -94,7 +95,11 @@ import {
     ProposeCostToolArgs,
     ProposeActivityArgs,
     ProposeTreatmentToolArgs,
+    missingStockItems,
     missingTreatmentItems,
+    ProposeStockReceiptArgs,
+    STOCK_CATEGORY_VALUES,
+    STOCK_UNIT_KEYS,
     TREATMENT_KIND_VALUES,
     type AssistantProposal,
     type ProposalKind,
@@ -796,6 +801,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         run: async (ctx, args, access) =>
             answerAgrentServices(ctx, (args as z.infer<typeof AgrentServicesArgs>).names, {
                 perFarm: access.farmData,
+                proposals: access.proposals,
             }),
     },
     /*
@@ -2057,7 +2063,10 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 'PREPARE an expense (разход) for the person to confirm — owner, 2026-11-20. Writes '
                 + 'NOTHING: when the category and the amount are known it returns a draft the app '
                 + 'opens as a filled expense line, which the person checks and saves. Use it whenever '
-                + 'the person asks to add, record or enter an expense, a cost or a payment. While the '
+                + 'the person asks to add, record or enter an expense, a cost or a payment. Goods '
+                + 'bought WITH a quantity («купих 100 кг торове за 80 евро») are a delivery: when you '
+                + 'have a tool that prepares a delivery, use that one instead, because its form can '
+                + 'write the expense too. While the '
                 + 'result has `prepared: false` it lists `missing` items — ask for exactly those, in '
                 + 'one short question, then call again with everything. The amount is the TOTAL paid, '
                 + 'in the farm\'s currency. Name a crop in words («пшеница») only if the person tied '
@@ -2099,6 +2108,74 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
         },
         proposes: 'cost',
+    },
+    propose_stock_receipt: {
+        keyScopes: [],
+        farmData: false,
+        def: {
+            name: 'propose_stock_receipt',
+            description:
+                'PREPARE a delivery to the farm\'s store («Склад», наличности) for the person to '
+                + 'confirm — owner, 2026-12-24. Writes NOTHING: when the product and the quantity are '
+                + 'known it returns a draft the app opens as a filled «Нова доставка», which the person '
+                + 'checks and saves. Use it whenever the person asks to add a product or a quantity to '
+                + 'the stock, says they bought, received or loaded goods, or tells you what they have '
+                + 'in store. A payment with no goods or no quantity is propose_cost_entry. While the '
+                + 'result has `prepared: false` it lists `missing` items — ask for exactly those, in one '
+                + 'short question, then call again with everything. The price, the supplier and the day '
+                + 'are optional: pass them when said and do not ask for them. Bags, packs and cans are '
+                + 'not units: ask how many kilograms or litres they hold, and multiply when both '
+                + 'numbers were said («20 торби по 25 кг» is 500 kg). It does not know what is '
+                + 'already in the store and cannot take anything out of it. '
+                + 'Never invent a value the person did not say.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    productName: { type: 'string', description: 'The product as the person said it, «амониева селитра».' },
+                    category: {
+                        type: 'string',
+                        enum: [...STOCK_CATEGORY_VALUES],
+                        description:
+                            'SEED семена, PESTICIDE препарати, FERTILIZER торове, AMENDMENT подобрители '
+                            + 'на почвата, FUEL горива, HARVESTED_PRODUCE продукция, OTHER друго. Leave '
+                            + 'it out unless the product or the person makes it clear.',
+                    },
+                    quantity: { type: 'number', description: 'How much came in, a positive number.' },
+                    unitLabel: {
+                        type: 'string',
+                        enum: [...STOCK_UNIT_KEYS],
+                        description: 'The unit of the quantity: kg кг, g г, t тон, l литър, ml мл, each брой.',
+                    },
+                    totalCostAmount: {
+                        type: 'number',
+                        description: 'What the whole delivery cost, in EURO. If the person said leva, ask for the euro amount; never convert.',
+                    },
+                    unitCostAmount: {
+                        type: 'number',
+                        description:
+                            'The price of ONE unit of the quantity, in EURO, when a unit price was said '
+                            + 'instead of a total. Send one of the two prices, never both. When the price '
+                            + 'is per another unit, give the quantity in that unit too (2 т по 0,45 €/кг: '
+                            + '2000 kg at 0.45).',
+                    },
+                    supplier: { type: 'string', description: 'Who it was bought from, if said.' },
+                    receivedAt: { type: 'string', description: 'The day it came in, YYYY-MM-DD. Omit for today.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        module: 'INVENTORY',
+        args: ProposeStockReceiptArgs,
+        run: async (_ctx, args) => {
+            // No read and no write, as `propose_cost_entry`.
+            const fields = ProposeStockReceiptArgs.parse(args) as Record<string, unknown>;
+            const missing = missingStockItems(fields);
+            if (missing.length > 0) return { prepared: false, missing, understood: fields };
+            const outcome = proposeDraft('stock_receipt', fields);
+            if (!outcome.ok) throw new Error(outcome.message);
+            return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
+        },
+        proposes: 'stock_receipt',
     },
     offer_diary_document: {
         keyScopes: ['journal', 'locations'],
@@ -2151,20 +2228,32 @@ function assertKeyMayUseTool(ctx: RequestContext, keyScopes: AssistantTool['keyS
     for (const family of keyScopes) enforceApiKeyScope(ctx, family, 'read');
 }
 
-/** What the person allows the assistant to send (`assertAiConsent`'s grant). */
+/** What this request may use: the person's consent, and what their app can open. */
 export interface ToolAccess {
-    /** The second AI switch: farm records and past conversations. */
+    /** The second AI switch: farm records and past conversations (`assertAiConsent`'s grant). */
     readonly farmData: boolean;
+    /**
+     * The proposal kinds the calling app has a form for (`openableProposals`).
+     * Absent ⇒ the kinds that shipped before apps said so, never all of them:
+     * a caller that forgets it must not offer a form nobody can open.
+     */
+    readonly proposals?: readonly ProposalKind[];
+}
+
+/** Whether a tool exists at all for this request. */
+function isOffered(tool: AssistantTool, access: ToolAccess): boolean {
+    if (tool.farmData && !access.farmData) return false;
+    return !tool.proposes || (access.proposals ?? KINDS_BEFORE_THE_HEADER).includes(tool.proposes);
 }
 
 /**
  * The definitions handed to the model. Without the second AI switch, only the
- * tools that read nothing of the farm's — so the model is never even told the
- * others exist.
+ * tools that read nothing of the farm's, and never one preparing a form the
+ * app cannot open — so the model is never even told the others exist.
  */
 export function toolDefs(access: ToolAccess): AiToolDef[] {
     return Object.values(ASSISTANT_TOOLS)
-        .filter((t) => access.farmData || !t.farmData)
+        .filter((t) => isOffered(t, access))
         .map((t) => (access.farmData ? t.def : (t.basicDef ?? t.def)));
 }
 
@@ -2187,10 +2276,10 @@ export async function runTool(
     access: ToolAccess,
 ): Promise<ToolOutcome> {
     const tool = ASSISTANT_TOOLS[name];
-    // A farm-data tool the model asked for without being offered it (a
-    // hallucinated name, or a replayed call) answers exactly like a tool that
-    // does not exist: nothing runs, nothing of the farm's is read.
-    if (!tool || (tool.farmData && !access.farmData)) {
+    // A tool the model asked for without being offered it (a hallucinated
+    // name, or a replayed call) answers exactly like a tool that does not
+    // exist: nothing runs, nothing of the farm's is read.
+    if (!tool || !isOffered(tool, access)) {
         return { ok: false, content: `No such tool: ${name}`, truncated: false, links: [], proposal: null };
     }
     let parsed: unknown;

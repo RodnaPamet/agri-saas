@@ -41,8 +41,7 @@ import {
     revokeSessionById,
     findOwnTenantSession,
 } from '@/lib/security/session-tracker';
-import { logEvent } from '@/app-layer/events/audit';
-import { prisma } from '@/lib/prisma';
+import { logEventStandalone } from '@/app-layer/events/audit';
 import { badRequest, notFound } from '@/lib/errors/types';
 import { RevokeSessionSchema } from '@/app-layer/schemas/credential-admin.schemas';
 import { jsonResponse } from '@/lib/api-response';
@@ -100,7 +99,7 @@ export const DELETE = withApiErrorHandling(
         // Audit. Best-effort — a failed audit write must not undo the
         // (already-committed) revocation.
         try {
-            await logEvent(prisma, ctx, {
+            await logEventStandalone(ctx, {
                 action: 'SESSION_REVOKED_BY_ADMIN',
                 entityType: 'UserSession',
                 entityId: sessionId,
@@ -124,7 +123,7 @@ export const DELETE = withApiErrorHandling(
                 },
             });
         } catch {
-            // Audit infrastructure failure — ignored intentionally.
+            // Reported by logEventStandalone; the revocation stands.
         }
 
         return jsonResponse({

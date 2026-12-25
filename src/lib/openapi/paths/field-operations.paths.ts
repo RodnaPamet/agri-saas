@@ -130,6 +130,8 @@ const OperationParcelMarkResult = z
                         'over_consumption',
                         'diary_record_only',
                         'unit_mismatch',
+                        'before_start',
+                        'stock_failed',
                     ])
                     .optional(),
             })
@@ -142,7 +144,10 @@ const OperationParcelMarkResult = z
                     'negative. `unit_mismatch`: the dose cannot be expressed in the unit the ' +
                     'lot is kept in (litres used, kilograms in stock), so stock was left alone ' +
                     'and the journal entry carries the amount in the unit of the dose. ' +
-                    'Un-completing does NOT reverse it; the ledger is append-only.',
+                    '`before_start`: the work is dated before the day the farm counts its stock ' +
+                    'from. `stock_failed`: the work is recorded and the ledger refused the use; the ' +
+                    'next change to the line tries again. Un-completing the line gives the stock ' +
+                    'back with a reversing movement.',
             }),
         version: z.number().int().openapi({
             description:

@@ -70,8 +70,9 @@ describe('Static Analysis: No process.env fallbacks', () => {
             // RUNTIME switch. Going through `@/env` would capture it once at
             // module load, so a container started before the switch was set
             // would ignore it until restarted — exactly when a kill switch
-            // has to work.
-            if (file.includes('feature-flags.ts')) continue;
+            // has to work. The one read moved to its own module, so readyz can
+            // ask without loading the flag table's client.
+            if (file.endsWith('feature-flags-forced-off.ts')) continue;
             // The same runtime switch, now read in one place by ui-config and
             // by the routes that create passwords (OD71).
             if (file.endsWith('auth/password-accounts.ts')) continue;

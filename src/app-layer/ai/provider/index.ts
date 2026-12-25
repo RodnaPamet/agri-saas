@@ -20,30 +20,11 @@
  * comment + the AI_EMBED_* vars in src/env.ts.
  */
 import { env } from '@/env';
-import { DEFAULT_AI_BASE_URL } from '@/lib/ai-base-url';
 import { EMBED_DIM } from '@/lib/db/embeddings';
 import { OpenAiCompatibleProvider, AiProviderError, sendsEmbedDimensions } from './openai-compatible-provider';
 import { ClaudeProvider } from './claude-provider';
+import { embeddingBaseUrl, inferBackend, resolveEmbedBackend } from './embedding-config';
 import type { AiBackend, AiProvider, EmbeddingCacheIdentity } from './types';
-
-/** Infer the backend from a base-URL host when not set explicitly. */
-export function inferBackend(baseURL: string): AiBackend {
-    let host: string;
-    try {
-        host = new URL(baseURL).hostname.toLowerCase();
-    } catch {
-        return 'openai-compatible';
-    }
-    // Exact host OR a subdomain of it — NOT a substring match (a substring
-    // check would treat e.g. `evilgroq.com` / `groq.com.attacker.net` as Groq;
-    // CodeQL's js/incomplete-url-substring-sanitization flags that).
-    const isHost = (domain: string) => host === domain || host.endsWith(`.${domain}`);
-    if (isHost('openrouter.ai')) return 'openrouter';
-    if (isHost('groq.com')) return 'groq';
-    if (isHost('together.ai') || isHost('together.xyz')) return 'together';
-    if (host === 'localhost' || host === '127.0.0.1' || isHost('ollama')) return 'ollama';
-    return 'openai-compatible';
-}
 
 /**
  * Resolve the configured backend. An explicitly-set AI_BACKEND (anything
@@ -102,20 +83,6 @@ export function getAiProvider(): AiProvider {
 }
 
 /**
- * Resolve the configured EMBEDDING backend — same "explicit wins,
- * otherwise infer from the host" rule as `resolveBackend()`, but over
- * the embed-specific base URL and NEVER over `AI_BACKEND`/`AI_BASE_URL`
- * (that would re-couple the two roles this split exists to separate).
- */
-function resolveEmbedBackend(baseURL: string): AiBackend {
-    const explicit = env.AI_EMBED_BACKEND;
-    if (!explicit) return inferBackend(baseURL);
-    const inferred = inferBackend(baseURL);
-    if (explicit === 'openai-compatible' && inferred !== 'openai-compatible') return inferred;
-    return explicit;
-}
-
-/**
  * Build the EMBEDDING provider from env — resolved INDEPENDENTLY of
  * `AI_BACKEND` / `getAiProvider()`. Anthropic has no embeddings
  * endpoint, so if this reused the completion provider, setting
@@ -131,7 +98,7 @@ function resolveEmbedBackend(baseURL: string): AiBackend {
  * local dev's Ollama-serves-both default keeps working unmodified.
  */
 export function getEmbeddingProvider(): AiProvider {
-    const baseURL = env.AI_EMBED_BASE_URL ?? env.AI_BASE_URL;
+    const baseURL = embeddingBaseUrl();
     return new OpenAiCompatibleProvider({
         backend: resolveEmbedBackend(baseURL),
         baseURL,
@@ -149,23 +116,26 @@ export function getEmbeddingProvider(): AiProvider {
  * Everything that decides which vector a given text embeds to, for the
  * embedding CACHE key (`src/lib/cache/ai-cache.ts`).
  *
- * The cache is global and long-lived (30 days by default), and it used to be
+ * The cache is global, and it used to be
  * keyed on the model NAME alone. With two backends to compare that is not
  * enough: the same text under another prefix or another requested width is a
  * different vector, and serving one backend's cached query vector to the
  * other's stored vectors is a similarity between two unrelated spaces, which
  * fails nothing and returns noise. So the key carries the backend, the model,
- * the requested width (`null` when the backend is not asked for one) and the
+ * the requested width (`null` when the backend is not asked for one), the
  * QUERY prefix — the cache holds query vectors only; passages are never
- * cached.
+ * cached — and the model REVISION when `AI_EMBED_REVISION` names one: the
+ * name `intfloat/multilingual-e5-base` stays the same across revisions, and
+ * the vectors do not.
  */
 export function embeddingCacheIdentity(): EmbeddingCacheIdentity {
-    const backend = resolveEmbedBackend(env.AI_EMBED_BASE_URL ?? env.AI_BASE_URL);
+    const backend = resolveEmbedBackend(embeddingBaseUrl());
     return {
         backend,
         model: env.AI_EMBED_MODEL,
         dimensions: sendsEmbedDimensions(backend) ? EMBED_DIM : null,
         queryPrefix: env.AI_EMBED_QUERY_PREFIX ?? '',
+        revision: env.AI_EMBED_REVISION ?? null,
     };
 }
 
@@ -207,35 +177,7 @@ export function asEmbeddingPassages(texts: readonly string[]): string[] {
     return texts.map((t) => withEmbeddingPrefix(prefix, t));
 }
 
-/**
- * Is an embedding backend configured at all? (Owner decision 2026-12-18.)
- *
- * True when ANY of these holds:
- *   - `AI_EMBED_BASE_URL` is set — a dedicated embedding host;
- *   - `AI_BASE_URL` is not the built-in default — the completion host serves
- *     embeddings too (a self-hosted Ollama elsewhere, OpenRouter, …);
- *   - the process is not production — the built-in default IS the documented
- *     dev backend (`docker-compose.yml` runs Ollama on 11434), and the test
- *     suites exercise the embedding path.
- *
- * So it is false only in PRODUCTION with both URLs at their defaults: nothing
- * listens on the default there, and the call could only fail. Measured on
- * 2026-12-18, that failure cost every knowledge-base question about 1.3 s and
- * a WARN blaming an embedding backend nobody had configured, before the
- * keyword branch answered anyway. `retrieve()` asks this first and skips the
- * call.
- *
- * `env.AI_BASE_URL` always holds a value (the zod default), so "was it set?"
- * is read as "does it differ from the default". The one cost: a production
- * deployment that really runs Ollama on localhost:11434 must name it in
- * `AI_EMBED_BASE_URL` (deploy/env.prod.example says so).
- */
-export function embeddingBackendConfigured(): boolean {
-    if (env.AI_EMBED_BASE_URL) return true;
-    if (env.AI_BASE_URL !== DEFAULT_AI_BASE_URL) return true;
-    return env.NODE_ENV !== 'production';
-}
-
+export { embeddingBackendConfigured, inferBackend } from './embedding-config';
 export { OpenAiCompatibleProvider, CAPABILITIES, AiProviderError, sendsEmbedDimensions } from './openai-compatible-provider';
 export { ClaudeProvider, DEFAULT_CLAUDE_MODEL } from './claude-provider';
 export type {

@@ -20,7 +20,7 @@
 import { prisma } from '@/lib/prisma';
 import type { RequestContext } from '../types';
 import { codedNotFound, forbidden } from '@/lib/errors/types';
-import { logEvent } from '../events/audit';
+import { logEventStandalone } from '../events/audit';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -115,14 +115,14 @@ export async function revokeUserSessions(
 
         const sessionsRevoked = await revokeSessionsOfThisFarm(ctx, [effectiveUserId]);
         try {
-            await logEvent(prisma, ctx, {
+            await logEventStandalone(ctx, {
                 action: 'SESSIONS_REVOKED_FOR_USER',
                 entityType: 'User',
                 entityId: effectiveUserId,
                 details: `Revoked ${sessionsRevoked} session(s) in this farm.`,
                 detailsJson: { category: 'access', operation: 'sessions_revoked_for_user', detail: 'SESSIONS_REVOKED_FOR_USER' },
             });
-        } catch { /* audit is best-effort */ }
+        } catch { /* reported by logEventStandalone; the act itself stands */ }
         return { userId: effectiveUserId, sessionsRevoked };
     }
 
@@ -143,14 +143,14 @@ export async function revokeUserSessions(
 
     // Audit
     try {
-        await logEvent(prisma, ctx, {
+        await logEventStandalone(ctx, {
             action: 'CURRENT_SESSION_REVOKED',
             entityType: 'User',
             entityId: effectiveUserId,
             details: `Sessions revoked. New sessionVersion: ${updated.sessionVersion}`,
             detailsJson: { category: 'custom', event: 'unknown' },
         });
-    } catch { /* audit is best-effort */ }
+    } catch { /* reported by logEventStandalone; the act itself stands */ }
 
     return {
         userId: updated.id,
@@ -199,14 +199,14 @@ export async function revokeAllTenantSessions(
 
     // Audit
     try {
-        await logEvent(prisma, ctx, {
+        await logEventStandalone(ctx, {
             action: 'ALL_TENANT_SESSIONS_REVOKED',
             entityType: 'Tenant',
             entityId: ctx.tenantId,
             details: `Revoked ${sessionsRevoked} session(s) of ${userIds.length} member(s) in this farm.`,
             detailsJson: { category: 'access', operation: 'all_tenant_sessions_revoked', detail: 'ALL_TENANT_SESSIONS_REVOKED' },
         });
-    } catch { /* audit is best-effort */ }
+    } catch { /* reported by logEventStandalone; the act itself stands */ }
 
     return { usersAffected: userIds.length, sessionsRevoked };
 }

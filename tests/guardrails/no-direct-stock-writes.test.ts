@@ -32,7 +32,7 @@ const SANCTIONED_WRITER = path.join(REPO_ROOT, 'src/lib/inventory/stock-ledger.t
 
 /** Prisma write verbs on the append-only inventory models. */
 const WRITE_RE =
-    /\.(stockTransaction|lotLink)\s*\.\s*(create|createMany|update|updateMany|upsert|delete|deleteMany)\b/g;
+    /\.(stockTransaction|lotLink)\s*\.\s*(create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\b/g;
 
 function walk(dir: string): string[] {
     const out: string[] = [];

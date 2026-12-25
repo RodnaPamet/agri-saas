@@ -9,13 +9,15 @@ jest.mock('@/env', () => ({
 }));
 
 let fakeStore: Map<string, string> | null = new Map();
+let ttls: number[] = [];
 jest.mock('@/lib/redis', () => {
     const client = () =>
         fakeStore === null
             ? null
             : {
                   get: async (k: string) => fakeStore!.get(k) ?? null,
-                  set: async (k: string, v: string) => {
+                  set: async (k: string, v: string, _ex: 'EX', ttl: number) => {
+                      ttls.push(ttl);
                       fakeStore!.set(k, v);
                       return 'OK';
                   },
@@ -42,10 +44,12 @@ const E5: EmbeddingCacheIdentity = {
     model: 'intfloat/multilingual-e5-base',
     dimensions: null,
     queryPrefix: 'query: ',
+    revision: 'a-revision',
 };
 
 beforeEach(() => {
     fakeStore = new Map();
+    ttls = [];
 });
 
 function opts(content: string, extra: Partial<AiCompleteOptions> = {}): AiCompleteOptions {
@@ -123,7 +127,7 @@ describe('embedding cache', () => {
 
     /*
      * 2026-12-18: two backends are to be measured against each other, and the
-     * cache is global with a 30-day TTL. Keyed on the model name alone, the
+     * cache is global. Keyed on the model name alone, the
      * query vector one backend cached would be served while the other is
      * configured — a similarity between two unrelated spaces, failing nothing.
      * Every part of the identity must move the key.
@@ -136,6 +140,7 @@ describe('embedding cache', () => {
             { ...E5, dimensions: 768 },
             { ...E5, queryPrefix: '' },
             { ...E5, queryPrefix: 'search_query: ' },
+            { ...E5, revision: 'another-revision' },
         ];
         for (const v of variants) {
             expect(embeddingKey(v, 'wheat')).not.toBe(embeddingKey(E5, 'wheat'));
@@ -144,6 +149,16 @@ describe('embedding cache', () => {
         // Positive control: the SAME identity still hits, so the misses above
         // are the key moving, not the cache being broken.
         expect(await getCachedEmbedding({ ...E5 }, 'wheat')).toEqual([0.1]);
+    });
+
+    /*
+     * An entry is a partly recoverable form of somebody's question, and names
+     * no person or farm, so an account erasure cannot find it. An hour is the
+     * bound docs/ai-data-flow.md states.
+     */
+    it('keeps a question vector for one hour at most', async () => {
+        await setCachedEmbedding(E5, 'wheat', [0.1]);
+        expect(ttls).toEqual([3600]);
     });
 
     it('keeps normalising the text: whitespace variants share one entry', () => {

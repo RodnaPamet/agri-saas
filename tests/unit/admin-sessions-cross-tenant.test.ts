@@ -22,7 +22,7 @@ jest.mock('@/lib/security/session-tracker', () => ({
     listActiveSessionsForTenant: jest.fn(),
     listActiveSessionsForUserInTenant: jest.fn(),
 }));
-jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn() }));
+jest.mock('@/app-layer/events/audit', () => ({ logEventStandalone: jest.fn() }));
 jest.mock('@/lib/prisma', () => ({ prisma: {} }));
 
 import { NextRequest } from 'next/server';

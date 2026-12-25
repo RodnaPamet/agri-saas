@@ -43,10 +43,12 @@ const mockDeliverReportToSharePoint = jest.fn();
 const mockComputeNextRun = jest.fn();
 
 const mockEmbed = jest.fn();
+let mockBackendConfigured = true;
 jest.mock('@/app-layer/ai/provider', () => ({
     // Real prefixing (no prefix is configured in the env mock), double factory.
     asEmbeddingPassages: jest.requireActual('@/app-layer/ai/provider').asEmbeddingPassages,
     getEmbeddingProvider: () => ({ embed: mockEmbed }),
+    embeddingBackendConfigured: () => mockBackendConfigured,
 }));
 
 /*
@@ -73,8 +75,18 @@ jest.mock('@/app-layer/ai/budget', () => ({
 const mockQueryRaw = jest.fn();
 const mockExecuteRaw = jest.fn();
 const mockDb = { $queryRaw: mockQueryRaw, $executeRaw: mockExecuteRaw } as any;
+// How many tenant transactions are open right now. An embedder call made while
+// one is open is the defect that left every long article without vectors.
+let mockOpenTransactions = 0;
 jest.mock('@/lib/db-context', () => ({
-    runInTenantContext: jest.fn(async (_ctx: any, fn: (db: any) => any) => fn(mockDb)),
+    runInTenantContext: jest.fn(async (_ctx: any, fn: (db: any) => any) => {
+        mockOpenTransactions++;
+        try {
+            return await fn(mockDb);
+        } finally {
+            mockOpenTransactions--;
+        }
+    }),
 }));
 
 jest.mock('@/lib/db/embeddings', () => ({
@@ -102,7 +114,7 @@ jest.mock('@/lib/observability/logger', () => ({
 }));
 
 import { logger } from '@/lib/observability/logger';
-import { runEmbedChunks } from '@/app-layer/jobs/embed-chunks';
+import { PASSAGE_EMBED_TIMEOUT_MS, runEmbedChunks, runEmbedChunksSweep } from '@/app-layer/jobs/embed-chunks';
 import { runSyncPull } from '@/app-layer/jobs/sync-pull';
 
 beforeEach(() => {
@@ -137,11 +149,32 @@ describe('runEmbedChunks', () => {
             tenantId: 't1',
             scanned: 2,
             embedded: 2,
+            more: false,
         });
 
         expect(mockEmbed).toHaveBeenCalledTimes(1);
-        expect(mockEmbed).toHaveBeenCalledWith({ texts: ['wheat agronomy', 'barley agronomy'] });
+        expect(mockEmbed).toHaveBeenCalledWith({
+            texts: ['wheat agronomy', 'barley agronomy'],
+            timeoutMs: PASSAGE_EMBED_TIMEOUT_MS,
+        });
         expect(mockExecuteRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('calls the embedder with no database transaction open, and writes after it', async () => {
+        let openDuringEmbed = -1;
+        mockEmbed.mockImplementation(async () => {
+            openDuringEmbed = mockOpenTransactions;
+            return [{ vector: [0.1, 0.2] }, { vector: [0.3, 0.4] }];
+        });
+        await runEmbedChunks({ tenantId: 't1' });
+        expect(openDuringEmbed).toBe(0);
+        expect(mockExecuteRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks to run again after a full batch, but not when nothing could be written', async () => {
+        await expect(runEmbedChunks({ tenantId: 't1', batchSize: 2 })).resolves.toMatchObject({ more: true });
+        mockExecuteRaw.mockResolvedValue(0);
+        await expect(runEmbedChunks({ tenantId: 't1', batchSize: 2 })).resolves.toMatchObject({ embedded: 0, more: false });
     });
 
     it('embeds each chunk with the PASSAGE prefix, never the query one (e5, 2026-12-18)', async () => {
@@ -152,6 +185,7 @@ describe('runEmbedChunks', () => {
             await runEmbedChunks({ tenantId: 't1' });
             expect(mockEmbed).toHaveBeenCalledWith({
                 texts: ['passage: wheat agronomy', 'passage: barley agronomy'],
+                timeoutMs: PASSAGE_EMBED_TIMEOUT_MS,
             });
         } finally {
             if (saved.q === undefined) delete process.env.AI_EMBED_QUERY_PREFIX;
@@ -168,8 +202,29 @@ describe('runEmbedChunks', () => {
             tenantId: 't1',
             scanned: 0,
             embedded: 0,
+            more: false,
         });
         expect(mockEmbed).not.toHaveBeenCalled();
+    });
+
+    it('does nothing, successfully, on an install with no embedding backend', async () => {
+        // A supported state: the call could only be refused, and the hourly
+        // sweep would report a failed job for ever.
+        mockBackendConfigured = false;
+        try {
+            await expect(runEmbedChunks({ tenantId: 't1' })).resolves.toEqual({
+                tenantId: 't1', scanned: 0, embedded: 0, more: false,
+            });
+            await expect(runEmbedChunksSweep()).resolves.toEqual({
+                tenants: 0, embedded: 0, refused: 0, failed: 0, notReached: 0,
+            });
+        } finally {
+            mockBackendConfigured = true;
+        }
+        expect(mockEmbed).not.toHaveBeenCalled();
+        expect(mockQueryRaw).not.toHaveBeenCalled();
+        // One line a run, not one a farm.
+        expect(logger.info).toHaveBeenCalledTimes(2);
     });
 
     it.each([
