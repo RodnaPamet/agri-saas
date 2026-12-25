@@ -12,7 +12,8 @@
  * private chunks while still exposing the GLOBAL catalog.
  */
 import { completeWithRouting } from '@/app-layer/ai/routing';
-import { retrieve, type RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
+import type { AiCompleteOptions } from '@/app-layer/ai/provider/types';
+import { retrieve, type RetrievalBranch, type RetrieveOptions, type RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
 import { buildContext, isNoSourcesAnswer, NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
 import { assertCanRead } from '../policies/common';
 import type { RequestContext } from '../types';
@@ -35,6 +36,19 @@ export interface AskKnowledgeBaseOptions {
      * exactly the options production uses.
      */
     keywordPrefixLength?: number | null;
+    /**
+     * MEASUREMENT ONLY: the answer-grading eval's view of one answer. While it
+     * is set the response cache is neither read nor written, because a cached
+     * answer graded again is the same sample twice. No product caller passes it.
+     */
+    measure?: {
+        /** Retrieval arms that no product caller can choose — see `RetrieveOptions`. */
+        retrieve?: Pick<RetrieveOptions, 'applicability' | 'languageBonus'>;
+        /** Which branches retrieval ran — see `retrieve()`'s `onBranch`. */
+        onBranch: (branch: RetrievalBranch) => void;
+        /** Which model answered. Not called when there was nothing to ask it. */
+        onAnswered: NonNullable<AiCompleteOptions['onAnswered']>;
+    };
 }
 
 export interface AskKnowledgeBaseResult {
@@ -50,6 +64,13 @@ export interface AskKnowledgeBaseResult {
      * found" from "what was found did not answer the question".
      */
     notInSources?: true;
+    /**
+     * How the sources were searched for: `hybrid` by meaning and by words,
+     * `keyword` by the question's words alone (no embedding service, or the
+     * operator's rollback flag). A keyword search can miss a passage worded
+     * differently, so the farmer is told.
+     */
+    searchMode?: RetrievalBranch;
 }
 
 /**
@@ -70,6 +91,7 @@ export async function askKnowledgeBase(
 ): Promise<AskKnowledgeBaseResult> {
     assertCanRead(ctx);
 
+    let searchMode: RetrievalBranch | undefined;
     const sources = await retrieve(ctx, {
         query,
         includeGlobal: opts.includeGlobal,
@@ -77,10 +99,15 @@ export async function askKnowledgeBase(
         topK: opts.topK,
         language: opts.language,
         ...(opts.keywordPrefixLength === undefined ? {} : { keywordPrefixLength: opts.keywordPrefixLength }),
+        ...(opts.measure?.retrieve ?? {}),
+        onBranch: (branch) => {
+            searchMode = branch;
+            opts.measure?.onBranch(branch);
+        },
     });
 
     if (sources.length === 0) {
-        return { answer: NO_SOURCES_ANSWER, sources: [] };
+        return { answer: NO_SOURCES_ANSWER, sources: [], searchMode };
     }
 
     const system = buildContext(sources, query);
@@ -112,11 +139,12 @@ export async function askKnowledgeBase(
             { role: 'system', content: system },
             { role: 'user', content: query },
         ],
+        ...(opts.measure ? { onAnswered: opts.measure.onAnswered, cacheIf: () => false } : {}),
     });
 
     if (isNoSourcesAnswer(completion.text)) {
-        return { answer: NO_SOURCES_ANSWER, sources: [], notInSources: true };
+        return { answer: NO_SOURCES_ANSWER, sources: [], notInSources: true, searchMode };
     }
 
-    return { answer: completion.text, sources };
+    return { answer: completion.text, sources, searchMode };
 }

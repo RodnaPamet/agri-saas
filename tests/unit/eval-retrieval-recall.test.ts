@@ -19,10 +19,11 @@ jest.mock('@/app-layer/ai/rag/retrieve', () => ({
     keywordOnlyFlagOn: () => mockKeywordOnlyFlagOn(),
 }));
 
-// The embedding probe fails, so the suite runs keyword-only, as it does
-// wherever no backend is configured.
+// The embedding probe fails unless a test says otherwise. It only words the
+// reason for a keyword-only run; the mode is what `retrieve()` reports.
+const mockEmbed = jest.fn(() => Promise.reject(new Error('no backend')) as Promise<unknown>);
 jest.mock('@/app-layer/ai/provider', () => ({
-    getEmbeddingProvider: () => ({ embed: () => Promise.reject(new Error('no backend')) }),
+    getEmbeddingProvider: () => ({ embed: () => mockEmbed() }),
 }));
 
 // A fake corpus table: every GLOBAL passage present, ids derived from refs.
@@ -35,6 +36,7 @@ jest.mock('pg', () => ({
     })),
 }));
 
+import { createHash } from 'crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -211,13 +213,28 @@ describe('runRetrievalRecall wiring', () => {
     const control = GLOBAL_CORPUS[0];
     const savedUrl = process.env.DATABASE_URL;
 
+    /** The stored corpus: this build's text, the first `embedded` passages with a vector. */
+    const storedRows = (embedded: number) =>
+        GLOBAL_CORPUS.map((e, i) => ({
+            id: `id-${e.sourceRef}`,
+            sourceRef: e.sourceRef,
+            embedded: i < embedded,
+            textMd5: createHash('md5').update(e.text, 'utf8').digest('hex'),
+        }));
+    /** retrieve() finds the control passage and says which branch each question ran. */
+    const retrieveRunning = (branchOf: (question: string) => 'hybrid' | 'keyword') =>
+        mockRetrieve.mockImplementation(
+            async (_ctx: unknown, o: { query: string; onBranch?: (b: 'hybrid' | 'keyword') => void }) => {
+                o.onBranch?.(branchOf(o.query));
+                return [{ id: `id-${control.sourceRef}` }];
+            },
+        );
+
     beforeEach(() => {
         mockRetrieve.mockReset();
-        mockRetrieve.mockResolvedValue([{ id: `id-${control.sourceRef}` }]);
+        retrieveRunning(() => 'keyword');
         mockPgQuery.mockReset();
-        mockPgQuery.mockResolvedValue({
-            rows: GLOBAL_CORPUS.map((e) => ({ id: `id-${e.sourceRef}`, sourceRef: e.sourceRef, embedded: false })),
-        });
+        mockPgQuery.mockResolvedValue({ rows: storedRows(0) });
         process.env.DATABASE_URL = 'postgresql://unit-test.invalid/none';
     });
     afterAll(() => {
@@ -245,6 +262,70 @@ describe('runRetrievalRecall wiring', () => {
         const { report } = await runRetrievalRecall(ctx, DATASETS);
         expect(report.mode).toBe('keyword-only');
         expect(report.modeDetail).toMatch(/ai\.keyword-only-retrieval flag is on/);
+    });
+
+    it('is hybrid when every question had a query vector, whatever a probe would answer', async () => {
+        // The backend is down (the probe rejects) and the vectors come from the
+        // query cache: the search is hybrid all the same.
+        mockPgQuery.mockResolvedValue({ rows: storedRows(GLOBAL_CORPUS.length) });
+        retrieveRunning(() => 'hybrid');
+        const { report } = await runRetrievalRecall(ctx, DATASETS);
+        expect(report).toMatchObject({
+            assessed: true, mode: 'hybrid', keywordQuestions: 0, passagesEmbedded: GLOBAL_CORPUS.length,
+        });
+    });
+
+    it('is mixed, with the count, when the embedder failed on some questions', async () => {
+        mockPgQuery.mockResolvedValue({ rows: storedRows(GLOBAL_CORPUS.length) });
+        mockEmbed.mockResolvedValueOnce([{ text: 'probe', vector: [] }]);
+        const slow = dev.cases[5].question;
+        retrieveRunning((q) => (q === slow ? 'keyword' : 'hybrid'));
+        const { report, cases } = await runRetrievalRecall(ctx, DATASETS);
+        expect(report).toMatchObject({ assessed: true, mode: 'mixed', keywordQuestions: 1 });
+        expect(report.modeDetail).toContain(`1 of ${dev.cases.length} questions fell back`);
+        expect(cases[5].detail).toMatch(/^\[keyword\]/);
+        expect(cases[4].detail).toMatch(/^\[hybrid\]/);
+    });
+
+    it('is not assessed when questions were searched by vector over a half-embedded corpus', async () => {
+        mockPgQuery.mockResolvedValue({ rows: storedRows(GLOBAL_CORPUS.length - 1) });
+        retrieveRunning(() => 'hybrid');
+        const { report, cases } = await runRetrievalRecall(ctx, DATASETS);
+        expect(report).toMatchObject({ assessed: false, mode: null, passagesEmbedded: GLOBAL_CORPUS.length - 1 });
+        expect(report.modeDetail).toContain(`${GLOBAL_CORPUS.length - 1} of ${GLOBAL_CORPUS.length} passages embedded`);
+        expect(report.modeDetail).not.toContain('keyword branch only');
+        expect(cases.every((c) => c.skipped)).toBe(true);
+    });
+
+    it('is keyword-only when the questions had vectors and no passage does', async () => {
+        retrieveRunning(() => 'hybrid');
+        const { report } = await runRetrievalRecall(ctx, DATASETS);
+        expect(report).toMatchObject({ assessed: true, mode: 'keyword-only', keywordQuestions: dev.cases.length });
+        expect(report.modeDetail).toContain(`0 of ${GLOBAL_CORPUS.length} passages carry an embedding`);
+    });
+
+    it('is not assessed when a stored passage is not the text the labels were reviewed for', async () => {
+        const rows = storedRows(0);
+        rows[3].textMd5 = createHash('md5').update('стар текст').digest('hex');
+        mockPgQuery.mockResolvedValue({ rows });
+        const { report } = await runRetrievalRecall(ctx, DATASETS);
+        expect(report.assessed).toBe(false);
+        expect(report.modeDetail).toContain(`1 of ${GLOBAL_CORPUS.length} stored passages differ`);
+        expect(mockRetrieve).not.toHaveBeenCalled();
+    });
+
+    it('counts a question retrieve() failed on, and leaves it out of the figures', async () => {
+        const broken = dev.cases[2].question;
+        mockRetrieve.mockImplementation(
+            async (_ctx: unknown, o: { query: string; onBranch?: (b: 'hybrid' | 'keyword') => void }) => {
+                if (o.query === broken) throw new Error('statement timeout');
+                o.onBranch?.('keyword');
+                return [{ id: `id-${control.sourceRef}` }];
+            },
+        );
+        const { report } = await runRetrievalRecall(ctx, DATASETS);
+        expect(report.failedQuestions).toBe(1);
+        expect(report.overall.questions).toBe(dev.cases.length - 1);
     });
 
     it('defaults to the reviewed development set', async () => {

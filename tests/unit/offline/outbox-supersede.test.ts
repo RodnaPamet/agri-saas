@@ -24,8 +24,10 @@
  */
 import {
     InMemoryOutboxStore,
+    carryQueuedHarvest,
     enqueue,
     supersedeQueuedWrites,
+    type EnqueueInput,
     type OutboxItem,
     type OutboxStore,
     type SupersedeTarget,
@@ -191,5 +193,106 @@ describe.each([
             const { removed } = await submitSuperseding(store, { rate: 'new' });
             expect(removed).toEqual([legacy.id]);
         });
+    });
+});
+
+/**
+ * An edit that puts a harvest in stock and an ordinary edit of the same entry
+ * carry the same version, so whichever landed second was refused against the
+ * operator's own first.
+ */
+describe('an edit that puts a harvest in stock, and an ordinary one of the same entry', () => {
+    const HARVEST_KEY = 'journal-harvest:e1' as SupersedeTarget;
+    const entry = (over: Record<string, unknown> = {}) => ({ type: 'HARVEST', status: 'DONE', title: 'x', ...over });
+    const harvest = { itemId: 'wheat', quantity: 400 };
+    const put = async (store: OutboxStore, input: EnqueueInput) => {
+        const sent = await carryQueuedHarvest(store, input);
+        const item = await enqueue(store, sent);
+        await supersedeQueuedWrites(store, sent.supersedes!, item.id);
+        return item;
+    };
+    let store: OutboxStore;
+    beforeEach(() => {
+        store = new InMemoryOutboxStore();
+    });
+    const bodies = async () => (await store.all()).map((i) => (i as { body: unknown }).body);
+
+    it('the harvest edit replaces the ordinary one: it carries the whole entry', async () => {
+        await put(store, editInput(entry({ title: 'first' })));
+        await put(store, { ...editInput(entry({ title: 'second', harvest })), supersedes: HARVEST_KEY });
+        expect(await bodies()).toEqual([entry({ title: 'second', harvest })]);
+    });
+
+    it('but not one of another entry', async () => {
+        await put(store, { ...editInput(entry()), supersedes: 'journal-entry:e2' as SupersedeTarget });
+        await put(store, { ...editInput(entry({ harvest })), supersedes: HARVEST_KEY });
+        expect(await store.all()).toHaveLength(2);
+    });
+
+    it('the ordinary edit takes the waiting harvest over, so nothing of either is lost', async () => {
+        await put(store, { ...editInput(entry({ title: 'first', harvest })), supersedes: HARVEST_KEY });
+        const later = await put(store, editInput(entry({ title: 'second' })));
+        expect(await bodies()).toEqual([entry({ title: 'second', harvest })]);
+        // Kept under the harvest's key: a third ordinary edit must carry it too.
+        expect(later.supersedes).toBe(HARVEST_KEY);
+    });
+
+    it.each([{ status: 'PLANNED' }, { type: 'OBSERVATION' }])(
+        'an edit saying there was no harvest (%j) neither carries nor replaces it',
+        async (change) => {
+            await put(store, { ...editInput(entry({ harvest })), supersedes: HARVEST_KEY });
+            await put(store, editInput(entry(change)));
+            expect(await bodies()).toEqual([entry({ harvest }), entry(change)]);
+        },
+    );
+
+    // The flow the app itself asks for: the entry was PLANNED, the farmer sets it
+    // Done with the amount, and a later form is still filled from the server's row.
+    describe('when the harvest was planned until the queued write', () => {
+        const stale = { status: 'PLANNED', occurredAt: '2026-08-01' };
+        const done = entry({ title: 'first', occurredAt: '2026-08-05', harvest });
+        beforeEach(async () => {
+            await put(store, { ...editInput(done), supersedes: HARVEST_KEY });
+        });
+
+        it('a correction of the title keeps the status, the date and the harvest of the queued one', async () => {
+            const input = editInput(entry({ title: 'second', ...stale }));
+            await put(store, { ...input, untouched: ['type', 'status', 'occurredAt'] });
+            expect(await bodies()).toEqual([{ ...done, title: 'second' }]);
+        });
+
+        it('what the person did change is theirs', async () => {
+            const input = editInput(entry({ title: 'second', status: 'PLANNED', occurredAt: '2026-08-07' }));
+            await put(store, { ...input, untouched: ['type', 'status'] });
+            expect(await bodies()).toEqual([{ ...done, title: 'second', occurredAt: '2026-08-07' }]);
+        });
+
+        it('a status they set themselves is still a contradiction, and nothing is carried', async () => {
+            const input = editInput(entry({ title: 'second', ...stale }));
+            await put(store, { ...input, untouched: ['type', 'occurredAt'] });
+            expect(await bodies()).toEqual([done, entry({ title: 'second', ...stale })]);
+        });
+    });
+
+    it('carries nothing when the form knows the harvest is in stock already', async () => {
+        await put(store, { ...editInput(entry({ harvest })), supersedes: HARVEST_KEY });
+        await put(store, { ...editInput(entry({ title: 'later' })), harvestMade: true });
+        expect(await bodies()).toEqual([entry({ harvest }), entry({ title: 'later' })]);
+    });
+
+    it('never takes over a harvest that waits for a decision', async () => {
+        const parked = await put(store, { ...editInput(entry({ harvest })), supersedes: HARVEST_KEY });
+        await store.update({ ...parked, conflict: { status: 409, server: {} } });
+        await put(store, editInput(entry({ title: 'later' })));
+        expect(await bodies()).toEqual([entry({ harvest }), entry({ title: 'later' })]);
+    });
+
+    it('nor another operator’s', async () => {
+        setCurrentUserId('operator-a');
+        await put(store, { ...editInput(entry({ harvest })), supersedes: HARVEST_KEY });
+        setCurrentUserId('operator-b');
+        await put(store, editInput(entry({ title: 'mine' })));
+        setCurrentUserId(null);
+        expect(await bodies()).toEqual([entry({ harvest }), entry({ title: 'mine' })]);
     });
 });

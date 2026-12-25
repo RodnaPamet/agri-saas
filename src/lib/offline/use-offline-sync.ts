@@ -23,6 +23,8 @@ import {
     newOutboxId,
     outboxHeaders,
     responseSatisfiesExpectation,
+    carryQueuedHarvest,
+    queuedHarvestOf,
     supersedeQueuedWrites,
     type EnqueueInput,
     type EnqueuePhotoInput,
@@ -38,15 +40,23 @@ import {
     refreshOutboxState,
     runExclusiveFlush,
     subscribeToOutbox,
+    whenFlushEnds,
 } from './outbox-state';
 import { getCurrentUserId } from './current-user';
 import { resolveWhoami } from './whoami';
 import type { DurabilityVerdict, LostWorkRecord } from './durability';
-import { HarvestLotExistsError, harvestLotExists, withoutHarvest } from './harvest-lot-exists';
+import { HarvestLotError, HarvestLotExistsError, harvestLotRefusal, withoutHarvest } from './harvest-lot-exists';
 import { haptic } from '@/lib/haptics';
 
 function isTerminalClientError(status: number): boolean {
     return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/** The server refused this write for good. A type, so the status is not read back out of the message. */
+class RequestRefusedError extends Error {
+    constructor(public readonly status: number) {
+        super(`Request failed (${status})`);
+    }
 }
 
 /**
@@ -119,8 +129,8 @@ export interface OfflineSync {
      * returned 'queued', and `pending` excludes conflicts — so a refused
      * journal edit closed the modal like a success and vanished.
      *
-     * Throws `HarvestLotExistsError` for a harvest that has its lot already:
-     * there is no newer version to choose, only the rest of the edit to send.
+     * Throws a `HarvestLotError` for the two refusals about a harvest's lot:
+     * there is no newer version to choose, and the form can say what to do.
      */
     submit: (input: EnqueueInput) => Promise<'sent' | 'queued' | 'conflict'>;
     /**
@@ -345,7 +355,8 @@ export function useOfflineSync(): OfflineSync {
         };
     }, [flush, refresh]);
 
-    const submit = useCallback(
+    /** Send or queue ONE write, exactly as given. `submit` decides what it carries. */
+    const deliver = useCallback(
         async (input: EnqueueInput): Promise<'sent' | 'queued' | 'conflict'> => {
             const offline = typeof navigator !== 'undefined' && !navigator.onLine;
             const store = getOutboxStore();
@@ -431,24 +442,23 @@ export function useOfflineSync(): OfflineSync {
                         // outcomes have opposite futures and must not share an
                         // observable — the caller has to be able to say so on screen.
                         const server = await res.json().catch(() => undefined);
-                        // Not a stale write: this entry's harvest is in stock
-                        // already, and re-sending the same figures can never
-                        // land. The form is open, so it is told, not parked.
-                        const lotExists = harvestLotExists(server);
-                        if (lotExists) throw lotExists;
+                        // Not a stale write: this entry's harvest is in stock,
+                        // and re-sending the same body cannot land. The form is
+                        // open, so it is told, not parked.
+                        const lotRefusal = harvestLotRefusal(server);
+                        if (lotRefusal) throw lotRefusal;
                         const item = await enqueue(store, input, id);
                         enqueued = true;
                         await store.update({ ...item, conflict: { status: 409, server } });
                         return settle('conflict');
                     }
                     if (isTerminalClientError(res.status)) {
-                        throw new Error(`Request failed (${res.status})`);
+                        throw new RequestRefusedError(res.status);
                     }
                     // transient (5xx/408/429) → fall through to queue
                 } catch (err) {
                     // A thrown terminal error propagates; a network throw queues.
-                    if (err instanceof HarvestLotExistsError) throw err;
-                    if (err instanceof Error && err.message.startsWith('Request failed (4')) throw err;
+                    if (err instanceof HarvestLotError || err instanceof RequestRefusedError) throw err;
                 }
             }
             // `enqueued` guards a path that only exists because the id is now
@@ -474,6 +484,42 @@ export function useOfflineSync(): OfflineSync {
             return settle('queued');
         },
         [refresh],
+    );
+
+    const submit = useCallback(
+        async (asked: EnqueueInput): Promise<'sent' | 'queued' | 'conflict'> => {
+            const store = getOutboxStore();
+            const drain = async () => {
+                await flush();
+                await whenFlushEnds();
+            };
+            // The harvest landed and its answer was lost. Replayed first, it is
+            // recognised as delivered; after this edit it would be a conflict.
+            if (asked.harvestMade && navigator.onLine && (await queuedHarvestOf(store, asked))) await drain();
+
+            const input = await carryQueuedHarvest(store, asked);
+            if (input === asked) return deliver(asked);
+            try {
+                return await deliver(input);
+            } catch (refusal) {
+                // The form does not show the harvest it carried, so a refusal of
+                // that harvest must not hold up what the person did type. The
+                // harvest answers for itself, in the banners.
+                if (refusal instanceof HarvestLotError) {
+                    await drain();
+                    return deliver(asked);
+                }
+                if (!(refusal instanceof RequestRefusedError)) throw refusal;
+                const outcome = await deliver(asked);
+                const harvest = outcome === 'sent' ? await queuedHarvestOf(store, asked) : undefined;
+                if (harvest) {
+                    await store.update({ ...harvest, blocked: 'refused', refusedStatus: refusal.status });
+                    await refresh();
+                }
+                return outcome;
+            }
+        },
+        [deliver, flush, refresh],
     );
 
     const submitPhoto = useCallback(
@@ -542,7 +588,9 @@ export function useOfflineSync(): OfflineSync {
                     conflict: undefined,
                     // The harvest is in stock already, so what is left to keep
                     // is the rest of the edit. The banner says so.
-                    ...(!isPhotoItem(item) && harvestLotExists(server) ? { body: withoutHarvest(item.body) } : {}),
+                    ...(!isPhotoItem(item) && harvestLotRefusal(server) instanceof HarvestLotExistsError
+                        ? { body: withoutHarvest(item.body) }
+                        : {}),
                 } as OutboxItem;
                 const res = await fetchSender()(retry);
                 if (res.ok) {

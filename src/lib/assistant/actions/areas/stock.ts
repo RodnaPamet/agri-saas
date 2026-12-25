@@ -43,6 +43,14 @@ export const STOCK_ACTIONS: readonly AssistantAction[] = [
         covers: ['POST /api/t/[tenantSlug]/inventory/receipts'],
     },
     {
+        key: 'stock.note-scan',
+        title: 'Сканирай стокова разписка',
+        words: ['снимай стоковата разписка', 'прочети разписката', 'дойде стока, ето бележката'],
+        way: 'FILE',
+        web: null,
+        covers: ['POST /api/t/[tenantSlug]/inventory/note-scan'],
+    },
+    {
         key: 'stock.count',
         title: 'Преброяване',
         words: ['преброй склада', 'въведи начални наличности', 'какво има на рафта'],

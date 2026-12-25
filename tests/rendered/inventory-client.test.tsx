@@ -1548,6 +1548,7 @@ describe('InventoryClient — lot genealogy', () => {
             ancestors: [node({ id: 'n-anc', lotCode: 'SEED-1' })],
             descendants: [node({ id: 'n-desc', lotCode: 'FLOUR-1' })],
             edges: [],
+            unharvestedUses: [],
             completeness: {
                 upstream: { status: 'TRUNCATED', reasons: ['DEPTH'] },
                 downstream: { status: 'COMPLETE', reasons: [] },
@@ -1565,13 +1566,14 @@ describe('InventoryClient — lot genealogy', () => {
         expect(screen.queryByText(/not every lot produced from this one/)).toBeNull();
     });
 
-    it('names WIDTH on the downstream note, and nothing when the server sends no completeness', async () => {
+    it('names WIDTH on the downstream note, and says unknown when the server sends no completeness', async () => {
         const u = user();
         traceData = {
             root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
             ancestors: [],
             descendants: [node({ id: 'n-desc', lotCode: 'FLOUR-1' })],
             edges: [],
+            unharvestedUses: [],
             completeness: {
                 upstream: { status: 'COMPLETE', reasons: [] },
                 downstream: { status: 'TRUNCATED', reasons: ['WIDTH'] },
@@ -1585,7 +1587,8 @@ describe('InventoryClient — lot genealogy', () => {
         );
         unmount();
 
-        // An older server: no completeness field. Unknown, so no claim either way.
+        // An older server: no completeness field. Unknown, and SAID so: until
+        // agr-A1-2b this window was silent, which reads as a whole trace.
         traceData = {
             root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
             ancestors: [node({ id: 'n-anc', lotCode: 'SEED-1' })],
@@ -1595,7 +1598,54 @@ describe('InventoryClient — lot genealogy', () => {
         await openLot(u, 'BATCH-A');
         await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
         expect(await screen.findByText('SEED-1')).toBeInTheDocument();
-        expect(screen.queryByRole('note')).toBeNull();
+        expect(screen.getAllByRole('note').map((n) => n.textContent)).toEqual([
+            'Upstream: unknown — the server did not say whether every lot this one derives from was read.',
+            'Downstream: unknown — the server did not say whether every lot produced from this one was read.',
+            'Unknown: the server did not say whether stock was used on fields whose harvest is not listed here.',
+        ]);
+    });
+
+    it('says unknown, not only that nothing is linked, for an empty genealogy from a silent server', async () => {
+        const u = user();
+        traceData = { root: node({ id: 'n-root', lotCode: 'BATCH-A' }), ancestors: [], descendants: [] };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+        expect(await screen.findAllByText(/: unknown — the server did not say/)).toHaveLength(2);
+        expect(document.getElementById('lot-unharvested-unknown')).toHaveTextContent('Unknown: the server did not say');
+    });
+
+    it('tells stock used on an unharvested field and under a switched-off journal, five at most', async () => {
+        const u = user();
+        traceData = {
+            root: node({
+                id: 'n-root',
+                lotCode: 'BATCH-A',
+                fields: [{ id: 'f0', name: 'North block', usedWithoutJournalEntry: true }],
+            }),
+            ancestors: [],
+            descendants: [],
+            edges: [],
+            completeness: {
+                upstream: { status: 'COMPLETE', reasons: [] },
+                downstream: { status: 'COMPLETE', reasons: [] },
+            },
+            unharvestedUses: Array.from({ length: 7 }, (_, i) => ({
+                lotId: 'n-root',
+                field: { id: `f${i}`, name: `Field ${i}` },
+                lastUsedAt: '2026-04-10T09:00:00.000Z',
+                harvestedSince: false,
+            })),
+        };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+        await screen.findByText(/BATCH-A was used on Field 0/);
+        const uses = document.getElementById('lot-unharvested-uses');
+        expect(uses).toHaveTextContent('No harvest from that field has gone into stock since.');
+        expect(uses).toHaveTextContent('Not shown here: 2 more. Open the full trace to see them.');
+        expect(uses).not.toHaveTextContent('Field 5');
+        expect(document.getElementById('lot-used-without-journal')).toHaveTextContent('BATCH-A on North block');
     });
 
     it('says a harvest was cut at its source lots, and that the field list is short', async () => {
@@ -1616,7 +1666,9 @@ describe('InventoryClient — lot genealogy', () => {
         await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
         expect(await screen.findByText(/One harvest had more source lots than are recorded for it/)).toBeInTheDocument();
         expect(document.getElementById('trace-fields-cut')).toHaveTextContent('The list of fields is incomplete');
-        expect(screen.getByText('Withdrawn')).toBeInTheDocument();
+        // At 360 px the badge pushed the quantity out of the card. Nothing here
+        // measures, so this holds that the code and its badges may wrap.
+        expect(screen.getByText('Withdrawn').closest('.flex-wrap')).toHaveTextContent('SEED-1');
     });
 
     describe('witness path — how a lot got here', () => {
@@ -1674,6 +1726,7 @@ describe('InventoryClient — lot genealogy', () => {
                 }),
             ],
             edges: [],
+            unharvestedUses: [],
             completeness: {
                 upstream: { status: 'COMPLETE', reasons: [] },
                 downstream: { status: 'COMPLETE', reasons: [] },

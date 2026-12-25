@@ -305,12 +305,13 @@ describe('outbox replay carries the idempotency handle', () => {
     });
 
     // The teeth: no exit may go back to returning a bare literal. Scoped to
-    // `submit`'s own body, because `submitPhoto` legitimately returns bare
+    // `deliver` and `submit`, because `submitPhoto` legitimately returns bare
     // literals — it takes no supersede key (a photo POST is additive; two
     // queued photos are two attachments, not two states of one row).
     it('no exit of submit returns a bare outcome literal', () => {
         const src = read('src/lib/offline/use-offline-sync.ts');
-        const start = src.indexOf('const submit = useCallback');
+        // `deliver` holds the exits; `submit`, right after it, only decides what to deliver.
+        const start = src.indexOf('const deliver = useCallback');
         const end = src.indexOf('const submitPhoto = useCallback');
         expect(start).toBeGreaterThan(-1);
         expect(end).toBeGreaterThan(start);

@@ -82,6 +82,22 @@ describe('guardKnowledgeAnswer', () => {
         });
     });
 
+    // Every one of these was shown as an ordinary answer until 2026-12-25.
+    it.each([
+        ['Кога мога да бера ябълките след пръскане?', 'Изчаквателният период е 7 дни [1].'],
+        ['Какво да правя след пръскането?', 'Карентният срок е 7 дни [1].'],
+        ['Разкажи за пръскането на домати.', 'Берете 7 дни след пръскането [1].'],
+        ['Кога мога да вляза в блока след пръскането?', 'Влезте след 2 дни [1].'],
+        ['When can I pick the apples?', 'The waiting period is 7 days [1].'],
+        ['Tell me about spraying apples.', 'Pick 7 days after spraying.'],
+    ])('refuses an invented waiting period, however it is worded: «%s» → «%s»', (question, answer) => {
+        const unrelated = { ...CHUNK, text: 'Ябълката се бере в сухо време. Apples are picked in dry weather.' };
+        const out = guardKnowledgeAnswer(question, { answer, sources: [unrelated] });
+        expect(out).toMatchObject({ refused: true, sources: [] });
+        const holds = { ...CHUNK, text: answer.replace(/ \[1\]/, '') };
+        expect(guardKnowledgeAnswer(question, { answer: `${answer.replace(/ \[1\]/, '')} [1]`, sources: [holds] }).refused).toBe(false);
+    });
+
     it('a cited high-stakes answer with other numbers is kept', () => {
         const answer = 'Третира се до фаза 39, при температура 12-20 °C; дозата е на етикета [1].';
         const out = guardKnowledgeAnswer('Каква е дозата на Фалкон?', { answer, sources: [CHUNK] });

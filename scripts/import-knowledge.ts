@@ -30,8 +30,8 @@
  * and `scripts/seed-demo.ts` don't need an unrelated rename alongside
  * this fold.
  *
- * Each guide becomes a PUBLISHED KnowledgeArticle (+ v1 version) in the
- * target tenant, authored by its first active OWNER/ADMIN. Idempotent:
+ * Each guide becomes a PUBLISHED KnowledgeArticle (+ v1 version, + the
+ * passages a question finds it by, in one transaction) in the target tenant, authored by its first active OWNER/ADMIN. Idempotent:
  * re-running upserts by (tenantId, slug) and skips guides already present.
  *
  * Usage:
@@ -41,6 +41,7 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { sanitizeRichTextHtml } from '../src/lib/security/sanitize';
+import { syncArticleChunks } from '../src/app-layer/services/knowledge-chunks';
 import { assertNoUnregisteredRegulatedContent } from './rag/dose-phi-guard';
 
 /** Provenance label — see the module header. Matches `LICENSED_SOURCES`
@@ -235,36 +236,43 @@ export async function importKnowledge(
             guide.slug,
         );
 
-        const article = await prisma.knowledgeArticle.create({
-            data: {
-                tenantId: tenant.id,
-                slug: guide.slug,
-                title: guide.title,
-                summary: guide.summary,
-                category: guide.category,
-                source: AGRONOMY_SOURCE,
-                language: guide.language,
-                cropTags: guide.cropTags,
-                ownerUserId: author.userId,
-                status: 'PUBLISHED',
-            },
-            select: { id: true },
-        });
-        const version = await prisma.knowledgeArticleVersion.create({
-            data: {
-                tenantId: tenant.id,
-                articleId: article.id,
-                versionNumber: 1,
-                contentType: 'HTML',
-                contentText: sanitizeRichTextHtml(guide.content),
-                changeSummary: 'Seeded — Agri-SaaS agronomy desk (original) demo overview',
-                createdById: author.userId,
-            },
-            select: { id: true },
-        });
-        await prisma.knowledgeArticle.update({
-            where: { id: article.id },
-            data: { currentVersionId: version.id },
+        // One transaction, passages included: a run that stops half way leaves
+        // no published guide without its text, and the assistant can find a
+        // guide as soon as a farmer can read it. The vectors follow from the
+        // hourly sweep; until then a guide is found by its words.
+        await prisma.$transaction(async (db) => {
+            const article = await db.knowledgeArticle.create({
+                data: {
+                    tenantId: tenant.id,
+                    slug: guide.slug,
+                    title: guide.title,
+                    summary: guide.summary,
+                    category: guide.category,
+                    source: AGRONOMY_SOURCE,
+                    language: guide.language,
+                    cropTags: guide.cropTags,
+                    ownerUserId: author.userId,
+                    status: 'PUBLISHED',
+                },
+                select: { id: true },
+            });
+            const version = await db.knowledgeArticleVersion.create({
+                data: {
+                    tenantId: tenant.id,
+                    articleId: article.id,
+                    versionNumber: 1,
+                    contentType: 'HTML',
+                    contentText: sanitizeRichTextHtml(guide.content),
+                    changeSummary: 'Seeded — Agri-SaaS agronomy desk (original) demo overview',
+                    createdById: author.userId,
+                },
+                select: { id: true },
+            });
+            await db.knowledgeArticle.update({
+                where: { id: article.id },
+                data: { currentVersionId: version.id },
+            });
+            await syncArticleChunks(db, tenant.id, article.id);
         });
         created++;
     }

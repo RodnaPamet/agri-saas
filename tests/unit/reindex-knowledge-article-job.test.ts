@@ -16,6 +16,8 @@ const mockCreateMany = jest.fn();
 const mockFindMany = jest.fn();
 const mockUpdateMany = jest.fn();
 const mockDb = {
+    // The row lock that keeps a job from writing old text over a newer publish.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     knowledgeArticle: { findFirst: mockFindFirst },
     knowledgeChunk: {
         deleteMany: mockDeleteMany, createMany: mockCreateMany,

@@ -9,8 +9,9 @@
  *
  *   1. A trace is a READ: the inventory rows (lots, links, transactions) hash
  *      the same before and after, and the trace writes no audit row.
- *   2. The INVENTORY module is the trace's switch: off, the trace route's
- *      gate refuses and the ledger is untouched; on again, the same trace.
+ *   2. The INVENTORY module gate also stops the trace (and all stock work, so
+ *      it is not a switch for the trace alone): off, the trace route's gate
+ *      refuses and the ledger is untouched; on again, the same trace.
  *   3. A model outage: a question with sources fails with an error rather
  *      than an answer, and a high-stakes question with no sources gets the
  *      safe-fallback refusal. The ledger is untouched.
@@ -268,6 +269,28 @@ describeFn('A5 — each feature released and rolled back on its own', () => {
         // The retry runs as tenant B: none of A's passages, none of A's lots.
         expect(await retrieve(ctxB(), { query: question, includeGlobal: false })).toEqual([]);
         await expect(traceLot(ctxB(), seedLotId)).rejects.toMatchObject({ code: 'LOT_NOT_FOUND' });
+    });
+
+    test('5b. each feature works while the other is off', async () => {
+        const ctx = ctxA();
+        // The trace, with the embedder and the answer model both down.
+        expect((await traceLot(ctx, seedLotId)).descendants.map((d) => d.id)).toEqual([harvestLotId]);
+        expect(mockEmbed).not.toHaveBeenCalled();
+        expect(mockComplete).not.toHaveBeenCalled();
+
+        // Advice, with the trace's module off.
+        const enabled = await getEnabledModules(ctx);
+        await setEnabledModules(ctx, enabled.filter((m) => m !== 'INVENTORY'));
+        try {
+            await expect(assertModuleEnabled(ctx, 'INVENTORY')).rejects.toThrow();
+            mockComplete.mockResolvedValueOnce({ text: 'При хладно и влажно време [1].', usage: {} });
+            const advised = await askAdvisor(ctx, 'Кога се появява жълта ръжда по пшеницата?', { includeGlobal: false });
+            // The embedder was down, and the answer says how it was searched for.
+            expect(advised).toMatchObject({ answer: 'При хладно и влажно време [1].', refused: false, searchMode: 'keyword' });
+            expect(advised.sources.map((s) => s.id)).toEqual([rustChunkId]);
+        } finally {
+            await setEnabledModules(ctx, enabled);
+        }
     });
 
     test('6. both chains still verify afterwards', async () => {

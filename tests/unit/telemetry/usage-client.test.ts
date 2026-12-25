@@ -7,6 +7,7 @@
  */
 import {
     flushUsageEvents,
+    isUsageTelemetryEnabled,
     queuedUsageEventCount,
     recordUsageEvent,
     resetUsageTelemetryForTests,
@@ -105,8 +106,10 @@ describe('recordUsageEvent', () => {
         setUsageTelemetryEnabled(true);
         recordUsageEvent('acme', 'cost_saved');
         expect(queuedUsageEventCount()).toBe(1);
+        expect(isUsageTelemetryEnabled()).toBe(true);
 
         setUsageTelemetryEnabled(false);
+        expect(isUsageTelemetryEnabled()).toBe(false);
         // Not flushed — if an operator has just disabled telemetry, sending
         // the last events is the one thing they did not ask for.
         expect(queuedUsageEventCount()).toBe(0);

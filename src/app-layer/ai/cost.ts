@@ -121,6 +121,14 @@ function lookupPrice(model: string): ModelPrice | null {
 }
 
 /**
+ * Whether a model has a price here. A cost of 0 means "free" for a local model
+ * and "unknown" for an unpriced one, and a spending limit must tell them apart.
+ */
+export function hasModelPrice(model: string): boolean {
+    return lookupPrice(model) !== null;
+}
+
+/**
  * Estimate the cost of a completion in USD micro-dollars (integer).
  *
  * micros = round( promptTokens      * inputPerMillion

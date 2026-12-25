@@ -30,11 +30,14 @@ import { RATE_NUMERATOR_KEYS } from '@/lib/units/unit-conversion';
 import { storedUnitCost } from '@/lib/inventory/stored-unit-cost';
 import { walkBounded, type TraceDirectionCompleteness } from '@/lib/inventory/trace-walk';
 import {
+    DERIVATION_LINK_NOTE,
+    derivationLinkOrigin,
     derivationSeasonState,
     harvestFieldRecorded,
     harvestDerivationWindow,
     harvestedFromParcelId,
     readDerivationWindow,
+    type DerivationLinkOrigin,
     type DerivationSeasonState,
 } from '@/lib/inventory/harvest-season';
 import { withdrawalKey } from '@/lib/inventory/use-keys';
@@ -1173,9 +1176,30 @@ export async function recordHarvestLot(
         return { lotId: null, lotCode: null, derivedFrom: 0, note: 'item_not_found' };
     }
 
-    const lotCode =
+    const askedCode =
         sanitizePlainText((input.lotCode ?? '').trim()) ||
         `HARV-${new Date().toISOString().slice(0, 10)}-${input.logEntryId.slice(-6)}`;
+    // The entry's withdrawn lot keeps its code, and the real harvest of the same
+    // entry is usually given the same one, so it is numbered instead of refused.
+    const earlier = await db.stockTransaction.findMany({
+        where: { tenantId: ctx.tenantId, logEntryId: input.logEntryId, type: 'HARVEST_IN', quantityDelta: { gt: 0 } },
+        select: { lot: { select: { lotCode: true } } },
+        take: 100,
+    });
+    const taken = new Set(earlier.map((m) => m.lot.lotCode));
+    let lotCode = askedCode;
+    for (let n = 2; taken.has(lotCode); n++) lotCode = `${askedCode}-${n}`;
+
+    // Checked before anything is written: an id that is not this farm's lot would
+    // break the link's foreign key and answer a 500 for the whole entry. Unknown
+    // and another farm's read the same, so the answer says nothing about either.
+    const namedLotIds = [...new Set(input.sourceLotIds ?? [])];
+    if (namedLotIds.length > 0) {
+        const own = await InventoryRepository.getLotsByIds(db, ctx, namedLotIds);
+        if (own.length < namedLotIds.length) {
+            throw codedBadRequest('SOURCE_LOT_NOT_FOUND', 'One of the source lots named for this harvest was not found.');
+        }
+    }
 
     // The season is read BEFORE the lot exists, so the lot can carry the marker
     // saying how its parents were chosen — and AFTER the stock lock, so a
@@ -1213,7 +1237,7 @@ export async function recordHarvestLot(
                 previousHarvestAt: season.previousHarvestAt,
                 harvestedAt: input.harvestedAt,
                 truncated: season.truncated,
-                explicitParentLotIds: input.sourceLotIds,
+                explicitParentLotIds: namedLotIds,
             }),
         },
     });
@@ -1231,7 +1255,8 @@ export async function recordHarvestLot(
     });
 
     // Genealogy — the season's input lots + any explicit sources.
-    const parentIds = new Set<string>([...(input.sourceLotIds ?? []), ...season.lotIds]);
+    const named = new Set(namedLotIds);
+    const parentIds = new Set<string>([...namedLotIds, ...season.lotIds]);
     const derivationTruncated = season.truncated;
     if (derivationTruncated) {
         logger.warn('harvest genealogy cut at the parent cap — some consumed lots not linked', {
@@ -1251,6 +1276,8 @@ export async function recordHarvestLot(
             childLotId: lot.id,
             type: 'DERIVATION' as const,
             logEntryId: input.logEntryId,
+            // Which of the two it was, kept on the link: the trace says so.
+            note: named.has(parentLotId) ? DERIVATION_LINK_NOTE.NAMED : DERIVATION_LINK_NOTE.FIELD,
         })),
     );
 
@@ -1408,6 +1435,13 @@ export async function withdrawHarvestLot(
 
 // ─── Traceability walk (seed-lot → field → harvest-lot) ────────────
 
+export interface TraceLotField {
+    id: string;
+    name: string;
+    /** Some of this lot was used on the field with no journal entry (the JOURNAL module was off). Absent otherwise. */
+    usedWithoutJournalEntry?: true;
+}
+
 export interface TraceLotNode {
     id: string;
     lotCode: string;
@@ -1415,7 +1449,7 @@ export interface TraceLotNode {
     unitSymbol: string;
     quantityOnHand: number;
     /** Fields this lot touched — consumed-on parcels + (harvest) source field. */
-    fields: { id: string; name: string }[];
+    fields: TraceLotField[];
     /** Did the harvest that made this lot name its field? null when no harvest is known to have made it. */
     harvestFieldRecorded: boolean | null;
     /** When this lot's harvest was withdrawn as a mistake; null for every other lot. */
@@ -1447,6 +1481,8 @@ export interface TraceWitnessStep {
     seasonBounded: boolean | null;
     /** `null` for a MERGE or SPLIT step. */
     seasonState: DerivationSeasonState | null;
+    /** How a DERIVATION link was made; `null` for a MERGE or SPLIT step. */
+    origin: DerivationLinkOrigin | null;
 }
 
 export interface TraceLotWitness {
@@ -1457,9 +1493,30 @@ export interface TraceLotWitness {
 }
 
 export interface TraceLotEdge {
+    linkId: string;
     parentLotId: string;
     childLotId: string;
     type: string;
+    /** As on a witness step, so a link no path runs over is labelled too. */
+    seasonState: DerivationSeasonState | null;
+    origin: DerivationLinkOrigin | null;
+}
+
+/** A use of a lot on a field that the linked harvests may not account for. */
+export interface TraceUnharvestedUse {
+    lotId: string;
+    field: { id: string; name: string };
+    /** The latest such use. */
+    lastUsedAt: Date;
+    /**
+     * `true`: the field was harvested since, but no harvest linked to this lot
+     * holds the use. `false`: no harvest that went into stock, or was done as
+     * field work, is known there since. A yield record or a plain diary entry
+     * may still say otherwise: neither is read here.
+     */
+    harvestedSince: boolean;
+    /** The use came after a linked harvest on the same farm day, with none later: a second crop would be in no list. */
+    harvestedSameDay: boolean;
 }
 
 export interface TraceLotResult {
@@ -1473,11 +1530,21 @@ export interface TraceLotResult {
      * Whether each direction's walk read every reachable lot, or which bound
      * cut it (`DEPTH`, `WIDTH`). See `@/lib/inventory/trace-walk`. Upstream
      * can also be cut by `DERIVATION`: a harvest in it had more input lots than
-     * one harvest links, so some were never recorded as links at all.
+     * one harvest links, so some were never recorded as links at all. Either can
+     * be cut by `MISSING_LOT`: a link leads to a lot whose own record was not
+     * found, so it is in `edges` and in no list.
      */
     completeness: { upstream: TraceDirectionCompleteness; downstream: TraceDirectionCompleteness };
     /** The lots' `fields` are not the whole list: more uses were recorded than one trace reads. */
     fieldsTruncated: boolean;
+    /**
+     * Where the traced lot, or a lot made from it, was used on a field and the
+     * linked harvests may not hold what it went into. The traced lot's own come first. Not asked of the
+     * lots above it: each has a trace of its own.
+     */
+    unharvestedUses: TraceUnharvestedUse[];
+    /** There were more of them than one trace lists. */
+    unharvestedUsesTruncated: boolean;
 }
 
 /**
@@ -1514,6 +1581,14 @@ function reportTraceCut(
     }
 }
 
+/**
+ * How long one trace may hold its transaction. The default is 5 s. The widest
+ * trace the bounds allow (12,000 lots) takes under 2 s alone, and more than 5 s
+ * when a full pool of them runs at once, which answered a 500 in a recall. Read
+ * only, so waiting costs a connection and nothing else.
+ */
+const TRACE_TRANSACTION_TIMEOUT_MS = 20_000;
+
 export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<TraceLotResult> {
     assertCanRead(ctx);
     return runInTenantContext(ctx, async (db) => {
@@ -1523,64 +1598,115 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
         // BFS up (ancestors) and down (descendants), one batched query per
         // level, each direction with its own visited set. Both bounds are
         // observed and reported, never silent (`walkBounded`).
+        const started = Date.now();
+        let walkReads = 0;
+        const counted = <T>(read: Promise<T>): Promise<T> => {
+            walkReads += 1;
+            return read;
+        };
         const up = await walkBounded({
             rootId: rootLotId,
-            readLevel: (frontier, take) => InventoryRepository.listParentLinks(db, ctx, frontier, take),
+            readLevel: (frontier, take) => counted(InventoryRepository.listParentLinks(db, ctx, frontier, take)),
             neighbourOf: (l) => l.parentLotId,
             hasUnvisitedNeighbour: (frontier, visited) =>
-                InventoryRepository.hasUnvisitedParent(db, ctx, frontier, visited),
+                counted(InventoryRepository.hasUnvisitedParent(db, ctx, frontier, visited)),
         });
         const down = await walkBounded({
             rootId: rootLotId,
-            readLevel: (frontier, take) => InventoryRepository.listChildLinks(db, ctx, frontier, take),
+            readLevel: (frontier, take) => counted(InventoryRepository.listChildLinks(db, ctx, frontier, take)),
             neighbourOf: (l) => l.childLotId,
             hasUnvisitedNeighbour: (frontier, visited) =>
-                InventoryRepository.hasUnvisitedChild(db, ctx, frontier, visited),
+                counted(InventoryRepository.hasUnvisitedChild(db, ctx, frontier, visited)),
         });
+        const ancestorIds = up.reached;
+        const descendantIds = down.reached;
+        // One line per trace (A5.2): the size and cost of the walk, no names.
+        logger.info('lot traced', {
+            component: 'inventory',
+            lotId: rootLotId,
+            nodes: 1 + ancestorIds.length + descendantIds.length,
+            walkReads,
+            walkMs: Date.now() - started,
+        });
+
+        const allIds = [rootLotId, ...ancestorIds, ...descendantIds];
+        const lots = await InventoryRepository.getLotsByIds(db, ctx, allIds);
+        const byId = new Map(lots.map((l) => [l.id, l]));
+
+        const labelsOf = (l: (typeof up.links)[number]) =>
+            l.type === 'DERIVATION'
+                ? {
+                      seasonState: derivationSeasonState(byId.get(l.childLotId)?.attributesJson, l.parentLotId),
+                      origin: derivationLinkOrigin(l.note),
+                  }
+                : { seasonState: null, origin: null };
         const edges: TraceLotEdge[] = [...up.links, ...down.links].map((l) => ({
+            linkId: l.id,
             parentLotId: l.parentLotId,
             childLotId: l.childLotId,
             type: l.type,
+            ...labelsOf(l),
         }));
-        const ancestorIds = up.reached;
-        const descendantIds = down.reached;
-        const allIds = [rootLotId, ...ancestorIds, ...descendantIds];
-        const lots = await InventoryRepository.getLotsByIds(db, ctx, allIds);
 
         // A harvest whose own inputs were cut when it was recorded has parents
         // no link names, so the walk cannot have read every lot above it.
         // Downstream is unaffected: that harvest was itself reached.
         const upwards = new Set([rootLotId, ...ancestorIds]);
         const inputsCut = lots.some((l) => upwards.has(l.id) && readDerivationWindow(l.attributesJson)?.truncated);
-        const upstream: TraceDirectionCompleteness = inputsCut
-            ? { status: 'TRUNCATED', reasons: [...up.completeness.reasons, 'DERIVATION'] }
-            : up.completeness;
+        // A link to a lot whose record is gone is a lot this trace cannot list.
+        // The foreign keys make it very unlikely; dropping it in silence under
+        // COMPLETE would be a false all-clear.
+        const withFacts = (
+            walked: TraceDirectionCompleteness,
+            reached: string[],
+            derivationCut: boolean,
+        ): TraceDirectionCompleteness => {
+            const reasons = [...walked.reasons];
+            if (derivationCut) reasons.push('DERIVATION');
+            if (reached.some((id) => !byId.has(id))) reasons.push('MISSING_LOT');
+            return { status: reasons.length ? 'TRUNCATED' : 'COMPLETE', reasons };
+        };
+        const upstream = withFacts(up.completeness, ancestorIds, inputsCut);
+        const downstream = withFacts(down.completeness, descendantIds, false);
 
         // Fields per lot: consumed-on parcels + (harvest) recorded source field.
         const consumed = await InventoryRepository.findConsumptionFields(db, ctx, allIds, rootLotId);
-        reportTraceCut(rootLotId, upstream, down.completeness, consumed.truncated);
-        const fieldsByLot = new Map<string, Map<string, string>>();
-        const addField = (lotId: string, id: string | undefined, name: string | undefined) => {
-            if (!id || !name) return;
+        // Where the traced lot, and what was made from it, went with nothing to show for it.
+        const unharvested = await InventoryRepository.findUnharvestedUses(
+            db,
+            ctx,
+            [rootLotId, ...descendantIds],
+            rootLotId,
+        );
+        reportTraceCut(rootLotId, upstream, downstream, consumed.truncated);
+        const fieldsByLot = new Map<string, Map<string, TraceLotField>>();
+        const addField = (lotId: string, id: string, name: string | undefined, withoutEntry: boolean) => {
+            if (!name) return;
             if (!fieldsByLot.has(lotId)) fieldsByLot.set(lotId, new Map());
-            fieldsByLot.get(lotId)!.set(id, name);
+            const held = fieldsByLot.get(lotId)!.get(id);
+            fieldsByLot.get(lotId)!.set(id, {
+                id,
+                name,
+                ...(withoutEntry || held?.usedWithoutJournalEntry ? { usedWithoutJournalEntry: true as const } : {}),
+            });
         };
         // Harvest lots record their source field on the lot. One read names them all.
-        const touched = [...consumed.pairs];
+        const touched: { lotId: string; parcelId: string; withoutEntry?: boolean }[] = [...consumed.pairs];
         for (const l of lots) {
             const parcelId = harvestedFromParcelId(l.attributesJson);
             if (parcelId) touched.push({ lotId: l.id, parcelId });
         }
-        if (touched.length) {
+        let fieldNameById = new Map<string, string>();
+        const fieldIds = new Set([...touched, ...unharvested.uses].map((p) => p.parcelId));
+        if (fieldIds.size) {
             const parcels = await db.parcel.findMany({
-                where: { tenantId: ctx.tenantId, id: { in: [...new Set(touched.map((p) => p.parcelId))] } },
+                where: { tenantId: ctx.tenantId, id: { in: [...fieldIds] } },
                 select: { id: true, name: true },
             });
-            const nameById = new Map(parcels.map((p) => [p.id, p.name]));
-            for (const p of touched) addField(p.lotId, p.parcelId, nameById.get(p.parcelId));
+            fieldNameById = new Map(parcels.map((p) => [p.id, p.name]));
+            for (const p of touched) addField(p.lotId, p.parcelId, fieldNameById.get(p.parcelId), p.withoutEntry === true);
         }
 
-        const byId = new Map(lots.map((l) => [l.id, l]));
         const withWitness = (node: TraceLotNode, witness: TraceLotWitness | undefined): TraceLotNode =>
             witness ? { ...node, witness } : node;
 
@@ -1600,10 +1726,7 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
                 // Every reached lot has a pointer; a missing one (never
                 // expected) leaves the node without a witness, not a wrong one.
                 if (!l || reversed.length > pointers.size) return undefined;
-                const seasonState =
-                    l.type === 'DERIVATION'
-                        ? derivationSeasonState(byId.get(l.childLotId)?.attributesJson, l.parentLotId)
-                        : null;
+                const { seasonState, origin } = labelsOf(l);
                 reversed.push({
                     linkId: l.id,
                     type: l.type,
@@ -1614,6 +1737,7 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
                             ? null
                             : seasonState !== 'NOT_BOUNDED' && seasonState !== 'OUTSIDE_SEASON',
                     seasonState,
+                    origin,
                 });
                 at = back(l);
                 lotIds.push(at);
@@ -1627,7 +1751,7 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             item: { id: l.item.id, name: l.item.name, category: l.item.category },
             unitSymbol: l.unit.symbol,
             quantityOnHand: toNum(l.quantityOnHand),
-            fields: [...(fieldsByLot.get(l.id) ?? new Map()).entries()].map(([id, name]) => ({ id, name })),
+            fields: [...(fieldsByLot.get(l.id)?.values() ?? [])],
             harvestFieldRecorded: harvestFieldRecorded(l.attributesJson),
             withdrawnAt: l.withdrawnAt,
             depth,
@@ -1644,8 +1768,16 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
                 .filter(Boolean)
                 .map((l) => withWitness(toNode(l!, down.depthById.get(l!.id)!), witnessOf(l!.id, down.parentLinkById, (k) => k.parentLotId))),
             edges,
-            completeness: { upstream, downstream: down.completeness },
+            completeness: { upstream, downstream },
             fieldsTruncated: consumed.truncated,
+            unharvestedUses: unharvested.uses.map((u) => ({
+                lotId: u.lotId,
+                field: { id: u.parcelId, name: fieldNameById.get(u.parcelId) ?? u.parcelId },
+                lastUsedAt: u.lastUsedAt,
+                harvestedSince: u.harvestedSince,
+                harvestedSameDay: u.harvestedSameDay,
+            })),
+            unharvestedUsesTruncated: unharvested.truncated,
         };
-    });
+    }, { timeout: TRACE_TRANSACTION_TIMEOUT_MS });
 }

@@ -102,6 +102,8 @@ const DELIBERATELY_UNGATED: Readonly<Record<string, string>> = {
         'A provider implementation for the invoice-scan surface (#482): it takes bytes and returns a parsed result, holding no RequestContext and making no budget decision. Its ONE caller, `usecases/invoice-scan.ts`, does both halves — `withAiBudget(ctx, …)` around the call and `recordAiUsage(ctx, …)` inside it, including when the read FAILS, since an unreadable document still spent the tokens. That is the arrangement this exemption asserts rather than assumes, and it is the difference from the pest-vision provider that used to sit beside it, whose caller (`jobs/classify-photo.ts`) gated nothing — see #2596. Both went in the P10.8 follow-ups (owner ruling 2026-12-20).',
     'src/app-layer/ai/file-kind-reader.ts':
         'A provider implementation for a file attached in the conversation (#3898): bytes in, one word and its usage out, holding no RequestContext. Its ONE caller, `usecases/file-kind.ts`, wraps it in `withAiBudget(ctx, …)` and records `recordAiUsage(ctx, …)` inside, whatever was read. §5 below checks that caller.',
+    'src/app-layer/ai/delivery-note-reader.ts':
+        'A provider implementation for a delivery note (#3899): bytes in, the printed lines and their usage out, holding no RequestContext. Its ONE caller, `usecases/delivery-note.ts`, wraps it in `withAiBudget(ctx, …)` and records `recordAiUsage(ctx, …)` inside, whatever was read. §5 below checks that caller.',
     'src/app-layer/ai/photo-hint-reader.ts':
         'A provider implementation for «Предположение на ИИ» (P10.8): takes photo bytes and a locale, returns a parsed hint plus its usage, holding no RequestContext. Its ONE caller, `usecases/photo-hint.ts`, wraps it in `withAiBudget(ctx, …)` — which carries OD11 — and records `recordAiUsage(ctx, …)` after it, parsed or not. §5 below checks that caller.',
 
@@ -383,6 +385,7 @@ const SPENDING_ENTRY_POINTS: Readonly<Record<string, string>> = {
     readInvoice: 'src/app-layer/ai/invoice-reader.ts',
     readPhotoHint: 'src/app-layer/ai/photo-hint-reader.ts',
     readFileKind: 'src/app-layer/ai/file-kind-reader.ts',
+    readDeliveryNote: 'src/app-layer/ai/delivery-note-reader.ts',
 };
 
 /** The modules that DEFINE or orchestrate an entry point, not callers of it. */
@@ -390,6 +393,7 @@ const ENTRY_POINT_HOMES: readonly string[] = [
     'src/app-layer/ai/invoice-reader.ts',
     'src/app-layer/ai/photo-hint-reader.ts',
     'src/app-layer/ai/file-kind-reader.ts',
+    'src/app-layer/ai/delivery-note-reader.ts',
 ];
 
 function callersOf(fn: string): string[] {

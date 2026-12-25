@@ -1,0 +1,153 @@
+{
+    "version": 1,
+    "description": "12 fictional articles of an invented farm, each with one question only it answers, to measure retrieval when a farm keeps its own articles beside the shared corpus: with the farm articles allowed, and with them withheld (the person did not consent). Nothing here describes a real farm. Reported apart from the shared-corpus sets. Written 2026-12-24; a draft until the owner reviews it.",
+    "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+    "reviewStatus": "draft",
+    "articles": [
+        {
+            "key": "drying-plan",
+            "title": "Сушене на зърното в базата",
+            "language": "bg",
+            "cropTags": [],
+            "text": "Мокрото зърно влиза първо в сушилнята до малкия навес. Пшеницата се приема за суха, когато влагомерът ни показва 13 на сто три пъти подред.",
+            "question": "Къде сушим мокрото зърно в нашата база?",
+            "questionId": "farm-drying-plan",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "silo-check",
+            "title": "Обход на силозите",
+            "language": "bg",
+            "cropTags": [],
+            "text": "Силоз две се проверява всеки понеделник, защото покривът му пропуска при силен вятър. Записва се температурата на трите нива.",
+            "question": "Защо силоз две се проверява всяка седмица?",
+            "questionId": "farm-silo-check",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "north-block",
+            "title": "Блок Северен: особености",
+            "language": "bg",
+            "cropTags": [],
+            "text": "В долния край на Северния блок се задържа вода до края на март. Там не се сее есенник и се влиза само по коловоза откъм шосето.",
+            "question": "До кога стои водата в Северния блок и откъде се влиза?",
+            "questionId": "farm-north-block",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "seed-drill",
+            "title": "Настройка на сеялката",
+            "language": "bg",
+            "cropTags": [
+                "wheat"
+            ],
+            "text": "При пшеницата сеялката се настройва на четири сантиметра дълбочина, а след дъжд на три. Проверява се на всеки десет декара.",
+            "question": "На каква дълбочина настройваме сеялката за пшеница?",
+            "questionId": "farm-seed-drill",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "maize-drill",
+            "title": "Сеитба на царевица при нас",
+            "language": "bg",
+            "cropTags": [
+                "maize"
+            ],
+            "text": "За царевицата сеялката се настройва на шест сантиметра дълбочина. Започваме от песъчливите парцели, защото се затоплят първи.",
+            "question": "На каква дълбочина сеем царевицата при нас и откъде започваме?",
+            "questionId": "farm-maize-drill",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "sprayer-wash",
+            "title": "Измиване на пръскачката",
+            "language": "bg",
+            "cropTags": [],
+            "text": "Пръскачката се мие на бетонната площадка до кладенеца, никога в полето. Водата от измиването отива в синия варел.",
+            "question": "Къде се мие пръскачката и къде отива водата?",
+            "questionId": "farm-sprayer-wash",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "fuel-log",
+            "title": "Зареждане с гориво",
+            "language": "bg",
+            "cropTags": [],
+            "text": "Горивото се записва в червената тетрадка при всяко зареждане, с номера на машината и моточасовете.",
+            "question": "Какво се записва при зареждане с гориво?",
+            "questionId": "farm-fuel-log",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "bees",
+            "title": "Пчелари около стопанството",
+            "language": "bg",
+            "cropTags": [
+                "sunflower"
+            ],
+            "text": "Преди работа в слънчогледа се обаждаме на двамата пчелари от съседното село поне два дни по-рано. Телефоните са на таблото в офиса.",
+            "question": "Колко дни по-рано предупреждаваме пчеларите?",
+            "questionId": "farm-bees",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "barley-buyer",
+            "title": "Ечемик за пивоварната",
+            "language": "bg",
+            "cropTags": [
+                "barley"
+            ],
+            "text": "Пивоварната взема ечемика ни само ако партидата е отделена от фуражния. Товари се от задната врата на склада.",
+            "question": "Какво иска пивоварната за нашия ечемик?",
+            "questionId": "farm-barley-buyer",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "new-worker",
+            "title": "Първи ден на нов работник",
+            "language": "bg",
+            "cropTags": [],
+            "text": "Новият работник минава първо през инструктажа при бригадира, после получава ключ за съблекалнята и предпазни обувки.",
+            "question": "Какво получава новият работник в първия ден?",
+            "questionId": "farm-new-worker",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "irrigation-turn",
+            "title": "Ред за напояване",
+            "language": "bg",
+            "cropTags": [
+                "maize"
+            ],
+            "text": "Царевицата се полива на смени: първо Южният блок, след него Лозето. Помпата почива между два и пет следобед.",
+            "question": "По какъв ред се полива царевицата и кога почива помпата?",
+            "questionId": "farm-irrigation-turn",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "key": "stubble",
+            "title": "Стърнища след жътва",
+            "language": "bg",
+            "cropTags": [
+                "wheat",
+                "barley"
+            ],
+            "text": "След жътвата сламата се балира само от парцелите до пътя. На останалите се надробява и се заравя плитко в рамките на седмица.",
+            "question": "От кои парцели балираме сламата?",
+            "questionId": "farm-stubble",
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        }
+    ]
+}

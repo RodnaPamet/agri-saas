@@ -39,7 +39,8 @@ import { FormField } from '@/components/ui/form-field';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState } from '@/components/ui/empty-state';
 import { apiPost, ApiClientError } from '@/lib/api-client';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
+import { isUsageTelemetryEnabled, recordUsageEvent } from '@/lib/telemetry/usage-client';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 
 interface AskSource {
@@ -60,6 +61,8 @@ interface AskResponse {
      */
     intent?: 'dosage' | 'chemical-mixing' | 'regulatory' | 'general';
     disclaimer?: string;
+    /** `keyword` when only the question's words were searched for. */
+    searchMode?: 'hybrid' | 'keyword';
 }
 
 /**
@@ -89,6 +92,8 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
     const [submitting, setSubmitting] = useState(false);
     const [result, setResult] = useState<AskResponse | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [rated, setRated] = useState(false);
+    const { tenantSlug } = useTenantContext();
 
     const canSubmit = query.trim().length > 0 && !submitting;
     // The question goes to the AI provider: the one-time consent screen is
@@ -99,12 +104,20 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
         setQuery('');
         setResult(null);
         setError(null);
+        setRated(false);
+    };
+
+    /** Counts the tap and nothing else: no question, answer or source is sent. */
+    const rate = (useful: boolean) => {
+        setRated(true);
+        recordUsageEvent(tenantSlug, useful ? 'knowledge_answer_useful' : 'knowledge_answer_not_useful');
     };
 
     const submit = async () => {
         setSubmitting(true);
         setError(null);
         setResult(null);
+        setRated(false);
         try {
             // Again here: the server may have refused since the dialog opened.
             if (!(await ensure())) return;
@@ -229,6 +242,36 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
                                         ))}
                                     </ul>
                                 </div>
+                            </div>
+                        )}
+
+                        {result?.searchMode === 'keyword' && (
+                            <p id="knowledge-ask-search-mode" className="mt-4 text-xs text-content-subtle">
+                                {t('keywordOnly')}
+                            </p>
+                        )}
+
+                        {/* Asked only where there is an answer to judge, and only
+                            while the tap would be recorded. */}
+                        {result && isUsageTelemetryEnabled() && (result.sources.length > 0 || isSafeFallback(result)) && (
+                            <div
+                                id="knowledge-ask-useful"
+                                role="status"
+                                className="mt-4 flex flex-wrap items-center gap-compact text-xs text-content-subtle"
+                            >
+                                {rated ? (
+                                    t('usefulThanks')
+                                ) : (
+                                    <>
+                                        <span>{t('usefulQuestion')}</span>
+                                        <Button variant="secondary" size="sm" type="button" onClick={() => rate(true)}>
+                                            {t('usefulYes')}
+                                        </Button>
+                                        <Button variant="secondary" size="sm" type="button" onClick={() => rate(false)}>
+                                            {t('usefulNo')}
+                                        </Button>
+                                    </>
+                                )}
                             </div>
                         )}
 

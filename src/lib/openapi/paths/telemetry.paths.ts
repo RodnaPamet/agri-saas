@@ -52,7 +52,7 @@ export function registerTelemetryPaths(registry: OpenAPIRegistry) {
             'flag is also returned by `GET /api/auth/me` under `featureFlags`, so a client should ' +
             'check it and record nothing while it is false rather than learning from a refusal. ' +
             'An ABSENT key means off.\n\n' +
-            'Rate-limited in its OWN bucket (30 requests/min per IP+user), deliberately not the ' +
+            'Rate-limited in its OWN bucket (30 requests/min per person), deliberately not the ' +
             'shared mutation budget — on that budget a looping telemetry client would consume ' +
             'the allowance a farmer’s journal write needs, putting the failure on the field ' +
             `record instead of on the measurement.\n\n` +

@@ -1,6 +1,6 @@
 {
     "name": "inflect-compliance",
-    "version": "16.116.0",
+    "version": "16.118.0",
     "private": true,
     "engines": {
         "node": ">=22.0.0 <23.0.0",
@@ -32,8 +32,8 @@
         "import:knowledge": "tsx scripts/import-knowledge.ts",
         "seed": "tsx scripts/seed.ts",
         "eval:ai": "tsx scripts/ai/eval/run.ts",
+        "eval:advisor": "tsx scripts/ai/eval/advisor-eval.ts",
         "rag:ingest": "tsx scripts/rag/ingest-corpus.ts",
-        "rag:ingest-tenant": "tsx scripts/rag/ingest-tenant.ts",
         "rag:ingest:satellite": "tsx scripts/rag/ingest-satellite-guide.ts",
         "varieties:import": "tsx scripts/import-crop-varieties.ts",
         "products:import": "tsx scripts/import-products.ts",
