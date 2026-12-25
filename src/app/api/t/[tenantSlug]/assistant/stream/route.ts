@@ -402,6 +402,7 @@ export const POST = withApiErrorHandling(
                                 today: farmToday(),
                                 question: userTurn.content,
                                 farmData,
+                                mayOnlyLook: !ctx.permissions.canWrite,
                             }),
                         );
 
