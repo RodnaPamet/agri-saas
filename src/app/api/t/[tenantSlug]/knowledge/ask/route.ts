@@ -32,7 +32,7 @@ import { assertAiConsent } from '@/lib/legal/ai-consent';
  *     CRUD routes, which stay on the coarser usecase-layer
  *     assertCanRead/Write gate) this one gets the audited permission
  *     check. Rule registered in `route-permissions.ts`.
- *   - `KNOWLEDGE_ASK_LIMIT` (10/min per IP+user) — see its doc comment in
+ *   - `KNOWLEDGE_ASK_LIMIT` (10/min per person) — see its doc comment in
  *     `rate-limit.ts` for the threat model.
  *   - The query is run through `sanitizeUntrusted` before it reaches
  *     `askKnowledgeBase`'s grounding prompt — the same treatment
@@ -86,6 +86,9 @@ export const POST = withApiErrorHandling(
             sources: advised.sources.map(sourceDto),
             intent: advised.intent,
             disclaimer: advised.disclaimer,
+            // Told to the farmer, because a search by words alone can miss a
+            // passage that says the same thing differently.
+            searchMode: advised.searchMode,
         });
     }),
     { rateLimit: { config: KNOWLEDGE_ASK_LIMIT, scope: 'knowledge-ask' } },

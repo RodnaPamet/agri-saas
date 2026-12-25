@@ -354,8 +354,11 @@ describeFn('deleting a diary record that moved stock (DB-backed)', () => {
             harvest: { itemId: produceId, quantity: 500, parcelId: parcelA, lotCode, recordYield: true },
         });
         const lot = await prisma.inventoryLot.findFirstOrThrow({ where: { tenantId, lotCode } });
-        const link = await prisma.lotLink.findFirstOrThrow({ where: { tenantId, childLotId: lot.id } });
-        expect(link).toMatchObject({ parentLotId: inputLotId, logEntryId: entry.id });
+        // By parent: earlier cases left inputs on this parcel, so the harvest links those lots too.
+        const link = await prisma.lotLink.findFirstOrThrow({
+            where: { tenantId, childLotId: lot.id, parentLotId: inputLotId },
+        });
+        expect(link.logEntryId).toBe(entry.id);
         const yieldRow = await prisma.yieldRecord.findFirstOrThrow({ where: { tenantId, logEntryId: entry.id } });
         expect(Number(yieldRow.grossTonnes)).toBe(0.5);
 
@@ -586,7 +589,7 @@ describeFn('a returned consumption leaves no trace of use (DB-backed)', () => {
     it('the lot no longer names the field, and a harvest no longer derives from it', async () => {
         const { lotId, entryId, fields, parents } = await reversedSpray();
         // The control: before the reversal both reads do find it.
-        expect(await fields()).toEqual([{ lotId, parcelId: parcelA }]);
+        expect(await fields()).toEqual([{ lotId, parcelId: parcelA, withoutEntry: false }]);
         expect(await parents()).toBe(true);
 
         await runInTenantContext(ctx(), (db) =>

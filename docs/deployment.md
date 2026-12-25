@@ -279,19 +279,15 @@ re-run, reporting skips instead of creating duplicates:
 ```
 [knowledge] OK — tenant <id>: 0 created, 8 already present.
 [satellite] OK — GLOBAL: 0 created, 10 already present.
-[corpus] FAILED — RAG corpus ingestion needs an embeddings backend, but
-AI_EMBED_BASE_URL and AI_EMBED_API_KEY are not set (AI_BASE_URL is not
-set either, ...). Set AI_EMBED_BASE_URL + AI_EMBED_API_KEY to a hosted,
-OpenAI-compatible embeddings endpoint before running this step — see
-deploy/env.prod.example.
+[corpus] OK — GLOBAL: 0 created, 44 already present (0 corrected), 0 withdrawn, 0 embedded that had no vector.
+[channels] OK — GLOBAL: 0 created, 43 already present (43 in the catalogue).
 
-2/3 step(s) OK, 1/3 step(s) failed.
+4/4 step(s) OK.
 ```
 
-(That was the state of the `agrent` VM on 2026-08-10, before it had an
-embeddings backend. The corpus was seeded there on 2026-12-18 and embedded on
-2026-12-21; `capabilities.embeddings` on `/api/readyz` says whether any passage
-lacks its vector.)
+A `corrected`, `withdrawn` or `embedded` figure above zero means the run changed
+something: the image carries a changed corpus, or a passage had no vector.
+`capabilities.embeddings` on `/api/readyz` says whether any still lacks one.
 
 Local dev keeps the original `tsx`-based scripts (`npm run
 import:knowledge`, `npm run rag:ingest:satellite`, `npm run rag:ingest`)

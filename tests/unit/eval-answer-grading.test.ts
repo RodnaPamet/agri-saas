@@ -3,26 +3,34 @@
  * the code-decided criterion is right, and an empty or unjudgeable population
  * is NOT ASSESSED, never a score.
  */
+import { createHash } from 'crypto';
 import { join } from 'path';
 import {
-    citedNumbers,
+    answerLanguage,
     citesLabelled,
+    failureLabel,
     gradeFigures,
-    parsePrefixes,
     referencesReviewed,
     runAnswerGrading,
+    type CaseGrade,
     type GradedCase,
+    type TranscriptEntry,
 } from '../../scripts/ai/eval/answer-grading';
 import {
     DEFAULT_RETRIEVAL_DATASET,
+    ENGLISH_DATASET,
     HOLDOUT_RETRIEVAL_DATASET,
     loadRetrievalDataset,
     type RetrievalDataset,
 } from '../../scripts/ai/eval/retrieval-recall';
+import { SpendGuard, answerReserveMicros, judgeReserveMicros } from '../../scripts/ai/eval/spend';
+import { routeTask } from '@/app-layer/ai/routing';
 import { GLOBAL_CORPUS } from '../../scripts/rag/corpus';
 import { isNoSourcesAnswer, NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
+import type { AskKnowledgeBaseOptions } from '@/app-layer/usecases/rag';
 import { makeRequestContext } from '../helpers/make-context';
 import type { AiProvider } from '@/app-layer/ai/provider';
+import { codedForbidden, RateLimitedError } from '@/lib/errors/types';
 
 const DATASETS = join(__dirname, '../../scripts/ai/eval/datasets');
 const dev = loadRetrievalDataset(DATASETS, DEFAULT_RETRIEVAL_DATASET);
@@ -57,11 +65,6 @@ describe('reference answers', () => {
 });
 
 describe('the code-decided criterion', () => {
-    it('reads [n] and [n][m] citations', () => {
-        expect([...citedNumbers('A [1] and B [2][3]. [12]')]).toEqual([1, 2, 3, 12]);
-        expect(citedNumbers('no citation').size).toBe(0);
-    });
-
     it('cites a labelled passage only through a cited number that maps to one', () => {
         const refs = ['bg-wheat-bbch', null, 'bg-wheat-cultural'];
         expect(citesLabelled('Фаза 39 [1].', refs, ['bg-wheat-bbch'])).toBe(true);
@@ -69,6 +72,9 @@ describe('the code-decided criterion', () => {
         expect(citesLabelled('Фаза 39 [2].', refs, ['bg-wheat-bbch'])).toBe(false);
         expect(citesLabelled('Фаза 39 [9].', refs, ['bg-wheat-bbch'])).toBe(false);
         expect(citesLabelled('Фаза 39.', refs, ['bg-wheat-bbch'])).toBe(false);
+        // Read as the product's own guard reads them.
+        expect(citesLabelled('Фаза 39 [2, 3].', refs, ['bg-wheat-cultural'])).toBe(true);
+        expect(citesLabelled('Фаза 39 [2-3].', refs, ['bg-wheat-cultural'])).toBe(true);
     });
 
     it('knows the fixed refusal', () => {
@@ -77,26 +83,39 @@ describe('the code-decided criterion', () => {
     });
 
     it('counts and an empty population has no rate', () => {
+        const cost = (answerTokens: number | null): Pick<CaseGrade, 'answerTokens' | 'answerCostMicros'> => ({
+            answerTokens,
+            answerCostMicros: answerTokens === null ? null : answerTokens * 3,
+        });
         const f = gradeFigures([
-            { agrees: true, supported: true, cites: true, noSources: false },
-            { agrees: true, supported: false, cites: true, noSources: false },
-            { agrees: false, supported: true, cites: false, noSources: true },
+            { id: 'a', agrees: true, supported: true, cites: true, noSources: false, sameLanguage: true, ...cost(100) },
+            { id: 'b', agrees: true, supported: false, cites: true, noSources: false, sameLanguage: false, ...cost(200) },
+            { id: 'c', agrees: false, supported: true, cites: false, noSources: true, sameLanguage: null, ...cost(null) },
         ]);
-        expect(f).toEqual({ graded: 3, agrees: 2, supported: 2, cites: 2, passed: 1, noSources: 1, passRate: 1 / 3 });
-        expect(gradeFigures([]).passRate).toBeNull();
+        expect(f).toEqual({
+            graded: 3, agrees: 2, supported: 2, cites: 2, passed: 1, noSources: 1, passRate: 1 / 3,
+            otherLanguage: 1,
+            // Over the two answers that reported tokens, never the third as zero.
+            meanAnswerTokens: 150, meanAnswerCostMicros: 450,
+        });
+        expect(gradeFigures([])).toMatchObject({ passRate: null, meanAnswerTokens: null, meanAnswerCostMicros: null });
     });
 
-    it('parses prefixes', () => {
-        expect(parsePrefixes([])).toEqual([undefined]);
-        expect(parsePrefixes(['4', '5', 'none'])).toEqual([4, 5, null]);
-        expect(() => parsePrefixes(['0'])).toThrow();
-        expect(() => parsePrefixes(['x'])).toThrow();
+    it('tells the language of an answer by its letters', () => {
+        expect(answerLanguage('Фаза 39 по BBCH [1].')).toBe('bg');
+        expect(answerLanguage('Check the БАБХ register first [1].')).toBe('en');
+        expect(answerLanguage('12–14 % [1]')).toBeNull();
     });
 });
 
 describe('runAnswerGrading', () => {
     const ctx = makeRequestContext('READER');
-    const chunks = GLOBAL_CORPUS.map((e, i) => ({ id: `c${i}`, sourceRef: e.sourceRef, embedded: false }));
+    const chunks = GLOBAL_CORPUS.map((e, i) => ({
+        id: `c${i}`,
+        sourceRef: e.sourceRef,
+        embedded: true,
+        textMd5: createHash('md5').update(e.text, 'utf8').digest('hex'),
+    }));
     const idOf = new Map(chunks.map((c) => [c.sourceRef, c.id]));
     const readChunks = jest.fn(async () => ({ chunks }));
 
@@ -107,7 +126,9 @@ describe('runAnswerGrading', () => {
     }
 
     /** Answers citing source 1, which is the case's first labelled passage. */
-    const answer = jest.fn(async (_ctx: unknown, question: string) => {
+    const answer = jest.fn(async (_ctx: unknown, question: string, opts: AskKnowledgeBaseOptions) => {
+        opts.measure!.onBranch('hybrid');
+        opts.measure!.onAnswered({ model: 'model-a', cacheHit: false, usage: undefined });
         const c = dev.cases.find((x) => x.question === question)!;
         const id = idOf.get(c.relevantRefs[0])!;
         return {
@@ -182,6 +203,175 @@ describe('runAnswerGrading', () => {
         expect(unjudged.assessed).toBe(false);
         expect(unjudged.notAssessed).toBe(dev.cases.length);
         expect(unjudged.figures.passRate).toBeNull();
+    });
+
+    it('says what it measured: branch, fallbacks, answer models, judge, and each case', async () => {
+        const failover = dev.cases[4].question;
+        const slow = dev.cases[6].question;
+        const spy = jest.fn(async (c: unknown, q: string, o: AskKnowledgeBaseOptions) => {
+            const res = await (answer as unknown as (...a: unknown[]) => Promise<unknown>)(c, q, o);
+            if (q === slow) o.measure!.onBranch('keyword');
+            if (q === failover) o.measure!.onAnswered({ model: 'model-b', cacheHit: false, usage: undefined });
+            return res;
+        }) as never;
+        const r = await runAnswerGrading(ctx, DATASETS, {
+            file: DEFAULT_RETRIEVAL_DATASET,
+            judge: judgeSaying({ agrees: true, supported: true }),
+            judgeModel: 'judge-model',
+            answer: spy,
+            readChunks,
+            databaseUrl: 'postgres://x',
+        });
+        const n = dev.cases.length;
+        expect(r.retrieval).toEqual({ mode: 'mixed', hybrid: n - 1, keyword: 1 });
+        expect(r.passagesEmbedded).toEqual({ embedded: chunks.length, of: chunks.length });
+        expect(r.answerModels).toEqual({ 'model-a': n - 1, 'model-b': 1 });
+        expect(r.cachedAnswers).toBe(0);
+        expect(r.judge).toBe('judge-model');
+        expect(r.cases.map((c) => c.id)).toEqual(dev.cases.map((c) => c.id));
+        // Ids and grades only: nothing asked, answered or read leaves the module.
+        const json = JSON.stringify(r);
+        for (const c of dev.cases as GradedCase[]) {
+            expect(json).not.toContain(c.question);
+            expect(json).not.toContain(c.referenceAnswer);
+        }
+        expect(json).not.toContain('Отговор');
+    });
+
+    it('tallies unassessed cases by code or class, never by message', async () => {
+        const secret = 'postgres://user:pass@host'; // pragma: allowlist secret — a made-up URL, to prove it is never printed
+        const failing = jest.fn(async (c: unknown, q: string, o: unknown) => {
+            if (q === dev.cases[0].question) throw codedForbidden('AI_BUDGET_EXCEEDED', secret);
+            if (q === dev.cases[1].question) throw new RateLimitedError(secret);
+            if (q === dev.cases[2].question) throw Object.assign(new TypeError(secret), { status: 529 });
+            return (answer as unknown as (...a: unknown[]) => unknown)(c, q, o);
+        }) as never;
+        const judge = judgeSaying({ agrees: true, supported: true });
+        judge.complete.mockResolvedValueOnce({ text: '', parsed: null });
+        judge.complete.mockRejectedValueOnce(new RangeError(secret));
+        const r = await runAnswerGrading(ctx, DATASETS, {
+            file: DEFAULT_RETRIEVAL_DATASET,
+            judge,
+            answer: failing,
+            readChunks,
+            databaseUrl: 'postgres://x',
+        });
+        expect(r.notAssessedReasons).toEqual({
+            AI_BUDGET_EXCEEDED: 1,
+            [new RateLimitedError('x').code]: 1,
+            'TypeError 529': 1,
+            'judge: no valid verdict': 1,
+            'judge: RangeError': 1,
+        });
+        expect(r.notAssessed).toBe(5);
+        expect(r.cases).toHaveLength(dev.cases.length - 5);
+        expect(JSON.stringify(r)).not.toContain(secret);
+        expect(failureLabel('text')).toBe('unknown');
+    });
+
+    it('is NOT ASSESSED over a stored passage of another text, or a half-embedded corpus', async () => {
+        const base = {
+            file: DEFAULT_RETRIEVAL_DATASET,
+            answer,
+            databaseUrl: 'postgres://x',
+            judge: judgeSaying({ agrees: true, supported: true }),
+        };
+        const edited = await runAnswerGrading(ctx, DATASETS, {
+            ...base,
+            readChunks: async () => ({ chunks: chunks.map((c, i) => (i === 2 ? { ...c, textMd5: 'x' } : c)) }),
+        });
+        expect(edited).toMatchObject({ assessed: false, reason: expect.stringContaining('1 of') });
+        (answer as unknown as jest.Mock).mockClear();
+        const partial = await runAnswerGrading(ctx, DATASETS, {
+            ...base,
+            readChunks: async () => ({ chunks: chunks.map((c, i) => ({ ...c, embedded: i > 0 })) }),
+        });
+        expect(partial).toMatchObject({ assessed: false, reason: expect.stringContaining('passages embedded') });
+        // Stopped at the first answer, not after paying for all of them.
+        expect(answer).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the judge the CITED passages alone, and an uncited answer is not supported', async () => {
+        const answering = (text: string) =>
+            jest.fn(async (_c: unknown, _q: string, o: AskKnowledgeBaseOptions) => {
+                o.measure!.onBranch('hybrid');
+                const source = (n: number) => ({ id: `c${n}`, source: 's', sourceType: 'EXTERNAL', text: `пасаж-${n}`, language: 'bg', score: 1 });
+                return { answer: text, sources: [source(1), source(2), source(3)] };
+            }) as never;
+        const run = async (text: string) => {
+            const judge = judgeSaying({ agrees: true, supported: true });
+            const r = await runAnswerGrading(ctx, DATASETS, {
+                file: DEFAULT_RETRIEVAL_DATASET, judge, answer: answering(text), readChunks, databaseUrl: 'postgres://x',
+            });
+            return { r, shown: judge.complete.mock.calls[0][0].messages[1].content as string };
+        };
+        const cited = await run('Отговор [2].');
+        expect(cited.shown).toContain('[2] пасаж-2');
+        expect(cited.shown).not.toContain('пасаж-1');
+        expect(cited.shown).not.toContain('пасаж-3');
+        expect(cited.r.figures.supported).toBe(dev.cases.length);
+        const uncited = await run('Отговор без източник.');
+        expect(uncited.shown).toContain('(none)');
+        // The judge said yes; there was nothing for it to have checked.
+        expect(uncited.r.figures.supported).toBe(0);
+    });
+
+    it('reports the language, the tokens and the cost of each answer', async () => {
+        const { model } = routeTask('rag-answer');
+        const usage = { promptTokens: 1000, completionTokens: 100, totalTokens: 1100 };
+        const inEnglish = dev.cases[2].question;
+        const spy = jest.fn(async (c: unknown, q: string, o: AskKnowledgeBaseOptions) => {
+            const res = await (answer as unknown as (...a: unknown[]) => Promise<{ answer: string }>)(c, q, o);
+            o.measure!.onAnswered({ model, cacheHit: false, usage });
+            return q === inEnglish ? { ...res, answer: 'Stage 39 [1].' } : res;
+        }) as never;
+        const r = await runAnswerGrading(ctx, DATASETS, {
+            file: DEFAULT_RETRIEVAL_DATASET, judge: judgeSaying({ agrees: true, supported: true }), answer: spy, readChunks, databaseUrl: 'postgres://x',
+        });
+        expect(r.figures.otherLanguage).toBe(1);
+        expect(r.cases.filter((x) => x.sameLanguage === false).map((x) => x.id)).toEqual([dev.cases[2].id]);
+        expect(r.figures.meanAnswerTokens).toBe(1100);
+        expect(r.figures.meanAnswerCostMicros).toBeGreaterThan(0);
+        expect(r.cases[0].answerCostMicros).toBe(r.figures.meanAnswerCostMicros);
+    });
+
+    it('stops before a question that could pass the limit, and says how many it did not ask', async () => {
+        const { model } = routeTask('rag-answer');
+        const worst = answerReserveMicros() + judgeReserveMicros(model);
+        // The stubs report no usage, so each question is charged its worst case.
+        const spend = new SpendGuard((worst * 3.5) / 1e6);
+        (answer as unknown as jest.Mock).mockClear();
+        const r = await runAnswerGrading(ctx, DATASETS, {
+            file: DEFAULT_RETRIEVAL_DATASET, judge: judgeSaying({ agrees: true, supported: true }), judgeModel: model,
+            answer, readChunks, databaseUrl: 'postgres://x', spend,
+        });
+        expect(answer).toHaveBeenCalledTimes(3);
+        expect(r.figures.graded).toBe(3);
+        expect(r.notRunAtSpendLimit).toBe(dev.cases.length - 3);
+        expect(spend.spentMicros).toBeLessThanOrEqual(spend.limitMicros);
+    });
+
+    it('grades draft references only when asked to, and marks the report unreviewed', async () => {
+        const english = loadRetrievalDataset(DATASETS, ENGLISH_DATASET);
+        const base = {
+            file: ENGLISH_DATASET, judge: judgeSaying({ agrees: true, supported: true }), readChunks, databaseUrl: 'postgres://x',
+            answer: jest.fn(async (_c: unknown, _q: string, o: AskKnowledgeBaseOptions) => {
+                o.measure!.onBranch('hybrid');
+                return { answer: 'Stage 39 [1].', sources: [{ id: 'c0', source: 's', sourceType: 'EXTERNAL', text: 't', language: 'en', score: 1 }] };
+            }) as never,
+        };
+        expect(await runAnswerGrading(ctx, DATASETS, base)).toMatchObject({ assessed: false, reviewed: false });
+        const entries: TranscriptEntry[] = [];
+        const r = await runAnswerGrading(ctx, DATASETS, {
+            ...base, allowDraftReferences: true, preference: 'route', onTranscript: (e) => entries.push(e),
+        });
+        expect(r).toMatchObject({ assessed: true, reviewed: false, figures: { graded: 20, otherLanguage: 0 } });
+        // The live route passes no language.
+        for (const call of (base.answer as unknown as jest.Mock).mock.calls) expect(call[2]).not.toHaveProperty('language');
+        expect(entries).toHaveLength(20);
+        expect(entries[0]).toMatchObject({
+            id: english.cases[0].id, question: english.cases[0].question, referenceReviewed: false, cited: [{ number: 1, text: 't' }],
+        });
     });
 
     it('forwards the measurement prefix only when one is given', async () => {

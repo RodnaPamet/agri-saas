@@ -35,6 +35,15 @@ import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { formatEuroPrice } from '@/lib/inventory/euro-price';
 import { QrCode } from '@/components/ui/qr-code';
 import { harvestsWithoutField } from '@/lib/inventory/trace-gaps';
+import {
+    lotCodesOf,
+    seasonDoubtOf,
+    type TraceDirectionCompleteness,
+    type TraceLotNode,
+    type TraceLotResult,
+    type TraceLotWitness,
+} from '@/lib/inventory/trace-contract';
+import { TraceUseGaps, useLinkLabel } from './trace-parts';
 import { DomainCostEntriesPanel } from '@/components/agro/DomainCostEntriesPanel';
 import { CountDialog, type CountRequest, type CountResult, type StockCount } from './CountDialog';
 import { DeliveryDialog, type DeliveryReceipt, type DeliveryRequest } from './DeliveryDialog';
@@ -85,53 +94,6 @@ interface UnitRow {
     name: string;
     symbol: string;
     measure: string;
-}
-
-// Lot-genealogy contract — GET /inventory/lots/{lotId}/trace.
-interface TraceLotNode {
-    id: string;
-    lotCode: string;
-    item: { id: string; name: string; category: string };
-    unitSymbol: string;
-    quantityOnHand: number;
-    fields: { id: string; name: string }[];
-    /** `false`: the harvest that made this lot named no field. Absent from servers that predate it. */
-    harvestFieldRecorded?: boolean | null;
-    /** Set when the harvest that made this lot was withdrawn as a mistake. */
-    withdrawnAt?: string | null;
-    depth?: number;
-    /** One path from the traced lot to this one. Absent on the root and from servers that predate it. */
-    witness?: TraceLotWitness;
-}
-interface TraceWitnessStep {
-    linkId: string;
-    type: string;
-    parentLotId: string;
-    childLotId: string;
-    /** DERIVATION: recorded under the season rule and still in its season? null for MERGE / SPLIT. */
-    seasonBounded: boolean | null;
-    /** What may be said about this one link; absent from servers that predate it. */
-    seasonState?: string | null;
-}
-interface TraceLotWitness {
-    /** The traced lot first, this lot last; steps[i] joins lotIds[i] and lotIds[i + 1]. */
-    lotIds: string[];
-    steps: TraceWitnessStep[];
-}
-interface TraceDirectionCompleteness {
-    status: 'COMPLETE' | 'TRUNCATED';
-    /** `DEPTH`, `WIDTH`, `DERIVATION`; a reason this build does not know is still a cut. */
-    reasons: string[];
-}
-interface TraceLotResult {
-    root: TraceLotNode;
-    ancestors: TraceLotNode[];
-    descendants: TraceLotNode[];
-    edges: { parentLotId: string; childLotId: string; type: string }[];
-    /** Absent from servers that predate it — unknown, so no note either way. */
-    completeness?: { upstream: TraceDirectionCompleteness; downstream: TraceDirectionCompleteness };
-    /** Some lots' `fields` lists are short. Absent from servers that predate it. */
-    fieldsTruncated?: boolean;
 }
 
 // Full editable item shape — GET /items/{itemId} (edit-product prefill).
@@ -433,12 +395,7 @@ export function InventoryClient({
     const fieldlessHarvests = useMemo(() => (trace ? harvestsWithoutField(trace) : []), [trace]);
     // Every lot a witness path names is a node of the same trace, so a path's
     // ids resolve to codes without another read.
-    const traceLotCodes = useMemo(() => {
-        const codes = new Map<string, string>();
-        if (!trace) return codes;
-        for (const n of [trace.root, ...trace.ancestors, ...trace.descendants]) codes.set(n.id, n.lotCode);
-        return codes;
-    }, [trace]);
+    const traceLotCodes = useMemo(() => (trace ? lotCodesOf(trace) : new Map<string, string>()), [trace]);
 
     // FLAG 6 — humanize raw enums for the UI. Static `t()` calls (no
     // dynamic template-literal keys) so next-intl's key typing holds; the
@@ -1276,7 +1233,11 @@ export function InventoryClient({
                                     <p className="text-sm text-content-subtle">{t('loadingGenealogy')}</p>
                                 ) : (
                                     trace.ancestors.length === 0 && trace.descendants.length === 0 ? (
-                                        <p className="text-sm text-content-subtle">{t('genealogyEmpty')}</p>
+                                        <div className="space-y-tight">
+                                            <p className="text-sm text-content-subtle">{t('genealogyEmpty')}</p>
+                                            <TraceCutNote direction="upstream" completeness={trace.completeness?.upstream} />
+                                            <TraceCutNote direction="downstream" completeness={trace.completeness?.downstream} />
+                                        </div>
                                     ) : (
                                         <div className="space-y-default">
                                             <TraceGroup title={t('derivedFrom')} tone="muted" nodes={trace.ancestors} lotCodeById={traceLotCodes} />
@@ -1295,6 +1256,7 @@ export function InventoryClient({
                                         {t('traceHarvestWithoutField', { codes: fieldlessHarvests.join(', ') })}
                                     </p>
                                 )}
+                                {trace && <TraceUseGaps trace={trace} idPrefix="lot" max={5} />}
                             </div>
                         )}
                     </div>
@@ -1372,10 +1334,11 @@ export function InventoryClient({
 }
 
 /**
- * Says that one direction of the trace was cut, and by which bound. A cut
- * trace is a partial recall: presenting it like a whole one is the failure
- * this note exists to prevent. Renders nothing when the direction is
- * complete or the server did not say (older servers send no completeness).
+ * Says that one direction of the trace was cut and by which bound, or that the
+ * server did not say. A cut trace is a partial recall: presenting it like a
+ * whole one is the failure this note exists to prevent, and silence about an
+ * older server's answer would present it just so. Renders nothing only when the
+ * direction is complete.
  */
 function TraceCutNote({
     direction,
@@ -1385,13 +1348,22 @@ function TraceCutNote({
     completeness: TraceDirectionCompleteness | undefined;
 }) {
     const t = useTranslations('inventory');
-    if (!completeness || completeness.status !== 'TRUNCATED') return null;
+    const up = direction === 'upstream';
+    if (!completeness) {
+        return (
+            <p role="note" className="text-sm text-content-warning">
+                {up ? t('traceStatusUpstreamUnknown') : t('traceStatusDownstreamUnknown')}
+            </p>
+        );
+    }
+    if (completeness.status !== 'TRUNCATED') return null;
     return (
         <p role="note" className="text-sm text-content-warning">
-            {direction === 'upstream' ? t('traceIncompleteUpstream') : t('traceIncompleteDownstream')}
+            {up ? t('traceIncompleteUpstream') : t('traceIncompleteDownstream')}
             {completeness.reasons.includes('DEPTH') ? ` ${t('traceCutDepth')}` : ''}
             {completeness.reasons.includes('WIDTH') ? ` ${t('traceCutWidth')}` : ''}
             {completeness.reasons.includes('DERIVATION') ? ` ${t('traceCutDerivation')}` : ''}
+            {completeness.reasons.includes('MISSING_LOT') ? ` ${t('traceCutMissingLot')}` : ''}
         </p>
     );
 }
@@ -1448,7 +1420,8 @@ function TraceGroup({
                             className={`rounded-lg border px-3 py-2 ${tone === 'emphasis' ? 'border-border-emphasis bg-bg-muted' : 'border-border-subtle'}`}
                         >
                             <div className="flex items-center justify-between gap-compact">
-                                <span className="flex items-center gap-compact">
+                                {/* Wraps: with two badges a phone has no room left for the quantity. */}
+                                <span className="flex flex-wrap items-center gap-compact">
                                     <span className="font-medium text-content-emphasis">{n.lotCode}</span>
                                     <StatusBadge variant="neutral">{humanizeCategory(n.item.category)}</StatusBadge>
                                     {n.withdrawnAt && <StatusBadge variant="warning">{t('traceWithdrawnLabel')}</StatusBadge>}
@@ -1513,21 +1486,14 @@ function WitnessPath({
     lotCodeById: Map<string, string>;
 }) {
     const t = useTranslations('inventory');
-    const linkLabels = useMemo<Record<string, string>>(
-        () => ({
-            DERIVATION: t('traceLinkType.DERIVATION'),
-            MERGE: t('traceLinkType.MERGE'),
-            SPLIT: t('traceLinkType.SPLIT'),
-        }),
-        [t],
-    );
-    const codeOf = (lotId: string) => lotCodeById.get(lotId) ?? lotId;
+    const linkLabel = useLinkLabel();
+    const codeOf = (lotId: string) => lotCodeById.get(lotId) ?? t('traceLotNotFound');
     const doubts = witness.steps.flatMap((s) => {
-        if (s.type !== 'DERIVATION') return [];
+        const doubt = seasonDoubtOf(s);
         const code = codeOf(s.childLotId);
-        if (s.seasonState === 'NO_EARLIER_HARVEST') return [{ id: s.linkId, text: t('traceNoEarlierHarvest', { code }) }];
-        if (s.seasonState === 'OUTSIDE_SEASON') return [{ id: s.linkId, text: t('traceOutsideSeason', { code }) }];
-        return s.seasonBounded === false ? [{ id: s.linkId, text: t('traceNotSeasonBounded', { code }) }] : [];
+        if (doubt === 'NO_EARLIER_HARVEST') return [{ id: s.linkId, text: t('traceNoEarlierHarvest', { code }) }];
+        if (doubt === 'OUTSIDE_SEASON') return [{ id: s.linkId, text: t('traceOutsideSeason', { code }) }];
+        return doubt === 'NOT_BOUNDED' ? [{ id: s.linkId, text: t('traceNotSeasonBounded', { code }) }] : [];
     });
     return (
         <div id={id} className="mt-1 space-y-tight rounded-lg border border-border-subtle px-3 py-2">
@@ -1539,7 +1505,7 @@ function WitnessPath({
                             {step && (
                                 <p className="text-xs text-content-subtle">
                                     <span aria-hidden>{step.parentLotId === lotId ? '↑ ' : '↓ '}</span>
-                                    {linkLabels[step.type] ?? step.type}
+                                    {linkLabel(step)}
                                 </p>
                             )}
                             <p className="font-medium text-content-emphasis">{codeOf(lotId)}</p>

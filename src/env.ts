@@ -595,7 +595,8 @@ export const env = createEnv({
         //   'tei'    — HuggingFace Text Embeddings Inference
         //              (OpenAI-compatible /v1/embeddings), e.g. serving
         //              intfloat/multilingual-e5-base. No `dimensions`.
-        // Neither is set in production; deploy/env.prod.example carries a
+        // Production runs 'tei' (since 2026-12-21, set in
+        // deploy/docker-compose.vm.yml); deploy/env.prod.example carries a
         // working example of each.
         AI_EMBED_BACKEND: z
             .enum(['ollama', 'openrouter', 'groq', 'together', 'openai-compatible', 'openai', 'tei'])

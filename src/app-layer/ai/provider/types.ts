@@ -184,6 +184,15 @@ export interface AiCompleteOptions<T = unknown> {
     // makes the options invariant in T, and every `AiCompleteOptions<T>` →
     // `AiCompleteOptions<unknown>` hand-off (cache, providers) stops compiling.
     cacheIf?(completion: AiCompletion<T>): boolean;
+    /**
+     * MEASUREMENT ONLY: told once, on success, which model answered (a failover
+     * answers with another one than the route's first) and whether the answer
+     * came from the response cache. For a cached answer the model is the key it
+     * is filed under, the route's first. `usage` is that call's tokens, so a run
+     * can add up what it spent. Read by `completeWithRouting`, ignored
+     * by the providers; only the answer-grading eval passes it.
+     */
+    onAnswered?(by: { model: string; cacheHit: boolean; usage: AiUsage | undefined }): void;
 
     // ── Guardrail hints (feat/ai-guardrails) ─────────────────────────
     // Consumed by `completeWithRouting`, ignored by the providers. All
