@@ -50,8 +50,8 @@ it.each(DAILY_FORMS)('%s: every field of the draft has its place, and no other',
     expect(PROPOSAL_KINDS).toContain(form);
     const fields = shapeOf(form);
     expect(fields.length).toBeGreaterThan(3);
-    // The one that comes from an attached invoice and not from a draft.
-    const read = dailyFieldsOf(form).filter((field) => field !== 'invoiceFileId');
+    // The two that come from an attached paper and not from a draft.
+    const read = dailyFieldsOf(form).filter((field) => field !== 'invoiceFileId' && field !== 'inCosts');
     expect([...read].sort()).toEqual(fields.sort());
 });
 

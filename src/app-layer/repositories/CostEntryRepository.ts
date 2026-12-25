@@ -153,6 +153,24 @@ export class CostEntryRepository {
         });
     }
 
+    /** The amounts recorded on these days, to tell a paper read a second time (#3899). */
+    static async amountsOnDays(db: PrismaTx, ctx: RequestContext, days: readonly string[]) {
+        if (days.length === 0) return [];
+        const at = days.map((day) => Date.parse(`${day}T00:00:00.000Z`));
+        const dayMs = 24 * 60 * 60 * 1000;
+        const rows = await db.costEntry.findMany({
+            where: {
+                tenantId: ctx.tenantId,
+                deletedAt: null,
+                OR: at.map((from) => ({ incurredOn: { gte: new Date(from), lt: new Date(from + dayMs) } })),
+            },
+            select: { incurredOn: true, amount: true },
+            orderBy: [{ incurredOn: 'desc' }, { id: 'desc' }],
+            take: 1000,
+        });
+        return rows.map((row) => ({ day: row.incurredOn.toISOString().slice(0, 10), amount: Number(row.amount) }));
+    }
+
     static async count(db: PrismaTx, ctx: RequestContext, filters?: CostEntryFilters) {
         return db.costEntry.count({ where: this.buildWhere(ctx, filters) });
     }

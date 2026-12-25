@@ -25,6 +25,7 @@ import { Combobox } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { parseYMD } from '@/components/ui/date-picker/date-utils';
 import { FormField } from '@/components/ui/form-field';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { ToggleGroup } from '@/components/ui/toggle-group';
@@ -210,6 +211,8 @@ export function DeliveryDialog({
             setPricePer(said.totalCostAmount === undefined ? 'unit' : 'total');
             setSupplier(said.supplier ?? '');
             if (said.receivedAt) setReceivedOn(parseYMD(said.receivedAt));
+            // Ticked again by the person if these are two purchases after all.
+            if (said.inCosts) setRecordPurchase(false);
         },
         NOTHING,
     );
@@ -499,6 +502,9 @@ export function DeliveryDialog({
                                 />
                                 <span>{t('recordPurchase')}</span>
                             </label>
+                        )}
+                        {offerPurchase && start?.inCosts && (
+                            <InlineNotice variant="info">{t('purchaseAlreadyRecorded')}</InlineNotice>
                         )}
 
                         <div className="grid grid-cols-1 gap-default md:grid-cols-2">

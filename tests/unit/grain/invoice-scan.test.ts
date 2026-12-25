@@ -73,6 +73,10 @@ jest.mock('@/app-layer/repositories/FileRepository', () => ({
     },
 }));
 
+const alreadyInCostsMock = jest.fn();
+jest.mock('@/app-layer/usecases/already-in-costs', () => ({
+    alreadyInCosts: (...a: unknown[]) => alreadyInCostsMock(...a),
+}));
 jest.mock('@/app-layer/usecases/cost-entry', () => ({ assertUsableInvoice: jest.fn() }));
 
 /** What storage answers with. A real PDF, because its pages are counted. */
@@ -142,6 +146,7 @@ function okRead(lines: Record<string, unknown>[], unreadable = 0) {
 
 beforeEach(() => {
     jest.clearAllMocks();
+    alreadyInCostsMock.mockResolvedValue([]);
     mockStoredBytes = onePagePdf;
     mockPageCount.mockImplementation(jest.requireActual('@/lib/files/pdf-page-count').pdfPageCount);
     ingestMock.mockResolvedValue({
@@ -286,6 +291,17 @@ describe('the proposal', () => {
             code: 'INVOICE_LINES_UNREADABLE',
             params: { count: 3 },
         });
+    });
+
+    it('says which lines may be there already, and still proposes them (#3899)', async () => {
+        readInvoiceMock.mockResolvedValue(okRead([draft(), draft({ amount: 40 })]));
+        alreadyInCostsMock.mockResolvedValue([1]);
+        const res = await scanInvoice(ctx(), { file: aFile() });
+        expect(res.lines).toHaveLength(2);
+        expect(res.warnings).toEqual([{ code: 'INVOICE_LINES_ALREADY_RECORDED', params: { count: 1 } }]);
+        expect(alreadyInCostsMock.mock.calls[0][1]).toEqual(
+            res.lines.map((line) => ({ day: line.incurredOn, total: Number(line.amount) })),
+        );
     });
 
     it('refuses a foreign-currency line per LINE, not per invoice', async () => {

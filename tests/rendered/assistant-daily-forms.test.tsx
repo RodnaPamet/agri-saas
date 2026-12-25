@@ -150,6 +150,23 @@ it('a delivery of a product the farm has, sent only when the person saves it', a
     expect(onSave.mock.calls[0][0]).toMatchObject({ itemId: 'i1', quantity: 20, unitId: 'u-l', totalCostAmount: 300 });
 });
 
+it('a delivery whose purchase is in the costs already does not record it again (#3899)', async () => {
+    const onSave = jest.fn().mockResolvedValue(undefined);
+    mount(
+        <DeliveryDialog
+            {...DELIVERY}
+            costsAvailable
+            products={PRODUCTS}
+            onSave={onSave}
+            start={{ productName: 'Тест Препарат', quantity: 20, unitLabel: 'l', totalCostAmount: 300, inCosts: true }}
+        />,
+    );
+    expect(await screen.findByText(messages.inventory.purchaseAlreadyRecorded)).toBeInTheDocument();
+    fireEvent.submit(document.getElementById('delivery-form') as HTMLFormElement);
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('recordPurchase');
+});
+
 it('a delivery says a unit the product cannot be counted in', async () => {
     mount(
         <DeliveryDialog
