@@ -34,7 +34,7 @@
  * entitled to it. A stale permit costs one server refusal; a stale denial
  * costs a farmer their own task.
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import * as React from 'react';
 import { readCatalogue } from '../helpers/catalogue';
 import { setViewport, restoreViewport, type Viewport } from './viewport';
@@ -96,6 +96,7 @@ jest.mock('@/components/ui/user-combobox', () => ({
     UserCombobox: () => <div data-testid="user-combobox" />,
 }));
 
+import { apiPost } from '@/lib/api-client';
 import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 import { FarmTaskDetailClient } from '@/app/t/[tenantSlug]/(app)/farm-tasks/[taskId]/FarmTaskDetailClient';
 
@@ -240,5 +241,25 @@ describe.each<Viewport>(['mobile', 'desktop'])('text typed on the task page itse
         tab(COPY.tabOverview);
         expect(document.getElementById('comment-body')).toBeNull();
         expect(hasUnsavedChanges()).toBe(true);
+    });
+
+    it('keeps a comment the server refused, says so, and clears one it took', async () => {
+        const post = jest.mocked(apiPost).mockReset();
+        post.mockRejectedValueOnce({ status: 500, code: 'UNKNOWN', message: 'boom' });
+        mount({ permissions, currentUserId: CREATOR, task: task() });
+        fireEvent.click(screen.getByRole('tab', { name: new RegExp(COPY.tabComments) }));
+        const box = document.getElementById('comment-body') as HTMLTextAreaElement;
+        fireEvent.change(box, { target: { value: 'Rain at noon' } });
+        const send = async () => act(async () => { fireEvent.submit(box.closest('form')!); });
+
+        await send();
+        expect(post).toHaveBeenCalledWith('/api/t/acme/tasks/task-1/comments', { body: 'Rain at noon' });
+        expect(box.value).toBe('Rain at noon');
+        expect(screen.getByText(COPY.notSaved)).toBeInTheDocument();
+
+        post.mockResolvedValueOnce({});
+        await send();
+        expect(box.value).toBe('');
+        expect(screen.queryByText(COPY.notSaved)).toBeNull();
     });
 });

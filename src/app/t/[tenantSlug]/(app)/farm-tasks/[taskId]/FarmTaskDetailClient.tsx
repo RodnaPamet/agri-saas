@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { textLinkVariants } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { apiPost, isOfflineError } from '@/lib/api-client';
+import { refusalMessage } from '@/lib/errors/refusal-message';
 import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { useTenantApiUrl, useTenantHref, useTenantContext } from '@/lib/tenant-context-provider';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,7 @@ import {
 } from '@/components/ui/entity-picker';
 import { useToastWithUndo, useUnsavedChanges } from '@/components/ui/hooks';
 import { useToast } from '@/components/ui/hooks/use-toast';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { SkeletonLine } from '@/components/ui/skeleton';
 import { InlineEmptyState } from '@/components/ui/inline-empty-state';
 import { UserCombobox } from '@/components/ui/user-combobox';
@@ -139,6 +141,7 @@ export function FarmTaskDetailClient({
     const [linkEntityId, setLinkEntityId] = useState('');
     const [linkRelation, setLinkRelation] = useState('RELATES_TO');
     const [savingLink, setSavingLink] = useState(false);
+    const [linkError, setLinkError] = useState('');
 
     // Evidence form state.
     const [showEvidenceForm, setShowEvidenceForm] = useState(false);
@@ -153,6 +156,7 @@ export function FarmTaskDetailClient({
     // Comment form state.
     const [commentBody, setCommentBody] = useState('');
     const [savingComment, setSavingComment] = useState(false);
+    const [commentError, setCommentError] = useState('');
 
     // Edit-task modal state (farm-flavoured: title / notes / priority / due /
     // field-work type). Severity + compliance type are not edited here.
@@ -351,21 +355,27 @@ export function FarmTaskDetailClient({
         }
     };
 
+    const notSaved = (err: unknown) =>
+        isOfflineError(err) ? t('offlineGeneric') : (refusalMessage(err) ?? t('notSaved'));
+
     const addLink = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!linkEntityId.trim()) return;
         setSavingLink(true);
+        setLinkError('');
         try {
-            await fetch(apiUrl(`/tasks/${taskId}/links`), {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ entityType: linkEntityType, entityId: linkEntityId, relation: linkRelation }),
+            await apiPost(apiUrl(`/tasks/${taskId}/links`), {
+                entityType: linkEntityType, entityId: linkEntityId, relation: linkRelation,
             });
-            setLinkEntityId('');
-            setShowLinkForm(false);
+        } catch (err) {
+            setLinkError(notSaved(err));
+            return;
         } finally {
             setSavingLink(false);
-            await Promise.all([linksQuery.mutate(), taskQuery.mutate()]);
         }
+        setLinkEntityId('');
+        setShowLinkForm(false);
+        await Promise.all([linksQuery.mutate(), taskQuery.mutate()]);
     };
 
     // Epic 67 — delayed-commit link removal.
@@ -527,16 +537,18 @@ export function FarmTaskDetailClient({
         e.preventDefault();
         if (!commentBody.trim()) return;
         setSavingComment(true);
+        setCommentError('');
         try {
-            await fetch(apiUrl(`/tasks/${taskId}/comments`), {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ body: commentBody }),
-            });
-            setCommentBody('');
+            await apiPost(apiUrl(`/tasks/${taskId}/comments`), { body: commentBody });
+        } catch (err) {
+            // The text stays in the box: a refused comment is not a posted one.
+            setCommentError(notSaved(err));
+            return;
         } finally {
             setSavingComment(false);
-            await Promise.all([commentsQuery.mutate(), taskQuery.mutate()]);
         }
+        setCommentBody('');
+        await Promise.all([commentsQuery.mutate(), taskQuery.mutate()]);
     };
 
     const breadcrumbs = [
@@ -890,6 +902,7 @@ export function FarmTaskDetailClient({
                                 />
                                 <Combobox hideSearch id="link-relation" selected={RELATION_CB_OPTIONS.find(o => o.value === linkRelation) ?? null} setSelected={(opt) => setLinkRelation(opt?.value ?? linkRelation)} options={RELATION_CB_OPTIONS} matchTriggerWidth />
                             </div>
+                            {linkError && <InlineNotice variant="error">{linkError}</InlineNotice>}
                             <Button type="submit" variant="primary" disabled={savingLink} id="submit-link-btn">
                                 {savingLink ? t('linking') : t('linkAction')}
                             </Button>
@@ -913,6 +926,7 @@ export function FarmTaskDetailClient({
                                 required
                                 id="comment-body"
                             />
+                            {commentError && <InlineNotice variant="error">{commentError}</InlineNotice>}
                             <Button type="submit" variant="primary" disabled={savingComment} id="submit-comment-btn">
                                 {savingComment ? t('posting') : t('commentAction')}
                             </Button>
