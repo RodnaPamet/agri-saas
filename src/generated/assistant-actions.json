@@ -4478,6 +4478,20 @@
       "naturalKey": "sets the one place of the lot, so a second send changes nothing"
     },
     {
+      "key": "stock.note-scan",
+      "title": "Сканирай стокова разписка",
+      "words": [
+        "снимай стоковата разписка",
+        "прочети разписката",
+        "дойде стока, ето бележката"
+      ],
+      "way": "FILE",
+      "web": null,
+      "covers": [
+        "POST /api/t/[tenantSlug]/inventory/note-scan"
+      ]
+    },
+    {
       "key": "stock.open",
       "title": "Складова наличност",
       "words": [

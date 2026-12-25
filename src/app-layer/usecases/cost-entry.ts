@@ -912,6 +912,28 @@ async function replayBatch(ctx: RequestContext, derivedKeys: readonly string[]) 
     return { lines: ordered.map((r) => toDto(r!)) };
 }
 
+/**
+ * The per-decare rate of an entry whose total was corrected (agrent-ios #921).
+ *
+ * The land did not change, so the rate moves with the total. Left as it was,
+ * the next «Нов разход» for the crop started from the figure the farmer had
+ * just put right. By the ratio of the two totals and not by an area, which the
+ * entry does not hold.
+ *
+ * Undefined: nothing to write. An entry whose farmer typed a total has no rate,
+ * and gets none.
+ */
+function rateForNewTotal(
+    rate: Prisma.Decimal | number | null | undefined,
+    before: Prisma.Decimal | number,
+    after: number,
+): Prisma.Decimal | undefined {
+    if (rate == null) return undefined;
+    const was = new Prisma.Decimal(before);
+    if (!was.greaterThan(0) || was.equals(after)) return undefined;
+    return new Prisma.Decimal(rate).times(after).dividedBy(was).toDecimalPlaces(4);
+}
+
 export async function updateCostEntry(
     ctx: RequestContext,
     id: string,
@@ -993,6 +1015,10 @@ export async function updateCostEntry(
 
         if ((resultingCommodity ?? null) !== (existing.commodityCanonical ?? null)) {
             data.commodityCanonical = resultingCommodity ?? null;
+        }
+        if (input.amount !== undefined) {
+            const rate = rateForNewTotal(existing.amountPerDca, existing.amount, input.amount);
+            if (rate !== undefined) data.amountPerDca = rate;
         }
         const record = await CostEntryRepository.update(db, ctx, id, data);
 
