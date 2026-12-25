@@ -460,7 +460,7 @@ async function recordHarvestOutput(
         if (!own) throw codedNotFound('PARCEL_NOT_FOUND', 'That field was not found.');
     }
     const parcelId = harvest.parcelId || (await harvestFieldOf(db, ctx, entry.operationParcelId, plantingIds));
-    const lot = await recordHarvestLot(db, ctx, {
+    await recordHarvestLot(db, ctx, {
         logEntryId: entry.id,
         itemId: harvest.itemId,
         quantity: harvest.quantity,

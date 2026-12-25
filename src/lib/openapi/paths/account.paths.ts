@@ -25,7 +25,12 @@
 import { z } from '@/lib/openapi/zod';
 import { VoiceConsentStateSchema } from './voice.paths';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { RemovePushSubscriptionSchema } from '@/app-layer/schemas/push.schemas';
+import {
+    RegisterWebPushDeviceSchema,
+    RemovePushSubscriptionSchema,
+    UnregisterWebPushDeviceSchema,
+} from '@/app-layer/schemas/push.schemas';
+import { SetNotificationPreferenceSchema } from '@/app-layer/usecases/notification-preference';
 import { MAX_BOTTOM_TABS } from '@/lib/account/bottom-tabs';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
 import {
@@ -648,8 +653,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                                 + 'channel mentions and replies, never that per-event '
                                 + 'pushes are suppressed — batching instead is the '
                                 + 'separate per-farm `DAILY_DIGEST` notification '
-                                + 'preference, so a client must not draw the two as one '
-                                + 'switch. Always a boolean: the column is NOT NULL with '
+                                + 'preference (`setOwnNotificationPreference`), so a '
+                                + 'client must not draw the two as one switch. Always a boolean: the column is NOT NULL with '
                                 + 'a `false` default, so there is no "never chosen" '
                                 + 'state. Write it with `setChannelDigestOptIn`.',
                         }),
@@ -919,6 +924,68 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         },
     });
 
+    // The two sessions are held differently: the cookie's `mfaPending` covers
+    // every person route, a bearer's list is asked about the named farm.
+    const OWED_FACTOR =
+        '`MFA_REQUIRED`: a browser session that owes ANY of the caller’s farms a second factor, '
+        + 'or a bearer session that owes `farmId` its own.';
+
+    const WebPushFarmsSchema = z.object({
+        farms: z.array(z.string()).openapi({
+            description: 'Farm ids. Empty when alerts are off in this browser.',
+        }),
+    });
+
+    op(registry, {
+        method: 'put',
+        path: '/api/account/push-device',
+        operationId: 'registerOwnWebPushDevice',
+        summary: 'Switch push alerts on in this browser',
+        description:
+            'Registers the browser’s subscription in `farmId`, or in every farm of the caller '
+            + 'when it is absent. A farm joined later is not added by itself: ask again. Each '
+            + 'farm’s notifications then reach the browser, and a message or a mention, which '
+            + 'has no farm, reaches it once. Repeating it is safe, and it takes the browser '
+            + 'over from anybody else who had it. A phone uses '
+            + '`POST /api/t/{tenantSlug}/push-subscriptions`.',
+        tags: ['Account'],
+        body: RegisterWebPushDeviceSchema,
+        extraResponses: {
+            ...codedErrorResponses({
+                400: '`PUSH_ENDPOINT_REQUIRED`: the payload carried no valid push subscription.',
+                403: OWED_FACTOR,
+                404: '`TENANT_NOT_FOUND`: `farmId` is no such farm, or not one of the caller’s.',
+            }),
+            503: { description: '`push_not_configured`: this server sends no web push.' },
+        },
+        success: {
+            status: 200,
+            description: 'The caller’s farms in which this browser receives alerts.',
+            schema: WebPushFarmsSchema,
+        },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/account/push-device',
+        operationId: 'unregisterOwnWebPushDevice',
+        summary: 'Switch push alerts off in this browser',
+        description:
+            'Removes the caller’s registration of the endpoint in `farmId`, or every one they '
+            + 'have when it is absent, former farms included. Never touches another person’s, '
+            + 'and removing what is not there is not an error.',
+        tags: ['Account'],
+        body: UnregisterWebPushDeviceSchema,
+        extraResponses: codedErrorResponses({
+            400: '`PUSH_ENDPOINT_REQUIRED`: the payload carried no https push endpoint.',
+        }),
+        success: {
+            status: 200,
+            description: 'The caller’s farms in which this browser still receives alerts.',
+            schema: WebPushFarmsSchema,
+        },
+    });
+
     op(registry, {
         method: 'post',
         path: '/api/auth/change-password',
@@ -1137,7 +1204,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'a newer client sending an extra field keeps working against an older '
             + 'server. '
             + 'ADDITIVE — opting in does not suppress per-event pushes; batching '
-            + 'instead is the separate per-farm `DAILY_DIGEST` preference. '
+            + 'instead is the separate per-farm `DAILY_DIGEST` preference, set with '
+            + '`setOwnNotificationPreference`. '
             + 'Turning it off does not rewrite the send ledger, so opting out and back '
             + 'in on the same morning does not produce a second digest for that day. '
             + 'Read the value back from `getCurrentUser`; there is no GET here. '
@@ -1155,6 +1223,63 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             400: { description: '`INVALID_DIGEST_OPT_IN` — `optIn` is missing or not a boolean.' },
             404: { description: 'The `social.channels` flag is off for the caller.' },
         },
+    });
+
+    const NotificationDeliverySchema = SetNotificationPreferenceSchema.shape.delivery.openapi({
+        description:
+            '`IMMEDIATE`: a push for each task, alert, direct message, mention and reply; from '
+            + '22:00 to 06:00 (Europe/Sofia) they are held and arrive at 06:00 as one push per '
+            + 'farm, and one more for direct messages, mentions and replies together. '
+            + '`DAILY_DIGEST`: no separate pushes; one push at 07:15 with the channel mentions '
+            + 'and replies only, so tasks, alerts and direct messages are not pushed at all. '
+            + '`DISABLED`: no pushes.',
+    });
+    const FarmNotificationPreferenceSchema = z
+        .object({
+            farmId: z.string(),
+            farmName: z.string(),
+            farmSlug: z.string(),
+            delivery: NotificationDeliverySchema,
+        })
+        .openapi('FarmNotificationPreference');
+
+    op(registry, {
+        method: 'get',
+        path: '/api/account/notification-preferences',
+        operationId: 'getOwnNotificationPreferences',
+        summary: "How the caller is notified about each of their farms",
+        description:
+            'One entry for every farm the caller is an active member of, oldest membership '
+            + 'first. A farm they have made no choice for answers `IMMEDIATE`; reading '
+            + 'stores nothing. It governs PUSH on every device. Emails and the in-app list '
+            + 'do not depend on it.',
+        tags: ['Account'],
+        success: {
+            status: 200,
+            description: 'The choice per farm.',
+            schema: z.object({ farms: z.array(FarmNotificationPreferenceSchema) }),
+        },
+    });
+
+    op(registry, {
+        method: 'put',
+        path: '/api/account/notification-preferences',
+        operationId: 'setOwnNotificationPreference',
+        summary: 'Choose how one farm notifies the caller',
+        description:
+            'Acts ONLY on the authenticated user, and only for a farm they are an active '
+            + 'member of. Both keys are required. A direct message, a channel mention and a '
+            + 'reply belong to no farm: the strictest choice across the caller’s current farms '
+            + 'applies to them (`DISABLED`, then `DAILY_DIGEST`, then `IMMEDIATE`).',
+        tags: ['Account'],
+        body: SetNotificationPreferenceSchema.extend({ delivery: NotificationDeliverySchema })
+            .openapi('SetNotificationPreferenceRequest'),
+        extraResponses: codedErrorResponses({
+            400: '`INVALID_NOTIFICATION_PREFERENCE`: `farmId` is missing, or `delivery` is not one of the three values.',
+            403: OWED_FACTOR,
+            404: '`TENANT_NOT_FOUND`: no such farm, or not one of the caller’s.',
+        }),
+        success: { status: 200, description: 'The choice as stored.', schema: FarmNotificationPreferenceSchema },
     });
 
     op(registry, {

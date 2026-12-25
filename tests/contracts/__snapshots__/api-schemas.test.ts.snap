@@ -9804,7 +9804,7 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
         },
         "channelDigestOptIn": {
           "type": "boolean",
-          "description": "Whether the caller receives the opt-in 07:15 (Europe/Sofia) channel digest (#2941). ADDITIVE: \`true\` means they ALSO get a morning recap of their channel mentions and replies, never that per-event pushes are suppressed — batching instead is the separate per-farm \`DAILY_DIGEST\` notification preference, so a client must not draw the two as one switch. Always a boolean: the column is NOT NULL with a \`false\` default, so there is no \\"never chosen\\" state. Write it with \`setChannelDigestOptIn\`."
+          "description": "Whether the caller receives the opt-in 07:15 (Europe/Sofia) channel digest (#2941). ADDITIVE: \`true\` means they ALSO get a morning recap of their channel mentions and replies, never that per-event pushes are suppressed — batching instead is the separate per-farm \`DAILY_DIGEST\` notification preference (\`setOwnNotificationPreference\`), so a client must not draw the two as one switch. Always a boolean: the column is NOT NULL with a \`false\` default, so there is no \\"never chosen\\" state. Write it with \`setChannelDigestOptIn\`."
         },
         "epordReminder": {
           "type": "boolean",
@@ -13866,6 +13866,38 @@ exports[`API contract — per-schema snapshots schema: FarmMarkerPhotoUpload 1`]
   },
   "required": [
     "file"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FarmNotificationPreference 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "farmId": {
+      "type": "string"
+    },
+    "farmName": {
+      "type": "string"
+    },
+    "farmSlug": {
+      "type": "string"
+    },
+    "delivery": {
+      "type": "string",
+      "enum": [
+        "IMMEDIATE",
+        "DAILY_DIGEST",
+        "DISABLED"
+      ],
+      "description": "\`IMMEDIATE\`: a push for each task, alert, direct message, mention and reply; from 22:00 to 06:00 (Europe/Sofia) they are held and arrive at 06:00 as one push per farm, and one more for direct messages, mentions and replies together. \`DAILY_DIGEST\`: no separate pushes; one push at 07:15 with the channel mentions and replies only, so tasks, alerts and direct messages are not pushed at all. \`DISABLED\`: no pushes."
+    }
+  },
+  "required": [
+    "farmId",
+    "farmName",
+    "farmSlug",
+    "delivery"
   ]
 }"
 `;
@@ -32963,6 +32995,32 @@ exports[`API contract — per-schema snapshots schema: SetInterestsRequest 1`] =
   },
   "required": [
     "keywords"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SetNotificationPreferenceRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "farmId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "delivery": {
+      "type": "string",
+      "enum": [
+        "IMMEDIATE",
+        "DAILY_DIGEST",
+        "DISABLED"
+      ],
+      "description": "\`IMMEDIATE\`: a push for each task, alert, direct message, mention and reply; from 22:00 to 06:00 (Europe/Sofia) they are held and arrive at 06:00 as one push per farm, and one more for direct messages, mentions and replies together. \`DAILY_DIGEST\`: no separate pushes; one push at 07:15 with the channel mentions and replies only, so tasks, alerts and direct messages are not pushed at all. \`DISABLED\`: no pushes."
+    }
+  },
+  "required": [
+    "farmId",
+    "delivery"
   ]
 }"
 `;

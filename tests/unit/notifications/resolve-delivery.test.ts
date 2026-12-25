@@ -74,6 +74,16 @@ describe('preferences', () => {
         expect(d.suppressedBecause).toBe('digest-only');
     });
 
+    it('the digest itself reaches only somebody who did not switch push off (#3860)', () => {
+        const digest = (preference: NotificationDelivery, now = AWAKE) =>
+            resolveDelivery({ preference, now, devices: BOTH, isDigest: true });
+
+        expect(digest(NotificationDelivery.DAILY_DIGEST).webPush).toBe(true);
+        expect(digest(NotificationDelivery.DISABLED).suppressedBecause).toBe('preference-disabled');
+        // Not a way past the night either.
+        expect(digest(NotificationDelivery.DAILY_DIGEST, QUIET_EVENING).suppressedBecause).toBe('quiet-hours');
+    });
+
     it('reports DISABLED rather than quiet-hours when both apply', () => {
         // Order matters: reporting "quiet-hours" here would tell an operator
         // the push is coming at 06:00 when it is never coming at all.

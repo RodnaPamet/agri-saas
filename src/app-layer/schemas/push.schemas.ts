@@ -64,6 +64,14 @@ export const RemovePushSubscriptionSchema = z.object({
 });
 
 /**
+ * The person-scoped pair behind `/api/account/push-device`: the same payloads,
+ * plus the farm. Absent means every farm of the caller.
+ */
+const farmId = z.string().min(1).max(100).optional();
+export const RegisterWebPushDeviceSchema = PushSubscriptionSchema.extend({ farmId });
+export const UnregisterWebPushDeviceSchema = RemovePushSubscriptionSchema.extend({ farmId });
+
+/**
  * An APNs device token (#1764).
  *
  * ## Why this is a separate member rather than widened fields
