@@ -85,10 +85,6 @@ forms, and ignores them if the stream carries any. That is step 5.
   going is kept outside the button, which leaves the page with the sheet. The
   server's sentence is shown when its code has a text; otherwise the diary's
   «Неуспешно изтегляне на дневника.»
-- **The diary's page reads several values from its address.** It handed `type`,
-  `status` and `crop` to the database as text, so opening or reloading
-  `/journal?type=HARVEST` failed on the server. Choosing a filter by hand never
-  asks the server for the page, which hid it.
 
 ## Known limits
 
