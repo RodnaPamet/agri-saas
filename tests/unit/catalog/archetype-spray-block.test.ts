@@ -29,7 +29,7 @@ const mockDb = {
     // already-applied check. Mocked so the ALLOWED paths reach the end
     // rather than dying past the assertion under test.
     tenantMembership: { findUnique: jest.fn() },
-    logEntry: { findUnique: jest.fn() },
+    logEntry: { findUnique: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
 };
 jest.mock('@/lib/db-context', () => ({
     __esModule: true,
@@ -47,6 +47,10 @@ jest.mock('../../../src/app-layer/usecases/inventory', () => ({
 jest.mock('../../../src/app-layer/usecases/stock-use-sync', () => ({
     // The same for what the store gives or takes back when a line changes.
     syncInputConsumption: jest.fn(async () => ({ lines: new Map() })),
+}));
+jest.mock('../../../src/app-layer/usecases/harvest-lineage', () => ({
+    // Re-reads the harvests around a harvest activity. Not under test here.
+    relinkFieldHarvests: jest.fn(async () => ({ lots: 0, linksAdded: 0 })),
 }));
 jest.mock('@/lib/observability', () => ({
     traceAgUsecase: (_n: string, _c: unknown, fn: () => unknown) => fn(),

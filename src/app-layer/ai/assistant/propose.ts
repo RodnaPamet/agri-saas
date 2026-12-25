@@ -69,11 +69,12 @@ import { ChangeDraftSchema } from './change-draft';
 import {
     CalendarDay,
     ChosenParcel,
-    FoundBySaying,
     fieldsFrom,
+    FoundBySaying,
     isCalendarDay,
     saidField,
     saidFieldsFrom,
+    STOCK_UNIT_KEYS,
 } from './draft-fields';
 import { PageFormDraftSchema } from './page-form-draft';
 import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
@@ -255,12 +256,7 @@ export const ProposeCostToolArgs = ProposeCostArgs.omit({ commodityCanonical: tr
     .extend({ crop: z.string().min(1).max(64).optional() })
     .strict();
 
-/**
- * The units a stock quantity can be said in: the KEYS of the global unit
- * catalogue (`scripts/import-units.ts`), which is the same on every farm. A
- * bag or a pack is not among them, because the catalogue has no such unit.
- */
-export const STOCK_UNIT_KEYS = ['kg', 'g', 't', 'l', 'ml', 'each'] as const;
+export { STOCK_UNIT_KEYS };
 
 /** What kind of product it is, from the product form's own enum. */
 export const STOCK_CATEGORY_VALUES = CreateItemSchema.shape.category.options;

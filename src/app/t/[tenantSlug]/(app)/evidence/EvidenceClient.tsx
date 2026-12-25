@@ -5,6 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useSWRConfig } from 'swr';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantMutation } from '@/lib/hooks/use-tenant-mutation';
+import { useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
 import { CACHE_KEYS } from '@/lib/swr-keys';
 import type { CappedList } from '@/lib/list-backfill-cap';
 import { TruncationBanner } from '@/components/ui/TruncationBanner';
@@ -66,6 +68,34 @@ import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 // IS a farm journal entry. (Iconography is nucleo across app pages; the
 // Roadmap-2 PR-8 guard bans new lucide imports outside its migration list.)
 import { Plus, Pen2, Download, BoxArchive, Note } from '@/components/ui/icons/nucleo';
+
+/** What the edit form needs of a saved document, from a row or a single read. */
+interface SavedDocument {
+    id: string;
+    title: string;
+    content?: string | null;
+    ownerUserId?: string | null;
+    practice?: { id: string } | null;
+    folder?: string | null;
+    retentionUntil?: string | null;
+}
+
+/** The saved values the edit form opens with. */
+function editValuesOf(ev: SavedDocument) {
+    return {
+        id: ev.id,
+        title: ev.title,
+        description: ev.content ?? null,
+        ownerUserId: ev.ownerUserId ?? null,
+        practiceId: ev.practice?.id ?? null,
+        // B8 follow-up — folder is editable in the modal; threaded
+        // through here so the modal seeds the input with the
+        // current value.
+        folder: ev.folder ?? null,
+        // Retention date is now edited in the modal too (was inline).
+        retentionUntil: ev.retentionUntil ?? null,
+    };
+}
 
 interface Permissions {
     canRead: boolean;
@@ -260,19 +290,19 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, switchedO
     // row re-opened after a cancel would keep the previous attempt's dirty
     // flag and error. A counter reproduces the old semantics exactly.
     const [editSeq, setEditSeq] = useState(0);
-    const [editInitial, setEditInitial] = useState<{
-        id: string;
-        title: string;
-        description: string | null;
-        ownerUserId: string | null;
-        practiceId: string | null;
-        // B8 follow-up — folder is editable in the modal; threaded
-        // through here so the modal seeds the input with the
-        // current value.
-        folder: string | null;
-        // Retention date is now edited in the modal too (was inline).
-        retentionUntil: string | null;
-    } | null>(null);
+    const [editInitial, setEditInitial] = useState<ReturnType<typeof editValuesOf> | null>(null);
+    // Changes the assistant prepared for one saved document (#3891).
+    const {
+        start: editStart,
+        done: forgetEditStart,
+        closing: closingEdit,
+    } = useFormStart('evidence', canEdit);
+    const startDocument = useStartRecord<SavedDocument>({
+        id: editStart?.record?.id,
+        rows: evidence,
+        url: (id) => apiUrl(`/evidence/${id}`),
+        onMissing: forgetEditStart,
+    });
 
     // Invalidate every cached evidence-list filter variant. SWR's
     // function-form `mutate()` matches by absolute URL prefix —
@@ -818,15 +848,7 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, switchedO
                             id={`edit-evidence-${ev.id}`}
                             onClick={(e) => {
                                 e.stopPropagation();
-                                setEditInitial({
-                                    id: ev.id,
-                                    title: ev.title,
-                                    description: ev.content ?? null,
-                                    ownerUserId: ev.ownerUserId ?? null,
-                                    practiceId: ev.practice?.id ?? null,
-                                    folder: ev.folder ?? null,
-                                    retentionUntil: ev.retentionUntil ?? null,
-                                });
+                                setEditInitial(editValuesOf(ev));
                                 setEditSeq((n) => n + 1);
                                 setEditModalOpen(true);
                             }}
@@ -998,11 +1020,12 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, switchedO
                 onReview={(id, action) => submitReview(id, action)}
             />
             <EditEvidenceModal
-                key={editSeq}
-                open={editModalOpen}
-                setOpen={setEditModalOpen}
+                key={startDocument ? 'filled' : editSeq}
+                open={editModalOpen || startDocument !== null}
+                setOpen={closingEdit(setEditModalOpen)}
                 tenantSlug={tenantSlug}
-                initial={editInitial}
+                initial={startDocument ? editValuesOf(startDocument) : editInitial}
+                starting={startDocument ? editStart?.values : undefined}
                 onSaved={() => {
                     // Revalidate the list cache so the freshly-saved
                     // values flow back into the table.

@@ -127,6 +127,8 @@ export const StatusChangeSchema = z.object({
     locationId: z.string().optional(),
     // ── member role change: the custom role a promotion to OWNER removed ──
     clearedCustomRoleId: z.string().optional(),
+    // ── a field line marked on a device: what its clock said ──
+    claimedAtIso: z.string().optional(),
 }).strict();
 
 // ─── Relationship ───────────────────────────────────────────────────

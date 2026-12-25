@@ -4,6 +4,7 @@ import { KnowledgeArticleStatus } from '@prisma/client';
 import { getTenantCtx } from '@/app-layer/context';
 import { listArticles, createArticle } from '@/app-layer/usecases/knowledge';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
 import { normalizeQ } from '@/lib/filters/query-helpers';
@@ -46,7 +47,7 @@ export const POST = withApiErrorHandling(
         async (req, { params: paramsPromise }: { params: Promise<{ tenantSlug: string }> }, body) => {
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
-            const article = await createArticle(ctx, body);
+            const article = await createArticle(ctx, body, readIdempotencyKey(req));
             return jsonResponse(article, { status: 201 });
         },
     ),

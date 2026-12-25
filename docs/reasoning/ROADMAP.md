@@ -21,7 +21,11 @@ Supersedes the unreviewed "Tensor Logic implementation roadmap". Findings: [REVI
   later harvest there. *Fixed for harvests recorded from 13 December 2026 on (#3504, owner decision "since the
   field's last harvest"):* a harvest now derives only from inputs consumed on the field after its previous harvest
   and at or before this one, by the journal entries' `occurredAt`. `LotLink` rows written before are append-only and
-  were not rewritten, so genealogies recorded earlier keep the over-match.
+  were not rewritten, so genealogies recorded earlier keep the over-match. *Since 24 December 2026* loads of one crop
+  within 30 days of the load before are one harvest, days are farm days, late or corrected records re-read the season,
+  and each link says what is known of it (`seasonState`); see
+  `docs/implementation-notes/2026-12-24-trace-correctness.md`. The read named above is replaced by
+  `src/lib/inventory/harvest-season.ts` and `src/app-layer/usecases/harvest-lineage.ts`.
 - **Advice.** `askAdvisor` is not routed (`/knowledge/ask` uses `askKnowledgeBase`); its classifier and disclaimer are
   English-only; `scripts/ai/eval/run.ts` suites score answers against themselves (baseline 1.0); no Bulgarian
   question, no source labels; ~22 Bulgarian corpus documents.
@@ -64,17 +68,21 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   lot, read off the walk's parent pointers (lowest link id among the shortest, so it does not depend on read
   order), at no extra query. Each DERIVATION step says `seasonBounded`: `true` when the harvest lot carries the
   `attributesJson.derivationWindow` marker every harvest has been written with since this change, `false` for an
-  older harvest (not backfilled — its links really were not season-bounded), `null` for MERGE/SPLIT. The lot modal
+  older harvest (not backfilled — its links really were not season-bounded) and, since 24 December 2026, for a link a
+  correction left outside the season, `null` for MERGE/SPLIT; `seasonState` says which. The lot modal
   shows the path ("How it got here") and notes a harvest that is not season-bounded. A witness is one path, not a
   claim that no other path exists, and inherits the walk's depth and width bounds.
 - ~~**A3 · trace evidence view**~~ — done (`docs/implementation-notes/2026-12-17-trace-evidence-view.md`). A
   read-only, linkable page per lot, `/t/{slug}/inventory/lots/{lotId}/trace`, opened from the lot modal («Open
   full trace»). It reads the same `GET …/lots/{lotId}/trace` as the modal — no new API — and states, per
-  direction, whether the walk was complete, cut (naming the bound) or unknown (an older server that sends no
-  `completeness`). Ancestors and descendants are two tables (lot, product, steps away, link, the witness path);
-  a cut direction says lots past the bound were not reached, each unbounded DERIVATION step is labelled «not
-  season-bounded», and a line says a witness is one path, not the only one. On a phone the tables become cards
-  that keep every one of those labels.
+  direction, whether the walk was complete, cut (naming the bound, or a harvest that links fewer lots than it used)
+  or unknown (an older server that sends no `completeness`). Ancestors and descendants are two tables (lot, product, steps away, link, the witness path);
+  a cut direction says lots past the bound were not reached, each DERIVATION step in doubt is labelled with
+  why («not season-bounded», «no earlier harvest», «outside the season»), and a line says a witness is one path, not
+  the only one. On a phone the tables become cards that keep every one of those labels.
+  *Since 24 December 2026* the page also shows the fields each lot touched and names a harvest recorded without one,
+  whose inputs are therefore not known, and the complete status says only that every recorded link was followed; see
+  `docs/implementation-notes/2026-12-24-trace-screens.md`.
 - **A4 · retrieval, rewritten.** The first decision is TAKEN (owner, 2026-12-13, #3505): advice goes through the
   safety advisor. `/knowledge/ask` calls `askAdvisor` for every question. It was behind the runtime flag
   `ai.advisor-routing`, on for everyone from 2026-12-18, until the owner made the safety layer permanent and the flag

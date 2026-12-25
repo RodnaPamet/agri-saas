@@ -384,12 +384,24 @@ export async function appendLotLink(
     ctx: RequestContext,
     input: LotLinkInput,
 ): Promise<{ created: boolean }> {
-    if (input.parentLotId === input.childLotId) {
-        return { created: false };
-    }
-    const res = await db.lotLink.createMany({
-        data: [
-            {
+    const { created } = await appendLotLinks(db, ctx, [input]);
+    return { created: created > 0 };
+}
+
+/** Edges per INSERT: far under the driver's 65,535 bind parameters. */
+const LOT_LINK_CHUNK = 1_000;
+
+/** `appendLotLink` for many edges at once, under the same rules. */
+export async function appendLotLinks(
+    db: PrismaTx,
+    ctx: RequestContext,
+    inputs: LotLinkInput[],
+): Promise<{ created: number }> {
+    const edges = inputs.filter((input) => input.parentLotId !== input.childLotId);
+    let created = 0;
+    for (let i = 0; i < edges.length; i += LOT_LINK_CHUNK) {
+        const res = await db.lotLink.createMany({
+            data: edges.slice(i, i + LOT_LINK_CHUNK).map((input) => ({
                 tenantId: ctx.tenantId,
                 parentLotId: input.parentLotId,
                 childLotId: input.childLotId,
@@ -397,11 +409,12 @@ export async function appendLotLink(
                 logEntryId: input.logEntryId ?? null,
                 note: input.note ?? null,
                 actorUserId: input.actorUserId ?? ctx.userId ?? null,
-            },
-        ],
-        skipDuplicates: true,
-    });
-    return { created: res.count > 0 };
+            })),
+            skipDuplicates: true,
+        });
+        created += res.count;
+    }
+    return { created };
 }
 
 export interface StockChainVerification {

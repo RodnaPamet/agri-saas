@@ -19,6 +19,8 @@ const mockDb = {
     logEntry: { findFirst: jest.fn().mockResolvedValue(null) },
     // No task under the handle: an ordinary note, not a treatment's row.
     task: { groupBy: jest.fn(async () => []) },
+    // The lot a harvest entry made, asked for on every read; none here.
+    stockTransaction: { findFirst: jest.fn().mockResolvedValue(null) },
     frameworkRequirement: { findMany: jest.fn().mockResolvedValue([]) },
     practiceRequirementLink: { findMany: jest.fn().mockResolvedValue([]) },
     evidence: {
@@ -41,11 +43,16 @@ jest.mock('@/lib/db-context', () => ({
 // What the entry did to the stock is the ledger's business, and it is proved
 // against a real database in `stock-returns-on-delete.test.ts`. Here only the
 // call matters, and that it comes before the row it reads is gone.
-const undoEntryEffects = jest.fn();
+const undoEntryEffects = jest.fn().mockResolvedValue({ seasons: null });
+const relinkFieldHarvests = jest.fn();
 const lockEntryRows = jest.fn().mockResolvedValue(true);
 jest.mock('@/app-layer/usecases/stock-consumption', () => ({
     lockEntryRows: (...args: unknown[]) => lockEntryRows(...args),
     undoEntryEffects: (...args: unknown[]) => undoEntryEffects(...args),
+}));
+
+jest.mock('@/app-layer/usecases/harvest-lineage', () => ({
+    relinkFieldHarvests: (...args: unknown[]) => relinkFieldHarvests(...args),
 }));
 
 jest.mock('@/app-layer/repositories/JournalRepository', () => ({
@@ -290,10 +297,15 @@ describe('getLogEntry', () => {
 
 // ─── update ─────────────────────────────────────────────────────────
 
+/** The columns an edit compares to tell whether a field's season moved. */
+const ENTRY = {
+    id: 'log-1', type: 'ACTIVITY', status: 'DONE', operationParcelId: null, occurredAt: new Date('2026-05-01T00:00:00Z'),
+};
+
 describe('updateLogEntry', () => {
     it('updates and audits', async () => {
-        (JournalRepository.getById as jest.Mock).mockResolvedValue({ id: 'log-1', title: 'old' });
-        (JournalRepository.updateLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1', type: 'ACTIVITY', title: 'new', status: 'DONE' });
+        (JournalRepository.getById as jest.Mock).mockResolvedValue({ ...ENTRY, title: 'old' });
+        (JournalRepository.updateLogEntry as jest.Mock).mockResolvedValue({ ...ENTRY, title: 'new' });
 
         const out = await updateLogEntry(editorCtx, 'log-1', { title: 'new' });
         expect(out.title).toBe('new');
@@ -310,8 +322,8 @@ describe('updateLogEntry', () => {
     });
 
     it('sanitizes notes on update', async () => {
-        (JournalRepository.getById as jest.Mock).mockResolvedValue({ id: 'log-1', title: 'old' });
-        (JournalRepository.updateLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1', type: 'ACTIVITY', title: 'old', status: 'DONE' });
+        (JournalRepository.getById as jest.Mock).mockResolvedValue({ ...ENTRY, title: 'old' });
+        (JournalRepository.updateLogEntry as jest.Mock).mockResolvedValue({ ...ENTRY, title: 'old' });
         await updateLogEntry(editorCtx, 'log-1', { notes: 'ok<script>evil()</script>' });
         const passed = (JournalRepository.updateLogEntry as jest.Mock).mock.calls[0][3];
         expect(passed.notes).not.toMatch(/<script>/i);
@@ -341,6 +353,18 @@ describe('deleteLogEntry', () => {
         expect(logEvent).toHaveBeenCalledWith(
             mockDb, editorCtx,
             expect.objectContaining({ action: 'ENTITY_DELETED', entityType: 'LogEntry' }),
+        );
+    });
+
+    it('reads the field’s harvests again AFTER the entry is gone', async () => {
+        const seasons = { parcelIds: ['p-1'], since: new Date('2026-05-01T00:00:00Z') };
+        (JournalRepository.getById as jest.Mock).mockResolvedValue({ id: 'log-1', title: 'a' });
+        (JournalRepository.hardDelete as jest.Mock).mockClear();
+        undoEntryEffects.mockResolvedValueOnce({ seasons });
+        await deleteLogEntry(editorCtx, 'log-1');
+        expect(relinkFieldHarvests).toHaveBeenCalledWith(mockDb, editorCtx, { ...seasons, reason: 'record_deleted' });
+        expect((JournalRepository.hardDelete as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+            relinkFieldHarvests.mock.invocationCallOrder[0],
         );
     });
 

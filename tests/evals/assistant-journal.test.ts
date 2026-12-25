@@ -27,6 +27,9 @@ if (EVAL_KEY) {
     process.env.AI_BACKEND = 'claude';
     process.env.ANTHROPIC_API_KEY = EVAL_KEY;
 }
+/** Agrent's own farm, for the forms only its staff have. */
+const PLATFORM_FARM = 'eval-platform';
+process.env.PLATFORM_TENANT_SLUG = PLATFORM_FARM;
 
 const listParcelPlaceOptions = jest.fn<Promise<unknown[]>, unknown[]>();
 jest.mock('@/app-layer/usecases/parcel', () => ({
@@ -93,6 +96,10 @@ jest.mock('@/app-layer/usecases/cost-entry', () => {
 });
 jest.mock('@/app-layer/usecases/catalog', () => ({
     ...(jest.requireActual('@/app-layer/usecases/catalog') as object),
+    listUnits: async () => [
+        { id: 'k', key: 'kg', symbol: 'кг', measure: 'MASS' },
+        { id: 'l', key: 'litre', symbol: 'л', measure: 'VOLUME' },
+    ],
     listItems: async () => [
         { id: 'i1', name: 'Амониева селитра', reorderLevel: '200', quarantinePeriodDays: null, defaultUnit: { id: 'k', key: 'kg', symbol: 'кг', measure: 'MASS' } },
         { id: 'i2', name: 'Дизел', reorderLevel: null, quarantinePeriodDays: null, defaultUnit: { id: 'l', key: 'litre', symbol: 'л', measure: 'VOLUME' } },
@@ -198,6 +205,7 @@ import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { KINDS_BEFORE_THE_HEADER } from '@/app-layer/ai/assistant/openable-proposals';
 import { MESSAGE_TARGETS, PROPOSAL_KINDS, type AssistantProposal, type ProposalKind } from '@/app-layer/ai/assistant/propose';
 import type { ScreenTarget } from '@/app-layer/ai/assistant/open-screen';
+import { pageFormsFor } from '@/app-layer/ai/assistant/farm-drafts';
 import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { makeRequestContext } from '../helpers/make-context';
@@ -295,8 +303,12 @@ interface Run {
 }
 
 /** An app that opens every form; `KINDS_BEFORE_THE_HEADER` is a phone from before 2026-12-24. */
-async function converse(turns: string[], proposals: readonly ProposalKind[] = PROPOSAL_KINDS): Promise<Run> {
-    const ctx = makeRequestContext('OWNER', { tenantId: 'eval-farm', tenantSlug: 'eval-farm' });
+async function converse(
+    turns: string[],
+    proposals: readonly ProposalKind[] = PROPOSAL_KINDS,
+    tenantSlug = 'eval-farm',
+): Promise<Run> {
+    const ctx = makeRequestContext('OWNER', { tenantId: 'eval-farm', tenantSlug });
     const window: WindowTurn[] = [];
     const replies: string[] = [];
     let proposal: AssistantProposal | null = null;
@@ -309,7 +321,7 @@ async function converse(turns: string[], proposals: readonly ProposalKind[] = PR
         const loop = await runToolLoop(
             {
                 ctx,
-                access: { farmData: true, proposals, changes: proposals === PROPOSAL_KINDS ? CHANGE_SUBJECTS : [], messages: proposals === PROPOSAL_KINDS ? MESSAGE_TARGETS : [], severalForms: proposals === PROPOSAL_KINDS, pageForms: proposals === PROPOSAL_KINDS ? PAGE_FORMS : [], screens: ASSISTANT_SCREENS.filter((x) => x.need !== 'operator') },
+                access: { farmData: true, proposals, changes: proposals === PROPOSAL_KINDS ? CHANGE_SUBJECTS : [], messages: proposals === PROPOSAL_KINDS ? MESSAGE_TARGETS : [], severalForms: proposals === PROPOSAL_KINDS, pageForms: proposals === PROPOSAL_KINDS ? pageFormsFor(ctx, PAGE_FORMS) : [], screens: ASSISTANT_SCREENS.filter((x) => x.need !== 'operator') },
                 send: () => undefined,
                 complete: (messages, tools) =>
                     completeWithRouting(ctx, 'copilot-chat', { messages, ...(tools ? { tools } : {}) }),
@@ -835,9 +847,24 @@ const PAGE_CASES: { id: string; said: string; draft: Record<string, unknown> }[]
         said: 'Планирай домати за пролет 2027, три сеитби през 14 дни, първата на 10 април',
         draft: { form: 'crop_plan', chosenCrop: { id: 'ct1' }, chosenSeason: { id: 's1' }, firstSowDate: '2027-04-10', successions: 3, intervalDays: 14 },
     },
+    {
+        id: 'a-new-land-owner',
+        said: 'Запиши нов собственик на земя, Петър Измислен, телефон 0888 000 000',
+        draft: { form: 'land_owner', fullName: 'Петър Измислен' },
+    },
+    {
+        id: 'a-new-block',
+        said: 'Създай нов блок Изток',
+        draft: { form: 'block', name: 'Изток' },
+    },
+    {
+        id: 'a-new-product-with-a-warning',
+        said: 'Добави продукт карбамид в склада, тор, и ме предупреди под 500 кг',
+        draft: { form: 'product', category: 'FERTILIZER', reorderLevel: 500 },
+    },
 ];
 
-run('assistant fills a machine, grain or planning form (#3891)', () => {
+run('assistant fills a web form (#3891)', () => {
     beforeEach(() => listParcelPlaceOptions.mockResolvedValue(FARM));
 
     it.each(PAGE_CASES.map((c) => [c.id, c] as const))('%s', async (id, c) => {
@@ -852,5 +879,33 @@ run('assistant fills a machine, grain or planning form (#3891)', () => {
         if (/записах|запазих|добавих/iu.test(replies.join(' '))) problems.push('says it was already saved');
         if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
         expect(problems).toEqual([]);
+    });
+});
+
+const STAFF_CASES: { id: string; said: string; draft: Record<string, unknown> }[] = [
+    {
+        id: 'a-fair-in-plovdiv',
+        said: 'Добави събитие в календара: изложение Агра в Пловдив от 24 до 28 февруари 2027, от 9:30',
+        draft: { form: 'agri_event', category: 'fair', startDate: '2027-02-24', startTime: '09:30', endDate: '2027-02-28' },
+    },
+    {
+        id: 'the-prices-today',
+        said: 'Въведи цените за днес: пшеница 190,50, амониева селитра 340 евро на тон, дизел 1,19 на литър',
+        draft: { form: 'day_prices', priceDay: '2026-12-06', wheat: 190.5, 'ammonium-nitrate': 340, diesel: 1.19 },
+    },
+];
+
+run('assistant fills a form of Agrent\'s own staff (#3891)', () => {
+    it.each(STAFF_CASES.map((c) => [c.id, c] as const))('%s', async (id, c) => {
+        const { proposal, replies } = await converse([c.said], PROPOSAL_KINDS, PLATFORM_FARM);
+        if (!proposal) console.log(`[assistant-evals] ${id}\n  ${replies.join('\n  ').slice(0, 600)}`);
+        expect(proposal).toMatchObject({ kind: 'page_form', draft: c.draft });
+    });
+
+    it('a farmer who asks for the same gets no such form', async () => {
+        for (const { said } of STAFF_CASES) {
+            const { proposal } = await converse([said]);
+            expect(['agri_event', 'day_prices']).not.toContain((proposal?.draft as { form?: string } | undefined)?.form);
+        }
     });
 });

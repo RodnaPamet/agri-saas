@@ -36,7 +36,7 @@ export const PLATFORM_ACTIONS: readonly AssistantAction[] = [
         key: 'platform.agro-calendar',
         title: 'Поправка в агрономическия календар',
         words: ['поправи срока за сеитба', 'премести срока в календара'],
-        way: 'FORM',
+        way: 'SCREEN',
         web: null,
         covers: ['PUT /api/t/[tenantSlug]/admin/agro-calendar/overrides'],
     },
