@@ -27,10 +27,9 @@ import type { MessageBubbleProps } from '@/components/chat/message-bubble';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ErrorState } from '@/components/ui/error-state';
-import { apiPost, isOfflineError } from '@/lib/api-client';
+import { ApiClientError, apiPost, isOfflineError, parseApiError } from '@/lib/api-client';
 import { refusalMessage } from '@/lib/errors/refusal-message';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
-
 
 /** The directory read (`GET /api/social/channels`), as much of it as matters here. */
 export interface ChannelDirectoryRead {
@@ -79,8 +78,31 @@ export function useChannelRefusal(): (err: unknown) => string {
     );
 }
 
-/** Send one post or answer. `send` answers false when the text must be kept. */
+/** One photograph with its caption: multipart, so not `apiPost`. */
+async function postPhoto(
+    path: string, file: File, payload: Record<string, unknown>, key: string,
+): Promise<{ postId: string }> {
+    const form = new FormData();
+    form.set('photo', file);
+    for (const [name, value] of Object.entries(payload)) {
+        if (value) form.set(name, String(value));
+    }
+    const res = await fetch(path, { method: 'POST', headers: { 'Idempotency-Key': key }, body: form });
+    if (!res.ok) {
+        const { code, message } = await parseApiError(res);
+        throw new ApiClientError(message ?? '', code, res.status);
+    }
+    return res.json();
+}
+
+/**
+ * Send one post or answer. `send` answers false when the text must be kept.
+ *
+ * With a photo it goes to the channel's media route instead, and a refusal is
+ * the PHOTO's (`fail`), so it goes away with the photo it is about.
+ */
 export function useChannelSend(path: string, onSent: (postId: string) => unknown) {
+    const tChat = useTranslations('chat');
     const sentenceFor = useChannelRefusal();
     const writeKey = useWriteKey();
     // A ref as well: two taps in one frame both see the old state.
@@ -88,19 +110,30 @@ export function useChannelSend(path: string, onSent: (postId: string) => unknown
     const [pending, setPending] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
 
-    const send = async (payload: { body: string; tenantSlug: string; [option: string]: unknown }) => {
+    const send = async (
+        payload: { body: string; tenantSlug: string; [option: string]: unknown },
+        photo?: { path: string; file: File; fail: (sentence: string | null) => void },
+    ) => {
         if (inFlight.current) return false;
         inFlight.current = true;
         setPending(true);
         setError(null);
+        photo?.fail(null);
         try {
             let postId: string;
             try {
-                ({ postId } = await apiPost<{ postId: string }>(path, payload, undefined, {
-                    headers: { 'Idempotency-Key': writeKey.keyFor(path, payload) },
-                }));
+                if (photo) {
+                    const { name, size, lastModified } = photo.file;
+                    const key = writeKey.keyFor(photo.path, { ...payload, name, size, lastModified });
+                    ({ postId } = await postPhoto(photo.path, photo.file, payload, key));
+                } else {
+                    ({ postId } = await apiPost<{ postId: string }>(path, payload, undefined, {
+                        headers: { 'Idempotency-Key': writeKey.keyFor(path, payload) },
+                    }));
+                }
             } catch (err) {
-                setError(sentenceFor(err));
+                const tooMany = photo && (err as { status?: unknown } | null)?.status === 429;
+                (photo ? photo.fail : setError)(tooMany ? tChat('photoTooMany') : sentenceFor(err));
                 return false;
             }
             writeKey.done();

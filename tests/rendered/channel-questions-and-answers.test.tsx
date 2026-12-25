@@ -448,3 +448,79 @@ describe('«Решено»', () => {
         expect(screen.queryByRole('button', { name: 'Mark as solved' })).toBeNull();
     });
 });
+
+describe('a photo in a channel', () => {
+    const fetchMock = jest.fn();
+    const realFetch = global.fetch;
+    const reply = (status: number, error?: object) => ({
+        ok: status < 400, status, headers: new Headers(), json: async () => (error ? { error } : { postId: 'sent' }),
+    });
+    beforeEach(() => {
+        setViewport('mobile');
+        global.fetch = fetchMock as unknown as typeof fetch;
+        fetchMock.mockReset().mockResolvedValue(reply(201));
+    });
+    afterEach(() => { global.fetch = realFetch; });
+
+    const pick = async () => {
+        const file = new File([new Uint8Array(10)], 'list.jpg', { type: 'image/jpeg' });
+        fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+        await screen.findByRole('button', { name: 'Remove photo' });
+    };
+    const box = () => screen.getByPlaceholderText(/Write/) as HTMLTextAreaElement;
+    const sent = () => fetchMock.mock.calls.map(([url, init]) => ({
+        url, key: init.headers['Idempotency-Key'], ...Object.fromEntries((init.body as FormData).entries()),
+    }));
+
+    it('is asked about as a question, with the words and the farm, and then the box is empty', async () => {
+        await feed();
+        await pick();
+        fireEvent.click(screen.getByRole('checkbox', { name: 'This is a question' }));
+        type(box(), 'Каква е тази болест?');
+        fireEvent.click(send());
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove photo' })).toBeNull());
+        expect(sent()).toEqual([{
+            url: '/api/social/channels/c1/media', key: expect.any(String), photo: expect.any(File),
+            body: 'Каква е тази болест?', tenantSlug: 'acme', kind: 'QUESTION',
+        }]);
+        expect(apiPost).not.toHaveBeenCalled();
+        await waitFor(() => expect(box()).toHaveValue(''));
+        expect(screen.getByRole('checkbox', { name: 'This is a question' })).not.toBeChecked();
+    });
+
+    it('goes without words, and without claiming to be a question', async () => {
+        await feed();
+        await pick();
+        fireEvent.click(send());
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        expect(sent()[0]).not.toHaveProperty('body');
+        expect(sent()[0]).not.toHaveProperty('kind');
+    });
+
+    it('that is refused stays with its words and the reason, and a retry is the same post', async () => {
+        fetchMock.mockResolvedValueOnce(reply(403, { code: 'CHANNEL_SLOW_MODE', message: 'Изчакайте 20 секунди.' }));
+        await feed();
+        await pick();
+        type(box(), 'виж');
+        fireEvent.click(send());
+        expect(await screen.findByRole('alert')).toHaveTextContent('Изчакайте 20 секунди.');
+        expect(box()).toHaveValue('виж');
+        fireEvent.click(send());
+        await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+        expect(sent()[1].key).toBe(sent()[0].key);
+    });
+
+    it.each([
+        ['too many', () => Promise.resolve(reply(429)), /many photos/],
+        ['no connection', () => Promise.reject(new TypeError('Failed to fetch')), /connection|offline/i],
+        ['a broken server', () => Promise.resolve(reply(500, { code: 'INTERNAL', message: 'stack' })), /not be sent|could not/i],
+    ])('%s is said, and goes away with the photo', async (_name, answerWith, sentence) => {
+        fetchMock.mockImplementationOnce(answerWith);
+        await feed();
+        await pick();
+        fireEvent.click(send());
+        expect(await screen.findByRole('alert')).toHaveTextContent(sentence);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove photo' }));
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+});

@@ -60,6 +60,7 @@ import {
     type TimelineAnchor,
     type TimelineMessage,
 } from '@/components/chat/message-timeline';
+import { usePhotoAttach } from '@/components/chat/use-photo-attach';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -364,8 +365,16 @@ export function ChannelFeedClient({
     // The farm this is posted AS. The API is person-scoped and carries no slug
     // of its own, so the page's slug is what says which farm the author line
     // should name; the server refuses it unless the caller is an ACTIVE member.
-    const send = (body: string) =>
-        sending.send({ body, tenantSlug, ...(asQuestion ? { kind: 'QUESTION' } : {}) });
+    const photo = usePhotoAttach({ sending: sending.pending });
+    const send = async (body: string) => {
+        const { file, fail, clear } = photo;
+        const sent = await sending.send(
+            { body, tenantSlug, ...(asQuestion ? { kind: 'QUESTION' } : {}) },
+            file ? { path: `${feedPath}/media`, file, fail } : undefined,
+        );
+        if (sent) clear();
+        return sent;
+    };
 
     const name = channel
         ? (locale === 'bg' ? channel.nameBg : channel.nameEn)
@@ -449,7 +458,8 @@ export function ChannelFeedClient({
                             />
                             <MessageComposer
                                 onSend={send}
-                                pending={sending.pending}
+                                pending={sending.pending || photo.preparing}
+                                photo={{ ...photo, ready: photo.file !== null }}
                                 placeholder={t('composerPlaceholder')}
                                 sendLabel={t('send')}
                             />
