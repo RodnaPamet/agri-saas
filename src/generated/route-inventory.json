@@ -2210,6 +2210,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/inventory/count",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/inventory/lots",
       "status": "live",
       "documented": true

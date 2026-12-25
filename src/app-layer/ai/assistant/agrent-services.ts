@@ -150,7 +150,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Склад',
-        what: 'Наличности от материали, партиди и движенията им.',
+        what: 'Наличности от материали, партиди и движенията им. «Преброяване» въвежда колко има; от този ден дневникът приспада употребеното.',
         where: '«Склад»',
         route: '/inventory',
         gate: moduleOn('INVENTORY'),

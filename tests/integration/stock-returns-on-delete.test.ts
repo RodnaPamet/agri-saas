@@ -9,12 +9,12 @@
  * `ON DELETE SET NULL` over `("logEntryId", "tenantId")`, which nulls the NOT
  * NULL `tenantId` too; `LotLink` declared RESTRICT on a table whose rows can
  * never be removed. So the first entry that had moved stock could not be
- * deleted by any route, and every test of those routes passed because a
- * diary-recorded treatment moves none (owner ruling 2026-10-13, #1740).
+ * deleted by any route, and every test of those routes passed because on a
+ * farm that has not counted its stock a diary record moves none.
  *
  * ## Why the diary scenarios post their own movement
  *
- * For the same reason. A treatment recorded in the diary deducts nothing, so
+ * For the same reason. This farm has not counted, so the diary deducts nothing;
  * those tests append the CONSUMPTION the task route would have written, under
  * the key it uses. The journal and harvest scenarios go through the real
  * usecases from end to end.

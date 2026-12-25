@@ -43,6 +43,14 @@ export const STOCK_ACTIONS: readonly AssistantAction[] = [
         covers: ['POST /api/t/[tenantSlug]/inventory/receipts'],
     },
     {
+        key: 'stock.count',
+        title: 'Преброяване',
+        words: ['преброй склада', 'въведи начални наличности', 'какво има на рафта'],
+        way: 'FORM',
+        web: '/t/[tenantSlug]/inventory',
+        covers: ['POST /api/t/[tenantSlug]/inventory/count'],
+    },
+    {
         key: 'stock.lot-add',
         title: 'Нова партида',
         words: ['добави партида', 'дойде нова партида препарат'],
