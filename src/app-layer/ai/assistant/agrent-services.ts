@@ -127,7 +127,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Карта',
-        what: 'Блоковете и парцелите на стопанството на карта, със сателитни индекси.',
+        what: 'Блоковете и парцелите на карта, със сателитни индекси.',
         where: '«Карта»',
         route: '/locations',
         prepares: [
@@ -138,7 +138,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Задачи',
-        what: 'Задачите и операциите на стопанството, най-скоро дължимите първи.',
+        what: 'Задачите и операциите, най-скоро дължимите първи.',
         where: '«Задачи»',
         route: '/farm-tasks',
         prepares: [
@@ -172,7 +172,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Склад',
-        what: 'Наличности от материали, партиди и движенията им. «Преброяване» въвежда колко има; от този ден дневникът приспада употребеното.',
+        what: 'Наличности от материали, партиди и движенията им. «Преброяване» въвежда колко има; оттам дневникът приспада употребеното.',
         where: '«Склад»',
         route: '/inventory',
         gate: moduleOn('INVENTORY'),
@@ -186,7 +186,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Документи',
-        what: 'Качване и пазене на документите на стопанството — PDF и снимки.',
+        what: 'Документите на стопанството — PDF и снимки.',
         where: '«Документи»',
         route: '/evidence',
     },
@@ -247,7 +247,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Промоции',
-        what: 'Промоции и оферти от доставчици за земеделието.',
+        what: 'Промоции и оферти от доставчици.',
         where: '«Промоции»',
         route: '/offers',
         gate: () => hasVisiblePromotions(),
@@ -255,7 +255,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Канали',
-        what: 'Канали по култури, области и материали, в които земеделци пишат помежду си.',
+        what: 'Канали по култури, области и материали, в които земеделци си пишат.',
         where: '«Канали»',
         route: '/channels',
         gate: (ctx) => isFeatureEnabled('social.channels', ctx.userId),
