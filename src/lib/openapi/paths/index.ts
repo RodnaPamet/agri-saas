@@ -43,6 +43,7 @@ import { registerAgroPaths } from './agro.paths';
 import { registerLunarPaths } from './lunar.paths';
 import { registerKnowledgePaths } from './knowledge.paths';
 import { registerPhotoHintPaths } from './photo-hint.paths';
+import { registerVoicePaths } from './voice.paths';
 import { registerKnowledgeArticlePaths } from './knowledge-articles.paths';
 import { registerAgroCalendarPaths } from './agro-calendar.paths';
 import { registerAgroReferencePaths } from './agro-reference.paths';
@@ -145,6 +146,7 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerLunarPaths(registry);
     registerKnowledgePaths(registry);
     registerPhotoHintPaths(registry);
+    registerVoicePaths(registry);
     registerKnowledgeArticlePaths(registry);
     registerAgroCalendarPaths(registry);
     registerAgroReferencePaths(registry);

@@ -900,6 +900,19 @@ export class ParcelRepository {
         return { id: row.id, areaHa: await ParcelRepository.areaHaFor(db, ctx, row.id) };
     }
 
+    /** The answer `createOne` gave, read again. Null once the parcel is deleted. */
+    static async createdOne(
+        db: PrismaTx,
+        ctx: RequestContext,
+        id: string,
+    ): Promise<{ id: string; areaHa: number | null } | null> {
+        const row = await db.parcel.findFirst({
+            where: { id, tenantId: ctx.tenantId, deletedAt: null },
+            select: { id: true },
+        });
+        return row && { id: row.id, areaHa: await ParcelRepository.areaHaFor(db, ctx, row.id) };
+    }
+
     /**
      * Update a single parcel's scalars and/or its geometry (re-derives
      * areaHa from the new geometry). Geometry edits come from the in-map

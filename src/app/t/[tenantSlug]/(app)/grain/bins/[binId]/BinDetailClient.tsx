@@ -18,6 +18,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiDelete } from '@/lib/api-client';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import type { BinRow } from '../BinsClient';
+import { useFormStart } from '@/lib/hooks/use-form-start';
 
 /** One lot inside the bin. Mirrors `BinLotDto`. */
 interface BinLot {
@@ -65,6 +66,7 @@ export function BinDetailClient({ bin, tenantSlug, permissions }: Props) {
     const { formatDecimal } = useNumberFormat();
     const router = useRouter();
     const [editing, setEditing] = useState(false);
+    const binStart = useFormStart('bin', permissions.canWrite);
     const [blending, setBlending] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const buildUrl = useTenantApiUrl();
@@ -279,8 +281,9 @@ export function BinDetailClient({ bin, tenantSlug, permissions }: Props) {
 
             {permissions.canWrite && (
                 <BinFormModal
-                    open={editing}
-                    setOpen={setEditing}
+                    open={editing || binStart.start !== null}
+                    setOpen={binStart.closing(setEditing)}
+                    starting={binStart.start?.values}
                     tenantSlug={tenantSlug}
                     bin={bin}
                     onSaved={() => {

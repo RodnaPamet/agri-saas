@@ -524,6 +524,8 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 isPrivateRelay: null,
                 aiExtraDataConsentAt: null,
                 aiExtraDataConsentVersion: null,
+                voiceConsentAt: null,
+                voiceConsentVersion: null,
                 deletionRequestedAt: null,
                 pseudonymisedAt: new Date(),
                 // Any live credential is already gone with `Account` and

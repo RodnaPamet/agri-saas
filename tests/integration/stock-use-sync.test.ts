@@ -432,7 +432,7 @@ describeFn('the start day (DB-backed)', () => {
         expect(await onHand(lot)).toBe(80);
     });
 
-    it('a day corrected to before it gives the use back', async () => {
+    it('a day corrected to before it: the store has it back, the crop keeps the cost', async () => {
         await startDay('2026-03-01');
         const item = await newProduct();
         const lot = await lotOf(item);
@@ -441,7 +441,8 @@ describeFn('the start day (DB-backed)', () => {
         await correct(handle, { occurredOn: '2026-02-20' });
 
         expect(await onHand(lot)).toBe(100);
-        expect(await notes(handle)).toEqual(['BEFORE_START']);
+        expect(await netCost(item)).toBe(50);
+        expect(await notes(handle)).toEqual([null]);
     });
 
     it('a day corrected to after it takes the use off', async () => {
@@ -457,17 +458,47 @@ describeFn('the start day (DB-backed)', () => {
         expect(await notes(handle)).toEqual([null]);
     });
 
-    it('a use that was already in the opening count stays as it is', async () => {
+    it('a use from before a later count: a correction changes its cost, not the store', async () => {
         const item = await newProduct();
         const lot = await lotOf(item);
         const handle = await treat(item);
-        const before = await movementCount(item);
         await startDay('2026-04-01');
 
-        await correct(handle, { doseValue: 9 });
-
-        expect(await movementCount(item)).toBe(before);
+        await correct(handle, { doseValue: 10 });
+        expect(await netCost(item)).toBe(100);
         expect(await onHand(lot)).toBe(80);
+
+        const before = await movementCount(item);
+        await correct(handle, { doseValue: 10 });
+        expect(await movementCount(item)).toBe(before);
+        await expectLedgerHealthy();
+    });
+
+    it('a use from before a later count: moved to after it, it comes off the store', async () => {
+        const item = await newProduct();
+        const lot = await lotOf(item);
+        const handle = await treat(item);
+        await startDay('2026-04-01');
+
+        await correct(handle, { occurredOn: '2026-04-02' });
+
+        // 80 were counted on the shelf, and 20 of them are used after that.
+        expect(await onHand(lot)).toBe(60);
+        expect(await netCost(item)).toBe(50);
+        await expectLedgerHealthy();
+    });
+
+    it('a use from before a later count: deleted, its cost goes and the store stays', async () => {
+        const item = await newProduct();
+        const lot = await lotOf(item);
+        const handle = await treat(item);
+        await startDay('2026-04-01');
+
+        await deleteDiaryTreatment(ctx(), handle);
+
+        expect(await onHand(lot)).toBe(80);
+        expect(await netCost(item)).toBe(0);
+        await expectLedgerHealthy();
     });
 });
 

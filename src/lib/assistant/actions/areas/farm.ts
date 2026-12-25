@@ -199,6 +199,14 @@ export const FARM_ACTIONS: readonly AssistantAction[] = [
         covers: ['PUT /api/t/[tenantSlug]/admin/modules'],
     },
     {
+        key: 'farm.voice',
+        title: 'Говорене с Агрент',
+        words: ['пусни гласа за стопанството', 'спри гласа за всички'],
+        way: 'SCREEN',
+        web: null,
+        covers: ['PUT /api/t/[tenantSlug]/admin/voice'],
+    },
+    {
         key: 'farm.integrations',
         title: 'Интеграции',
         words: ['свържи друга програма', 'какво е свързано с Агрент'],

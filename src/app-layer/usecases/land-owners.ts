@@ -20,6 +20,7 @@
 import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { logEvent } from '../events/audit';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
@@ -139,11 +140,21 @@ export async function listLandOwners(ctx: RequestContext): Promise<LandOwnerView
         .sort((a, b) => a.fullName.localeCompare(b.fullName, 'bg'));
 }
 
-export async function createLandOwner(ctx: RequestContext, input: LandOwnerInput): Promise<{ id: string }> {
+export async function createLandOwner(
+    ctx: RequestContext,
+    input: LandOwnerInput,
+    idempotencyKey?: string | null,
+): Promise<{ id: string }> {
     assertCanWrite(ctx);
     const fullName = sanitizeBounded(input.fullName, 200);
     if (!fullName) throw codedBadRequest('LAND_OWNER_NAME_REQUIRED', 'An owner needs a name.');
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'land-owner',
+        body: { ...input },
+        read: (db, id) => db.landOwner.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null }, select: { id: true } }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const row = await db.landOwner.create({
             data: {
                 tenantId: ctx.tenantId,

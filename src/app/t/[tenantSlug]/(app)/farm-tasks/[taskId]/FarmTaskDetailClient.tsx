@@ -52,6 +52,7 @@ import {
     FARM_TASK_CATEGORIES,
     getFarmTaskType,
 } from '@/lib/agriculture/farm-task-types';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 // Farm task detail — the SINGLE task-detail destination in the app (the
 // compliance /tasks/[taskId] page was retired). It reuses the whole shared
@@ -100,6 +101,7 @@ export function FarmTaskDetailClient({
 }) {
     const { formatDate, formatDateTime } = useDateFormat();
     const apiUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const tenantHref = useTenantHref();
     const { permissions, appPermissions, role } = useTenantContext();
     const triggerUndoToast = useToastWithUndo();
@@ -568,7 +570,7 @@ export function FarmTaskDetailClient({
         if (!farmTypeDef) return;
         setSavingTemplate(true);
         try {
-            await apiPost(apiUrl('/task-templates'), {
+            await writeKey.post(apiUrl('/task-templates'), {
                 title: task.title,
                 farmTaskType: farmTypeDef.key,
                 operationType: task.operationType ?? null,

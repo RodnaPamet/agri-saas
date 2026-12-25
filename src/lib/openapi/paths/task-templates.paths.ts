@@ -61,6 +61,7 @@ export function registerTaskTemplatePaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/task-templates',
         operationId: 'saveTaskTemplate',
+        createsOnce: true,
         summary: 'Save a task template',
         description: '«Запази като шаблон»: a name, a task type and a description. A template never holds a day, an assignee or blocks.',
         tags: ['Farm tasks'],

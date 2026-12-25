@@ -15,6 +15,7 @@ import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { logger } from '@/lib/observability/logger';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { runInTenantContext } from '@/lib/db-context';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import {
@@ -265,12 +266,22 @@ export async function createLandscapeFeature(
     parcelId: string,
     kind: FarmerLandscapeKind,
     geometry: Polygon | MultiPolygon,
+    idempotencyKey?: string | null,
 ): Promise<{ id: string }> {
     assertCanWrite(ctx);
     if (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon') {
         throw codedBadRequest('LANDSCAPE_FEATURE_GEOMETRY_INVALID', 'A feature is an area: a Polygon or MultiPolygon.');
     }
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'landscape-feature',
+        body: { parcelId, kind, geometry },
+        read: (db, id) => db.landscapeFeature.findFirst({
+            where: { id, tenantId: ctx.tenantId, status: { not: 'DELETED' } },
+            select: { id: true },
+        }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const parcel = await db.parcel.findFirst({ where: { id: parcelId, tenantId: ctx.tenantId, deletedAt: null }, select: { id: true } });
         if (!parcel) throw codedNotFound('PARCEL_NOT_FOUND', 'Parcel not found.');
         const id = randomUUID();

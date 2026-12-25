@@ -7,6 +7,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
 import { jsonWithETag } from '@/lib/http/etag';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * Grain bins — BIN/STORAGE Locations that hold harvested produce (GRAIN
@@ -36,7 +37,7 @@ export const POST = withApiErrorHandling(
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
             await assertModuleEnabled(ctx, 'GRAIN');
-            const bin = await createBin(ctx, body);
+            const bin = await createBin(ctx, body, readIdempotencyKey(req));
             return jsonResponse(bin, { status: 201 });
         },
     ),

@@ -51,7 +51,8 @@ const byAge = (a: LotToUse, b: LotToUse) =>
     a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1);
 const byExpiry = (a: LotToUse, b: LotToUse) =>
     byDate(a.expiresAt, b.expiresAt) || byDate(a.receivedAt, b.receivedAt) || byAge(a, b);
-const byArrival = (a: LotToUse, b: LotToUse) =>
+/** Oldest first: when it came, then when it was written down. */
+export const byArrival = (a: LotToUse, b: LotToUse) =>
     (a.receivedAt ?? a.createdAt).getTime() - (b.receivedAt ?? b.createdAt).getTime() || byAge(a, b);
 
 export function chooseLots(input: {

@@ -22,13 +22,14 @@ import { Heading } from '@/components/ui/typography';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { Plus } from '@/components/ui/icons/nucleo';
-import { apiDelete, apiPatch, apiPost, apiPut } from '@/lib/api-client';
+import { apiDelete, apiPatch, apiPut } from '@/lib/api-client';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { cn } from '@/lib/cn';
 import { refusalMessage } from '@/lib/errors/refusal-message';
 import { PropertiesSection, propertyLabel, type LandPropertyRow } from './PropertiesSection';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 export interface LandOwnerRow {
     id: string;
@@ -276,6 +277,7 @@ function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; 
     const t = useTranslations('ag.landOwners');
     const apiUrl = useTenantApiUrl();
     const [fullName, setFullName] = useState(owner?.fullName ?? '');
+    const writeKey = useWriteKey();
     const [address, setAddress] = useState(owner?.address ?? '');
     const [phone, setPhone] = useState(owner?.phone ?? '');
     const [notes, setNotes] = useState(owner?.notes ?? '');
@@ -295,7 +297,7 @@ function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; 
         };
         try {
             if (owner) await apiPatch(apiUrl(`/arenda/owners/${owner.id}`), body);
-            else await apiPost(apiUrl('/arenda/owners'), body);
+            else await writeKey.post(apiUrl('/arenda/owners'), body);
             onSaved();
         } catch (e) {
             setError(refusalMessage(e) ?? t('saveFailed'));
