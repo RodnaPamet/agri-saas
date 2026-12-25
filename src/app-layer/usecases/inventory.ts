@@ -1176,9 +1176,19 @@ export async function recordHarvestLot(
         return { lotId: null, lotCode: null, derivedFrom: 0, note: 'item_not_found' };
     }
 
-    const lotCode =
+    const askedCode =
         sanitizePlainText((input.lotCode ?? '').trim()) ||
         `HARV-${new Date().toISOString().slice(0, 10)}-${input.logEntryId.slice(-6)}`;
+    // The entry's withdrawn lot keeps its code, and the real harvest of the same
+    // entry is usually given the same one, so it is numbered instead of refused.
+    const earlier = await db.stockTransaction.findMany({
+        where: { tenantId: ctx.tenantId, logEntryId: input.logEntryId, type: 'HARVEST_IN', quantityDelta: { gt: 0 } },
+        select: { lot: { select: { lotCode: true } } },
+        take: 100,
+    });
+    const taken = new Set(earlier.map((m) => m.lot.lotCode));
+    let lotCode = askedCode;
+    for (let n = 2; taken.has(lotCode); n++) lotCode = `${askedCode}-${n}`;
 
     // Checked before anything is written: an id that is not this farm's lot would
     // break the link's foreign key and answer a 500 for the whole entry. Unknown

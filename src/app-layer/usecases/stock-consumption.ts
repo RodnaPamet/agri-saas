@@ -132,7 +132,7 @@ export async function lockTreatmentRows(
     db: PrismaTx,
     ctx: RequestContext,
     treatment: { taskIds: string[]; treatmentGroupId?: string | null },
-): Promise<Array<{ id: string; operationParcelId: string | null }>> {
+): Promise<Array<{ id: string; operationParcelId: string | null; occurredAt: Date }>> {
     const { taskIds, treatmentGroupId = null } = treatment;
     const lines = await db.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "OperationParcel"
@@ -142,8 +142,8 @@ export async function lockTreatmentRows(
         SELECT "id" FROM "Task"
          WHERE "tenantId" = ${ctx.tenantId} AND "id" = ANY(${taskIds}::text[])
          ORDER BY "id" FOR UPDATE`;
-    return db.$queryRaw<Array<{ id: string; operationParcelId: string | null }>>`
-        SELECT "id", "operationParcelId" FROM "LogEntry"
+    return db.$queryRaw<Array<{ id: string; operationParcelId: string | null; occurredAt: Date }>>`
+        SELECT "id", "operationParcelId", "occurredAt" FROM "LogEntry"
          WHERE "tenantId" = ${ctx.tenantId}
            AND ("operationParcelId" = ANY(${lines.map((l) => l.id)}::text[])
                 OR "treatmentGroupId" = ${treatmentGroupId})

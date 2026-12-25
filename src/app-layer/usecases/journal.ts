@@ -12,6 +12,7 @@ import {
 } from '../repositories/JournalRepository';
 import { FileRepository } from '../repositories/FileRepository';
 import { InventoryRepository } from '../repositories/InventoryRepository';
+import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { assertNotPastDueRestricted, assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { recordHarvestLot } from './inventory';
 import { lockEntryRows, undoEntryEffects } from './stock-consumption';
@@ -20,7 +21,8 @@ import { assertModuleEnabled } from './modules';
 import { relinkFieldHarvests } from './harvest-lineage';
 import { lockStockLedger } from '@/lib/inventory/stock-ledger';
 import { harvestedFromParcelId } from '@/lib/inventory/harvest-season';
-import { recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
+import { resolveEnabledModules } from '@/lib/modules';
+import { moveHarvestYieldDates, recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
 import { advancePlantingStatusForLinks } from './crop-planning';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
 import {
@@ -239,13 +241,15 @@ export async function getLogEntry(ctx: RequestContext, id: string) {
             : null;
 
         // The lot this entry's harvest made, so a client knows whether to ask for one.
+        // A withdrawn one may stand beside the lot of the real harvest: that one first.
         const harvested = await db.stockTransaction.findFirst({
             where: { tenantId: ctx.tenantId, logEntryId: id, type: 'HARVEST_IN', quantityDelta: { gt: 0 } },
             select: { lot: { select: { id: true, lotCode: true, withdrawnAt: true } } },
+            orderBy: [{ lot: { withdrawnAt: { sort: 'desc', nulls: 'first' } } }, { id: 'asc' }],
         });
         // The field it would be stocked from when the farmer picks none.
         const harvestParcelId =
-            entry.type === 'HARVEST' && !harvested
+            entry.type === 'HARVEST' && (!harvested || harvested.lot.withdrawnAt)
                 ? await harvestFieldOf(db, ctx, entry.operationParcelId, await harvestedPlantingIds(db, ctx, id))
                 : null;
 
@@ -449,6 +453,7 @@ async function recordHarvestOutput(
     entry: { id: string; occurredAt: Date; operationParcelId: string | null },
     harvest: HarvestPayload,
     plantingIds: string[],
+    replacesWithdrawn = false,
 ): Promise<HarvestYieldResult | null> {
     if (harvest.parcelId) {
         // Checked like every other linked id. Stored unread, one that names no
@@ -460,7 +465,7 @@ async function recordHarvestOutput(
         if (!own) throw codedNotFound('PARCEL_NOT_FOUND', 'That field was not found.');
     }
     const parcelId = harvest.parcelId || (await harvestFieldOf(db, ctx, entry.operationParcelId, plantingIds));
-    await recordHarvestLot(db, ctx, {
+    const made = await recordHarvestLot(db, ctx, {
         logEntryId: entry.id,
         itemId: harvest.itemId,
         quantity: harvest.quantity,
@@ -475,6 +480,10 @@ async function recordHarvestOutput(
         costAmount: harvest.costAmount ?? null,
         costCurrency: harvest.costCurrency ?? null,
     });
+    // Refused, with the entry: saved without its stock, the harvest looked
+    // recorded and the quantity was gone. With INVENTORY switched off there is
+    // no stock to record, so the diary entry still stands.
+    if (made.note === 'item_not_found') throw codedNotFound('PRODUCT_NOT_FOUND', 'That product was not found.');
     if (!harvest.recordYield) return null;
     return recordYieldFromHarvest(db, ctx, {
         logEntryId: entry.id,
@@ -483,6 +492,7 @@ async function recordHarvestOutput(
         parcelId,
         plantingIds,
         occurredAt: entry.occurredAt,
+        replacesWithdrawn,
     });
 }
 
@@ -627,10 +637,26 @@ async function relinkAfterEntryChange(
     });
 }
 
+/** The entry's harvest that is in stock now: its lot is neither withdrawn nor undone. */
+function standingHarvest(db: PrismaTx, ctx: RequestContext, logEntryId: string) {
+    return db.stockTransaction.findFirst({
+        where: {
+            tenantId: ctx.tenantId,
+            logEntryId,
+            type: 'HARVEST_IN',
+            quantityDelta: { gt: 0 },
+            lot: { is: { withdrawnAt: null, deletedAt: null } },
+        },
+        select: { lotId: true, lot: { select: { lotCode: true } } },
+    });
+}
+
 /**
  * A harvest entry made without its stock (from the planting board, or as a field
- * activity) gets it here, once. The caller has just written the entry's row, so
- * a second request for the same entry waits for this one and then finds the lot.
+ * activity) gets it here, once, and so does one whose recorded harvest was
+ * withdrawn: withdrawing is how a wrong one is undone, so the real one must have
+ * somewhere to go. The caller has just written the entry's row, so a second
+ * request for the same entry waits for this one and then finds the lot.
  */
 async function putHarvestInStock(
     db: PrismaTx,
@@ -648,10 +674,7 @@ async function putHarvestInStock(
     }
     // New stock is new work, like a new entry (#1325).
     await assertNotPastDueRestricted(ctx, 'journal.create', db);
-    const made = await db.stockTransaction.findFirst({
-        where: { tenantId: ctx.tenantId, logEntryId: entry.id, type: 'HARVEST_IN', quantityDelta: { gt: 0 } },
-        select: { lotId: true, lot: { select: { lotCode: true } } },
-    });
+    const made = await standingHarvest(db, ctx, entry.id);
     if (made) {
         throw codedConflict(
             'JOURNAL_HARVEST_LOT_EXISTS',
@@ -662,10 +685,47 @@ async function putHarvestInStock(
             { lotId: made.lotId, lotCode: made.lot.lotCode, currentVersion: entryVersion },
         );
     }
-    if (!(await InventoryRepository.getItem(db, ctx, harvest.itemId))) {
-        throw codedNotFound('PRODUCT_NOT_FOUND', 'That product was not found.');
-    }
-    await recordHarvestOutput(db, ctx, entry, harvest, await harvestedPlantingIds(db, ctx, entry.id));
+    const withdrawn = await db.stockTransaction.findFirst({
+        where: {
+            tenantId: ctx.tenantId,
+            logEntryId: entry.id,
+            type: 'HARVEST_IN',
+            lot: { is: { withdrawnAt: { not: null } } },
+        },
+        select: { id: true },
+    });
+    await recordHarvestOutput(db, ctx, entry, harvest, await harvestedPlantingIds(db, ctx, entry.id), !!withdrawn);
+}
+
+/**
+ * An entry stops being a finished harvest only after its lot is withdrawn. The
+ * lot, its links and its yield would stay behind, and the trace would list the
+ * harvested lot and say in the same answer that the field was not harvested.
+ *
+ * Asked only when the edit changes the type or the status, so an old entry that
+ * is already in that state can still have its title corrected.
+ */
+async function assertHarvestLotMayGo(
+    db: PrismaTx,
+    ctx: RequestContext,
+    entry: { id: string; type: string; status: string; version: number },
+    data: Pick<UpdateLogEntryData, 'type' | 'status'>,
+): Promise<void> {
+    const type = data.type ?? entry.type;
+    const status = data.status ?? entry.status;
+    if (type === entry.type && status === entry.status) return;
+    if (type === 'HARVEST' && status === 'DONE') return;
+    const standing = await standingHarvest(db, ctx, entry.id);
+    if (!standing) return;
+    // With INVENTORY off the lot cannot be withdrawn, and the farm keeps no stock
+    // for the entry to disagree with. Creating a harvest treats it the same way.
+    if (!resolveEnabledModules(await ModuleSettingsRepository.get(db, ctx)).includes('INVENTORY')) return;
+    throw codedConflict(
+        'JOURNAL_HARVEST_LOT_STANDS',
+        'This harvest has a lot in stock. Withdraw the harvest on that lot first, then change the type or the status of the entry.',
+        { lotCode: standing.lot.lotCode },
+        { lotId: standing.lotId, lotCode: standing.lot.lotCode, currentVersion: entry.version },
+    );
 }
 
 // ─── Update ─────────────────────────────────────────────────────────
@@ -723,9 +783,10 @@ export async function updateLogEntry(
     if (harvest) await assertModuleEnabled(ctx, 'INVENTORY');
 
     return runInTenantContext(ctx, async (db) => {
-        const existing = await JournalRepository.getById(db, ctx, id);
-        if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
-        await assertMayChangeTreatmentRow(db, ctx, existing.treatmentGroupId, assertCanEditTreatment);
+        const found = await JournalRepository.getById(db, ctx, id);
+        if (!found) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+        await assertMayChangeTreatmentRow(db, ctx, found.treatmentGroupId, assertCanEditTreatment);
+        let existing = found;
 
         // The form sends back every machine the entry has, and one of them may
         // have been deleted since. Only what is being added is checked.
@@ -742,8 +803,12 @@ export async function updateLogEntry(
             || data.type !== undefined
             || data.status !== undefined
             || data.operationParcelId !== undefined;
-        if (movesSeason && !(await lockEntryRows(db, ctx, existing))) {
-            throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+        if (movesSeason) {
+            // Read again under the lock: an edit waited for has moved the entry,
+            // and the season is re-read from where it stood until now.
+            const locked = (await lockEntryRows(db, ctx, found)) && (await JournalRepository.getById(db, ctx, id));
+            if (!locked) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+            existing = locked;
         }
 
         // ── Optimistic lock (#919) ──────────────────────────────────────
@@ -781,9 +846,11 @@ export async function updateLogEntry(
             }
         }
 
+        await assertHarvestLotMayGo(db, ctx, existing, data);
         const entry = await JournalRepository.updateLogEntry(db, ctx, id, input);
         await relinkAfterEntryChange(db, ctx, existing, entry);
         if (harvest) await putHarvestInStock(db, ctx, entry, harvest, existing.version);
+        if (input.occurredAt) await moveHarvestYieldDates(db, ctx, [existing], entry.occurredAt);
 
         await logEvent(db, ctx, {
             action: 'UPDATE',

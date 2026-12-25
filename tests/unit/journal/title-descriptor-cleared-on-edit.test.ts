@@ -45,7 +45,10 @@ jest.mock('../../../src/app-layer/policies/common', () => ({
 }));
 jest.mock('../../../src/app-layer/events/audit', () => ({ logEvent: jest.fn() }));
 jest.mock('../../../src/app-layer/usecases/inventory', () => ({ recordHarvestLot: jest.fn() }));
-jest.mock('../../../src/app-layer/usecases/yield-record', () => ({ recordYieldFromHarvest: jest.fn() }));
+jest.mock('../../../src/app-layer/usecases/yield-record', () => ({
+    recordYieldFromHarvest: jest.fn(),
+    moveHarvestYieldDates: jest.fn(),
+}));
 jest.mock('../../../src/app-layer/usecases/crop-planning', () => ({ advancePlantingStatusForLinks: jest.fn() }));
 jest.mock('@/lib/security/sanitize', () => ({
     sanitizePlainText: (v: string) => v, sanitizeRichTextHtml: (v: string) => v,

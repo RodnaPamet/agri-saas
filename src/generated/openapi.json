@@ -19638,7 +19638,7 @@
           "type",
           "title"
         ],
-        "description": "Create a field-journal entry (LogEntry). title is sanitized as plain text; notes is sanitized as rich-text HTML (TipTap). quantities carry the farmOS measure+value+unit lines (an INPUT_APPLICATION entry records the applied amount); locationIds / equipmentIds link the entry to field blocks and equipment. occurredAt defaults to now. plantingLinks record plan-vs-actual: each links the entry to a Planting + lifecycle stage (SOW/TRANSPLANT/HARVEST), writing a LogPlanting row (the entry becomes the ACTUAL for that milestone) and advancing the Planting status. On a HARVEST entry, an optional harvest payload mints a HARVEST_IN inventory lot of the harvested item and records lot genealogy: the input lots consumed on `harvest.parcelId` during this harvest’s season become DERIVATION parents. The season runs from the field’s previous recorded harvest up to the end of this entry’s farm day (Europe/Sofia), so `occurredAt` decides which lots are linked; loads of the same item from the same field, each within 30 days of the load before it, are ONE harvest and share the season’s inputs. Without `harvest.parcelId` the field of `operationParcelId` is used, when the entry has one. With no field and no `harvest.sourceLotIds` nothing is linked and a trace of the lot can name no input. The payload needs a DONE entry: on a PLANNED one it is refused with 400 `HARVEST_OUTPUT_NEEDS_DONE` and nothing is written."
+        "description": "Create a field-journal entry (LogEntry). title is sanitized as plain text; notes is sanitized as rich-text HTML (TipTap). quantities carry the farmOS measure+value+unit lines (an INPUT_APPLICATION entry records the applied amount); locationIds / equipmentIds link the entry to field blocks and equipment. occurredAt defaults to now. plantingLinks record plan-vs-actual: each links the entry to a Planting + lifecycle stage (SOW/TRANSPLANT/HARVEST), writing a LogPlanting row (the entry becomes the ACTUAL for that milestone) and advancing the Planting status. On a HARVEST entry, an optional harvest payload mints a HARVEST_IN inventory lot of the harvested item and records lot genealogy: the input lots consumed on `harvest.parcelId` during this harvest’s season become DERIVATION parents. The season runs from the field’s previous recorded harvest up to the end of this entry’s farm day (Europe/Sofia), so `occurredAt` decides which lots are linked; loads of the same item from the same field, each within 30 days of the load before it, are ONE harvest and share the season’s inputs. Without `harvest.parcelId` the field of `operationParcelId` is used, when the entry has one. With no field and no `harvest.sourceLotIds` nothing is linked and a trace of the lot can name no input. The payload needs a DONE entry: on a PLANNED one it is refused with 400 `HARVEST_OUTPUT_NEEDS_DONE` and nothing is written. A `harvest.itemId` that names no product of the farm is refused with 404 `PRODUCT_NOT_FOUND`, and nothing is written."
       },
       "LogEntryDetail": {
         "type": "object",
@@ -19693,14 +19693,14 @@
               "lotCode",
               "withdrawnAt"
             ],
-            "description": "The stock lot this entry’s harvest made; null when it made none, in which case a DONE harvest may still be put in stock with `harvest` on the update. Absent from servers that predate it: do not offer that then."
+            "description": "The stock lot this entry’s harvest made; null when it made none. When it is null, or withdrawn (`withdrawnAt`), a DONE harvest may still be put in stock with `harvest` on the update. Absent from servers that predate it: do not offer that then."
           },
           "harvestParcelId": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The field this harvest is known to come from, by the operation or the planting it records. Used when `harvest.parcelId` is absent, so offer it as the selected field. Null when neither names one field, when the entry is no harvest, and once its lot exists."
+            "description": "The field this harvest is known to come from, by the operation or the planting it records. Used when `harvest.parcelId` is absent, so offer it as the selected field. Null when neither names one field, when the entry is no harvest, and while its lot is in stock."
           },
           "mayEdit": {
             "type": "boolean",
@@ -20055,7 +20055,7 @@
             ]
           }
         },
-        "description": "Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape). A `harvest` payload puts a finished harvest in stock ONCE, exactly as it does on create, for an entry made without it (from the planting board, or as a field activity). The entry must be a HARVEST that is DONE once this edit is applied, else 400 `HARVEST_OUTPUT_NEEDS_DONE`; an entry that already made a lot answers 409 `JOURNAL_HARVEST_LOT_EXISTS`, and nothing of the edit is written. Omit it to leave stock alone. Correcting `occurredAt`, `type`, `status` or `operationParcelId` re-reads the lot genealogy of the harvests it affects: missing source lots are linked, and links that no longer belong to the season are labelled in the lot trace (they are append-only and stay)."
+        "description": "Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape). A `harvest` payload puts a finished harvest in stock ONCE, exactly as it does on create, for an entry made without it (from the planting board, or as a field activity). The entry must be a HARVEST that is DONE once this edit is applied, else 400 `HARVEST_OUTPUT_NEEDS_DONE`; an entry whose lot is in stock answers 409 `JOURNAL_HARVEST_LOT_EXISTS`, and nothing of the edit is written. Once that lot is withdrawn the real harvest may be sent: it gets its own lot (numbered `-2` when it asks for the same `lotCode`), and with `recordYield` its yield replaces the one the withdrawn harvest left. Omit it to leave stock alone. A `type` or `status` that makes the entry something other than a DONE HARVEST is refused with 409 `JOURNAL_HARVEST_LOT_STANDS` while its lot is in stock and the farm has INVENTORY on: withdraw the harvest on that lot first. Correcting `occurredAt` also moves the date of the yield record made from the entry, unless somebody changed that date. Correcting `occurredAt`, `type`, `status` or `operationParcelId` re-reads the lot genealogy of the harvests it affects: missing source lots are linked, and links that no longer belong to the season are labelled in the lot trace (they are append-only and stay)."
       },
       "LogoutRequest": {
         "type": "object",
@@ -37754,7 +37754,7 @@
       "post": {
         "operationId": "createJournalEntry",
         "summary": "Create a journal entry",
-        "description": "Send `Idempotency-Key` ALWAYS, minted BEFORE the first attempt and reused on every retry of the same logical write. The server maps it to `clientMutationId` under a unique index and returns the ORIGINAL entry on a replay. Minting a fresh key on retry means a response lost after the server committed creates a SECOND record (#924).\n\nA linked id that is not this farm's is a 400 naming which one: `INVALID_LOCATION`, `INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`). A `harvest` payload on a PLANNED entry is a 400 `HARVEST_OUTPUT_NEEDS_DONE`, and one naming a field that is not this farm's is a 404 `PARCEL_NOT_FOUND`, and a `harvest.sourceLotIds` that is not one of this farm's lots is a 400 `SOURCE_LOT_NOT_FOUND` (nothing is saved).",
+        "description": "Send `Idempotency-Key` ALWAYS, minted BEFORE the first attempt and reused on every retry of the same logical write. The server maps it to `clientMutationId` under a unique index and returns the ORIGINAL entry on a replay. Minting a fresh key on retry means a response lost after the server committed creates a SECOND record (#924).\n\nA linked id that is not this farm's is a 400 naming which one: `INVALID_LOCATION`, `INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`). A `harvest` payload on a PLANNED entry is a 400 `HARVEST_OUTPUT_NEEDS_DONE`, and one naming a field that is not this farm's is a 404 `PARCEL_NOT_FOUND`, one naming a product that is not this farm's, or that was deleted, is a 404 `PRODUCT_NOT_FOUND`, and a `harvest.sourceLotIds` that is not one of this farm's lots is a 400 `SOURCE_LOT_NOT_FOUND` (nothing is saved).",
         "tags": [
           "Journal"
         ],
@@ -40122,7 +40122,7 @@
             }
           },
           "409": {
-            "description": "`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry already made a lot (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.",
+            "description": "`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry's harvest is in stock already (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.\n\n`JOURNAL_HARVEST_LOT_STANDS` — the edit changes `type` or `status` so that the entry is no longer a `DONE` `HARVEST`, while its lot is in stock (`details.lotId`, `details.lotCode`). Nothing was written. Withdraw the harvest first with `POST /inventory/lots/{lotId}/withdraw`; the same edit then lands, and the real harvest may be recorded on the entry later. Not asked of a farm with INVENTORY off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -40300,7 +40300,7 @@
             }
           },
           "409": {
-            "description": "`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry already made a lot (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.",
+            "description": "`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry's harvest is in stock already (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.\n\n`JOURNAL_HARVEST_LOT_STANDS` — the edit changes `type` or `status` so that the entry is no longer a `DONE` `HARVEST`, while its lot is in stock (`details.lotId`, `details.lotCode`). Nothing was written. Withdraw the harvest first with `POST /inventory/lots/{lotId}/withdraw`; the same edit then lands, and the real harvest may be recorded on the entry later. Not asked of a farm with INVENTORY off.",
             "content": {
               "application/json": {
                 "schema": {

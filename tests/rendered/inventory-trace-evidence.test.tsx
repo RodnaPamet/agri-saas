@@ -164,7 +164,8 @@ describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view (%s)',
         // What was never linked is not claimed to have been read.
         expect(screen.queryByText(/complete/i)).toBeNull();
         expect(document.getElementById('trace-links-explained')).toHaveTextContent(
-            'An input is linked to a harvest only when it was taken from a stock lot',
+            // Both ways, because the page lists a lot «named by a person» too.
+            /taken from a stock lot and the harvest was recorded with its field, or when a person named the lot on the harvest\./,
         );
         expect(screen.queryByText('Lots past the bound were not reached, so they are not listed here.')).toBeNull();
     });
