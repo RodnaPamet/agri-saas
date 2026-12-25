@@ -255,8 +255,9 @@ export async function sendApnsToPerson(
                 where: { userId: recipientUserId, platform: 'IOS', deviceToken: { not: null } },
                 select: { id: true, deviceToken: true, apnsEnvironment: true, userSessionId: true },
                 // A bound, because this read is no longer narrowed by a tenant.
-                // 25 matches the Web Push sibling's `take`.
-                take: 25,
+                // The Web Push sibling's `take`, for its reason: rows are
+                // farms times phones, before the dedupe.
+                take: 200,
             }),
         );
         rows = dedupeByToken(await withoutEndedSessions(recipientUserId, 'IOS', raw as DeviceRow[]));

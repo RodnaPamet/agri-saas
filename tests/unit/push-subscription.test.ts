@@ -19,6 +19,8 @@ jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, cb: (db: unknown) => unknown) =>
         cb({ pushSubscription: { findFirst, create, update, deleteMany } }),
 }));
+// Reached by the every-farm switch only, which has its own integration suite.
+jest.mock('@/app-layer/usecases/my-farms', () => ({ listMyFarms: jest.fn(), ownFarmOrRefuse: jest.fn() }));
 
 import { savePushSubscription, removePushSubscription } from '@/app-layer/usecases/push-subscription';
 

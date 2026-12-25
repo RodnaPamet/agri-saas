@@ -166,7 +166,9 @@ export async function sendWebPushToPerson(
             db.pushSubscription.findMany({
                 where: { userId: recipientUserId, platform: 'WEB' },
                 select: { id: true, endpoint: true, p256dh: true, auth: true, userSessionId: true },
-                take: 25,
+                // Rows are farms times browsers, counted before the dedupe
+                // below, so a small bound could drop a whole browser.
+                take: 200,
             }),
         );
         const rows = await withoutEndedSessions(recipientUserId, 'WEB', stored);

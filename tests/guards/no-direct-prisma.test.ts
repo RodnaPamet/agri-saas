@@ -871,6 +871,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // «Изтрий» deletes the conversation (owner ruling 2026-12-22); rows
         // tombstoned before the ruling are still filtered by every reader.
         'assistant-conversations-control.ts',
+        // #3860 — `my-farms.ts`'s question again, one column wider: the
+        // caller's own choice in each of their farms. `userId` comes from the
+        // session and is in the `where`; the write binds the farm.
+        'notification-preference.ts',
     ];
 
     const usecases = readFilesInDir(path.join(SRC_ROOT, 'app-layer/usecases'));
@@ -950,6 +954,9 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // with no error and no log. That is the defect #2721 fixed and #2723
         // tracks as a class; `memory-extract.ts` states the rule.
         'assistant-conversations-control.ts',
+        // #3860 — a person-scoped caller again (`getUserCtx`), writing in ONE
+        // farm that `ownFarmOrRefuse` has just found among their own.
+        'notification-preference.ts',
     ];
 
     for (const file of usecases) {

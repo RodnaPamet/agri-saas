@@ -127,6 +127,7 @@ function unknownNames(list: List, handlers: readonly Handler[], pages: readonly 
  */
 const DELETES_NOTHING: Readonly<Record<string, string>> = {
     'DELETE /api/t/[tenantSlug]/push-subscriptions': 'turns notifications off on this one device',
+    'DELETE /api/account/push-device': 'turns notifications off in this one browser',
     'DELETE /api/social/channels/[channelId]/mute': 'turns the notifications of a channel back on',
     // The one real removal that may be a card. The assistant's notes are about
     // the person, and «забрави това» has to work where the note was used.
@@ -246,6 +247,8 @@ const ALLOWED: Readonly<Record<'CARD' | 'COMMAND', Readonly<Record<string, strin
         'PATCH /api/notifications/[id]': 'marks the person\'s own notification as read',
         'POST /api/t/[tenantSlug]/push-subscriptions': 'notifications on this one device',
         'DELETE /api/t/[tenantSlug]/push-subscriptions': 'see DELETES_NOTHING',
+        'PUT /api/account/push-device': 'notifications in this one browser',
+        'DELETE /api/account/push-device': 'see DELETES_NOTHING',
     },
 };
 

@@ -94,6 +94,11 @@ export interface ResolveDeliveryInput {
     /** When the decision is being made. Passed in so the function stays pure. */
     now: Date;
     devices: RecipientDevices;
+    /**
+     * This push IS the daily digest (#3860). It goes to a person who asked for
+     * the digest instead of single pushes; every other refusal still applies.
+     */
+    isDigest?: boolean;
 }
 
 /**
@@ -113,10 +118,11 @@ export function resolveDelivery(input: ResolveDeliveryInput): DeliveryDecision {
         return { ...none, suppressedBecause: 'preference-disabled' };
     }
 
-    // 2. They asked for a daily digest, which `notification-dispatch` sends at
-    //    07:00. A push would be the interruption the digest exists to replace,
-    //    so it is not deferred to 06:00 either — the digest IS the delivery.
-    if (preference === NotificationDelivery.DAILY_DIGEST) {
+    // 2. They asked for a daily digest, which `channel-digest` pushes at 07:15
+    //    with their mentions and replies. A push of its own would be the
+    //    interruption the digest replaces, so it is not deferred to 06:00
+    //    either.
+    if (preference === NotificationDelivery.DAILY_DIGEST && !input.isDigest) {
         return { ...none, suppressedBecause: 'digest-only' };
     }
 

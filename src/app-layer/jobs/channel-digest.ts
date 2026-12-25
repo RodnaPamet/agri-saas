@@ -43,10 +43,9 @@
  * farms, and `DAILY_DIGEST` returns `digest-only` with no push — while the
  * FARM digest counts `Notification` rows, which a channel event never writes.
  * So a person on DAILY_DIGEST would get no channel push and no channel
- * digest. Measured 2026-11-15: production holds ZERO
- * `UserNotificationPreference` rows, so that affects nobody today — a fact
- * about the data, not a property of the design. Including them here closes it
- * before it has a victim.
+ * digest. Including them here closes that, and `isDigest` on the payload is
+ * what lets the push through: without it `person-push-send` asked the same
+ * preference and refused the digest as `digest-only` (#3860).
  */
 import { enqueue } from '@/app-layer/jobs/queue';
 import { readMyActivity } from '@/app-layer/usecases/channels';
@@ -129,7 +128,7 @@ export async function runChannelDigest(
      * the bound would leave people unsent, which the reading would show as
      * `candidates` pinned at the cap rather than as silence.
      */
-    const candidates = await runWithoutRls({ reason: 'channel-digest' }, (db) =>
+    const found = await runWithoutRls({ reason: 'channel-digest' }, (db) =>
         db.user.findMany({
             where: {
                 suspendedAt: null,
@@ -172,9 +171,27 @@ export async function runChannelDigest(
                     { notificationPreferences: { some: { delivery: 'DAILY_DIGEST' } } },
                 ],
             },
-            select: { id: true, uiLanguage: true, channelDigestSentOn: true },
+            select: {
+                id: true,
+                uiLanguage: true,
+                channelDigestSentOn: true,
+                channelDigestOptIn: true,
+                notificationPreferences: {
+                    where: { delivery: 'DAILY_DIGEST', tenant: { deletedAt: null } },
+                    select: { tenantId: true },
+                },
+                tenantMemberships: { where: { status: 'ACTIVE' }, select: { tenantId: true } },
+            },
             take: 5_000,
         }),
+    );
+    // A choice made for a farm counts while they are in it, the rule
+    // `resolvePersonDelivery` applies. Prisma cannot correlate the two
+    // relations in one `where`.
+    const candidates = found.filter(
+        (p) =>
+            p.channelDigestOptIn
+            || p.notificationPreferences.some((c) => p.tenantMemberships.some((m) => m.tenantId === c.tenantId)),
     );
     reading.candidates = candidates.length;
 
@@ -262,6 +279,7 @@ export async function runChannelDigest(
             farmRelativePath: '/channels/for-you',
             // Per DAY, so a re-run cannot stack a second banner.
             collapseKey: `channel-digest-${today}`,
+            isDigest: true,
         });
 
         await runWithoutRls({ reason: 'channel-digest' }, (db) =>

@@ -24,35 +24,14 @@
  *   - Requests Notification permission only on an explicit tap.
  *   - A denied permission shows a quiet "blocked" state, never nags.
  *
- * ## "On" is the server's answer, not the browser's
- *
- * A browser subscription says only that SOMEBODY switched alerts on here. It
- * may be another person's, or for another farm. So a browser that holds one
- * asks the server which of the caller's farms it is registered in, and an
- * answer that does not arrive is shown as unknown rather than as on or off.
+ * The logic is `usePushAlerts`, shared with the profile card that does this
+ * for every farm at once, so the two cannot disagree.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
-import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
-import { apiDelete, apiPost } from '@/lib/api-client';
-import { currentPushEndpoint, syncWebPushDevice } from '@/lib/pwa/web-push-device';
-
-/** VAPID public key (base64url) → Uint8Array for `applicationServerKey`. */
-function urlBase64ToUint8Array(base64: string): Uint8Array {
-    const padding = '='.repeat((4 - (base64.length % 4)) % 4);
-    const normalized = (base64 + padding).replace(/-/g, '+').replace(/_/g, '/');
-    const raw = atob(normalized);
-    // Allocate over an explicit ArrayBuffer so the type is
-    // Uint8Array<ArrayBuffer> (PushManager's applicationServerKey rejects the
-    // ArrayBufferLike default).
-    const out = new Uint8Array(new ArrayBuffer(raw.length));
-    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-    return out;
-}
-
-type Status = 'checking' | 'off' | 'enabling' | 'on' | 'disabling' | 'denied' | 'unknown';
+import { useTenantContext } from '@/lib/tenant-context-provider';
+import { usePushAlerts } from './use-push-alerts';
 
 export function PushOptIn({
     className,
@@ -71,113 +50,31 @@ export function PushOptIn({
     vapidPublicKey: string | null;
 }) {
     const t = useTranslations('pushOptIn');
-    const buildUrl = useTenantApiUrl();
-    const [supported, setSupported] = useState(false);
-    const { tenantId } = useTenantContext();
-    const [status, setStatus] = useState<Status>('checking');
-    const [failed, setFailed] = useState(false);
-    // Bumped by every action, so a check that started earlier cannot overwrite
-    // what the person has just done.
-    const turn = useRef(0);
+    const { tenantId, tenantSlug } = useTenantContext();
+    const { support, registered, busy, failed, enable, disable } = usePushAlerts(vapidPublicKey, {
+        id: tenantId,
+        slug: tenantSlug,
+    });
 
-    const check = useCallback(async () => {
-        const mine = ++turn.current;
-        const farms = await syncWebPushDevice();
-        if (mine !== turn.current) return;
-        setStatus(farms === null ? 'unknown' : farms.includes(tenantId) ? 'on' : 'off');
-    }, [tenantId]);
+    if (support !== 'ready' && support !== 'denied') return null;
 
-    useEffect(() => {
-        const ok =
-            typeof window !== 'undefined' &&
-            'serviceWorker' in navigator &&
-            'PushManager' in window &&
-            typeof Notification !== 'undefined' &&
-            !!vapidPublicKey;
-        setSupported(ok);
-        if (!ok) return;
-        if (Notification.permission === 'denied') {
-            setStatus('denied');
-            return;
-        }
-        void check();
-        const retry = () => void check();
-        window.addEventListener('online', retry);
-        return () => {
-            turn.current += 1;
-            window.removeEventListener('online', retry);
-        };
-    }, [vapidPublicKey, check]);
-
-    const enable = useCallback(async () => {
-        if (!vapidPublicKey) return;
-        turn.current += 1;
-        setFailed(false);
-        setStatus('enabling');
-        try {
-            const permission = await Notification.requestPermission();
-            if (permission !== 'granted') {
-                setStatus(permission === 'denied' ? 'denied' : 'off');
-                return;
-            }
-            const reg = await navigator.serviceWorker.ready;
-            const sub = await reg.pushManager.subscribe({
-                userVisibleOnly: true,
-                // Cast: the bytes are a valid BufferSource at runtime; the
-                // lib's Uint8Array<ArrayBuffer> narrowing is overly strict.
-                applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) as BufferSource,
-            });
-            const json = sub.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
-            await apiPost(buildUrl('/push-subscriptions'), {
-                endpoint: json.endpoint,
-                keys: { p256dh: json.keys?.p256dh, auth: json.keys?.auth },
-            });
-            setStatus('on');
-        } catch {
-            setFailed(true);
-            setStatus('off');
-        }
-    }, [buildUrl, vapidPublicKey]);
-
-    // Removes this farm's registration only. The browser keeps its
-    // subscription, because another of the person's farms may be using it.
-    const disable = useCallback(async () => {
-        turn.current += 1;
-        setFailed(false);
-        setStatus('disabling');
-        try {
-            const endpoint = await currentPushEndpoint();
-            if (endpoint) {
-                await apiDelete(buildUrl('/push-subscriptions'), {
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ endpoint }),
-                });
-            }
-            setStatus('off');
-        } catch {
-            setFailed(true);
-            setStatus('on');
-        }
-    }, [buildUrl]);
-
-    if (!supported || status === 'checking') return null;
-
-    const on = status === 'on' || status === 'disabling';
-    const note =
-        status === 'unknown'
-            ? t('statusUnknown')
-            : failed
-              ? t(on ? 'turnOffFailed' : 'turnOnFailed')
-              : on
-                ? t('alertsOn')
-                : null;
+    const denied = support === 'denied';
+    const unknown = !denied && registered === null;
+    const on = registered?.includes(tenantId) ?? false;
+    const note = unknown
+        ? t('statusUnknown')
+        : failed
+          ? t(failed === 'disabling' ? 'turnOffFailed' : 'turnOnFailed')
+          : on
+            ? t('alertsOn')
+            : null;
 
     return (
         <div className={cn('flex max-w-40 flex-col items-end gap-tight text-right', className)}>
             {note && (
                 <span
                     role={failed ? 'alert' : 'status'}
-                    data-testid={status === 'on' && !failed ? 'push-subscribed' : 'push-note'}
+                    data-testid={on && !failed ? 'push-subscribed' : 'push-note'}
                     className="text-xs text-content-muted"
                 >
                     {note}
@@ -188,21 +85,21 @@ export function PushOptIn({
                     variant="secondary"
                     size="sm"
                     onClick={() => void disable()}
-                    disabled={status === 'disabling'}
+                    disabled={busy !== null}
                     data-testid="push-optout"
                 >
-                    {status === 'disabling' ? t('turningOff') : t('turnOff')}
+                    {busy === 'disabling' ? t('turningOff') : t('turnOff')}
                 </Button>
             ) : (
-                status !== 'unknown' && (
+                !unknown && (
                     <Button
                         variant="secondary"
                         size="sm"
                         onClick={() => void enable()}
-                        disabled={status === 'enabling' || status === 'denied'}
+                        disabled={busy !== null || denied}
                         data-testid="push-optin"
                     >
-                        {status === 'denied' ? t('alertsBlocked') : status === 'enabling' ? t('enabling') : t('enableAlerts')}
+                        {denied ? t('alertsBlocked') : busy === 'enabling' ? t('enabling') : t('enableAlerts')}
                     </Button>
                 )
             )}
