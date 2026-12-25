@@ -7,6 +7,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
 import { CreateCropVarietySchema } from '@/app-layer/schemas/planning.schemas';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * Crop varieties — the succession-engine defaults catalog (PLANNING
@@ -36,7 +37,7 @@ export const POST = withApiErrorHandling(
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
             await assertModuleEnabled(ctx, 'PLANNING');
-            const variety = await createCropVariety(ctx, body);
+            const variety = await createCropVariety(ctx, body, readIdempotencyKey(req));
             return jsonResponse(variety, { status: 201 });
         },
     ),

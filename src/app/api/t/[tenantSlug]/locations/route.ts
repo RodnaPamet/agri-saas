@@ -9,6 +9,7 @@ import { normalizeQ } from '@/lib/filters/query-helpers';
 import { jsonResponse } from '@/lib/api-response';
 import { jsonWithETag } from '@/lib/http/etag';
 import { toLocationListItemDTO } from '@/lib/dto/location.dto';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 const LocationQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(100).optional(),
@@ -54,6 +55,6 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
 export const POST = withApiErrorHandling(withValidatedBody(CreateLocationSchema, async (req, { params: paramsPromise }: { params: Promise<{ tenantSlug: string }> }, body) => {
     const params = await paramsPromise;
     const ctx = await getTenantCtx(params, req);
-    const location = await createLocation(ctx, body);
+    const location = await createLocation(ctx, body, readIdempotencyKey(req));
     return jsonResponse(toLocationListItemDTO(location), { status: 201 });
 }));

@@ -92,6 +92,8 @@
         "inviteFarmer": "Invite a farmer"
     },
     "common": {
+        "startRecordMissing": "The record the assistant opened could not be loaded.",
+        "filledByAssistant": "Filled in by the assistant. Check the fields before you save.",
         "deletionPendingBannerLink": "Cancel the deletion",
         "deletionPendingBanner": "Your account is scheduled for deletion.",
         "filterGroups": {
@@ -323,6 +325,7 @@
         "maintDescription": "What was done",
         "maintCost": "Cost",
         "maintVendor": "Performed by",
+        "maintDoneOn": "Done on",
         "maintNextDueAt": "Next due (date)",
         "maintNextDueMeter": "Next due (meter)",
         "maintClose": "Close record",
@@ -4137,7 +4140,7 @@
             "equipmentAria": "Equipment used",
             "fieldCost": "Cost",
             "costPlaceholder": "e.g. 120",
-            "costHint": "Optional — what this work cost.",
+            "costHint": "Optional. The work only, without materials from the warehouse.",
             "harvestDestination": "Store in",
             "harvestDestinationHint": "Which bin or store receives this harvest. Leave empty to assign it later.",
             "harvestDestinationPlaceholder": "Select a bin or store…",
@@ -5025,7 +5028,7 @@
                     "TARGET": "Charged to what it is attributed to, exactly as before.",
                     "HOLDING": "Split over every parcel by area, owned land included. Land with no crop keeps its share and is reported separately.",
                     "PARCEL_SUBSET": "Split by area over the parcels you choose, and nothing else.",
-                    "CROP": "The whole cost belongs to this crop. It is not spread across land, and it replaces the cost worked out from consumption for that crop and season."
+                    "CROP": "The whole cost is for this crop. It is not spread over land. It replaces only the stock of the same kind, fertiliser for example, used on this crop and season."
                 },
                 "allocationBasis": {
                     "TARGET": "Only what it is attributed to",
@@ -5190,7 +5193,14 @@
             "imputedLandChargeRefusedWhy": "You own land, but none of your leases sets a money rent to price it at. Record a lease with a money rent (€/dka) and this figure appears.",
             "unallocatedToCropLabel": "On land with no crop",
             "unallocatedToCropNote": "Spread cost and rent that landed on land with no crop — {count, plural, one {# parcel} other {# parcels}}, {area} ha in total. Not charged to any crop, so the cost above is short by exactly this.",
-            "costTypedCropLabel": "Typed per crop"
+            "costTypedCropLabel": "Typed per crop",
+            "stockUseLabel": "Used from the store",
+            "stockUseNote": "What left the store, at the price of its lot. The crop costs already include it. Do not add it to what was paid.",
+            "stockUseWithoutCrop": "On a parcel with no known crop",
+            "stockUseWithoutParcel": "No parcel",
+            "stockUseReplaced": "Replaced by a typed cost",
+            "stockUseUnpriced": "No price: {count}. Not in the total. Open the lot and check its price and unit.",
+            "stockUseOtherCurrencies": "In another currency: {currencies}. Not in the total."
         },
         "nav": {
             "ariaLabel": "Grain sections",
@@ -5318,7 +5328,9 @@
             "DIARY_PARCEL_REMOVED": "parcel removed from a diary record",
             "USE_CORRECTED": "record corrected",
             "USE_UNMARKED": "marked as not done",
-            "TASK_DELETED": "task deleted"
+            "TASK_DELETED": "task deleted",
+            "STOCK_COUNT": "stock count",
+            "COUNT_STANDS": "used before the stock count"
         },
         "itemCategory": {
             "SEED": "Seed",
@@ -5376,7 +5388,25 @@
         "priceFailed": "The price was not saved. Try again.",
         "priceOffline": "No connection. Try again.",
         "priceNoAnswer": "No answer from the server. Try again.",
-        "lotSupplier": "Supplier: {supplier}"
+        "lotSupplier": "Supplier: {supplier}",
+        "count": "Stock count",
+        "countDescription": "Enter how much you have of each product. An empty field leaves the stock as it is.",
+        "countFrom": "The diary deducts from stock from",
+        "countToday": "today",
+        "countTomorrow": "tomorrow",
+        "countBeforeWork": "Enter how much you had before the day’s work.",
+        "countAfterWork": "Enter how much is left after today’s work.",
+        "countInStore": "In stock: {quantity} {unit}",
+        "countAnother": "Another product",
+        "saveCount": "Save count",
+        "countSaved": "{count, plural, one {# product counted} other {# products counted}}",
+        "countUsesSettled": "{count, plural, one {# use already recorded was deducted} other {# uses already recorded were deducted}}.",
+        "usesDeductFrom": "The diary deducts from stock from {date}.",
+        "countNeeded": "The diary does not deduct from stock yet",
+        "countNeededHint": "Press “Stock count” and enter how much you have. After that every spraying and fertilising is deducted by itself.",
+        "countFailed": "The count was not saved. Try again.",
+        "countOffline": "No connection. Press “Save count” again.",
+        "countNoAnswer": "No answer from the server. Press “Save count” again. It will not be recorded twice."
     },
     "planning": {
         "bcDashboard": "Dashboard",
@@ -8303,6 +8333,7 @@
         "ROLE_PERMISSION_WITHHELD": "Your role in this farm has this turned off. An administrator can turn it on.",
         "STATEMENT_ACTION_NOT_FOUND": "No moderation action has that id.",
         "STATEMENT_RECIPIENT_NOT_FOUND": "No account has that id.",
+        "STOCK_COUNT_DAY_NOT_ALLOWED": "A count can start today or tomorrow, but not before the last one. Close the form and try again.",
         "STORAGE_LOCATION_NOT_FOUND": "That storage place was not found.",
         "STORAGE_LOCATION_REQUIRED": "Choose a storage place (a bin or a store), not a field.",
         "STREET_NOT_FOUND": "That street was not found.",
@@ -8669,6 +8700,21 @@
         "INVOICE_SCAN_TOO_MANY_PAGES": "This PDF has more than {limitPages} pages. Upload only the invoice pages.",
         "INVOICE_SCAN_UNAVAILABLE": "Invoice scanning is not set up on this installation.",
         "PHOTO_HINT_UNAVAILABLE": "Photo hints are not set up on this installation.",
+        "VOICE_CANCELLED": "The recording was cancelled.",
+        "VOICE_CONSENT_NOT_GIVEN": "Dictation needs your agreement.",
+        "VOICE_CONSENT_REQUIRED": "First agree that your voice may be sent for recognition.",
+        "VOICE_CONSENT_VERSION_MISMATCH": "The consent text has been updated. Read it and answer again.",
+        "VOICE_DISABLED_FOR_FARM": "Dictation is turned off for this farm. The owner can turn it on.",
+        "VOICE_FORMAT_NOT_SUPPORTED": "This kind of recording is not supported. Record it again in the app.",
+        "VOICE_LIMIT_REACHED": {
+            "farm_month": "The farm has used its dictation for this month. It is available again on the 1st of next month.",
+            "person_day": "You have used your dictation for today. It is available again tomorrow."
+        },
+        "VOICE_NOT_HEARD": "I did not hear you. Please say it again.",
+        "VOICE_SERVICE_FAILED": "The dictation service is not answering right now. This is not your fault. Try again shortly or type the text.",
+        "VOICE_TOO_LARGE": "The recording is too large. Please say it more briefly.",
+        "VOICE_TOO_LONG": "The recording is longer than {limitSeconds} seconds. Please say it in parts.",
+        "VOICE_UNAVAILABLE": "Dictation is not set up here. Please type the text.",
         "WARNING_EXPLANATION_UNAVAILABLE": "The explanation could not be written. Try again in a little while.",
         "WARNING_NOT_ACTIVE": "This block no longer has that warning. Refresh the page.",
         "ITEM_NAME_ALREADY_EXISTS": "A product with that name already exists. Open it instead of creating a second one — two rows with one name split a product's history between them.",

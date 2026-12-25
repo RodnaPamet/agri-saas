@@ -384,6 +384,10 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 '(owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which ' +
                 'exists to send the farm\'s data. Also a question: show the second switch with ' +
                 'its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n' +
+                '- `VOICE_CONSENT_REQUIRED` — the caller has not agreed to send their voice to ' +
+                'the speech service (#3902). Reachable ONLY on `POST assistant/transcribe`. Also a ' +
+                'question: name `params.provider`, and on yes call `POST /api/account/voice-consent`, ' +
+                'then retry. `GET /api/auth/me` carries the state as `user.voiceConsent`.\n\n' +
                 '- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day ' +
                 'grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is ' +
                 'untouched and nothing was exceeded. The withheld capabilities are exactly ' +
@@ -667,9 +671,18 @@ export interface OperationInput {
          */
         headers?: ResponseConfig['headers'];
     };
+    /** The route passes `readIdempotencyKey(req)` to a create that runs once per key. */
+    createsOnce?: boolean;
     /** Extra statuses this operation specifically can return, e.g. 409 on an optimistic lock. */
     extraResponses?: RouteConfig['responses'];
 }
+
+const CREATES_ONCE_DESCRIPTION =
+    '**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). '
+    + 'Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the '
+    + 'record the first one made, as it is now, and creates nothing. The key is bound to the body: with a '
+    + 'different one, or once that record is deleted, it answers 409 `IDEMPOTENCY_KEY_REUSED`. A key is '
+    + 'remembered for at least 90 days.';
 
 /** Register one operation with the shared security, params and error envelope. */
 export function op(registry: OpenAPIRegistry, input: OperationInput): void {
@@ -677,8 +690,17 @@ export function op(registry: OpenAPIRegistry, input: OperationInput): void {
         input.success.content ??
         (input.success.schema ? { 'application/json': input.success.schema } : undefined);
 
+    const description = [input.description, input.createsOnce ? CREATES_ONCE_DESCRIPTION : null]
+        .filter(Boolean)
+        .join('\n\n');
+
     const responses: RouteConfig['responses'] = {
         ...commonErrorResponses(),
+        ...(input.createsOnce
+            ? codedErrorResponses({
+                  409: '`IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body, or to a record deleted since. Mint a new one; re-reading does not help.',
+              })
+            : {}),
         ...(input.extraResponses ?? {}),
         [input.success.status]: {
             description: input.success.description,
@@ -701,7 +723,7 @@ export function op(registry: OpenAPIRegistry, input: OperationInput): void {
         path: input.path,
         operationId: input.operationId,
         summary: input.summary,
-        ...(input.description ? { description: input.description } : {}),
+        ...(description ? { description } : {}),
         tags: input.tags,
         security: input.security ?? [{ sessionCookie: [] }, { bearerToken: [] }],
         request: {

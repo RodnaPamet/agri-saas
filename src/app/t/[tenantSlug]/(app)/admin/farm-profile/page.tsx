@@ -74,6 +74,9 @@ export default function AdminFarmProfilePage() {
     const [urnVerification, setUrnVerification] = useState<EikVerification>('NONE');
     const [farmVerified, setFarmVerified] = useState(false);
     const [grainProduced, setGrainProduced] = useState('');
+    // The version this form was filled from. 0 until one is read, so a form whose
+    // read failed cannot save its blanks over a stored profile.
+    const [version, setVersion] = useState(0);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -101,6 +104,7 @@ export default function AdminFarmProfilePage() {
                 showNumbers(data);
                 setSizeHa(data?.sizeHa == null ? '' : String(data.sizeHa));
                 setGrainProduced((data?.grainProduced ?? []).join(', '));
+                setVersion(data?.version ?? 0);
             }
         } catch {
             setError(t('loadFailed'));
@@ -137,7 +141,7 @@ export default function AdminFarmProfilePage() {
         try {
             const res = await fetch(apiUrl('/admin/farm-profile'), {
                 method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'If-Match': String(version) },
                 body: JSON.stringify({
                     ...profile,
                     // Blank clears the field; anything unparseable is sent as
@@ -178,6 +182,7 @@ export default function AdminFarmProfilePage() {
             // negative size), and showing the typed value would hide that.
             setSizeHa(updated?.sizeHa == null ? '' : String(updated.sizeHa));
             setGrainProduced((updated?.grainProduced ?? []).join(', '));
+            setVersion(updated?.version ?? 0);
             setSuccess(t('saved'));
             setTimeout(() => setSuccess(null), 3000);
         } catch (err) {

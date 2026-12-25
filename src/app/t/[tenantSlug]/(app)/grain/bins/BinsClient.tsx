@@ -24,6 +24,7 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { BinFormModal } from './BinFormModal';
+import { useFormStart } from '@/lib/hooks/use-form-start';
 
 // ─── Types ───
 // BinDto — plain numbers (the usecase already coerces Decimals).
@@ -150,6 +151,7 @@ function BinsPageInner({ fetchedAt, initialBins, tenantSlug, permissions }: Bins
     const { search, state, filters, hasActive } = filterCtx;
 
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+    const binStart = useFormStart('bin', permissions.canWrite);
     // No `editing` state: the list creates, the detail page edits. Keeping a
     // never-set editing slot here would imply the list still edits.
 
@@ -400,8 +402,9 @@ function BinsPageInner({ fetchedAt, initialBins, tenantSlug, permissions }: Bins
                    the wire. The prop stays on the modal; BinDetailClient uses
                    it. */
                 <BinFormModal
-                    open={isCreateOpen}
-                    setOpen={setIsCreateOpen}
+                    open={isCreateOpen || binStart.start !== null}
+                    setOpen={binStart.closing(setIsCreateOpen)}
+                    starting={binStart.start?.values}
                     tenantSlug={tenantSlug}
                 />
             )}

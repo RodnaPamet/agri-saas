@@ -32,6 +32,7 @@ import { cn } from '@/lib/cn';
 import { EditAssetModal } from '../EditAssetModal';
 import { AttachedEvidencePanel } from '@/components/AttachedEvidencePanel';
 import { Heading } from '@/components/ui/typography';
+import { useFormStart } from '@/lib/hooks/use-form-start';
 
 // B7 — status badge tone. IN_MAINTENANCE previously fell into the `else`
 // and rendered green; it now gets its own amber tone.
@@ -77,7 +78,12 @@ export default function AssetDetailPage() {
         | 'mappings'
         | 'traceability'
         | 'activity';
-    const [activeTab, setActiveTab] = useState<Tab>('overview');
+    const [ownTab, setActiveTab] = useState<Tab>('overview');
+    // What the assistant left for this machine: a correction, or a service to
+    // record, which lives in its own tab (#3891).
+    const machineStart = useFormStart('machine', permissions.canWrite);
+    const serviceStart = useFormStart('service', permissions.canWrite);
+    const activeTab: Tab = serviceStart.start ? 'maintenance' : ownTab;
     const tabs: ReadonlyArray<{ key: Tab; label: string }> = [
         { key: 'overview', label: t('tabOverview') },
         { key: 'tasks', label: t('tabTasks') },
@@ -189,14 +195,14 @@ export default function AssetDetailPage() {
     const [activity, setActivity] = useState<AuditLogEntry[]>([]);
     const [activityLoading, setActivityLoading] = useState(false);
     useEffect(() => {
-        if (activeTab !== 'activity') return;
+        if (ownTab !== 'activity') return;
         setActivityLoading(true);
         fetch(apiUrl(`/assets/${assetId}/activity`))
             .then((r) => (r.ok ? r.json() : []))
             .then(setActivity)
             .catch(() => { /* best-effort — feed just stays empty */ })
             .finally(() => setActivityLoading(false));
-    }, [activeTab, apiUrl, assetId]);
+    }, [ownTab, apiUrl, assetId]);
 
     const breadcrumbs = [
         { label: t('breadcrumbDashboard'), href: tenantHref('/dashboard') },
@@ -292,10 +298,12 @@ export default function AssetDetailPage() {
                 modal's own open/close state survives tab switches. */}
             {permissions.canWrite && (
                 <EditAssetModal
-                    open={editing}
-                    setOpen={setEditing}
+                    key={machineStart.start ? 'filled' : 'saved'}
+                    open={editing || machineStart.start !== null}
+                    setOpen={machineStart.closing(setEditing)}
                     assetId={assetId}
                     initial={editInitial}
+                    starting={machineStart.start?.values}
                     onSaved={(updated) => setAsset(updated)}
                 />
             )}
@@ -305,6 +313,12 @@ export default function AssetDetailPage() {
                     <MaintenanceTab
                         assetId={assetId}
                         canWrite={permissions.canWrite}
+                        starting={serviceStart.start?.values}
+                        onStartDone={() => {
+                            if (!serviceStart.start) return;
+                            setActiveTab('maintenance');
+                            serviceStart.done();
+                        }}
                         assetStatus={asset?.status ?? 'ACTIVE'}
                         onStatusChange={async (status) => {
                             // The prompt already asked; this is the accepted

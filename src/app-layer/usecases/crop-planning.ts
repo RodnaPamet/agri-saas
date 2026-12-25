@@ -1,6 +1,7 @@
 import { Prisma, type PlantingStatus, type CropPlanStatus } from '@prisma/client';
 import { RequestContext } from '../types';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { createTasksLinkedOnTx, type LinkedTaskInput } from './task';
@@ -93,7 +94,7 @@ export async function listSeasons(ctx: RequestContext, opts: { take?: number } =
     );
 }
 
-export async function createSeason(ctx: RequestContext, input: CreateSeasonInput) {
+export async function createSeason(ctx: RequestContext, input: CreateSeasonInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     const name = sanitizePlainText(input.name);
     if (!name) throw codedBadRequest('SEASON_NAME_REQUIRED', 'A season name is required.');
@@ -124,7 +125,13 @@ export async function createSeason(ctx: RequestContext, input: CreateSeasonInput
         );
     }
 
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'season',
+        body: { ...input },
+        read: (db, id) => db.season.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null } }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const season = await db.season.create({
             data: {
                 tenantId: ctx.tenantId,
@@ -294,12 +301,18 @@ export interface CreateCropTypeInput {
     notes?: string | null;
 }
 
-export async function createCropType(ctx: RequestContext, input: CreateCropTypeInput) {
+export async function createCropType(ctx: RequestContext, input: CreateCropTypeInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     const name = sanitizePlainText(input.name);
     if (!name) throw codedBadRequest('CROP_TYPE_NAME_REQUIRED', 'A crop name is required.');
 
-    const created = await runInTenantContext(ctx, async (db) => {
+    const created = await createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'crop-type',
+        body: { ...input },
+        read: (db, id) => db.cropType.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null } }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const cropType = await db.cropType.create({
             data: {
                 tenantId: ctx.tenantId,
@@ -383,12 +396,18 @@ export interface CreateCropVarietyInput {
     notes?: string | null;
 }
 
-export async function createCropVariety(ctx: RequestContext, input: CreateCropVarietyInput) {
+export async function createCropVariety(ctx: RequestContext, input: CreateCropVarietyInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     const name = sanitizePlainText(input.name);
     if (!name) throw codedBadRequest('VARIETY_NAME_REQUIRED', 'A variety name is required.');
 
-    const created = await runInTenantContext(ctx, async (db) => {
+    const created = await createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'crop-variety',
+        body: { ...input },
+        read: (db, id) => db.cropVariety.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null } }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         // Tenant-scope the parent crop type via the RLS-bound session.
         const cropType = await db.cropType.findFirst({
             where: { id: input.cropTypeId, tenantId: ctx.tenantId, deletedAt: null },
@@ -541,7 +560,7 @@ export async function getCropPlan(ctx: RequestContext, id: string) {
     });
 }
 
-export async function createCropPlan(ctx: RequestContext, input: CreateCropPlanInput) {
+export async function createCropPlan(ctx: RequestContext, input: CreateCropPlanInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     const name = sanitizePlainText(input.name);
     if (!name) throw codedBadRequest('CROP_PLAN_NAME_REQUIRED', 'A crop plan name is required.');
@@ -553,7 +572,13 @@ export async function createCropPlan(ctx: RequestContext, input: CreateCropPlanI
     }
     const notes = input.notes != null ? sanitizePlainText(input.notes) : null;
 
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'crop-plan',
+        body: { ...input },
+        read: (db, id) => db.cropPlan.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null }, include: CROP_PLAN_INCLUDE }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         // Validate the season + crop type (+ optional variety/location)
         // belong to the tenant before writing the plan.
         const season = await db.season.findFirst({

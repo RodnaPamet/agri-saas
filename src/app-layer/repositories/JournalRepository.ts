@@ -177,6 +177,12 @@ export interface LogEntryFilters {
      * plan — scopes the plan-detail Journal tab to just this plan's actuals.
      */
     cropPlanId?: string;
+    /**
+     * One record, read as the list shows it: the row that `entryId` is folded
+     * into, with its treatment summary. `getById` answers an entry without
+     * one, so a screen opened by id could not say what was sprayed.
+     */
+    entryId?: string;
 }
 
 /**
@@ -516,6 +522,17 @@ export class JournalRepository {
         // the manual-only rule.
         const cursor = decodeDiaryCursor(params.cursor);
         if (cursor) andClause(where, diaryCursorWhere(cursor));
+
+        // The rows of one treatment fold under its handle, so any of its
+        // entries has to find the same row. An entry that is gone finds none.
+        if (params.filters?.entryId) {
+            const entry = await db.logEntry.findFirst({
+                where: { id: params.filters.entryId, tenantId: ctx.tenantId, deletedAt: null },
+                select: { treatmentGroupId: true },
+            });
+            if (!entry) return { items: [], pageInfo: { nextCursor: undefined, hasNextPage: false } };
+            andClause(where, { treatmentGroupId: entry.treatmentGroupId });
+        }
 
         const items = await db.logEntry.findMany({
             where,

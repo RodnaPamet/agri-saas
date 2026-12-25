@@ -28,8 +28,10 @@
  * whatever the settings say today, or a later correction would give back stock
  * that was used.
  *
- * What was used before the count is inside the count, so a change to such a
- * record moves nothing.
+ * What was used before the count is inside the count. So a use from before it
+ * that is on the ledger already can still be corrected or taken back, and the
+ * crop's cost follows, but the store does not: `countStands` answers each such
+ * movement with one more.
  *
  * ## Why a line says what happened to it
  *
@@ -54,9 +56,12 @@ import { logEvent } from '../events/audit';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import {
     AUDIT_LOT_CAP,
+    countDay,
+    countStands,
     lockTreatmentRows,
     perLot,
     reversalOf,
+    splitByCount,
     useKey,
     movementsOfUse,
     type StockReversalReason,
@@ -223,7 +228,7 @@ async function sync(
     }
 
     const lots = await lotsFor(db, ctx, lines, uses);
-    const startDay = tenant.stockUseFrom?.toISOString().slice(0, 10) ?? null;
+    const startDay = countDay(tenant.stockUseFrom);
     const inventoryOn = resolveEnabledModules(moduleSettings).includes('INVENTORY');
 
     // 2 — the plan, in memory. First everything that comes back, so that a use
@@ -242,15 +247,14 @@ async function sync(
         const day = dayOf(line.completedAt!);
         const beforeStart = startDay !== null && day < startDay;
         if (open.length > 0) {
-            const countedAlready = beforeStart && open.every((u) => dayOf(u.occurredAt) < startDay);
-            if (countedAlready || isUseOf(line, day, open, lots.byId)) {
+            if (isUseOf(line, day, open, lots.byId)) {
                 notes.set(line.id, null);
                 continue;
             }
             returned.push(...open);
         }
         const inDiary = entryOf.get(line.id)?.recordedInDiary ?? line.task.treatmentGroupId !== null;
-        if (beforeStart) notes.set(line.id, 'BEFORE_START');
+        if (beforeStart && open.length === 0) notes.set(line.id, 'BEFORE_START');
         else if (open.length === 0 && !inventoryOn) notes.set(line.id, 'MODULE_OFF');
         else if (open.length === 0 && startDay === null && inDiary) notes.set(line.id, 'DIARY_OFF');
         else toPost.push(line);
@@ -259,10 +263,13 @@ async function sync(
     const onHand = new Map([...lots.byId].map(([id, l]) => [id, Number(l.quantityOnHand)]));
     const move = (lotId: string, by: number) =>
         onHand.set(lotId, Math.round(((onHand.get(lotId) ?? 0) + by) * 1e4) / 1e4);
-    for (const use of returned) move(use.lotId, -Number(use.quantityDelta));
+    // A use from before the count comes off the crop, and the count stands.
+    const { counted, changesStock } = splitByCount(returned, startDay);
+    for (const use of changesStock) move(use.lotId, -Number(use.quantityDelta));
 
-    const posting: Array<{ lineId: string; share: LotShare; row: StockBatchInput }> = [];
+    const posting: Array<{ lineId: string; share: LotShare; row: StockBatchInput; beforeCount: boolean }> = [];
     for (const line of toPost) {
+        const beforeCount = startDay !== null && dayOf(line.completedAt!) < startDay;
         const choice = chooseLots({
             lots: lots.ofItem.get(line.productItemId!) ?? [],
             onHand,
@@ -278,10 +285,11 @@ async function sync(
         const earlier = usesOf.get(line.id)?.length ?? 0;
         choice.shares.forEach((share, i) => {
             const lot = lots.byId.get(share.lotId)!;
-            move(share.lotId, -share.quantity);
+            if (!beforeCount) move(share.lotId, -share.quantity);
             posting.push({
                 lineId: line.id,
                 share,
+                beforeCount,
                 row: {
                     lotId: lot.id,
                     type: 'CONSUMPTION',
@@ -306,23 +314,24 @@ async function sync(
     // 3 — write it: one append for everything, then the lines' notes.
     const appended = await appendStockTransactions(db, ctx, [
         ...returned.map((u) => reversalOf(u, opts.reason)),
-        ...posting.map((p) => p.row),
+        ...counted.map((u) => countStands(reversalOf(u, opts.reason))),
+        ...posting.flatMap((p) => (p.beforeCount ? [p.row, countStands(p.row)] : [p.row])),
     ]);
     // A spent key would leave the use off the ledger and say nothing.
-    if (appended.rows.slice(returned.length).some((row) => row.deduplicated)) {
+    if (appended.rows.slice(returned.length + counted.length).some((row) => row.deduplicated)) {
         throw internal('A stock use was posted under a key that is already on the ledger.');
     }
     await writeNotes(db, ctx, lines, notes);
 
     const result: StockUseSync = {
         lines: new Map([...notes].map(([id, note]) => [id, { note, posted: [], overdrawn: false }])),
-        used: perLot(posting.map((p) => p.share)),
-        returned: perLot(returned.map((u) => ({ lotId: u.lotId, quantity: -Number(u.quantityDelta) }))),
+        used: perLot(posting.filter((p) => !p.beforeCount).map((p) => p.share)),
+        returned: perLot(changesStock.map((u) => ({ lotId: u.lotId, quantity: -Number(u.quantityDelta) }))),
     };
-    for (const { lineId, share } of posting) {
+    for (const { lineId, share, beforeCount } of posting) {
         const line = result.lines.get(lineId)!;
         line.posted.push({ ...share, unitKey: lots.byId.get(share.lotId)!.unit.key });
-        line.overdrawn ||= Number(appended.onHand.get(share.lotId)) < 0;
+        line.overdrawn ||= !beforeCount && Number(appended.onHand.get(share.lotId)) < 0;
     }
     report(ctx, opts, result);
     await audit(db, ctx, opts, result);

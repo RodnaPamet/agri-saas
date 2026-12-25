@@ -96,6 +96,7 @@ export function registerEpordNoticePaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/agro/epord-notices',
         operationId: 'createEpordNotice',
+        createsOnce: true,
         summary: 'Prepare and keep a beekeepers\' notice',
         description: `${COMMON} Refused when ЕПОРД would refuse it; a start more than 15 days out is kept, to be submitted from \`window.opensAt\`.`,
         tags: ['Agro'],

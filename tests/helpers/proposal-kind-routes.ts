@@ -14,4 +14,75 @@ export const PROPOSAL_KIND_ROUTE: Record<string, string> = {
     cost: 'grain/costs',
     // «Нова доставка» (2026-12-24), on the web and on the phone.
     stock_receipt: 'inventory/receipts',
+    // Daily field work (#3891). The last three are posted under one parcel.
+    task: 'farm-tasks',
+    field_note: 'agro/parcels/[parcelId]/comments',
+    weeds: 'agro/parcels/[parcelId]/weed-observations',
+    crop_season: 'agro/parcels/[parcelId]/crop-seasons',
+    task_close: 'tasks/[taskId]/status',
+    // A correction is saved where its record lives, one route per subject.
+    'change.task': 'tasks/[taskId]',
+    'change.diary_record': 'journal/treatments/[treatmentGroupId]/definition',
+    'change.expense': 'grain/costs/[costEntryId]',
+    'change.product': 'items/[itemId]',
+    'change.stock_count': 'inventory/lots/[lotId]/adjust',
+    'change.listing': 'exchange/listings/[listingId]',
+    // «Борса», insurance and «Оферти» (#3891).
+    listing: 'exchange/listings',
+    insurance: 'insurance/leads',
+    offer_request: 'offers/leads',
+    // A message has one route per composer it can open.
+    'message.listing': 'exchange/inquiries',
+    'message.thread': 'exchange/threads/[threadId]/messages',
+    'message.conversation': '/social/conversations/[conversationId]/messages',
+    'message.channel': '/social/channels/[channelId]/posts',
+    'page_form.machine': 'assets',
+    'page_form.service': 'assets/[id]/maintenance',
+    'page_form.contract': 'grain/contracts',
+    'page_form.delivery': 'grain/contracts/[contractId]/deliveries',
+    'page_form.bin': 'grain/bins',
+    'page_form.yield': 'grain/yield-records',
+    'page_form.season': 'planning/seasons',
+    'page_form.crop_plan': 'planning/crop-plans',
+    'page_form.variety': 'planning/crop-varieties',
+};
+
+/**
+ * The file that answers a route of the map. Most are under a farm; a path that
+ * starts with `/` belongs to the person, whatever farm is open.
+ */
+export function routeFileOf(route: string): string {
+    const base = route.startsWith('/') ? 'src/app/api' : 'src/app/api/t/[tenantSlug]/';
+    return `${base}${route}/route.ts`;
+}
+
+/**
+ * The routes of one kind, each under its own name: a kind has one, and
+ * `change` has one per record it can correct. None at all for a kind nobody
+ * recorded, which is what both guards look for.
+ */
+export function routesOfKind(kind: string): readonly (readonly [name: string, route: string])[] {
+    return Object.entries(PROPOSAL_KIND_ROUTE).filter(([name]) => name === kind || name.startsWith(`${kind}.`));
+}
+
+/**
+ * Kinds whose route asks for NO module, each with why that is right. Tasks and
+ * parcels are part of every farm, so there is nothing for the tool to ask
+ * first. A route that gains a gate makes its line here stale, and the guard
+ * fails until the tool asks for the same module.
+ */
+export const UNGATED_KINDS: Readonly<Record<string, string>> = {
+    task: 'POST /farm-tasks: tasks are part of every farm, whatever its modules.',
+    field_note: 'POST …/comments: a parcel and its notes are part of every farm.',
+    weeds: 'POST …/weed-observations: a parcel and its weeds are part of every farm.',
+    'change.task': 'PATCH /tasks/[taskId]: a task is part of every farm, corrected or not.',
+    task_close: 'POST …/status: closing a task is part of every farm, as making one is.',
+    crop_season: 'POST …/crop-seasons: a parcel and its history are part of every farm.',
+    insurance: 'POST /insurance/leads: a parcel can be insured on every farm, whatever its modules.',
+    offer_request: 'POST /offers/leads: the catalogue of offers is the same for every farm.',
+    'message.thread': 'POST …/messages: a conversation already going is answered even after «Борса» is switched off.',
+    'message.conversation': 'Personal messages belong to the person; a feature flag guards them, no module.',
+    'message.channel': 'Channels belong to the person; a feature flag guards them, no module.',
+    'page_form.machine': 'POST /assets: the machines are part of every farm, whatever its modules.',
+    'page_form.service': 'POST …/maintenance: a machine\'s services are part of every farm, as the machine is.',
 };

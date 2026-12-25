@@ -29,6 +29,7 @@
  */
 import type { PrismaTx } from '@/lib/db-context';
 import type { RequestContext } from '../types';
+import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
 import { logEvent } from '../events/audit';
 import { InventoryRepository } from '../repositories/InventoryRepository';
 import {
@@ -62,6 +63,7 @@ export type StockReversalReason =
  */
 const CONSUMPTION_REVERSAL_PREFIX = 'spray-rev:';
 const HARVEST_REVERSAL_PREFIX = 'harvest-rev:';
+const COUNT_STANDS_PREFIX = 'count-stands:';
 
 export interface StockReversalInput {
     logEntryIds: string[];
@@ -72,6 +74,12 @@ export interface StockReversalInput {
     lineIds?: string[];
     reason: StockReversalReason;
 }
+
+/**
+ * On an ADJUSTMENT: the record of a use from before the farm's count changed,
+ * and the count, which already knew what was really there, stands.
+ */
+export const COUNT_STANDS = 'COUNT_STANDS';
 
 /** What came back, per lot. Quantities are in the lot's own unit. */
 export interface StockReversalResult {
@@ -268,13 +276,56 @@ export async function reverseInputConsumption(
 ): Promise<StockReversalResult> {
     const uses = await movementsOfUse(db, ctx, { logEntryIds: input.logEntryIds, lineIds: input.lineIds ?? [] });
     const open = uses.filter((u) => !u.reversed);
-    const { rows } = await appendStockTransactions(db, ctx, open.map((o) => reversalOf(o, input.reason)));
+    if (open.length === 0) return perLot([]);
+    const { stockUseFrom } = await db.tenant.findUniqueOrThrow({
+        where: { id: ctx.tenantId },
+        select: { stockUseFrom: true },
+    });
+    const { counted, changesStock } = splitByCount(open, countDay(stockUseFrom));
+    const { rows } = await appendStockTransactions(db, ctx, [
+        ...open.map((o) => reversalOf(o, input.reason)),
+        ...counted.map((o) => countStands(reversalOf(o, input.reason))),
+    ]);
     // Deduplicated: a concurrent delete took it back first.
     return perLot(
-        open
-            .filter((_, i) => !rows[i].deduplicated)
+        changesStock
+            .filter((o) => !rows[open.indexOf(o)].deduplicated)
             .map((o) => ({ lotId: o.lotId, quantity: -Number(o.quantityDelta) })),
     );
+}
+
+/** The first day the farm deducts, `YYYY-MM-DD`; null when it has not counted. */
+export const countDay = (stockUseFrom: Date | null) => stockUseFrom?.toISOString().slice(0, 10) ?? null;
+
+/**
+ * Uses being taken back, by whether the store changes with them. For one from
+ * before the count it does not: the farmer looked at the shelf after it, so
+ * giving the quantity back would put on the books what nobody has.
+ */
+export function splitByCount<T extends { occurredAt: Date }>(
+    uses: T[],
+    startDay: string | null,
+): { counted: T[]; changesStock: T[] } {
+    const isCounted = (u: T) => startDay !== null && dayKeyInTz(u.occurredAt, FARM_TIME_ZONE) < startDay;
+    return { counted: uses.filter(isCounted), changesStock: uses.filter((u) => !isCounted(u)) };
+}
+
+/**
+ * The row that goes with a movement about a use from before the count, and
+ * leaves the lot as it was: the crop's record and its cost change, and what was
+ * on the shelf at the count does not.
+ */
+export function countStands(movement: StockBatchInput): StockBatchInput {
+    return {
+        lotId: movement.lotId,
+        type: 'ADJUSTMENT',
+        quantityDelta: -movement.quantityDelta,
+        unitId: movement.unitId,
+        occurredAt: movement.occurredAt,
+        logEntryId: movement.logEntryId,
+        reason: COUNT_STANDS,
+        idempotencyKey: `${COUNT_STANDS_PREFIX}${movement.idempotencyKey}`,
+    };
 }
 
 /** The row that answers one consumption: everything the same, quantity and cost negated. */

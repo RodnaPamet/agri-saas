@@ -35,6 +35,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import type { YieldRow } from './YieldClient';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { onlySaid, startDay, startNumber, startRecordId, startText, type FormStartValues } from '@/lib/assistant/form-start';
+import { DCA_PER_HA } from '@/lib/agro/rate-calc';
 
 interface PlantingOption {
     id: string;
@@ -120,12 +123,27 @@ function isoToDate(v: string | null | undefined): Date | null {
     return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/** The fields of the form that were said, and only those. The form asks for hectares. */
+function saidValues(starting: FormStartValues | undefined): Partial<FormValues> {
+    const areaDca = startNumber(starting, 'areaDca');
+    return onlySaid<FormValues>({
+        commodity: startText(starting, 'commodity'),
+        harvestedAt: startDay(starting, 'harvestedAt'),
+        grossTonnes: startText(starting, 'grossTonnes'),
+        moisturePct: startText(starting, 'moisturePct'),
+        areaHa: areaDca === undefined ? undefined : String(Number((areaDca / DCA_PER_HA).toFixed(4))),
+        locationId: startRecordId(starting, 'chosenBlock'),
+    });
+}
+
 export interface YieldFormModalProps {
     open: boolean;
     setOpen: Dispatch<SetStateAction<boolean>>;
     tenantSlug: string;
     /** When set, the modal edits this record (PATCH); else it creates. */
     record?: YieldRow | null;
+    /** What the assistant filled in: over the empty form, or over the record being corrected. */
+    starting?: FormStartValues;
     onSaved?: () => void;
 }
 
@@ -134,6 +152,7 @@ export function YieldFormModal({
     setOpen,
     tenantSlug,
     record,
+    starting,
     onSaved,
 }: YieldFormModalProps) {
     const { formatDate } = useDateFormat();
@@ -324,13 +343,14 @@ export function YieldFormModal({
                 // Filled in by the effect below once the detail read
                 // returns — the list row no longer carries it.
                 valuationNotes: '',
+                ...saidValues(starting),
             });
         } else {
-            reset(DEFAULT_VALUES);
+            reset({ ...DEFAULT_VALUES, ...saidValues(starting) });
         }
         const t = setTimeout(() => setFocus('commodity'), 60);
         return () => clearTimeout(t);
-    }, [open, record, reset, setFocus]);
+    }, [open, record, starting, reset, setFocus]);
 
     // Seed the notes when the detail read lands. Guarded on the field
     // still being untouched so a slow response cannot overwrite typing.
@@ -408,6 +428,7 @@ export function YieldFormModal({
             <Modal.Header title={heading} description={description} />
             <Modal.Form onSubmit={handleSubmit(onSubmit)}>
                 <Modal.Body>
+                    <FilledByAssistant shown={starting !== undefined} />
                     {apiError && (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"

@@ -99,11 +99,11 @@ import type { RecordStock } from '@/lib/inventory/record-stock';
  *
  * ## What it deliberately does not do
  *
- * **No stock deduction** — owner ruling 2026-10-13. The Дневник is a
- * compliance record; stock stays managed through Задачи and adjustments. That
- * is carried by `recordedInDiary`, which `recordInputApplication` reads to
- * suppress the CONSUMPTION, so there is no way to record a diary treatment
- * that deducts.
+ * **No stock deduction before the farm has counted.** Until its first
+ * «Преброяване» the store holds numbers nobody vouched for, so a diary record
+ * leaves it alone (owner, 2026-10-13). From the counted day on
+ * (`Tenant.stockUseFrom`) it deducts like a task (owner, 2026-12-24); the rule
+ * is `stock-use-sync.ts`, and nothing here decides it.
  *
  * **No assignment notification.** This function requires an assignee, so the
  * only honest one for work already done is the person recording it — who must
@@ -662,8 +662,9 @@ export async function recordDiaryTreatment(
     // treatment touches.
     //
     // Marking a line DONE is what emits its INPUT_APPLICATION journal entry.
-    // `recordedInDiary` makes that entry visible in the manual-only list AND
-    // suppresses the stock deduction; `occurredAt` dates both the entry and
+    // `recordedInDiary` makes that entry visible in the manual-only list, and
+    // keeps the store out of it on a farm that has not counted its stock;
+    // `occurredAt` dates both the entry and
     // the line by the treatment's own day.
     //
     // The marks themselves stay one-per-line, because each carries its own
