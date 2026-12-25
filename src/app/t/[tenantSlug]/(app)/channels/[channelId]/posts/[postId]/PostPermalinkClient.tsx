@@ -9,7 +9,7 @@
  * grouping, the removal collapse and the author line all arrive from P8.3's
  * primitives rather than being spelled a second time here. #2939's exit
  * criterion — no second timeline implementation — covers this page too, and
- * the author label is imported for the reason its own module records: a post's
+ * the author line and a card's words are the feed's own (`channel-post-text`): a post's
  * attribution is a disclosure rule, and two spellings of one is how #2961's
  * removal collapse came to serve what the other read path hid.
  *
@@ -30,30 +30,49 @@
  * instead of fetching and rendering it: one more read on every reply link, to
  * show content the reader can reach in one tap, is a cost paid on every
  * notification for a context most readers already have.
+ *
+ * ## Answering happens here (#3857)
+ *
+ * Who may write, the sending and the refusals are `channel-posting`'s, shared
+ * with the feed. No composer under a reply (threads are one level deep) or
+ * under a post that is gone: the server refuses both.
  */
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import * as React from 'react';
 import useSWR from 'swr';
 
+import { MessageComposer } from '@/components/chat/message-composer';
 import {
     MessageTimeline,
     type TimelineMessage,
 } from '@/components/chat/message-timeline';
 import { MessageFarmButton } from '@/components/messaging/MessageFarmButton';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
+import { Button } from '@/components/ui/button';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Heading } from '@/components/ui/typography';
-import { apiGet } from '@/lib/api-client';
-import { makeAuthorLabel, type ChannelAuthor } from '@/lib/channels/author-label';
+import { apiGet, apiPut } from '@/lib/api-client';
+import type { ChannelAuthor } from '@/lib/channels/author-label';
 import {
     channelAttachmentView,
     type AttachmentLabels,
     type ChannelAttachmentWire,
 } from '@/lib/channels/attachment-view';
+import type { CardView } from '@/lib/channels/card-text';
 
 import { useChannelPostSafety } from '../../../channel-post-safety';
+import { useChannelPostText } from '../../../channel-post-text';
+import {
+    ComposerOption,
+    PostingNotice,
+    postingState,
+    questionBadge,
+    useChannelRefusal,
+    useChannelSend,
+} from '../../../channel-posting';
+import { DisplayNamePrompt } from '../../DisplayNamePrompt';
 
 interface PostWire {
     id: string;
@@ -65,8 +84,8 @@ interface PostWire {
     deleted: boolean;
     resolvedAt: string | null;
     replyCount: number;
-    /** A machine-written card, or null — only its presence is read here. */
-    card?: unknown;
+    /** A machine-written card, or null for a post somebody wrote. */
+    card?: CardView | null;
     /** P9.6 — metadata only; the bytes are behind membership. */
     attachment?: ChannelAttachmentWire | null;
 }
@@ -86,7 +105,12 @@ interface PostResponse {
 interface RepliesResponse {
     replies: PostWire[];
     hasMore: boolean;
+    /** The post was removed by a moderator or hidden by reports; its thread is not served. */
+    parentHidden?: boolean;
 }
+
+/** Pages read in one go, so a runaway thread cannot loop. */
+const MAX_PAGES_AT_ONCE = 20;
 
 export function PostPermalinkClient({
     tenantSlug,
@@ -119,10 +143,7 @@ export function PostPermalinkClient({
         }),
         [tChat],
     );
-    const authorLabel = React.useMemo(
-        () => makeAuthorLabel((vars) => t('authorNameAndFarm', vars)),
-        [t],
-    );
+    const postText = useChannelPostText();
 
     // LITERAL person-scoped paths — channel policies key on `app.user_id`, so
     // `useTenantApiUrl()` would build a tenant route that reads zero rows with
@@ -133,21 +154,36 @@ export function PostPermalinkClient({
         (url: string) => apiGet<PostResponse>(url),
     );
 
+    // The answers past the first page, read with «Още отговори».
+    const [later, setLater] = React.useState<{ rows: PostWire[]; hasMore: boolean } | null>(null);
+    /** The answer just sent, until it is on the screen. */
+    const ownAnswer = React.useRef<string | null>(null);
+
     // Conditional on the post having any, so a reply's permalink issues no
     // second request: `null` as the SWR key is how a fetch is skipped.
     const wantsReplies = Boolean(data && !data.parentPostId && data.post.replyCount > 0);
-    const { data: thread, mutate: mutateThread } = useSWR<RepliesResponse>(
+    const { data: thread, error: threadError, mutate: mutateThread } = useSWR<RepliesResponse>(
         wantsReplies ? `${postPath}/replies` : null,
         (url: string) => apiGet<RepliesResponse>(url),
+        {
+            // This read is the first page only. Read on by itself for an answer
+            // of one's own, and for a reader who had already reached the end:
+            // nothing else would show them what was added since.
+            onSuccess: (page) => {
+                const from = [...page.replies, ...(later?.rows ?? [])].pop();
+                const wanted = ownAnswer.current !== null || later?.hasMore === false;
+                if (page.hasMore && from && wanted) void loadLater(from, MAX_PAGES_AT_ONCE);
+            },
+        },
     );
 
     // Membership decides whether attachment BYTES are requested at all — the
     // same directory read the feed makes, so SWR serves it from one cache.
-    const { data: dir } = useSWR<{ channels: ChannelWire[] }>(
+    const directory = useSWR<{ channels: ChannelWire[] }>(
         '/api/social/channels',
         (url: string) => apiGet<{ channels: ChannelWire[] }>(url),
     );
-    const channel = dir?.channels.find((c) => c.id === channelId);
+    const channel = directory.data?.channels.find((c) => c.id === channelId);
     const channelKnown = Boolean(channel);
     const joined = channel?.joined === true;
     const banned = channel?.banned === true;
@@ -156,10 +192,53 @@ export function PostPermalinkClient({
         [channelKnown, joined, banned],
     );
 
-    const posts = React.useMemo(
-        () => (data ? [data.post, ...(thread?.replies ?? [])] : []),
-        [data, thread],
-    );
+    const [laterFailed, setLaterFailed] = React.useState(false);
+    const [loadingLater, setLoadingLater] = React.useState(false);
+
+    const parentHidden = thread?.parentHidden === true;
+    const posts = React.useMemo(() => {
+        if (!data) return [];
+        // The server withholds the WHOLE thread of a hidden post, so the pages
+        // read before it was hidden go too.
+        if (parentHidden) return [data.post];
+        const first = thread?.replies ?? [];
+        const seen = new Set(first.map((p) => p.id));
+        return [data.post, ...first, ...(later?.rows ?? []).filter((p) => !seen.has(p.id))];
+    }, [data, thread, parentHidden, later]);
+    const hasMore = !parentHidden && (later ? later.hasMore : thread?.hasMore === true);
+
+    /** Read on from `from`: one page, or up to the end of the thread. */
+    const loadLater = async (from: PostWire, pages = 1) => {
+        setLoadingLater(true);
+        setLaterFailed(false);
+        try {
+            let last = from;
+            for (let i = 0; i < pages; i += 1) {
+                const page = await apiGet<RepliesResponse>(
+                    `${postPath}/replies?after=${encodeURIComponent(last.createdAt)}`
+                    + `&afterId=${encodeURIComponent(last.id)}`,
+                );
+                if (page.parentHidden) {
+                    await mutateThread();
+                    break;
+                }
+                setLater((prev) => {
+                    const kept = prev?.rows ?? [];
+                    const seen = new Set(kept.map((p) => p.id));
+                    return {
+                        rows: [...kept, ...page.replies.filter((p) => !seen.has(p.id))],
+                        hasMore: page.hasMore,
+                    };
+                });
+                if (!page.hasMore || page.replies.length === 0) break;
+                last = page.replies[page.replies.length - 1]!;
+            }
+        } catch {
+            setLaterFailed(true);
+        } finally {
+            setLoadingLater(false);
+        }
+    };
 
     const safety = useChannelPostSafety({
         posts,
@@ -169,6 +248,7 @@ export function PostPermalinkClient({
         // The post itself stays (`readPost` is addressed by id), which is why
         // the bubble's controls are the thing that changes, not the page.
         onBlocked: () => {
+            setLater(null);
             void mutate();
             void mutateThread();
         },
@@ -185,18 +265,73 @@ export function PostPermalinkClient({
         return posts.map((p) => ({
             id: p.id,
             senderUserId: p.authorUserId,
-            body: p.body,
             createdAt: p.createdAt,
             // The BOOLEAN, not a fabricated date: a channel post has no
             // deletion timestamp, because the three removal columns are
             // collapsed so a reader cannot tell a moderator's act from the
             // author's.
             deleted: p.deleted || isDeletedHere(p.id),
-            senderLabel: authorLabel(p.author),
+            ...postText(p),
             attachment: channelAttachmentView(p, membership, attachmentLabels),
             blockable: isBlockable(p),
+            badge: questionBadge(p, t),
         }));
-    }, [posts, authorLabel, membership, attachmentLabels, isBlockable, isDeletedHere]);
+    }, [posts, postText, membership, attachmentLabels, isBlockable, isDeletedHere, t]);
+
+    const isReply = Boolean(data?.parentPostId);
+    const gone = !data || data.post.deleted || isDeletedHere(data.post.id) || parentHidden;
+    // The LIST, not `replyCount`: that counts answers from people the reader
+    // has blocked, which the thread read leaves out.
+    const noAnswers =
+        !isReply && !gone && posts.length === 1 && (data.post.replyCount === 0 || Boolean(thread));
+    const isQuestion = data?.post.kind === 'QUESTION';
+
+    // ── Answering ──
+    const [alsoToChannel, setAlsoToChannel] = React.useState(false);
+    const posting = postingState(directory, channelId);
+    const sending = useChannelSend(`${postPath}/replies`, async (sentId) => {
+        // An audience is chosen for one answer, never remembered for the next.
+        setAlsoToChannel(false);
+        ownAnswer.current = sentId;
+        // The post first: its answer count is what turns the thread read on.
+        await mutate();
+        await mutateThread();
+    });
+    const shownIds = messages.map((m) => m.id).join();
+    React.useEffect(() => {
+        const id = ownAnswer.current;
+        if (!id || !shownIds.split(',').includes(id)) return;
+        ownAnswer.current = null;
+        document
+            .querySelector(`[data-row-key=${JSON.stringify(id)}]`)
+            ?.scrollIntoView({ block: 'nearest' });
+    }, [shownIds]);
+
+    // ── «Решено», by the person who asked and nobody else ──
+    const sentenceFor = useChannelRefusal();
+    // A ref as well, for `useChannelSend`'s reason.
+    const solvingNow = React.useRef(false);
+    const [solving, setSolving] = React.useState(false);
+    const [solveError, setSolveError] = React.useState<string | null>(null);
+    const maySolve = isQuestion && !isReply && !gone && data?.post.authorUserId === myUserId;
+    const toggleSolved = async () => {
+        if (!data || solvingNow.current) return;
+        solvingNow.current = true;
+        setSolving(true);
+        setSolveError(null);
+        try {
+            const { resolvedAt } = await apiPut<{ resolvedAt: string | null }>(
+                `${postPath}/resolved`,
+                { resolved: !data.post.resolvedAt },
+            );
+            await mutate({ ...data, post: { ...data.post, resolvedAt } }, { revalidate: false });
+        } catch (err) {
+            setSolveError(sentenceFor(err));
+        } finally {
+            solvingNow.current = false;
+            setSolving(false);
+        }
+    };
 
     // «Пиши» to the farm the post was written as (#3861), on the opened post
     // alone — the iPhone's rule. A hidden post has no author, so no farm either.
@@ -223,10 +358,10 @@ export function PostPermalinkClient({
                         { label: t('permalinkBreadcrumb') },
                     ]}
                 />
-                <Heading level={1}>{t('permalinkBreadcrumb')}</Heading>
+                <Heading level={1}>{t(isQuestion ? 'question' : 'permalinkBreadcrumb')}</Heading>
             </div>
 
-            {error ? (
+            {error && !data ? (
                 /*
                  * One state for every failure, including the 404. A post that
                  * was hard-deleted and a post id that never existed are the
@@ -264,6 +399,43 @@ export function PostPermalinkClient({
                         {...safety.timelineProps}
                     />
 
+                    {parentHidden ? (
+                        <p className="shrink-0 pt-default text-sm text-content-muted">{t('parentHidden')}</p>
+                    ) : noAnswers ? (
+                        <p className="shrink-0 pt-default text-sm text-content-muted">{t('noReplies')}</p>
+                    ) : null}
+                    {(threadError && !thread) || laterFailed ? (
+                        <p role="alert" className="shrink-0 pt-default text-sm text-content-error">
+                            {t('repliesLoadError')}
+                        </p>
+                    ) : null}
+                    {threadError && !thread ? (
+                        <Button variant="secondary" className="shrink-0 self-start" onClick={() => void mutateThread()}>
+                            {t('retry')}
+                        </Button>
+                    ) : null}
+                    {hasMore ? (
+                        <Button
+                            variant="secondary"
+                            className="shrink-0 self-start"
+                            loading={loadingLater}
+                            onClick={() => void loadLater(posts[posts.length - 1]!)}
+                        >
+                            {t('moreReplies')}
+                        </Button>
+                    ) : null}
+
+                    {maySolve ? (
+                        <div className="shrink-0 space-y-tight pt-default">
+                            <Button variant="secondary" loading={solving} onClick={() => void toggleSolved()}>
+                                {t(data.post.resolvedAt ? 'reopen' : 'markSolved')}
+                            </Button>
+                            {solveError ? (
+                                <p role="alert" className="text-sm text-content-error">{solveError}</p>
+                            ) : null}
+                        </div>
+                    ) : null}
+
                     {writeToHandle ? (
                         <MessageFarmButton
                             handle={writeToHandle}
@@ -278,32 +450,42 @@ export function PostPermalinkClient({
                         />
                     ) : null}
 
-                    {wantsReplies && thread?.hasMore ? (
-                        /*
-                         * NAMED rather than paged. A thread is one level deep
-                         * and this page is a destination for a link, not a
-                         * reading surface — the channel is where a long thread
-                         * is read, and it already pages.
-                         */
-                        <div className="shrink-0 pt-default text-xs text-content-muted">
-                            {t('permalinkMoreInChannel')}{' '}
-                            <Link
-                                href={`/t/${tenantSlug}/channels/${channelId}`}
-                                className="underline"
-                            >
-                                {t('permalinkOpenChannel')}
-                            </Link>
+                    {isReply || gone ? null : posting === 'open' ? (
+                        <div className="shrink-0 space-y-default pt-default">
+                            <DisplayNamePrompt
+                                userId={myUserId}
+                                onSaved={() => {
+                                    void mutate();
+                                    void mutateThread();
+                                }}
+                            />
+                            <ComposerOption
+                                label={t('alsoToChannel')}
+                                hint={t('alsoToChannelHint')}
+                                checked={alsoToChannel}
+                                onChange={setAlsoToChannel}
+                                disabled={sending.pending}
+                                error={sending.error}
+                            />
+                            <MessageComposer
+                                onSend={(body) => sending.send({ body, tenantSlug, alsoToChannel })}
+                                pending={sending.pending}
+                                placeholder={t('replyPlaceholder')}
+                                sendLabel={tChat('send')}
+                            />
                         </div>
                     ) : (
-                        <div className="shrink-0 pt-default text-xs text-content-muted">
-                            <Link
-                                href={`/t/${tenantSlug}/channels/${channelId}`}
-                                className="underline"
-                            >
-                                {t('permalinkOpenChannel')}
-                            </Link>
-                        </div>
+                        <PostingNotice state={posting} channelId={channelId} directory={directory} />
                     )}
+
+                    <div className="shrink-0 pt-default text-xs text-content-muted">
+                        <Link
+                            href={`/t/${tenantSlug}/channels/${channelId}`}
+                            className="underline"
+                        >
+                            {t('permalinkOpenChannel')}
+                        </Link>
+                    </div>
                 </>
             )}
         </div>

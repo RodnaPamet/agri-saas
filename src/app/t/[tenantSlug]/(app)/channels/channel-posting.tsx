@@ -1,0 +1,205 @@
+'use client';
+
+/**
+ * Posting to a channel: who may, how it is sent, and what a refusal says
+ * (#3857).
+ *
+ * ONE implementation for the feed (a post or a question) and the post page (an
+ * answer), for the reason `channel-post-safety` gives: these are rules, and a
+ * second spelling is how one screen offers what the other withholds.
+ *
+ * ## The sentences are the server's
+ *
+ * Slow mode, a ban and too many mentions arrive already in the reader's
+ * language (`errors.CHANNEL_*`), so they are shown as sent. Only what no server
+ * sentence covers is worded here: no connection, no answer, too many requests.
+ *
+ * ## One press, one post
+ *
+ * A ref stops the second tap of a double tap, and the `Idempotency-Key` stays
+ * the same while the same words are sent again, so a retry after a lost answer
+ * returns the first post instead of writing a second.
+ */
+import { useTranslations } from 'next-intl';
+import * as React from 'react';
+
+import type { MessageBubbleProps } from '@/components/chat/message-bubble';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ErrorState } from '@/components/ui/error-state';
+import { apiPost, isOfflineError } from '@/lib/api-client';
+import { refusalMessage } from '@/lib/errors/refusal-message';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
+
+
+/** The directory read (`GET /api/social/channels`), as much of it as matters here. */
+export interface ChannelDirectoryRead {
+    data?: { channels: readonly { id: string; joined: boolean; banned: boolean }[] };
+    error?: unknown;
+    mutate: () => unknown;
+}
+
+export type PostingState = 'loading' | 'unknown' | 'closed' | 'banned' | 'join' | 'open';
+
+/** May this person write in this channel? The directory leaves out a closed one. */
+export function postingState(directory: ChannelDirectoryRead, channelId: string): PostingState {
+    if (!directory.data) return directory.error ? 'unknown' : 'loading';
+    const channel = directory.data.channels.find((c) => c.id === channelId);
+    if (!channel) return 'closed';
+    if (channel.banned) return 'banned';
+    return channel.joined ? 'open' : 'join';
+}
+
+/** «Въпрос», then «Решено» once the person who asked says so. Nothing on a plain post. */
+export function questionBadge(
+    post: { kind: string; resolvedAt: string | null },
+    t: (key: 'question' | 'solved') => string,
+): MessageBubbleProps['badge'] {
+    if (post.kind !== 'QUESTION') return null;
+    return post.resolvedAt
+        ? { label: t('solved'), variant: 'success' }
+        : { label: t('question'), variant: 'info' };
+}
+
+/** What to say about a write that did not go through. */
+export function useChannelRefusal(): (err: unknown) => string {
+    const t = useTranslations('channels');
+    const tChat = useTranslations('chat');
+    const tMessage = useTranslations('messageFarm');
+    return React.useCallback(
+        (err) => {
+            if (isOfflineError(err)) return tMessage('offline');
+            const { status, code } = (err ?? {}) as { status?: unknown; code?: unknown };
+            if (status === 429) return t('tooManyRequests');
+            // The generic refusals carry English prose, not a sentence for a person.
+            if (status === 401 || code === 'NOT_FOUND') return tChat('sendFailed');
+            return refusalMessage(err) ?? tChat('sendFailed');
+        },
+        [t, tChat, tMessage],
+    );
+}
+
+/** Send one post or answer. `send` answers false when the text must be kept. */
+export function useChannelSend(path: string, onSent: (postId: string) => unknown) {
+    const sentenceFor = useChannelRefusal();
+    const writeKey = useWriteKey();
+    // A ref as well: two taps in one frame both see the old state.
+    const inFlight = React.useRef(false);
+    const [pending, setPending] = React.useState(false);
+    const [error, setError] = React.useState<string | null>(null);
+
+    const send = async (payload: { body: string; tenantSlug: string; [option: string]: unknown }) => {
+        if (inFlight.current) return false;
+        inFlight.current = true;
+        setPending(true);
+        setError(null);
+        try {
+            let postId: string;
+            try {
+                ({ postId } = await apiPost<{ postId: string }>(path, payload, undefined, {
+                    headers: { 'Idempotency-Key': writeKey.keyFor(path, payload) },
+                }));
+            } catch (err) {
+                setError(sentenceFor(err));
+                return false;
+            }
+            writeKey.done();
+            // It IS sent, so the box empties now: `onSent` re-reads the page by
+            // itself, and neither a slow nor a failed read may hold the words.
+            void (async () => onSent(postId))().catch(() => undefined);
+            return true;
+        } finally {
+            inFlight.current = false;
+            setPending(false);
+        }
+    };
+
+    return { send, pending, error };
+}
+
+/** The tick above a composer («Това е въпрос», «Също изпрати в канала»), and why a send failed. */
+export function ComposerOption({
+    label,
+    hint,
+    checked,
+    onChange,
+    disabled,
+    error,
+}: {
+    label: string;
+    /** Said while it is ticked. */
+    hint: string;
+    checked: boolean;
+    onChange: (checked: boolean) => void;
+    disabled: boolean;
+    error: string | null;
+}) {
+    return (
+        <div className="space-y-tight px-default">
+            {error ? (
+                <p role="alert" className="text-sm text-content-error">
+                    {error}
+                </p>
+            ) : null}
+            <label className="flex w-fit items-center gap-tight text-sm text-content-default pointer-coarse:min-h-11">
+                <Checkbox
+                    checked={checked}
+                    onCheckedChange={(v) => onChange(v === true)}
+                    disabled={disabled}
+                />
+                <span>{label}</span>
+            </label>
+            {checked ? <p className="text-xs text-content-muted">{hint}</p> : null}
+        </div>
+    );
+}
+
+/** In place of a composer that could only fail: why, and the way in where there is one. */
+export function PostingNotice({
+    state,
+    channelId,
+    directory,
+}: {
+    state: Exclude<PostingState, 'open'>;
+    channelId: string;
+    directory: ChannelDirectoryRead;
+}) {
+    const t = useTranslations('channels');
+    const sentenceFor = useChannelRefusal();
+    const [joining, setJoining] = React.useState(false);
+    const [error, setError] = React.useState<string | null>(null);
+
+    if (state === 'loading') return null;
+    if (state === 'unknown') {
+        return <ErrorState description={t('loadError')} onRetry={() => void directory.mutate()} />;
+    }
+
+    const join = async () => {
+        setJoining(true);
+        setError(null);
+        try {
+            await apiPost(`/api/social/channels/${encodeURIComponent(channelId)}/join`, {});
+            await directory.mutate();
+        } catch (err) {
+            setError(sentenceFor(err));
+        } finally {
+            setJoining(false);
+        }
+    };
+
+    return (
+        <div className="shrink-0 space-y-tight pt-default text-sm text-content-muted">
+            <p>{t(state === 'join' ? 'joinToPost' : state === 'banned' ? 'bannedHere' : 'closedHere')}</p>
+            {state === 'join' ? (
+                <Button variant="primary" loading={joining} onClick={() => void join()}>
+                    {t('join')}
+                </Button>
+            ) : null}
+            {error ? (
+                <p role="alert" className="text-content-error">
+                    {error}
+                </p>
+            ) : null}
+        </div>
+    );
+}

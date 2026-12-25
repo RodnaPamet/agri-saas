@@ -48,6 +48,7 @@ jest.mock('@/lib/api-client', () => ({
     apiPut: jest.fn(),
     apiDelete: (...a: unknown[]) => apiDelete(...a),
     apiPatch: jest.fn(),
+    isOfflineError: () => false,
 }));
 
 const triggerUndo = jest.fn();
