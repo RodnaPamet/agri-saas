@@ -22,6 +22,7 @@
  */
 import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { runInTenantContext } from '@/lib/db-context';
 import { logger } from '@/lib/observability';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
@@ -269,14 +270,27 @@ function notFoundEvent() {
     return codedNotFound('AGRI_EVENT_NOT_FOUND', 'Agriculture event not found');
 }
 
-export async function createAgriEvent(input: CreateAgriEventBody, by: PlatformActor) {
+export async function createAgriEvent(
+    input: CreateAgriEventBody,
+    by: PlatformActor,
+    /** A person's form, whose second send must not make a second event. The keyed door has no farm to keep a key in. */
+    once?: { readonly ctx: RequestContext; readonly key: string | null },
+) {
     const data = {
         ...input,
         title: cleanTitle(input.title),
         description: cleanOptional(input.description),
         place: cleanOptional(input.place),
     };
-    const event = await (await globalDb()).agriEvent.create({ data });
+    const event = once
+        ? await createOnceInTenantContext(once.ctx, {
+              key: once.key,
+              kind: 'agri-event',
+              body: { ...input },
+              read: (db, id) => db.agriEvent.findUnique({ where: { id } }),
+              recordId: (row) => row.id,
+          }, (db) => db.agriEvent.create({ data }))
+        : await (await globalDb()).agriEvent.create({ data });
     invalidateAgriEventsCache();
     logger.info('agri-events.event_created', {
         component: 'agri-events',

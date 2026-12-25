@@ -10,10 +10,12 @@
  *
  * Design — two tiers, one Map:
  *
- *   • **localStorage (small / fast).** Hydrated SYNCHRONOUSLY at
- *     provider construction, so SWR renders from cache on the very
- *     first paint. This is the tier the rendered test exercises. Bodies
- *     serializing under `LS_BYTE_BUDGET` live here.
+ *   • **localStorage (small / fast).** Read SYNCHRONOUSLY, so the saved
+ *     rows need no request. On a full page load that happens right after
+ *     React has matched the server's HTML, never during it (see
+ *     `connectPersistentCache`); on a farm switch, at construction. This is
+ *     the tier the rendered test exercises. Bodies serializing under
+ *     `LS_BYTE_BUDGET` live here.
  *
  *   • **IndexedDB (large / durable).** Hydrated best-effort and
  *     ASYNCHRONOUSLY (IDB has no sync API); it backfills entries too
@@ -306,7 +308,10 @@ function parseBucket(
     }
 }
 
-function applyBucket(map: CacheMap, bucket: PersistedBucket): void {
+/** Puts one saved response into the cache. */
+type RestoreEntry = (key: string, data: unknown) => void;
+
+function applyBucket(map: CacheMap, bucket: PersistedBucket, restore: RestoreEntry): void {
     for (const [key, data] of bucket.entries) {
         if (typeof key !== 'string' || map.has(key)) continue;
         // Gate the READ too, not just the write. Without this a bucket
@@ -316,8 +321,7 @@ function applyBucket(map: CacheMap, bucket: PersistedBucket): void {
         // would write it again. Belt and braces alongside the version
         // bump, which is what actually erases those bytes.
         if (!isPersistableKey(key)) continue;
-        // Seed as an SWR state object; SWR reads `.data`.
-        map.set(key, { data });
+        restore(key, data);
     }
 }
 
@@ -490,8 +494,12 @@ function purgedSince(
 }
 
 /**
- * Create a Map suitable for SWR's `provider` option, hydrated from the
- * per-tenant persistent cache and wired to flush back on tab-hide.
+ * Create a Map suitable for SWR's `provider` option, already holding the saved
+ * rows and wired to flush back on tab-hide.
+ *
+ * NOT for the first render of a full page load: the server rendered without
+ * these rows, so a cache that has them during hydration is a mismatch. That
+ * case starts from an empty Map and calls `connectPersistentCache` afterwards.
  *
  * Safe to call on the server (returns a plain empty Map — every browser
  * API is feature-detected).
@@ -500,17 +508,39 @@ export function createPersistentCacheProvider(
     opts: PersistentCacheOptions,
 ): CacheMap {
     const map: CacheMap = new Map<string, SwrState>();
+    // Seed as an SWR state object; SWR reads `.data`.
+    connectPersistentCache(map, opts, (key, data) => map.set(key, { data }));
+    return map;
+}
+
+/** Caches already connected, so a repeated effect cannot connect one twice. */
+const connected = new WeakSet<CacheMap>();
+
+/**
+ * Read the saved rows into `map` through `restore`, and save the map back on
+ * tab-hide. Does nothing for a map that is already connected.
+ *
+ * Reading and saving are ONE step on purpose: a cache that has not read its
+ * bucket yet must not write it either, or leaving the page during hydration
+ * would replace what the phone has saved with an empty list.
+ */
+export function connectPersistentCache(
+    map: CacheMap,
+    opts: PersistentCacheOptions,
+    restore: RestoreEntry,
+): void {
+    if (connected.has(map)) return;
+    connected.add(map);
     const key = storageKey(opts.namespace);
     const now = opts.now ?? Date.now;
     const createdAt = now();
     const maxAgeMs = opts.maxAgeMs ?? SWR_CACHE_MAX_AGE_MS;
     const ls = resolveLocalStorage(opts.storage);
 
-    // 1. Synchronous hydrate from localStorage — cache is live before the
-    //    first render.
+    // 1. Synchronous hydrate from localStorage.
     try {
         const bucket = parseBucket(ls?.getItem(key) ?? null, now(), maxAgeMs);
-        if (bucket) applyBucket(map, bucket);
+        if (bucket) applyBucket(map, bucket, restore);
         else if (ls) {
             // Drop a stale/mismatched bucket so it can't be re-read.
             try {
@@ -528,7 +558,7 @@ export function createPersistentCacheProvider(
     void (async () => {
         try {
             const bucket = parseBucket(await idbRead(key), now(), maxAgeMs);
-            if (bucket) applyBucket(map, bucket);
+            if (bucket) applyBucket(map, bucket, restore);
         } catch {
             /* ignore */
         }
@@ -574,6 +604,4 @@ export function createPersistentCacheProvider(
             });
         }
     }
-
-    return map;
 }

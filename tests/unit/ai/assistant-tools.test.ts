@@ -157,6 +157,12 @@ const PROPOSE_ARGS: Record<string, string> = {
     propose_machine_form: JSON.stringify({ form: 'machine', name: 'Трактор' }),
     propose_grain_form: JSON.stringify({ form: 'bin', name: 'Силоз 3' }),
     propose_planning_form: JSON.stringify({ form: 'season', name: 'Есен 2026' }),
+    propose_rent_form: JSON.stringify({ form: 'land_owner', name: 'Елена Тестова' }),
+    propose_farm_form: JSON.stringify({ form: 'block', name: 'Север' }),
+    propose_product_form: JSON.stringify({ form: 'product', name: 'Карбамид', category: 'FERTILIZER' }),
+    propose_document_form: JSON.stringify({ form: 'article', title: 'Сеитба на пшеница' }),
+    propose_diary_form: JSON.stringify({ form: 'diary_entry', correct: 'Оглед', title: 'Оглед на пшеница' }),
+    propose_staff_form: JSON.stringify({ form: 'day_prices', wheat: 190 }),
 };
 
 /**

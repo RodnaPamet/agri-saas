@@ -30,6 +30,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startText } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 import { useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
@@ -242,6 +245,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
             const res = await fetch(apiUrl('/farm-brand'));
             if (!res.ok) throw new Error();
             hydrate((await res.json()) as Draft | null);
+            setLoaded(true);
         } catch {
             setError(t('loadFailed'));
         } finally {
@@ -275,6 +279,27 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the setState lands after an await, in a later task, so this is not the synchronous render cascade the rule is about; the loader is an async useCallback whose deps cannot change while mounted, so it runs once (`hydrate` is useCallback with EMPTY deps and `t` is memoised by next-intl, so #1952 does not apply here — checked rather than assumed)
     useEffect(() => { void load(); }, [load]);
+
+    // What the assistant was told, over the saved words (#3891). Saving sends
+    // every field, so nothing is filled in until the saved ones are here.
+    const { start, done: forgetStart } = useFormStart('public_page', true);
+    const [filled, setFilled] = useState(false);
+    const [loaded, setLoaded] = useState(false);
+    useFillOnce(
+        start,
+        loaded,
+        (start) => {
+            const said = (field: string) => startText(start.values, field);
+            setDisplayName((saved) => said('displayName') ?? saved);
+            setTagline((saved) => said('tagline') ?? saved);
+            setAbout((saved) => said('about') ?? saved);
+            setOblast((saved) => said('oblast') ?? saved);
+            setCrops((saved) => said('crops') ?? saved);
+            setSuccess(null);
+            setFilled(true);
+        },
+        forgetStart,
+    );
 
     /**
      * One request helper, because all four endpoints fail the same way and a
@@ -340,6 +365,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         });
         if (ok) {
             setSuccess(t('saved'));
+            setFilled(false);
             await load();
         }
     };
@@ -528,6 +554,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
 
             {/* ── content ── */}
             <section className={cn(cardVariants(), 'flex flex-col gap-default')}>
+                <FilledByAssistant shown={filled} />
                 <FormField label={t('displayNameLabel')} description={t('displayNameHelp')}>
                     <Input
                         value={displayName}

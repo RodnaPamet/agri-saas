@@ -520,6 +520,12 @@ const ROOT = path.resolve(__dirname, '../..');
 // offers, and «Пиши» opening a conversation only when pressed.
 // 332 → 333 (#3860): `notification-preferences-card` — a choice that was not
 // stored goes back, and quick changes are stored in order.
+// 338 → 339: `journal-harvest-output-only-when-recorded` — the harvest fields
+// are offered only where the server acts on them.
+// 339 → 340: `inventory-lot-window-switch` — a lot's window never shows another
+// lot, and a trace that failed to load is never an empty genealogy.
+// 340 → 341: `offline-conflict-banner-harvest` — a harvest that has its lot is
+// not shown as an edit somebody else overtook.
 // 333 → 334 (#3857): `channel-questions-and-answers` — a question, its answers
 // and «Решено», with one sentence for a refusal on both screens.
 // 333 → 334 (#3857): `channels-unread-mute-search` — what is unread and muted,
@@ -535,9 +541,11 @@ const ROOT = path.resolve(__dirname, '../..');
 // conversation only, and an open panel is open again when it comes back.
 // 345 → 346 (#3903): `assistant-panel` — asking, stopping, consent, the notes an
 // answer owes and its promotions, on a phone and on a desktop.
+// 342 → 343: `swr-saved-lists-hydration` — a list saved on the phone does not
+// contradict the HTML the server sent, and still shows without the network.
 // 347 → 348 (#3903): `unsaved-inline-forms` — a farm's first settings and a role
 // count as unsaved work while they are being written.
-const RENDERED_TEST_FLOOR = 348;
+const RENDERED_TEST_FLOOR = 352;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
@@ -636,9 +644,11 @@ const RENDERED_TEST_FLOOR = 348;
 // 66 → 67: `ag-inventory-delivery.spec.ts` — «Нова доставка» from a phone, from
 // a product the farm did not have to the stock and the purchase it records.
 //
-// 67 → 68 (#3903): `assistant-web.spec.ts` — the conversation outlives the page,
+// 67 → 68: `mobile/trace-evidence.spec.ts` — the season label stays inside its
+// card at 360 px in Bulgarian. jsdom has no layout, so only a browser can say.
+// 68 → 69 (#3903): `assistant-web.spec.ts` — the conversation outlives the page,
 // the keyboard is enough, and nothing is there while the switch is off.
-const E2E_SPEC_FLOOR = 68;
+const E2E_SPEC_FLOOR = 69;
 const REGISTRY_FLOOR = 5;
 
 /** Max a live count may exceed its floor before the floor must rise. */

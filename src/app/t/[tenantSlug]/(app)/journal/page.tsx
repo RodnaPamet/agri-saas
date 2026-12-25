@@ -5,6 +5,8 @@ import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 import { getEnabledModules } from '@/app-layer/usecases/modules';
 import { photoHintReaderAvailable } from '@/app-layer/ai/photo-hint-availability';
 import { isFeatureEnabled } from '@/lib/feature-flags';
+import { readPageFilters } from '@/lib/filters/page-filters';
+import { normalizeQ } from '@/lib/filters/query-helpers';
 import { hasPermission } from '@/lib/security/permission-middleware';
 import { csvEnumField, csvIdField } from '@/lib/validation/query-params';
 import { JournalClient } from './JournalClient';
@@ -12,15 +14,17 @@ import { JOURNAL_PAGE_SIZE } from './page-size';
 
 export const dynamic = 'force-dynamic';
 
-/**
- * The facets that hold several values, as the API's own query schema reads
- * them. The text from the address went to the database as it was, so opening
- * or reloading a filtered diary failed.
- */
-const ListFacets = z.object({
+const aDate = z.string().refine((value) => !Number.isNaN(Date.parse(value))).optional();
+
+/** What the list can be filtered by, read as `JournalQuerySchema` reads it. */
+const Filters = z.object({
+    q: z.string().optional().transform(normalizeQ),
     type: csvEnumField(z.nativeEnum(LogEntryType)),
     status: csvEnumField(z.nativeEnum(LogEntryStatus)),
+    occurredFrom: aDate,
+    occurredTo: aDate,
     crop: csvIdField(),
+    locationId: z.string().optional(),
 });
 
 /**
@@ -45,17 +49,13 @@ export default async function JournalPage({
     // shared filtered link paints correctly on first load instead of
     // server-rendering an unfiltered page and re-fetching on the client —
     // which matters on rural LTE.
-    const filters: Record<string, string> = {};
-    for (const key of ['q', 'type', 'status', 'occurredFrom', 'occurredTo', 'crop', 'locationId']) {
-        const val = sp[key];
-        if (typeof val === 'string' && val) filters[key] = val;
-    }
+    const { raw: filters, query } = readPageFilters(sp, Filters);
 
     // Roadmap-6 P3 — server-render only the FIRST bounded page (not the
     // old flat take:200). The client pages forward over the cursor path.
     const firstPage = await listLogEntriesPaginated(ctx, {
         limit: JOURNAL_PAGE_SIZE,
-        filters: { ...filters, ...ListFacets.parse(filters) },
+        filters: query,
     });
 
     // Resolved here rather than fetched by the modal: the only client-
