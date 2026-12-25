@@ -1,9 +1,21 @@
+import { AssetStatus, AssetType } from '@prisma/client';
+import { z } from 'zod';
 import { getTranslations } from 'next-intl/server';
 import { getTenantCtx } from '@/app-layer/context';
 import { listAssets } from '@/app-layer/usecases/asset';
+import { readPageFilters } from '@/lib/filters/page-filters';
+import { normalizeQ } from '@/lib/filters/query-helpers';
+import { csvEnumField } from '@/lib/validation/query-params';
 import { AssetsClient } from './AssetsClient';
 
 export const dynamic = 'force-dynamic';
+
+/** What the list can be filtered by, read as `AssetQuerySchema` reads it. */
+const Filters = z.object({
+    q: z.string().optional().transform(normalizeQ),
+    type: csvEnumField(z.nativeEnum(AssetType)),
+    status: csvEnumField(z.nativeEnum(AssetStatus)),
+});
 
 /**
  * Assets — Server Component wrapper.
@@ -28,13 +40,9 @@ export default async function AssetsPage({
     ]);
 
     // Build filters from searchParams for server-side data fetch
-    const filters: Record<string, string> = {};
-    for (const key of ['q', 'type', 'status']) {
-        const val = sp[key];
-        if (typeof val === 'string' && val) filters[key] = val;
-    }
+    const { raw: filters, query } = readPageFilters(sp, Filters);
 
-    const assets = await listAssets(ctx, Object.keys(filters).length > 0 ? filters : undefined);
+    const assets = await listAssets(ctx, query);
 
     return (
         <div className="space-y-section animate-fadeIn">
