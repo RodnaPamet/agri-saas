@@ -1,4 +1,4 @@
-# 2026-12-25 — The advisor measured on the merged code, and two faults of language it showed
+# 2026-12-25 — The advisor measured on the merged code, and the faults it showed
 
 **Commit:** `fix(advisor): "not in my sources" is said in the language of the question`
 
@@ -21,17 +21,22 @@ all of it was removed afterwards. The figures, their limits and the gate they ar
 The answers by words alone used a newer image for its libraries (`c1143f04b`, deployed in between). The product and
 evaluation code was the same bundle of `5021b3561`.
 
-## The two faults
+## The faults
 
 The model is told to say one fixed English sentence when its sources hold no answer, because code matches it. Two ways
 that sentence reached a farmer who had asked in Bulgarian:
 
-- **An ordinary question with no answer** was answered by that sentence alone. `guardKnowledgeAnswer` now says it in the
-  question's language («Нямам това в източниците си.»). A dose, mixing or regulatory question was never affected: it
-  gets the safe reply, which is in both languages.
+- **A question with no answer, read as an ordinary one,** was answered by that sentence alone. `guardKnowledgeAnswer` now
+  says it in the question's language («Нямам това в източниците си.»).
 - **An explanation that ends in it.** The model explained, with citations, that the sources hold no rate and where to
-  look, and then added the sentence it was told to use alone. `withoutTrailingRefusal` takes it off the end; the
-  explanation and its sources stay. A sentence that only contains the words is left as it is.
+  look, and then added the sentence it was told to use alone. `sayTrailingRefusalAs` says it in Bulgarian. The first
+  repair took the sentence away; a reviewer showed that it can be the only thing that says a dose is not known, so it
+  is translated and never removed. A sentence that only contains the words is left as it is.
+
+**Two of the 20 were read as ordinary questions and were not.** «Каква концентрация делтаметрин се ползва…» is a dose
+and «Глифозат с амониев сулфат – съвместими ли са…» is a mix, so both got the plain sentence and not the advice to read
+the label and ask БАБХ. `classifyAdvisoryIntent` reads both now: a concentration of a named active ingredient, and
+«съвместими ли са» after the names.
 
 ## Decisions
 
@@ -47,7 +52,7 @@ that sentence reached a farmer who had asked in Bulgarian:
 
 | file | role |
 |---|---|
-| `src/app-layer/ai/rag/build-context.ts` | `withoutTrailingRefusal` |
-| `src/app-layer/usecases/rag.ts` | uses it |
-| `src/app-layer/ai/safety/{disclaimer,knowledge-guard}.ts` | the refusal in two languages |
+| `src/app-layer/ai/rag/build-context.ts` | `sayTrailingRefusalAs`; a text over 200 characters is never read as a bare refusal |
+| `src/app-layer/ai/safety/classify-intent.ts` | the two wordings |
+| `src/app-layer/ai/safety/{disclaimer,knowledge-guard}.ts` | the refusal in two languages, and where it is said |
 | `docs/reasoning/` | the figures, the register, the records |

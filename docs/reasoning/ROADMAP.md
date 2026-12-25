@@ -41,7 +41,7 @@ for whom.
 
 Merged on 25 December 2026: the trace corrections (#3947, `abfd3fbd8`), then the fuller trace pages, the report of a missing
 lot record, the crop filter, the evaluation commands and the repairs of the final review (#3954, `5021b3561`). The paid runs
-were made on that commit the same day; they found two faults of language, repaired in the pull request that carries this text.
+were made on that commit the same day; what they showed wrong is repaired in the pull request that carries this text.
 
 What follows is history, in the order it happened.
 
@@ -263,7 +263,8 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   passage found rather than the ones the answer cited. See
   `docs/implementation-notes/2026-12-22-answer-grading-hybrid.md`.
 
-  **Measured on the merged code (25 December 2026, `5021b3561`, one run an arm).** The same scratch setup. Now the judge sees only
+  **Measured on the merged code (25 December 2026, `5021b3561`, one run an arm).** The same scratch setup (the search by words
+  alone was run locally). Now the judge sees only
   the passages an answer cites, no answer comes from the cache, and every run left a record. These figures do not compare with
   the table above. Passed means: agrees with the reference, supported by what it cites, cites a labelled passage.
 
@@ -272,7 +273,7 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   | 44 questions | 43 | 44 |
   | 80 questions | 75 | 73 |
   | All 124 | **118** | **117** |
-  | Mean answer tokens, 44 and 80 questions | 348 and 299 | 349 and 303 |
+  | Mean tokens of an answer without the cached prompt, 44 and 80 questions | 348 and 299 | 349 and 303 |
   | Mean cost of an answer, 44 and 80 questions | $0.0131 and $0.0126 | $0.0145 and $0.0139 |
 
   By meaning wins 1 of the 44 and loses none; on the 80 it wins 3 and loses 5 (difference −0.025, 95% interval −0.10 to 0.04). So
@@ -295,9 +296,10 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
     language bonus as with the full one. The bonus is not what decides them, and lowering it would change nothing here.
   - **Cost:** at most $5.43 in all, and about $0.03 for the three questions read again.
 
-  **Found by reading the answers, and repaired in the pull request that carries this text:** to a Bulgarian question with no answer the farmer was
-  shown one English sentence, and two of the three explanations above ended in it. See
-  `docs/implementation-notes/2026-12-25-measured-on-merged-code.md`.
+  **What the runs showed wrong, repaired in the pull request that carries this text.** To a Bulgarian question with no answer the
+  farmer was shown one English sentence, and two of the three explanations above ended in it. And two of the four plain refusals
+  were a dose question and a mixing question the safety check had read as ordinary, so they lacked the advice to read the label.
+  See `docs/implementation-notes/2026-12-25-measured-on-merged-code.md`.
 
   **A4 was called done on the figures of 22 December. It was not.** The plan's gate, clause by clause, as it stands now:
 
@@ -419,7 +421,7 @@ matter most:
 | A ranker over topics | None. With vectors on, the right passage was already in the first three for every reviewed question | Not asked |
 | Doses from structured product data | The knowledge answer, with every amount checked against what it cites | Yes (13 and 24 December) |
 | 8 more correct answers of 80, simpler method on a tie | Vectors released on recall | Yes (22 December) |
-| Two reviewers of blinded answers | One judge model. Two blinded sheets can be made now | Not asked |
+| Two reviewers of blinded answers | One judge model. Two blinded sheets are made, and nobody has graded them | Not asked |
 | A pilot on one farm first | A signal, recovery checks and production counts, because both features were already live everywhere | Yes (22 December) |
 | No new service | A self-hosted embedding service | Yes (21 December) |
 | No change to the ledger | No stored row was changed, but the rule that links a harvest to its inputs was, because the trace was wrong without it | Yes (#3504, and 24 December) |
