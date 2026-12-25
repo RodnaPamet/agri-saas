@@ -26,7 +26,26 @@ export const PROPOSAL_KIND_ROUTE: Record<string, string> = {
     'change.expense': 'grain/costs/[costEntryId]',
     'change.product': 'items/[itemId]',
     'change.stock_count': 'inventory/lots/[lotId]/adjust',
+    'change.listing': 'exchange/listings/[listingId]',
+    // «Борса», insurance and «Оферти» (#3891).
+    listing: 'exchange/listings',
+    insurance: 'insurance/leads',
+    offer_request: 'offers/leads',
+    // A message has one route per composer it can open.
+    'message.listing': 'exchange/inquiries',
+    'message.thread': 'exchange/threads/[threadId]/messages',
+    'message.conversation': '/social/conversations/[conversationId]/messages',
+    'message.channel': '/social/channels/[channelId]/posts',
 };
+
+/**
+ * The file that answers a route of the map. Most are under a farm; a path that
+ * starts with `/` belongs to the person, whatever farm is open.
+ */
+export function routeFileOf(route: string): string {
+    const base = route.startsWith('/') ? 'src/app/api' : 'src/app/api/t/[tenantSlug]/';
+    return `${base}${route}/route.ts`;
+}
 
 /**
  * The routes of one kind, each under its own name: a kind has one, and
@@ -50,4 +69,9 @@ export const UNGATED_KINDS: Readonly<Record<string, string>> = {
     'change.task': 'PATCH /tasks/[taskId]: a task is part of every farm, corrected or not.',
     task_close: 'POST …/status: closing a task is part of every farm, as making one is.',
     crop_season: 'POST …/crop-seasons: a parcel and its history are part of every farm.',
+    insurance: 'POST /insurance/leads: a parcel can be insured on every farm, whatever its modules.',
+    offer_request: 'POST /offers/leads: the catalogue of offers is the same for every farm.',
+    'message.thread': 'POST …/messages: a conversation already going is answered even after «Борса» is switched off.',
+    'message.conversation': 'Personal messages belong to the person; a feature flag guards them, no module.',
+    'message.channel': 'Channels belong to the person; a feature flag guards them, no module.',
 };

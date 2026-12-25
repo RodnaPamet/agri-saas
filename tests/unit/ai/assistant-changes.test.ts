@@ -12,6 +12,7 @@ const mocks = {
     getDiaryTreatmentDefinition: jest.fn<Promise<unknown>, unknown[]>(),
     getFarmActivityDefinition: jest.fn<Promise<unknown>, unknown[]>(),
     listLots: jest.fn<Promise<unknown>, unknown[]>(),
+    listMyListings: jest.fn<Promise<unknown>, unknown[]>(),
     listLogEntriesPaginated: jest.fn<Promise<unknown>, unknown[]>(),
     isModuleAvailable: jest.fn<Promise<boolean>, unknown[]>(),
     listParcelPlaceOptions: jest.fn<Promise<unknown>, unknown[]>(),
@@ -29,6 +30,7 @@ jest.mock('@/app-layer/usecases/cost-entry', () =>
     withMocks('@/app-layer/usecases/cost-entry', 'listCostEntries', 'getCostEntry'));
 jest.mock('@/app-layer/usecases/diary-treatment', () =>
     withMocks('@/app-layer/usecases/diary-treatment', 'getDiaryTreatmentDefinition'));
+jest.mock('@/app-layer/usecases/exchange', () => withMocks('@/app-layer/usecases/exchange', 'listMyListings'));
 jest.mock('@/app-layer/usecases/farm-activity-correction', () =>
     withMocks('@/app-layer/usecases/farm-activity-correction', 'getFarmActivityDefinition'));
 jest.mock('@/app-layer/usecases/inventory', () => withMocks('@/app-layer/usecases/inventory', 'listLots'));
@@ -55,6 +57,7 @@ import { CHANGE_DEFS } from '@/app-layer/ai/assistant/changes';
 import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { runTool, toolDefs } from '@/app-layer/ai/assistant/tools';
 import { UpdateItemSchema } from '@/app-layer/schemas/catalog.schemas';
+import { UpdateListingSchema } from '@/app-layer/schemas/exchange.schemas';
 import { UpdateCostEntrySchema } from '@/app-layer/schemas/grain.schemas';
 import { AdjustSchema } from '@/app-layer/schemas/inventory.schemas';
 import {
@@ -101,6 +104,11 @@ const LOT = (id: string, name: string, lotCode: string) => ({
     id, lotCode, quantityOnHand: 120, item: { name }, unit: { symbol: 'л' }, location: { name: 'Навес' },
 });
 
+const LISTING = (id: string, commodity: string, tonnes: number, status: string) => ({
+    id, commodity, quantityTonnes: String(tonnes), pricePerTonne: '210', side: 'SELL', regionCode: 'BG-15', status,
+    description: 'частна бележка', inquiries: [{ inquirerContact: 'чужд телефон' }],
+});
+
 beforeEach(() => {
     for (const m of Object.values(mocks)) m.mockReset();
     mocks.isModuleAvailable.mockResolvedValue(true);
@@ -129,6 +137,7 @@ beforeEach(() => {
     ]);
     mocks.listItems.mockResolvedValue([ITEM('i1', 'Дизел'), ITEM('i2', 'Селитра')]);
     mocks.listLots.mockResolvedValue([LOT('l1', 'Дизел', 'Д-1'), LOT('l2', 'Селитра', 'С-1'), LOT('l3', 'Селитра', 'С-2')]);
+    mocks.listMyListings.mockResolvedValue([LISTING('x1', 'wheat', 20, 'ACTIVE'), LISTING('x2', 'maize', 50, 'ACTIVE'), LISTING('x3', 'barley', 5, 'WITHDRAWN')]);
 });
 
 describe('the record, and what it says now', () => {
@@ -189,6 +198,15 @@ describe('the record, and what it says now', () => {
             .toMatchObject({ recordId: 'l1', unitSymbol: 'л', changes: [{ field: 'quantity', from: 120, to: 0 }] });
     });
 
+    it('my own listing: its price now, and by agreement', async () => {
+        const out = await ask({ subject: 'listing', name: 'пшеница', set: { pricePerTonne: null, quantityTonnes: 15 } });
+        expect(out.proposal?.draft).toMatchObject({
+            subject: 'listing', recordId: 'x1',
+            changes: [{ field: 'quantityTonnes', from: 20, to: 15 }, { field: 'pricePerTonne', from: 210, to: null }],
+        });
+        expect(out.content).not.toMatch(/чужд телефон|частна бележка/);
+    });
+
     it('the old text of a note never goes back to the model', async () => {
         for (const args of [
             { subject: 'task', name: 'помпата', set: { description: 'нов текст' } },
@@ -235,6 +253,8 @@ describe('what is not prepared', () => {
         ['two sprayings and nothing to tell them apart', { subject: 'diary_record', work: 'SPRAY', set: { dose: 1 } }, /Децис.*Корсар/],
         ['two batches of one product', { subject: 'stock_count', name: 'селитра', set: { quantity: 1 } }, /С-1.*С-2/],
         ['two expenses', { subject: 'expense', name: 'гориво', set: { amount: 1 } }, /Лукойл.*Петрол/],
+        ['a listing already taken down', { subject: 'listing', name: 'ечемик', set: { quantityTonnes: 4 } }, /which record/],
+        ['two listings', { subject: 'listing', name: 'продажба', set: { quantityTonnes: 4 } }, /[Пп]шеница.*[Цц]аревица/],
         ['a record nobody has', { subject: 'product', name: 'карате', set: { minimumStock: 1 } }, /which record/],
         ['a free-hand note', { subject: 'diary_record', day: '2026-12-01', name: 'бележка', set: { dose: 1 } }, /which record/],
         ['two colleagues of one name', { subject: 'task', name: 'помпата', set: { assigneeName: 'Мария' } }, /"what":"person"/],
@@ -294,7 +314,7 @@ describe('which corrections are offered', () => {
         mocks.isModuleAvailable.mockImplementation(async (_ctx, key) => key !== module);
         const out = await ask({ subject, name: 'дизел', set: { quantity: 1 } });
         expect(out.proposal).toBeNull();
-        for (const read of ['listItems', 'listCostEntries', 'listLogEntriesPaginated', 'listLots'] as const) {
+        for (const read of ['listItems', 'listCostEntries', 'listLogEntriesPaginated', 'listLots', 'listMyListings'] as const) {
             expect(mocks[read]).not.toHaveBeenCalled();
         }
     });
@@ -338,6 +358,11 @@ describe('every field has somewhere to be saved', () => {
         },
         // The form turns what was counted into the difference it posts.
         stock_count: { quantity: [AdjustSchema.shape, 'delta'] },
+        listing: {
+            quantityTonnes: [UpdateListingSchema.shape, 'quantityTonnes'],
+            pricePerTonne: [UpdateListingSchema.shape, 'pricePerTonne'],
+            description: [UpdateListingSchema.shape, 'description'],
+        },
     };
     /** Words the tool takes that become another field, or none. */
     const BECOMES: Record<string, string | null> = { assigneeName: 'assignee', forMe: 'assignee', unit: null };

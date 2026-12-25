@@ -27,6 +27,7 @@ import { UpdateCostEntrySchema } from '@/app-layer/schemas/grain.schemas';
 import { listItems } from '@/app-layer/usecases/catalog';
 import { getCostEntry, listCostEntries } from '@/app-layer/usecases/cost-entry';
 import { getDiaryTreatmentDefinition } from '@/app-layer/usecases/diary-treatment';
+import { listMyListings } from '@/app-layer/usecases/exchange';
 import { getFarmActivityDefinition } from '@/app-layer/usecases/farm-activity-correction';
 import { listLots } from '@/app-layer/usecases/inventory';
 import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
@@ -37,10 +38,12 @@ import { getTask } from '@/app-layer/usecases/task';
 import { enumLabel } from '@/lib/assistant/enum-labels';
 import { dayKeyInTz, FARM_TIME_ZONE, farmDayRange, farmToday } from '@/lib/calendar-day-key';
 import { CorrectDiaryTreatmentSchema, CorrectFarmActivitySchema, UpdateTaskSchema } from '@/lib/schemas';
+import { codedNotFound } from '@/lib/errors/types';
 import { MAX_STOCK_QUANTITY } from '@/lib/schemas/column-limits';
 
 import type { ChangeDraft, ChangeField, ChangeSubject, FieldChange } from './change-draft';
 import { CHANGE_SUBJECTS } from './change-draft';
+import { listingLabel } from './market-drafts';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
 import { matching } from './open-screen';
 import { resolvePerson } from './people';
@@ -84,6 +87,8 @@ const SetArgs = z
         supplier: UpdateCostEntrySchema.shape.supplier,
         minimumStock: UpdateItemSchema.shape.reorderLevel,
         quantity: z.number().nonnegative().max(MAX_STOCK_QUANTITY),
+        quantityTonnes: z.number().positive().max(1_000_000),
+        pricePerTonne: z.number().min(0).max(10_000_000).nullable(),
         unit: z.string().min(1).max(20),
     })
     .partial()
@@ -374,12 +379,51 @@ const stockCount: Subject = {
     },
 };
 
+const LISTING_SIDE: Readonly<Record<string, string>> = { SELL: 'продажба', BUY: 'покупка' };
+
+/** The farm's own listings, never anybody else's: `listMyListings` reads by the seller. */
+const listing: Subject = {
+    module: 'EXCHANGE',
+    fields: ['quantityTonnes', 'pricePerTonne', 'description'],
+    find: async (ctx, { name, latest }) => {
+        // A lapsed one can be brought back from its form; a withdrawn or sold
+        // one cannot be edited at all.
+        const open = (await listMyListings(ctx)).filter((row) => row.status === 'ACTIVE' || row.status === 'EXPIRED');
+        const said = name === undefined ? [] : fold(name).split(/\s+/);
+        const found: Choice[] = [];
+        for (const row of open) {
+            const label = words(
+                LISTING_SIDE[row.side],
+                await listingLabel({ commodity: row.commodity, regionCode: row.regionCode, tonnes: String(Number(row.quantityTonnes)) }),
+            );
+            const known = fold(label);
+            if (!said.every((w) => known.includes(w))) continue;
+            found.push({ id: row.id, label });
+            if (latest || found.length === MAX_CHOICES) break;
+        }
+        return found;
+    },
+    read: async (ctx, id) => {
+        const row = (await listMyListings(ctx)).find((l) => l.id === id);
+        if (!row) throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
+        return {
+            recordId: id,
+            now: {
+                quantityTonnes: Number(row.quantityTonnes),
+                pricePerTonne: numberOrNull(row.pricePerTonne),
+                description: row.description ?? null,
+            },
+        };
+    },
+};
+
 export const CHANGE_DEFS: Readonly<Record<ChangeSubject, Subject>> = {
     task,
     diary_record: diaryRecord,
     expense,
     product,
     stock_count: stockCount,
+    listing,
 };
 
 /** The tool as the model sees it, for the records this app has a form for. */
@@ -407,7 +451,8 @@ export function proposeChangeDef(subjects: readonly ChangeSubject[]): AiToolDef 
                     enum: [...subjects],
                     description:
                         'diary_record: work done in the field; expense: a cost; product: an entry of the '
-                        + 'catalogue; stock_count: how much of a batch is really in the store.',
+                        + 'catalogue; stock_count: how much of a batch is really in the store; listing: my own '
+                        + 'listing in «Борса», named by its crop, region or «продажба»/«покупка».',
                 },
                 name: text('Words the record is known by now: its title, product, block, supplier or batch.'),
                 work: { type: 'string', enum: [...DIARY_WORK], description: 'diary_record only: which work.' },
@@ -438,6 +483,8 @@ export function proposeChangeDef(subjects: readonly ChangeSubject[]): AiToolDef 
                         supplier: text('Who was paid.'),
                         minimumStock: number('Warn when the stock falls below this.'),
                         quantity: number('What was counted, the whole of it.'),
+                        quantityTonnes: number('listing only: the whole quantity now offered, tonnes.'),
+                        pricePerTonne: number('listing only: EUR per tonne; null for «по договаряне».'),
                         unit: text('The unit the quantity was said in, if any.'),
                     },
                     additionalProperties: false,
@@ -469,6 +516,7 @@ const refused = (note: string): ChangeResult => ({ prepared: false, note });
 const PLAIN = [
     'newName', 'description', 'dueOn', 'date', 'productName', 'dose', 'doseUnitLabel', 'waterRate', 'targetNote',
     'quarantineDays', 'harvestKg', 'amount', 'category', 'supplier', 'minimumStock', 'quantity',
+    'quantityTonnes', 'pricePerTonne',
 ] as const satisfies readonly (ChangeField & keyof SetArgsT)[];
 
 /** Free text about the farm that the model does not need in order to replace it. */

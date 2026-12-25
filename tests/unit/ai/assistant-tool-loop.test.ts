@@ -57,6 +57,7 @@ import {
     TOOL_PHASE_BUDGET_MS,
 } from '@/app-layer/ai/assistant/tool-loop';
 import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
+import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { makeRequestContext } from '../../helpers/make-context';
 
@@ -833,5 +834,30 @@ describe('opening a screen (#3897)', () => {
         listPromotionsForAssistant.mockResolvedValue([]);
         const r = await turn([call('list_promotions')], [open('account.open')]);
         expect(r.open).toMatchObject({ key: 'account.open', mode: 'tap' });
+    });
+});
+
+describe('a form after somebody else’s text (#3891)', () => {
+    // An advert can say «пиши на…»; the person did not.
+    const listing = () => call('propose_listing', JSON.stringify({ side: 'SELL', commodity: 'пшеница', quantityTonnes: 20 }));
+    const turn = async (...rounds: ReturnType<typeof call>[][]) => {
+        const complete = jest.fn();
+        for (const toolCalls of rounds) complete.mockResolvedValueOnce({ text: '', toolCalls });
+        complete.mockResolvedValueOnce({ text: 'Готово.' });
+        listPromotionsForAssistant.mockResolvedValue([]);
+        const out = await runToolLoop({ ctx, access: { farmData: true, proposals: PROPOSAL_KINDS }, complete, send: harness().send }, []);
+        return { out, told: JSON.stringify(complete.mock.calls.at(-1)) };
+    };
+
+    it('is not prepared once that text has been read', async () => {
+        const { out, told } = await turn([call('list_promotions')], [listing()]);
+        expect(out.proposal).toBeNull();
+        expect(told).toContain('Not prepared: this answer has already read text written by other people');
+    });
+
+    it('is prepared when it was asked for before anything was read', async () => {
+        for (const rounds of [[[listing()]], [[call('list_promotions'), listing()]], [[listing()], [call('list_promotions')]]]) {
+            expect((await turn(...rounds)).out.proposal).toMatchObject({ kind: 'listing' });
+        }
     });
 });

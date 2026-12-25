@@ -71,6 +71,7 @@ import { screensToName } from '@/app-layer/ai/assistant/open-screen';
 import {
     OPENABLE_PROPOSALS_HEADER,
     openableChanges,
+    openableMessages,
     openableProposals,
     opensSeveralForms,
 } from '@/app-layer/ai/assistant/openable-proposals';
@@ -240,6 +241,7 @@ export const POST = withApiErrorHandling(
         // Which filled forms this app version has — #3886.
         const proposals = openableProposals(req.headers.get(OPENABLE_PROPOSALS_HEADER));
         const changes = openableChanges(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const messages = openableMessages(req.headers.get(OPENABLE_PROPOSALS_HEADER));
         const severalForms = opensSeveralForms(req.headers.get(OPENABLE_PROPOSALS_HEADER));
         // And whether it can open a screen we name — #3897.
         const opens = screenClient(req.headers.get(OPENABLE_SCREENS_HEADER)) ?? undefined;
@@ -379,7 +381,7 @@ export const POST = withApiErrorHandling(
                         const loop = await runToolLoop(
                             {
                                 ctx,
-                                access: { farmData, proposals, changes, openRecord, severalForms, screens, opens },
+                                access: { farmData, proposals, changes, messages, openRecord, severalForms, screens, opens },
                                 send,
                                 complete: (messages, tools) =>
                                     completeWithRouting(ctx, 'copilot-chat', {

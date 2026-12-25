@@ -9,7 +9,7 @@
  * would send data the person was never told about.
  */
 import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
-import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
+import { MESSAGE_TARGETS, PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS, toolDefs } from '@/app-layer/ai/assistant/tools';
 import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { readCatalogue } from '../../helpers/catalogue';
@@ -24,6 +24,8 @@ const BASIC: Record<string, string> = {
     propose_activity: 'a draft built from the question alone; it reads nothing',
     propose_cost_entry: 'a draft built from the question alone; it reads nothing',
     propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
+    propose_listing: 'a draft built from the question alone; it reads no listing',
+    propose_offer_request: 'the platform catalogue of offers, the same for every farm',
     open_screen: 'the app\'s own screens; without the switch it looks up only books and channels, the same for every farm',
 };
 
@@ -43,6 +45,9 @@ const COVERED_BY: Record<string, readonly [string, string]> = {
     propose_field_note: ['блокове', 'blocks'],
     propose_weeds: ['блокове', 'blocks'],
     propose_crop_season: ['блокове', 'blocks'],
+    propose_insurance_request: ['блокове', 'blocks'],
+    // The crop and quantity of a listing; a person's name never comes back.
+    propose_message: ['обявите в „Борса“', 'listings in “Exchange”'],
     analyze_block_risk: ['рисковете за полетата', 'field risks'],
     parcel_risk_trend: ['рисковете за полетата', 'field risks'],
     grain_calculator: ['„Калкулатор“', '“Calculator”'],
@@ -60,7 +65,7 @@ describe('without the second switch', () => {
     });
 
     it('with it, toolDefs offers every registered tool', () => {
-        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(names);
+        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(names);
     });
 });
 

@@ -6,7 +6,7 @@
 import { z } from 'zod';
 
 /** The kinds of record the assistant can prepare a correction to. */
-export const CHANGE_SUBJECTS = ['task', 'diary_record', 'expense', 'product', 'stock_count'] as const;
+export const CHANGE_SUBJECTS = ['task', 'diary_record', 'expense', 'product', 'stock_count', 'listing'] as const;
 export type ChangeSubject = (typeof CHANGE_SUBJECTS)[number];
 
 /** Every field a correction may name, by the assistant's own names. */
@@ -30,6 +30,9 @@ export const CHANGE_FIELDS = [
     'supplier',
     'minimumStock',
     'quantity',
+    // A listing on the exchange (#3891). `pricePerTonne: null` is «по договаряне».
+    'quantityTonnes',
+    'pricePerTonne',
 ] as const;
 export type ChangeField = (typeof CHANGE_FIELDS)[number];
 
