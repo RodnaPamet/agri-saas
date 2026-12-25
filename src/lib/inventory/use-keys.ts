@@ -13,3 +13,6 @@ export const USE_REVERSAL_PREFIX = 'spray-rev:';
 
 /** `harvest-rev:<movement>`: that harvest was taken back out of the store. */
 export const HARVEST_REVERSAL_PREFIX = 'harvest-rev:';
+
+/** `withdraw:<lot>`: what was left of a harvest was written off when it was withdrawn. */
+export const withdrawalKey = (lotId: string) => `withdraw:${lotId}`;

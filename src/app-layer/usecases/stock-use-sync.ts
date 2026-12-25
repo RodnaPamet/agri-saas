@@ -36,7 +36,8 @@
  * ## What it changes beside the stock
  *
  * The harvests of the fields it touched are read again (`harvest-lineage.ts`):
- * a use is what links a product to the harvest that followed it.
+ * a use is what links a product to the harvest that followed it. So are those of
+ * a harvest job whose task was deleted: it no longer ends a season.
  *
  * ## Why a line says what happened to it
  *
@@ -346,6 +347,7 @@ async function sync(
         lines,
         entryOf,
         moved: [
+            ...(await harvestsGoneWithTheirTask(db, ctx, lines)),
             ...returned.map((use) => ({ lineId: lineOfUse(use), at: use.occurredAt })),
             ...posting.map((p) => ({ lineId: p.lineId, at: p.row.occurredAt! })),
         ],
@@ -383,6 +385,26 @@ async function relinkHarvests(
         since: new Date(days.reduce((a, b) => Math.min(a, b))),
         reason: `stock_use:${opts.reason}`,
     });
+}
+
+/**
+ * A deleted task's harvest no longer ends its field's season
+ * (`listFieldHarvests`), so the harvests after it are read again too. Its entry
+ * has no product and moved nothing.
+ */
+async function harvestsGoneWithTheirTask(
+    db: PrismaTx,
+    ctx: RequestContext,
+    lines: Array<{ id: string; status: string; task: { deletedAt: Date | null } }>,
+): Promise<Array<{ lineId: string; at: Date }>> {
+    const gone = lines.filter((l) => l.task.deletedAt !== null && l.status === 'DONE').map((l) => l.id);
+    if (gone.length === 0) return [];
+    const entries = await db.logEntry.findMany({
+        where: { tenantId: ctx.tenantId, operationParcelId: { in: gone }, type: 'HARVEST' },
+        select: { operationParcelId: true, occurredAt: true },
+        // guardrail-allow: unbounded — the entries of the lines being deleted.
+    });
+    return entries.map((e) => ({ lineId: e.operationParcelId!, at: e.occurredAt }));
 }
 
 /** The lots of every product in play, and the ones earlier uses came off. */
@@ -529,13 +551,18 @@ async function audit(
 
 /**
  * Tasks are about to be deleted: lock what that writes, in order, and return
- * the lines whose use has to come back. Sync them after the delete, before the
- * audit rows.
+ * the lines whose use has to come back, or whose harvest stops ending its
+ * field's season. Sync them after the delete, before the audit rows.
  */
 export async function lockUsesOfTasks(db: PrismaTx, ctx: RequestContext, taskIds: string[]): Promise<string[]> {
     await lockTreatmentRows(db, ctx, { taskIds });
     const lines = await db.operationParcel.findMany({
-        where: { tenantId: ctx.tenantId, taskId: { in: taskIds }, status: 'DONE', productItemId: { not: null } },
+        where: {
+            tenantId: ctx.tenantId,
+            taskId: { in: taskIds },
+            status: 'DONE',
+            OR: [{ productItemId: { not: null } }, { logEntries: { some: { type: 'HARVEST' } } }],
+        },
         select: { id: true },
         // guardrail-allow: unbounded — every line of the tasks being deleted.
     });

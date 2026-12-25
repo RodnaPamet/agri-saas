@@ -37,7 +37,9 @@ import {
     readDerivationWindow,
     type DerivationSeasonState,
 } from '@/lib/inventory/harvest-season';
+import { withdrawalKey } from '@/lib/inventory/use-keys';
 import { findHarvestParents, relinkFieldHarvests, type HarvestParents } from './harvest-lineage';
+import { STOCK_REVERSAL_TX } from './stock-consumption';
 import {
     appendStockTransaction,
     appendLotLinks,
@@ -291,7 +293,7 @@ export async function createLot(
             requestDigest: digest,
         });
         return { id: lot.id, lotCode: lot.lotCode };
-    });
+    }, STOCK_REVERSAL_TX);
 }
 
 export interface LotWrite {
@@ -601,7 +603,7 @@ export async function receiveStock(
             },
         });
         return { quantityOnHand, entryHash: res.entryHash };
-    });
+    }, STOCK_REVERSAL_TX);
 }
 
 export async function adjustStock(
@@ -1365,7 +1367,7 @@ export async function withdrawHarvestLot(
                 unitId: lot.unit.id,
                 reason: cleanReason,
                 disallowNegative: true,
-                idempotencyKey: `withdraw:${lotId}`,
+                idempotencyKey: withdrawalKey(lotId),
             });
         }
         await db.inventoryLot.updateMany({

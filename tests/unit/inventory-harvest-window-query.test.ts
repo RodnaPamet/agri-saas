@@ -11,7 +11,8 @@
  * Rewritten 2026-12-24: it pinned `findInputLotsConsumedOnParcel`, whose window
  * began at the previous LOAD (so a second trailer lost its seed) and ended at
  * the harvest's midnight. Those reads are gone; the batching they were pinned
- * for is not.
+ * for is not. The reads take several fields since 2026-12-25, because one
+ * delivery can settle hundreds of them.
  */
 import type { Prisma } from '@prisma/client';
 import { makeRequestContext } from '../helpers/make-context';
@@ -32,8 +33,8 @@ const ctx = makeRequestContext('EDITOR', { userId: 'u1', tenantId: 't1', tenantS
 const H = new Date('2026-08-01T00:00:00.000Z');
 const P = new Date('2025-08-01T00:00:00.000Z');
 const input = { parcelId: 'parcel-1', itemId: 'wheat', harvestedAt: H };
-const previous = [{ day: '2025-08-01', itemId: 'wheat', at: P }];
-const uses = (n: number) => Array.from({ length: n }, (_, i) => ({ lotId: `lot-${i}`, at: new Date('2026-05-01T00:00:00Z') }));
+const previous = [{ parcelId: 'parcel-1', day: '2025-08-01', itemId: 'wheat', at: P }];
+const uses = (n: number) => Array.from({ length: n }, (_, i) => ({ parcelId: 'parcel-1', lotId: `lot-${i}`, at: new Date('2026-05-01T00:00:00Z') }));
 const sent = (call: number) => $queryRaw.mock.calls[call][0] as Prisma.Sql;
 
 beforeEach(() => $queryRaw.mockReset());
@@ -51,14 +52,19 @@ describe('findHarvestParents — two queries, a season window, a visible cap', (
         $queryRaw.mockResolvedValueOnce(previous).mockResolvedValueOnce([]);
         await findHarvestParents(db, ctx, input);
         // Every value is bound, never spliced, and the tenant is one of them.
-        expect(sent(1).values).toEqual(expect.arrayContaining(['t1', 'parcel-1', P.toISOString(), '2026-08-01T21:00:00.000Z']));
+        expect(sent(1).values).toEqual(expect.arrayContaining([
+            't1',
+            ['parcel-1'],
+            JSON.stringify({ 'parcel-1': P.toISOString() }),
+            JSON.stringify({ 'parcel-1': '2026-08-01T21:00:00.000Z' }),
+        ]));
         expect(sent(1).values.at(-1)).toBe(FIELD_CONSUMPTION_CAP + 1);
     });
 
     it('a first harvest takes everything up to its day — no lower bound', async () => {
         $queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce(uses(1));
         const res = await findHarvestParents(db, ctx, input);
-        expect(sent(1).values.filter((v) => /^\d{4}-\d\d-\d\dT/.test(String(v)))).toEqual(['2026-08-01T21:00:00.000Z']);
+        expect(sent(1).values).toContain(JSON.stringify({ 'parcel-1': '-infinity' }));
         expect(res.previousHarvestAt).toBeNull();
     });
 
@@ -68,9 +74,8 @@ describe('findHarvestParents — two queries, a season window, a visible cap', (
         const text = (n: number) => sent(n).sql.replace(/\s+/g, ' ');
         // A reversal is a row of the same type with the other sign.
         expect(text(0)).toContain(`st."type" = 'HARVEST_IN' AND st."quantityDelta" > 0`);
-        expect(text(1)).toContain(`st."type" = 'CONSUMPTION' AND st."quantityDelta" < 0`);
-        expect(text(1)).toContain('back."taken" IS NULL');
-        expect(sent(1).values).toContain(USE_REVERSAL_PREFIX);
+        expect(text(1)).toContain(`st."type" = 'CONSUMPTION' AND st."quantityDelta" < 0 AND st."id" NOT IN (`);
+        expect(sent(1).values).toContain(`${USE_REVERSAL_PREFIX}%`);
     });
 
     it('reports a cut instead of hiding it, and returns at most the cap', async () => {
@@ -85,6 +90,7 @@ describe('findHarvestParents — two queries, a season window, a visible cap', (
 
     it('a cut read of the uses is a cut, even when few lots came back', async () => {
         const many = Array.from({ length: FIELD_CONSUMPTION_CAP + 1 }, (_, i) => ({
+            parcelId: 'parcel-1',
             lotId: 'one',
             at: new Date(Date.UTC(2026, 4, 1, 0, 0, i)),
         }));

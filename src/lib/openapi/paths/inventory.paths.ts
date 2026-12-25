@@ -527,7 +527,7 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         summary: 'Withdraw a harvest recorded by mistake',
         description:
             'For a lot a harvest made (`isHarvest` on `GET /lots/{lotId}`) when that harvest never happened, or happened on another field. Nothing is deleted, because the ledger and the genealogy are append-only: the stock still on hand is written off with an ADJUSTMENT carrying `reason`, the lot is stamped `withdrawnAt`, and it stops ending its field’s season — so harvests recorded after it are linked at once to the inputs it had cut them off from. ' +
-            '\n\nStock that already left the lot stays as recorded. The journal entry stays too; it can be deleted only when nothing had left the lot (else 409 `JOURNAL_HARVEST_WITHDRAWN`). A withdrawn lot takes no more stock: `receive` and `adjust` answer 409 `LOT_WITHDRAWN`.' +
+            '\n\nStock that already left the lot stays as recorded. The journal entry stays too; it can be deleted only when nothing had left the lot, a correction downwards included (else 409 `JOURNAL_HARVEST_WITHDRAWN`). A withdrawn lot takes no more stock: `receive` and `adjust` answer 409 `LOT_WITHDRAWN`.' +
             '\n\nNeeds write access, like `adjust`. **Safe to repeat**: a second call changes nothing and answers `alreadyWithdrawn: true`.' +
             '\n\nRefusal codes: `LOT_NOT_FOUND` (404), `LOT_NOT_A_HARVEST` (409), `WITHDRAW_REASON_REQUIRED` (400 — a reason that is empty once trimmed).',
         tags: ['Inventory'],

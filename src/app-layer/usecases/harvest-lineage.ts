@@ -38,6 +38,8 @@ export interface HarvestParents {
     previousHarvestAt: Date | null;
 }
 
+const NO_USES = { uses: [], truncated: false };
+
 /**
  * The input lots of one harvest from a field. Two reads, whatever the number of
  * lots. The caller holds the stock lock.
@@ -47,15 +49,16 @@ export async function findHarvestParents(
     ctx: RequestContext,
     input: { parcelId: string; itemId: string; harvestedAt: Date },
 ): Promise<HarvestParents> {
-    const harvests = await InventoryRepository.listFieldHarvests(db, ctx, input.parcelId);
-    const previousHarvestAt = previousHarvestOf(harvests, {
+    const { parcelId } = input;
+    const harvests = await InventoryRepository.listFieldHarvests(db, ctx, [parcelId]);
+    const previousHarvestAt = previousHarvestOf(harvests.get(parcelId) ?? [], {
         day: farmDayOf(input.harvestedAt),
         itemId: input.itemId,
     });
-    const { uses, truncated } = await InventoryRepository.listFieldConsumptions(db, ctx, input.parcelId, {
-        after: previousHarvestAt,
-        before: endOfFarmDay(input.harvestedAt),
-    });
+    const read = await InventoryRepository.listFieldConsumptions(db, ctx, [
+        { parcelId, after: previousHarvestAt, before: endOfFarmDay(input.harvestedAt) },
+    ]);
+    const { uses, truncated } = read.get(parcelId) ?? NO_USES;
     const lotIds = lotsConsumedInSeason(uses, { after: previousHarvestAt, harvestedAt: input.harvestedAt });
     return {
         lotIds: lotIds.slice(0, HARVEST_DERIVATION_PARENT_CAP),
@@ -72,6 +75,9 @@ export async function findHarvestParents(
  * Idempotent, and one read when no such lot exists, which is the ordinary case:
  * work is posted on a field before it is harvested. A harvest before `since`
  * cannot be affected, because a season only looks backwards.
+ *
+ * The number of statements does not grow with the fields: one delivery can
+ * settle hundreds of them, and a read per field outlived its transaction.
  *
  * A lot recorded before the marker existed gains missing links and keeps no
  * marker: it was never season-bounded and must not start to read as if it was.
@@ -105,59 +111,69 @@ export async function relinkFieldHarvests(
         linkedByLot.get(l.childLotId)!.add(l.parentLotId);
     }
 
-    const missing: LotLinkInput[] = [];
-    let changed = 0;
-    for (const parcelId of new Set(lots.map((l) => l.parcelId))) {
-        const ofField = lots.filter((l) => l.parcelId === parcelId);
-        const harvests = await InventoryRepository.listFieldHarvests(db, ctx, parcelId);
-        const seasons = ofField.map((lot) => ({
-            lot,
-            previousHarvestAt: previousHarvestOf(harvests, { day: farmDayOf(lot.harvestedAt), itemId: lot.itemId }),
-        }));
-        // One read of the field's uses covers every season being re-read.
-        const starts = seasons.map((s) => s.previousHarvestAt);
-        const { uses, truncated } = await InventoryRepository.listFieldConsumptions(db, ctx, parcelId, {
-            after: starts.some((s) => s === null)
-                ? null
-                : new Date(Math.min(...starts.map((s) => s!.getTime()))),
-            before: endOfFarmDay(ofField[ofField.length - 1].harvestedAt),
+    const harvests = await InventoryRepository.listFieldHarvests(db, ctx, [...new Set(lots.map((l) => l.parcelId))]);
+    const seasons = lots.map((lot) => ({
+        lot,
+        previousHarvestAt: previousHarvestOf(harvests.get(lot.parcelId) ?? [], {
+            day: farmDayOf(lot.harvestedAt),
+            itemId: lot.itemId,
+        }),
+    }));
+    // One window a field covers every season of it being re-read.
+    const windows = new Map<string, { parcelId: string; after: Date | null; before: Date }>();
+    for (const { lot, previousHarvestAt } of seasons) {
+        const before = endOfFarmDay(lot.harvestedAt);
+        const own = windows.get(lot.parcelId);
+        windows.set(lot.parcelId, {
+            parcelId: lot.parcelId,
+            after: !own ? previousHarvestAt : own.after && previousHarvestAt && earliest(own.after, previousHarvestAt),
+            before: own && own.before > before ? own.before : before,
         });
-
-        for (const { lot, previousHarvestAt } of seasons) {
-            const season = lotsConsumedInSeason(uses, { after: previousHarvestAt, harvestedAt: lot.harvestedAt });
-            const inSeason = new Set(season);
-            const linked = linkedByLot.get(lot.lotId) ?? new Set<string>();
-            const add = season
-                .slice(0, HARVEST_DERIVATION_PARENT_CAP)
-                .filter((id) => id !== lot.lotId && !linked.has(id));
-            for (const parentLotId of add) {
-                missing.push({ parentLotId, childLotId: lot.lotId, type: 'DERIVATION', logEntryId: lot.logEntryId });
-            }
-
-            const before = readDerivationWindow(lot.attributesJson);
-            const after =
-                before &&
-                harvestDerivationWindow({
-                    previousHarvestAt,
-                    harvestedAt: lot.harvestedAt,
-                    truncated: truncated || season.length > HARVEST_DERIVATION_PARENT_CAP,
-                    explicitParentLotIds: before.explicitParentLotIds,
-                    // A cut read cannot say a link is outside the season.
-                    outsideParentLotIds: truncated
-                        ? before.outsideParentLotIds
-                        : [...linked].filter((id) => !inSeason.has(id) && !before.explicitParentLotIds?.includes(id)),
-                });
-            const markerChanged = after !== null && JSON.stringify(after) !== JSON.stringify(before);
-            if (markerChanged) {
-                await InventoryRepository.setLotAttributes(db, ctx, lot.lotId, {
-                    ...(lot.attributesJson as Prisma.JsonObject),
-                    harvestedFromParcelId: parcelId,
-                    derivationWindow: after,
-                } as Prisma.InputJsonObject);
-            }
-            if (markerChanged || add.length > 0) changed += 1;
-        }
     }
+    const usesOf = await InventoryRepository.listFieldConsumptions(db, ctx, [...windows.values()]);
+
+    const missing: LotLinkInput[] = [];
+    const markers: Array<{ lotId: string; attributesJson: Prisma.InputJsonObject }> = [];
+    let changed = 0;
+    for (const { lot, previousHarvestAt } of seasons) {
+        const { uses, truncated } = usesOf.get(lot.parcelId) ?? NO_USES;
+        const season = lotsConsumedInSeason(uses, { after: previousHarvestAt, harvestedAt: lot.harvestedAt });
+        const inSeason = new Set(season);
+        const linked = linkedByLot.get(lot.lotId) ?? new Set<string>();
+        const add = season
+            .slice(0, HARVEST_DERIVATION_PARENT_CAP)
+            .filter((id) => id !== lot.lotId && !linked.has(id));
+        for (const parentLotId of add) {
+            missing.push({ parentLotId, childLotId: lot.lotId, type: 'DERIVATION', logEntryId: lot.logEntryId });
+        }
+
+        const before = readDerivationWindow(lot.attributesJson);
+        const after =
+            before &&
+            harvestDerivationWindow({
+                previousHarvestAt,
+                harvestedAt: lot.harvestedAt,
+                truncated: truncated || season.length > HARVEST_DERIVATION_PARENT_CAP,
+                explicitParentLotIds: before.explicitParentLotIds,
+                // A cut read cannot say a link is outside the season.
+                outsideParentLotIds: truncated
+                    ? before.outsideParentLotIds
+                    : [...linked].filter((id) => !inSeason.has(id) && !before.explicitParentLotIds?.includes(id)),
+            });
+        const markerChanged = after !== null && JSON.stringify(after) !== JSON.stringify(before);
+        if (markerChanged) {
+            markers.push({
+                lotId: lot.lotId,
+                attributesJson: {
+                    ...(lot.attributesJson as Prisma.JsonObject),
+                    harvestedFromParcelId: lot.parcelId,
+                    derivationWindow: after,
+                } as Prisma.InputJsonObject,
+            });
+        }
+        if (markerChanged || add.length > 0) changed += 1;
+    }
+    await InventoryRepository.setLotsAttributes(db, ctx, markers);
 
     const { created } = await appendLotLinks(db, ctx, missing);
     if (changed > 0) {
@@ -181,3 +197,5 @@ export async function relinkFieldHarvests(
     }
     return { lots: changed, linksAdded: created };
 }
+
+const earliest = (a: Date, b: Date) => (a < b ? a : b);

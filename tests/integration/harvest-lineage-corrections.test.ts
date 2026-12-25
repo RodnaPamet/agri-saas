@@ -20,7 +20,7 @@ import {
     traceLot,
     withdrawHarvestLot,
 } from '@/app-layer/usecases/inventory';
-import { deleteTask } from '@/app-layer/usecases/task';
+import { bulkDeleteTask, deleteTask } from '@/app-layer/usecases/task';
 import { recordFarmActivity } from '@/app-layer/usecases/farm-activity';
 import { deleteDiaryTreatment } from '@/app-layer/usecases/diary-treatment';
 import { purgeSoftDeletedOlderThan } from '@/app-layer/jobs/data-lifecycle';
@@ -198,6 +198,36 @@ describeFn('what ends a season', () => {
         const h = await recordHarvest(farm, '2025-08-01T00:00:00Z', 'H', { parcelId: field });
         expect(await parentsOf(farm, h.lotId)).toEqual([seed.lotId]);
     });
+
+    test.each(['deleteTask', 'bulkDeleteTask'] as const)(
+        'a harvest job marked done by mistake ends nothing once its task is deleted (%s)',
+        async (how) => {
+            const farm = await makeFarm(how.toLowerCase());
+            const ctx = ctxOf(farm);
+            const field = await makeParcel(farm, `W-${TAG}`);
+            const seed = await makeInputLot(farm, 'SEED');
+            const spray = await makeInputLot(farm, 'SPRAY');
+            await consumeOn(farm, field, seed.itemId, '2025-04-01T08:00:00Z');
+            const sprayed = await consumeOn(farm, field, spray.itemId, '2025-04-10T08:00:00Z');
+            const mistake = await activityOn(farm, field, 'HARVEST', '2025-05-01T08:00:00Z');
+            const real = await recordHarvest(farm, '2025-08-01T00:00:00Z', 'REAL', { parcelId: field });
+            expect(await parentsOf(farm, real.lotId)).toEqual([]);
+
+            if (how === 'deleteTask') {
+                await deleteTask(ctx, mistake.taskId);
+                expect(await parentsOf(farm, real.lotId)).toEqual([seed.lotId, spray.lotId].sort());
+            } else {
+                // The spray goes in the same call: given back, so not an input.
+                await bulkDeleteTask(ctx, [sprayed.taskId, mistake.taskId]);
+                expect(await onHand(spray.lotId)).toBe(1000);
+                expect(await parentsOf(farm, real.lotId)).toEqual([seed.lotId]);
+            }
+            const next = await recordHarvest(farm, '2025-08-02T00:00:00Z', 'NEXT', { parcelId: field });
+            expect(await parentsOf(farm, next.lotId)).toContain(seed.lotId);
+            const trace = await traceLot(ctx, seed.lotId);
+            expect(trace.descendants.map((d) => d.id).sort()).toEqual([real.lotId, next.lotId].sort());
+        },
+    );
 
     test('a planned harvest records no stock, and one stored before that rule ends nothing', async () => {
         const farm = await makeFarm('planned');

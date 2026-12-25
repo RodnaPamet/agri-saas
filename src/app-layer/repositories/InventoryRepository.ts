@@ -17,8 +17,11 @@ export const FIELD_CONSUMPTION_CAP = 5_000;
 /** Most harvest days read from one field. Decades of them, for a real farm. */
 export const FIELD_HARVEST_DAY_CAP = 1_000;
 
-/** Most harvest lots of the fields one correction re-links. */
-export const RELINK_HARVEST_LOT_CAP = 500;
+/**
+ * Most harvest lots one change re-links. Above what one delivery can touch: 500
+ * waiting uses, each on a field with several loads since.
+ */
+export const RELINK_HARVEST_LOT_CAP = 5_000;
 
 /** Shared include for the lot list projections (list + paginated). */
 const LOT_LIST_INCLUDE = {
@@ -463,109 +466,156 @@ export class InventoryRepository {
     }
 
     // ─── The season rule's reads (`@/lib/inventory/harvest-season`) ──
+    //
+    // Each of these reads all of a farm's harvests or a whole season of its
+    // uses, inside the transaction of the write that moved them, and must stay
+    // linear on a farm whose rows are new. Postgres has no statistics for such a
+    // farm: with "tenantId" on both sides of a join every index looks the same to
+    // it, and it compared all harvests with all harvests (57 s for 600 of them,
+    // 2026-12-25). So each starts from the farm's movements or harvests and finds
+    // the rest by primary key, one row at a time (`LATERAL … LIMIT 1`), and what has
+    // to be left out is one list (`NOT IN`). A key worked out in the query
+    // (`'spray-rev:' || id`, `split_part(…)`) cannot use an index at all under row
+    // security, so it is worked out first (`MATERIALIZED`).
 
     /**
-     * Every harvest recorded on a field, one row per farm day and item, newest
-     * first. Times are the journal entries' `occurredAt` — when the harvest
-     * HAPPENED; `StockTransaction.occurredAt` is only when it was posted.
+     * Every harvest recorded on each of these fields, one row per farm day and
+     * item, newest first. Times are the journal entries' `occurredAt` — when the
+     * harvest HAPPENED; `StockTransaction.occurredAt` is only when it was posted.
      *
      * Two arms. A harvest that minted a lot counts when its lot is not
      * withdrawn and its entry is still a DONE harvest; its field is the lot's
      * `harvestedFromParcelId`, else its entry's operation line. A harvest that
      * minted none — a farm activity on the field, or an entry linked to an
-     * operation on it — counts through that operation line, with no item.
+     * operation on it — counts through that operation line, with no item, for as
+     * long as the line's task is not deleted.
      *
      * Not found: a harvest whose field was only in its `harvest.parcelId` while
      * the INVENTORY module was off. No lot was made, so the field was not kept.
+     *
+     * One statement whatever the number of fields; the cap is per field.
      */
-    static async listFieldHarvests(db: PrismaTx, ctx: RequestContext, parcelId: string): Promise<FieldHarvest[]> {
-        return db.$queryRaw<FieldHarvest[]>(Prisma.sql`
-            SELECT to_char((h."occurredAt" AT TIME ZONE 'UTC') AT TIME ZONE ${FARM_TIME_ZONE}, 'YYYY-MM-DD') AS "day",
-                   h."itemId",
-                   MAX(h."occurredAt") AS "at"
+    static async listFieldHarvests(
+        db: PrismaTx,
+        ctx: RequestContext,
+        parcelIds: string[],
+    ): Promise<Map<string, FieldHarvest[]>> {
+        const rows = await db.$queryRaw<Array<FieldHarvest & { parcelId: string }>>(Prisma.sql`
+            SELECT d."parcelId", d."day", d."itemId", d."at"
             FROM (
-                SELECT le."occurredAt", l."itemId"
-                FROM "StockTransaction" st
-                JOIN "InventoryLot" l ON l."id" = st."lotId" AND l."tenantId" = st."tenantId"
-                JOIN "LogEntry" le ON le."id" = st."logEntryId" AND le."tenantId" = st."tenantId"
-                LEFT JOIN "OperationParcel" op ON op."id" = le."operationParcelId" AND op."tenantId" = st."tenantId"
-                WHERE st."tenantId" = ${ctx.tenantId}
-                  AND st."type" = 'HARVEST_IN' AND st."quantityDelta" > 0
-                  AND le."type" = 'HARVEST' AND le."status" = 'DONE'
-                  AND l."withdrawnAt" IS NULL AND l."deletedAt" IS NULL
-                  AND COALESCE(l."attributesJson"->>'harvestedFromParcelId', op."parcelId") = ${parcelId}
-                UNION ALL
-                SELECT le."occurredAt", NULL
-                FROM "OperationParcel" op
-                JOIN "LogEntry" le ON le."operationParcelId" = op."id" AND le."tenantId" = op."tenantId"
-                WHERE op."tenantId" = ${ctx.tenantId}
-                  AND op."parcelId" = ${parcelId}
-                  AND op."status" = 'DONE'
-                  AND le."type" = 'HARVEST' AND le."status" = 'DONE'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM "StockTransaction" s
-                      WHERE s."tenantId" = le."tenantId" AND s."logEntryId" = le."id" AND s."type" = 'HARVEST_IN'
-                  )
-            ) h
-            GROUP BY 1, 2
-            ORDER BY 1 DESC, 3 DESC
-            LIMIT ${FIELD_HARVEST_DAY_CAP}
+                SELECT g.*, ROW_NUMBER() OVER (PARTITION BY g."parcelId" ORDER BY g."day" DESC, g."at" DESC) AS "n"
+                FROM (
+                    SELECT h."parcelId",
+                           to_char((h."occurredAt" AT TIME ZONE 'UTC') AT TIME ZONE ${FARM_TIME_ZONE}, 'YYYY-MM-DD') AS "day",
+                           h."itemId",
+                           MAX(h."occurredAt") AS "at"
+                    FROM (
+                        SELECT s."parcelId", s."harvestedAt" AS "occurredAt", s."itemId"
+                        FROM (${harvestsInStock(ctx.tenantId)}) s
+                        WHERE s."isDoneHarvest" AND s."parcelId" = ANY(${parcelIds}::text[])
+                        UNION ALL
+                        SELECT op."parcelId", le."occurredAt", NULL
+                        FROM "LogEntry" le
+                        JOIN LATERAL (
+                            SELECT x."parcelId", x."taskId" FROM "OperationParcel" x
+                            WHERE x."id" = le."operationParcelId" AND x."tenantId" = ${ctx.tenantId} AND x."status" = 'DONE'
+                            LIMIT 1
+                        ) op ON op."parcelId" = ANY(${parcelIds}::text[])
+                        JOIN LATERAL (
+                            SELECT TRUE FROM "Task" x
+                            WHERE x."id" = op."taskId" AND x."tenantId" = ${ctx.tenantId} AND x."deletedAt" IS NULL
+                            LIMIT 1
+                        ) t ON TRUE
+                        WHERE le."tenantId" = ${ctx.tenantId}
+                          AND le."type" = 'HARVEST' AND le."status" = 'DONE'
+                          AND le."id" NOT IN (
+                              SELECT x."logEntryId" FROM "StockTransaction" x
+                              WHERE x."tenantId" = ${ctx.tenantId} AND x."type" = 'HARVEST_IN' AND x."logEntryId" IS NOT NULL
+                          )
+                    ) h
+                    GROUP BY 1, 2, 3
+                ) g
+            ) d
+            WHERE d."n" <= ${FIELD_HARVEST_DAY_CAP}
+            ORDER BY d."parcelId", d."day" DESC, d."at" DESC
         `);
+        return byField(rows, ({ day, itemId, at }) => ({ day, itemId, at }));
     }
 
     /**
-     * What was consumed on a field after `after` and before `before`, as
-     * distinct (lot, instant) uses, newest first, read one past the cap.
+     * What was consumed on each field after its window's `after` and before its
+     * `before`, as distinct (lot, instant) uses, newest first, read one past the
+     * cap. One statement whatever the number of fields; the cap is per field.
      *
      * Only a use that STANDS counts: its line is DONE and it was not taken back
      * (un-marked, corrected to another product or day, its record deleted). A
      * corrected line has several uses under its key and only the last one open.
      * The time is the entry's `occurredAt`, which is when the work was DONE,
      * also for a use posted later by a delivery or a count; for a movement with
-     * no entry (JOURNAL off) it is the line's completion.
+     * no entry (JOURNAL off), whose line is the one its key names, it is the
+     * line's completion.
      *
-     * The reversal is looked up per row, on its unique key: as an `EXISTS` the
-     * planner compared every movement with every other one after a large write.
      * Instants go in as text and are read as `timestamp`, because the columns
      * hold UTC with no zone.
      */
     static async listFieldConsumptions(
         db: PrismaTx,
         ctx: RequestContext,
-        parcelId: string,
-        window: { after: Date | null; before: Date },
-    ): Promise<{ uses: FieldConsumption[]; truncated: boolean }> {
-        const lower = window.after ? Prisma.sql`AND u."at" > ${window.after.toISOString()}::timestamp` : Prisma.empty;
-        const rows = await db.$queryRaw<FieldConsumption[]>(Prisma.sql`
-            SELECT u."lotId", u."at"
+        windows: ReadonlyArray<{ parcelId: string; after: Date | null; before: Date }>,
+    ): Promise<Map<string, { uses: FieldConsumption[]; truncated: boolean }>> {
+        const parcelIds = windows.map((w) => w.parcelId);
+        // By field, so that each use is held to its own field's window by one
+        // key lookup and not by a join.
+        const after = JSON.stringify(Object.fromEntries(windows.map((w) => [w.parcelId, w.after?.toISOString() ?? '-infinity'])));
+        const before = JSON.stringify(Object.fromEntries(windows.map((w) => [w.parcelId, w.before.toISOString()])));
+        const rows = await db.$queryRaw<Array<FieldConsumption & { parcelId: string }>>(Prisma.sql`
+            WITH "used" AS MATERIALIZED (
+                SELECT st."lotId", st."occurredAt", le."occurredAt" AS "entryAt",
+                       COALESCE(le."operationParcelId",
+                                CASE WHEN st."idempotencyKey" LIKE 'spray:%'
+                                     THEN split_part(st."idempotencyKey", ':', 2) END) AS "lineId"
+                FROM "StockTransaction" st
+                LEFT JOIN LATERAL (
+                    SELECT x."occurredAt", x."operationParcelId" FROM "LogEntry" x
+                    WHERE x."id" = st."logEntryId" AND x."tenantId" = ${ctx.tenantId}
+                    LIMIT 1
+                ) le ON TRUE
+                WHERE st."tenantId" = ${ctx.tenantId}
+                  AND st."type" = 'CONSUMPTION' AND st."quantityDelta" < 0
+                  AND st."id" NOT IN (
+                      SELECT split_part(r."idempotencyKey", ':', 2) FROM "StockTransaction" r
+                      WHERE r."tenantId" = ${ctx.tenantId} AND r."type" = 'CONSUMPTION'
+                        AND r."idempotencyKey" LIKE ${`${USE_REVERSAL_PREFIX}%`}
+                  )
+            )
+            SELECT d."parcelId", d."lotId", d."at"
             FROM (
-                SELECT st."id", st."lotId", le."occurredAt" AS "at"
-                FROM "OperationParcel" op
-                JOIN "LogEntry" le ON le."operationParcelId" = op."id" AND le."tenantId" = op."tenantId"
-                JOIN "StockTransaction" st ON st."logEntryId" = le."id" AND st."tenantId" = op."tenantId"
-                WHERE op."tenantId" = ${ctx.tenantId} AND op."parcelId" = ${parcelId}
-                  AND op."status" = 'DONE' AND st."type" = 'CONSUMPTION' AND st."quantityDelta" < 0
-                UNION ALL
-                SELECT st."id", st."lotId", COALESCE(le."occurredAt", op."completedAt", st."occurredAt") AS "at"
-                FROM "OperationParcel" op
-                JOIN "StockTransaction" st ON st."tenantId" = op."tenantId"
-                     AND st."idempotencyKey" LIKE 'spray:%' AND split_part(st."idempotencyKey", ':', 2) = op."id"
-                LEFT JOIN "LogEntry" le ON le."id" = st."logEntryId" AND le."tenantId" = op."tenantId"
-                WHERE op."tenantId" = ${ctx.tenantId} AND op."parcelId" = ${parcelId}
-                  AND op."status" = 'DONE' AND st."type" = 'CONSUMPTION' AND st."quantityDelta" < 0
-                  AND le."operationParcelId" IS NULL
-            ) u
-            LEFT JOIN LATERAL (
-                SELECT TRUE AS "taken" FROM "StockTransaction" r
-                WHERE r."tenantId" = ${ctx.tenantId} AND r."idempotencyKey" = ${USE_REVERSAL_PREFIX} || u."id"
-                LIMIT 1
-            ) back ON TRUE
-            WHERE back."taken" IS NULL AND u."at" < ${window.before.toISOString()}::timestamp ${lower}
-            GROUP BY u."lotId", u."at"
-            ORDER BY u."at" DESC, u."lotId"
-            LIMIT ${FIELD_CONSUMPTION_CAP + 1}
+                SELECT g.*, ROW_NUMBER() OVER (PARTITION BY g."parcelId" ORDER BY g."at" DESC, g."lotId") AS "n"
+                FROM (
+                    SELECT DISTINCT u."parcelId", u."lotId", u."at"
+                    FROM (
+                        SELECT op."parcelId", used."lotId", COALESCE(used."entryAt", op."completedAt", used."occurredAt") AS "at"
+                        FROM "used"
+                        JOIN LATERAL (
+                            SELECT x."parcelId", x."completedAt" FROM "OperationParcel" x
+                            WHERE x."id" = used."lineId" AND x."tenantId" = ${ctx.tenantId} AND x."status" = 'DONE'
+                            LIMIT 1
+                        ) op ON op."parcelId" = ANY(${parcelIds}::text[])
+                    ) u
+                    WHERE u."at" > (${after}::jsonb ->> u."parcelId")::timestamp
+                      AND u."at" < (${before}::jsonb ->> u."parcelId")::timestamp
+                ) g
+            ) d
+            WHERE d."n" <= ${FIELD_CONSUMPTION_CAP + 1}
+            ORDER BY d."parcelId", d."at" DESC, d."lotId"
         `);
-        return { uses: rows.slice(0, FIELD_CONSUMPTION_CAP), truncated: rows.length > FIELD_CONSUMPTION_CAP };
+        const uses = byField(rows, ({ lotId, at }) => ({ lotId, at }));
+        return new Map(
+            [...uses].map(([parcelId, all]) => [
+                parcelId,
+                { uses: all.slice(0, FIELD_CONSUMPTION_CAP), truncated: all.length > FIELD_CONSUMPTION_CAP },
+            ]),
+        );
     }
 
     /**
@@ -580,19 +630,11 @@ export class InventoryRepository {
     ): Promise<FieldHarvestLot[]> {
         if (parcelIds.length === 0) return [];
         return db.$queryRaw<FieldHarvestLot[]>(Prisma.sql`
-            SELECT l."id" AS "lotId", l."itemId", l."attributesJson", le."id" AS "logEntryId",
-                   le."occurredAt" AS "harvestedAt",
-                   COALESCE(l."attributesJson"->>'harvestedFromParcelId', op."parcelId") AS "parcelId"
-            FROM "StockTransaction" st
-            JOIN "InventoryLot" l ON l."id" = st."lotId" AND l."tenantId" = st."tenantId"
-            JOIN "LogEntry" le ON le."id" = st."logEntryId" AND le."tenantId" = st."tenantId"
-            LEFT JOIN "OperationParcel" op ON op."id" = le."operationParcelId" AND op."tenantId" = st."tenantId"
-            WHERE st."tenantId" = ${ctx.tenantId}
-              AND st."type" = 'HARVEST_IN' AND st."quantityDelta" > 0
-              AND l."withdrawnAt" IS NULL AND l."deletedAt" IS NULL
-              AND le."occurredAt" >= ${since.toISOString()}::timestamp
-              AND COALESCE(l."attributesJson"->>'harvestedFromParcelId', op."parcelId") = ANY(${parcelIds})
-            ORDER BY le."occurredAt", l."id"
+            SELECT s."lotId", s."itemId", s."attributesJson", s."logEntryId", s."harvestedAt", s."parcelId"
+            FROM (${harvestsInStock(ctx.tenantId)}) s
+            WHERE s."harvestedAt" >= ${since.toISOString()}::timestamp
+              AND s."parcelId" = ANY(${parcelIds}::text[])
+            ORDER BY s."harvestedAt", s."lotId"
             LIMIT ${RELINK_HARVEST_LOT_CAP + 1}
         `);
     }
@@ -617,6 +659,25 @@ export class InventoryRepository {
     }
 
     /**
+     * The same for many lots in one statement: a delivery may re-read the
+     * harvests of every field the farm has. Ids and derived dates only, so the
+     * caller's own audit row is the record of it.
+     */
+    static async setLotsAttributes(
+        db: PrismaTx,
+        ctx: RequestContext,
+        lots: ReadonlyArray<{ lotId: string; attributesJson: Prisma.InputJsonObject }>,
+    ) {
+        if (lots.length === 0) return;
+        await db.$executeRaw`
+            UPDATE "InventoryLot" l
+               SET "attributesJson" = u."attributes"::jsonb, "updatedAt" = ${new Date().toISOString()}::timestamp
+              FROM unnest(${lots.map((l) => l.lotId)}::text[],
+                          ${lots.map((l) => JSON.stringify(l.attributesJson))}::text[]) AS u("id", "attributes")
+             WHERE l."id" = u."id" AND l."tenantId" = ${ctx.tenantId}`;
+    }
+
+    /**
      * The harvest that minted a lot, or null for a lot no harvest made. Two reads:
      * a movement holds its entry's id and no relation to walk.
      */
@@ -635,6 +696,44 @@ export class InventoryRepository {
             : null;
         return { logEntryId: movement.logEntryId, logEntry };
     }
+}
+
+/**
+ * The farm's harvests that are in stock: each HARVEST_IN with its lot, its
+ * journal entry and the field it came from. Withdrawn and archived lots are out.
+ */
+const harvestsInStock = (tenantId: string) => Prisma.sql`
+    SELECT st."lotId", l."itemId", l."attributesJson", st."logEntryId", le."occurredAt" AS "harvestedAt",
+           (le."type" = 'HARVEST' AND le."status" = 'DONE') AS "isDoneHarvest",
+           COALESCE(l."attributesJson"->>'harvestedFromParcelId', op."parcelId") AS "parcelId"
+    FROM "StockTransaction" st
+    JOIN LATERAL (
+        SELECT x."itemId", x."attributesJson" FROM "InventoryLot" x
+        WHERE x."id" = st."lotId" AND x."tenantId" = ${tenantId}
+          AND x."withdrawnAt" IS NULL AND x."deletedAt" IS NULL
+        LIMIT 1
+    ) l ON TRUE
+    JOIN LATERAL (
+        SELECT x."occurredAt", x."type", x."status", x."operationParcelId" FROM "LogEntry" x
+        WHERE x."id" = st."logEntryId" AND x."tenantId" = ${tenantId}
+        LIMIT 1
+    ) le ON TRUE
+    LEFT JOIN LATERAL (
+        SELECT x."parcelId" FROM "OperationParcel" x
+        WHERE x."id" = le."operationParcelId" AND x."tenantId" = ${tenantId}
+        LIMIT 1
+    ) op ON TRUE
+    WHERE st."tenantId" = ${tenantId} AND st."type" = 'HARVEST_IN' AND st."quantityDelta" > 0`;
+
+/** Rows of several fields, each field's in the order they came. */
+function byField<R extends { parcelId: string }, T>(rows: R[], pick: (row: R) => T): Map<string, T[]> {
+    const fields = new Map<string, T[]>();
+    for (const row of rows) {
+        const own = fields.get(row.parcelId);
+        if (own) own.push(pick(row));
+        else fields.set(row.parcelId, [pick(row)]);
+    }
+    return fields;
 }
 
 /** A harvest lot as the season rule re-reads it. */

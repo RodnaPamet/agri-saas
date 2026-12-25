@@ -112,7 +112,7 @@ const recordStockShape = z
 
 /** Shared by every operation that deletes journal entries. */
 const HARVEST_STAYS_409 =
-    'Stock moves back when an entry goes: what it used returns to its lot, and a harvest leaves the store. A harvest whose lot has given something out (used, sold, blended), or that the farm has counted since, stays, because a recall starts from that lot. Nothing is written, and retrying changes nothing.\n\n'
+    'Stock moves back when an entry goes: what it used returns to its lot, and a harvest leaves the store. A harvest whose lot has given something out (used, sold, blended, or taken off in a correction and not put back), or that the farm has counted since, stays, because a recall starts from that lot. Nothing is written, and retrying changes nothing.\n\n'
     + '- `JOURNAL_HARVEST_HAS_LOT` — the lot is `details.lotId`. Withdraw that harvest instead: `POST /inventory/lots/{lotId}/withdraw`.\n'
     + '- `JOURNAL_HARVEST_WITHDRAWN` — that harvest is withdrawn already (`details.lotId`). The entry stays as the record of the lot; there is nothing more to do.';
 

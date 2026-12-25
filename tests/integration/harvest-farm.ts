@@ -14,6 +14,7 @@ import { catalogUnitId } from '../helpers/catalog-units';
 import { makeRequestContext } from '../helpers/make-context';
 import { runInTenantContext } from '@/lib/db-context';
 import { appendStockTransaction } from '@/lib/inventory/stock-ledger';
+import { adjustStock } from '@/app-layer/usecases/inventory';
 import { createLogEntry } from '@/app-layer/usecases/journal';
 import { createFieldOperation, markOperationParcel } from '@/app-layer/usecases/field-operation';
 
@@ -144,12 +145,12 @@ export async function recordHarvest(
     return { entryId: entry.id, lotId: lot!.id };
 }
 
-/** Stock leaving a lot by a sale. */
-export async function sellFrom(f: Farm, lotId: string, quantity: number, unitId = f.unitKgId): Promise<void> {
-    const ctx = ctxOf(f);
-    await runInTenantContext(ctx, (db) =>
-        appendStockTransaction(db, ctx, { lotId, type: 'SALE_OUT', quantityDelta: -quantity, unitId }),
-    );
+/**
+ * Stock leaving a lot by a sale, the one way a farmer can record it: a negative
+ * correction with a reason. Nothing in the product writes a SALE_OUT.
+ */
+export async function sellFrom(f: Farm, lotId: string, quantity: number): Promise<void> {
+    await adjustStock(ctxOf(f), lotId, -quantity, 'продадено на мелницата');
 }
 
 export const onHand = async (lotId: string) =>

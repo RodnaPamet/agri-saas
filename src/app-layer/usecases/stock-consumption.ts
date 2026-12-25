@@ -31,7 +31,7 @@ import type { PrismaTx } from '@/lib/db-context';
 import type { RequestContext } from '../types';
 import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
 import { codedConflict } from '@/lib/errors/types';
-import { HARVEST_REVERSAL_PREFIX, useKey, USE_REVERSAL_PREFIX } from '@/lib/inventory/use-keys';
+import { HARVEST_REVERSAL_PREFIX, useKey, USE_REVERSAL_PREFIX, withdrawalKey } from '@/lib/inventory/use-keys';
 import { logEvent } from '../events/audit';
 import { InventoryRepository } from '../repositories/InventoryRepository';
 import {
@@ -92,7 +92,8 @@ export interface StockReversalResult {
 }
 
 /**
- * Limit for a transaction that may give back a whole treatment's stock.
+ * Limit for a transaction that may give back a whole treatment's stock, or settle
+ * every use that was waiting for a delivery or a count.
  *
  * The ledger itself is quick: one batch, 2,500 rows in 0.7 s (2026-12-24, local
  * Postgres). A treatment may hold 10,000 parcels though, and the default of 5 s
@@ -360,6 +361,28 @@ export function reversalOf(original: UseMovement, reason: StockReversalReason): 
 /** Movements by which stock LEAVES a lot for somewhere a recall has to follow it. */
 const GIVEN_OUT = ['CONSUMPTION', 'SALE_OUT', 'TRANSFER', 'DISPOSAL'] as const;
 
+/** An ADJUSTMENT the product wrote to balance something else, not a person's correction. */
+const isOwnBalance = (lotId: string, key: string | null) =>
+    key === withdrawalKey(lotId) || !!key?.startsWith(COUNT_STANDS_PREFIX);
+
+/**
+ * How much of a lot a person has corrected away and not put back. A correction
+ * with a reason is the one way the product has to say grain was sold or thrown
+ * away, and its words cannot tell that from moisture, so it counts as given out.
+ *
+ * Measured from the highest point the corrections reached: another trailer
+ * typed as +100 does not cover the 80 sold after it. `corrections` oldest first.
+ */
+function correctedAway(corrections: number[]): number {
+    let sum = 0;
+    let peak = 0;
+    for (const delta of corrections) {
+        sum = round(sum + delta, 4);
+        peak = Math.max(peak, sum);
+    }
+    return round(peak - sum, 4);
+}
+
 /**
  * Take back the stock these harvest entries produced: a negative HARVEST_IN on
  * the lot for everything the harvest left there, hand corrections included, and
@@ -368,7 +391,8 @@ const GIVEN_OUT = ['CONSUMPTION', 'SALE_OUT', 'TRANSFER', 'DISPOSAL'] as const;
  * ## A harvest that has given something out stays
  *
  * Refused with a code, and the whole deletion with it, when any of the lot was
- * used, sold or blended, or another lot derives from it. That produce is gone
+ * used, sold or blended, another lot derives from it, or a person corrected some
+ * of it away (`correctedAway`). That produce is gone
  * from the farm and a recall starts from its lot, whose link to the field and to
  * the season's inputs is the journal entry: with the entry deleted, work
  * recorded or corrected later would never reach the lot, and the field's next
@@ -394,7 +418,7 @@ async function takeBackHarvest(
     // between the read and the append.
     await lockStockLedger(db, ctx);
     const lotIds = [...new Set(open.map((o) => o.lotId))];
-    const [lots, sums, { stockUseFrom }] = await Promise.all([
+    const [lots, sums, corrections, { stockUseFrom }] = await Promise.all([
         db.inventoryLot.findMany({
             where: { tenantId: ctx.tenantId, id: { in: lotIds } },
             select: {
@@ -413,6 +437,13 @@ async function takeBackHarvest(
             where: { tenantId: ctx.tenantId, lotId: { in: lotIds } },
             _sum: { quantityDelta: true },
         }),
+        db.stockTransaction.findMany({
+            where: { tenantId: ctx.tenantId, lotId: { in: lotIds }, type: 'ADJUSTMENT' },
+            select: { lotId: true, quantityDelta: true, idempotencyKey: true },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            // guardrail-allow: unbounded — the corrections of those lots; a cut
+            // would delete the record of grain that left the farm.
+        }),
         db.tenant.findUniqueOrThrow({ where: { id: ctx.tenantId }, select: { stockUseFrom: true } }),
     ]);
     const lotById = new Map(lots.map((l) => [l.id, l]));
@@ -423,7 +454,11 @@ async function takeBackHarvest(
     for (const { lotId, occurredAt } of open) {
         const lot = lotById.get(lotId);
         if (!lot) continue;
-        const gaveOut = lot._count.linksAsParent > 0 || GIVEN_OUT.some((type) => moved(lotId, type) < 0);
+        const byHand = corrections.filter((c) => c.lotId === lotId && !isOwnBalance(lotId, c.idempotencyKey));
+        const gaveOut =
+            lot._count.linksAsParent > 0
+            || GIVEN_OUT.some((type) => moved(lotId, type) < 0)
+            || correctedAway(byHand.map((c) => Number(c.quantityDelta))) > 0;
         // A harvest is posted when it is typed, so its own day says whether the count saw it.
         const counted =
             !lot.withdrawnAt
@@ -479,7 +514,7 @@ function harvestStays(lot: { id: string; withdrawnAt: Date | null }) {
           )
         : codedConflict(
               'JOURNAL_HARVEST_HAS_LOT',
-              'Part of this harvest was used, sold or counted since, so it cannot be deleted. Withdraw the harvest from its lot in Inventory instead.',
+              'Part of this harvest was used, sold, corrected away or counted since, so it cannot be deleted. Withdraw the harvest from its lot in Inventory instead.',
               undefined,
               { lotId: lot.id },
           );

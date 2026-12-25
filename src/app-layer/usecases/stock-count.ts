@@ -27,7 +27,7 @@ import type { RequestContext } from '../types';
 import type { StockCountSchema } from '../schemas/inventory.schemas';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
-import { countDay } from './stock-consumption';
+import { countDay, STOCK_REVERSAL_TX } from './stock-consumption';
 import { syncInputConsumption, type StockNote } from './stock-use-sync';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { dayKeyInTz, dayKeyToInstant, farmDayRange, FARM_TIME_ZONE, farmToday } from '@/lib/calendar-day-key';
@@ -240,7 +240,7 @@ export async function recordStockCount(
             },
         });
         return { stockUseFrom: input.from, products, settledUses };
-    });
+    }, STOCK_REVERSAL_TX);
 }
 
 // ─── What was typed ────────────────────────────────────────────────

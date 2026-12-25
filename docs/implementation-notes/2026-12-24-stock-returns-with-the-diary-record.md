@@ -72,7 +72,7 @@ entry that had moved stock.
 - **A harvest goes whole or not at all** (changed 2026-12-25). Its lot is emptied
   and archived and its code freed, so the harvest can be typed again under the
   same code. A trace leaves it out; its genealogy rows stay. A harvest whose lot
-  gave something out, or (for an item the count covers, which harvested produce
+  gave something out, a correction downwards included, or (for an item the count covers, which harvested produce
   is not) that the farm counted since, is refused: 409
   `JOURNAL_HARVEST_HAS_LOT`. This first took back what was left and kept the lot,
   which broke the trace of the grain that had gone

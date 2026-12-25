@@ -8210,7 +8210,7 @@
         "LOT_CODE_ALREADY_EXISTS": "This product already has a lot with that number. Enter another one.",
         "HARVEST_OUTPUT_NEEDS_DONE": "Stock is recorded only for a finished harvest. Save the harvest without a product, and once it is in, open the entry, set the status to Done and enter the amount.",
         "JOURNAL_HARVEST_LOT_EXISTS": "This harvest already has a lot in stock. Correct the quantity on that lot, or withdraw the harvest there.",
-        "JOURNAL_HARVEST_HAS_LOT": "Part of this harvest was already used, sold or counted, so the entry cannot be deleted. Open the lot in Inventory and choose “Withdraw harvest”.",
+        "JOURNAL_HARVEST_HAS_LOT": "Part of this harvest was already used, sold, taken off in a correction or counted, so the entry cannot be deleted. Open the lot in Inventory and choose “Withdraw harvest”.",
         "JOURNAL_HARVEST_WITHDRAWN": "This harvest is already withdrawn. Part of it had left the lot, so its journal entry stays as the record and cannot be deleted.",
         "LOT_NOT_A_HARVEST": "Only a lot made by a harvest can be withdrawn. Adjust the quantity of this lot instead.",
         "LOT_WITHDRAWN": "The harvest behind this lot was withdrawn, so it takes no more stock movements.",

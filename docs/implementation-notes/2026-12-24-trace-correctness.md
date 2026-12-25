@@ -29,8 +29,8 @@ The rule is pure and lives in one place, `src/lib/inventory/harvest-season.ts`:
   is linked to an operation on the field: a farm activity, or an entry the farmer
   linked to one. Within the 30 days it counts as another record of the same
   harvest.
-- Only what **happened** counts: a DONE line, a DONE harvest entry, a lot that
-  is not withdrawn, a use that was not given back. A reopened or skipped line
+- Only what **happened** counts: a DONE line, a DONE harvest entry of a job that
+  is not deleted, a lot that is not withdrawn, a use that was not given back. A reopened or skipped line
   leaves the season with its use.
 - A stock movement with no journal entry (journal module off) is matched to its
   field through its dedup key, `spray:<operationParcelId>[:<n>]`.
@@ -138,7 +138,8 @@ and the date used.
 - **More work inside field writes.** Posting work on a field costs one more
   indexed read when the field has no later harvest, which is the usual case. It
   runs under the per-farm stock lock the posting already takes. The re-read is
-  bounded to 500 harvest lots and logs a warning past that.
+  bounded to 5,000 harvest lots and logs a warning past that. A write that
+  settles the whole farm has a longer limit (see "Repairs after review").
 - **A harvest recorded with the inventory module off is not seen.** With no lot
   made, the field in its `harvest.parcelId` is kept nowhere, so it ends no season
   unless its entry is linked to an operation on that field. If the module is
@@ -173,14 +174,15 @@ stock. Both sides had answered some of the same questions. What was kept:
   each movement with one more ledger row. The blanket refusal to delete an entry
   that moved stock (`JOURNAL_ENTRY_MOVED_STOCK`, `entry-movements.ts`) is gone.
 - **One harvest is still refused**: one whose lot has given something out (used,
-  sold, blended, or the parent of another lot), or, for an item the stock count
+  sold, blended, taken off in a correction, or the parent of another lot), or, for an item the stock count
   covers, that the farm has counted since. Harvested produce is never counted, so
   a count does not hold it. Main took back what was left and kept the lot. The stock came out right
   and the trace did not: a recall starts from that lot, and with its entry gone no
   later correction reaches it, and the field's next harvest reaches back past it.
   The codes are the ones the screens already knew, `JOURNAL_HARVEST_HAS_LOT` and
   `JOURNAL_HARVEST_WITHDRAWN`, and the way out is the withdrawal. An untouched
-  harvest is deleted with its lot, hand adjustments included.
+  harvest is deleted with its lot; so is one only corrected upwards, or down and
+  back up.
 - **The season is re-read where stock moves**, once, in `syncInputConsumption`,
   instead of in each caller. So a delivery typed late, the farm's first count, a
   corrected product, dose or day, and an un-marked line all reach the harvests
@@ -203,3 +205,38 @@ stock. Both sides had answered some of the same questions. What was kept:
 - **`StockTransaction` and `LotLink` have no relation to `LogEntry` any more**, so
   the reads that walked it are joins on the id.
 - **The migration** is numbered after main's newest.
+
+## Repairs after review (2026-12-25)
+
+- **One write can settle the whole farm.** A late delivery or the first count
+  posts the use of every field that was waiting, and re-reads each field's
+  harvests. That read was made field by field inside a five-second transaction,
+  so on a farm of 300 fields neither could be saved. `listFieldHarvests` and
+  `listFieldConsumptions` now take all the fields at once, each field with its own
+  cap, and the markers of all the lots go in one statement. The four writes that
+  can do this (delivery, first count, receipt, new lot) have the 60 seconds the
+  bulk deletions have. Measured: 300 fields with two later loads each take about
+  a second, 500 fields with six take 4.6.
+- **The two field reads are shaped for a farm with no table statistics.** For
+  rows typed today Postgres has none, and a `tenantId` on both sides of a join
+  makes every index look equally good: one plan took 57 seconds. So they start
+  from the farm's movements, look the rest up by primary key one row at a time,
+  and leave out reversals by a list. Do not turn them back into plain joins
+  without timing them on a freshly written farm.
+- **The re-read reaches 5,000 harvest lots, not 500.** Two loads a field and 300
+  fields passed 500, and the harvests past it kept no link.
+- **A deleted harvest job ends no season.** A deleted task keeps its lines, and a
+  finished harvest line with no stock of its own went on ending the field's
+  season, so the next harvest was cut off from its inputs. The read leaves out
+  lines of deleted tasks, and deleting one re-reads its fields.
+- **A correction downwards is grain that left.** Farms record a sale by lowering
+  the lot. Deleting that harvest archived the lot and took the sold grain out of
+  every trace. It is refused now (`JOURNAL_HARVEST_HAS_LOT`), and withdrawing is
+  the way out. What counts is how far the lot was corrected below the highest it
+  had been corrected to: +400 then -300 is refused, -80 then +80 is not. A
+  correction for moisture reads the same as a sale and is refused too: the ledger
+  cannot tell them apart, and keeping a lot is the safe mistake. The balances a
+  withdrawal and a count write are not corrections of a person and do not count.
+- **Risk.** The harvests that can be deleted are fewer; no stored row changes.
+  There is no migration, so redeploying the previous image is the rollback, and
+  links written meanwhile are correct under it.

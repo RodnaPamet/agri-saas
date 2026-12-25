@@ -506,12 +506,29 @@ describeFn('a deleted harvest takes its stock back (DB-backed)', () => {
     it.each([['some', 300], ['all', 500]])('refuses a harvest when %s of it was sold', async (_what, sold) => {
         const entry = await harvest(parcelB, `S-${randomUUID().slice(0, 8)}`);
         const lot = await lotOf(entry.id);
-        await runInTenantContext(ctx(), (db) =>
-            appendStockTransaction(db, ctx(), {
-                lotId: lot.id, type: 'SALE_OUT', quantityDelta: -sold, unitId: unitKgId,
-            }),
-        );
+        // The one way the product has to say it: a correction with a reason.
+        await adjustStock(ctx(), lot.id, -sold, 'продадено на мелницата');
         await expectStays(entry.id, lot.id);
+    });
+
+    // 300 went to the mill, though the corrections add up to +100.
+    it('refuses it too when a larger correction upwards came before the sale', async () => {
+        const entry = await harvest(parcelB, `N-${randomUUID().slice(0, 8)}`);
+        const lot = await lotOf(entry.id);
+        await adjustStock(ctx(), lot.id, 400, 'още едно ремарке');
+        await adjustStock(ctx(), lot.id, -300, 'продадено на мелницата');
+        await expectStays(entry.id, lot.id);
+    });
+
+    it('a correction downwards that was put back is no sale: the harvest goes with its stock', async () => {
+        const entry = await harvest(parcelB, `U-${randomUUID().slice(0, 8)}`);
+        const lot = await lotOf(entry.id);
+        await adjustStock(ctx(), lot.id, -80, 'грешка');
+        await adjustStock(ctx(), lot.id, 80, 'връщам грешката');
+        await deleteLogEntry(ctx(), entry.id);
+        expect(await onHand(lot.id)).toBe(0);
+        expect((await prisma.inventoryLot.findUniqueOrThrow({ where: { id: lot.id } })).deletedAt).not.toBeNull();
+        await expectLedgerHealthy();
     });
 
     it('refuses a harvest another lot was derived from, and the trace still passes through', async () => {
