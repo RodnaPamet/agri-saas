@@ -253,7 +253,7 @@ const MovementAckSchema = z
 const TraceDirectionCompletenessSchema = z
     .object({
         status: z.enum(['COMPLETE', 'TRUNCATED']),
-        reasons: z.array(z.enum(['DEPTH', 'WIDTH', 'DERIVATION'])),
+        reasons: z.array(z.enum(['DEPTH', 'WIDTH', 'DERIVATION', 'MISSING_LOT'])),
     })
     .openapi('TraceDirectionCompleteness', {
         description:
@@ -262,10 +262,24 @@ const TraceDirectionCompletenessSchema = z
             + '`COMPLETE` is a statement about LOTS and carries no reasons. `TRUNCATED` names each bound that cut the walk, at most once each: '
             + '`DEPTH` — the walk stopped at its 12-level bound and at least one lot on its last level has a further parent (upstream) or child (downstream) it never visited; '
             + '`WIDTH` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed; '
-            + '`DERIVATION` — upstream only: a harvest in this direction (or the traced lot itself) had more input lots than the 500 one harvest links, so the oldest uses were never linked. '
+            + '`DERIVATION` — upstream only: a harvest in this direction (or the traced lot itself) had more input lots than the 500 one harvest links, so the oldest uses were never linked; '
+            + '`MISSING_LOT` — a recorded link leads to a lot whose own record was not found, so that lot is in `edges` and in no list. '
             + 'Read a reason you do not know as a cut. '
             + 'A last level whose neighbours were all visited already is COMPLETE, not cut. '
             + 'At the depth bound the links between that last level and lots already visited are not read, so `edges` lists exactly the links the walk read.',
+    });
+
+const TraceLinkOriginSchema = z
+    .string()
+    .nullable()
+    .optional()
+    .openapi({
+        description:
+            'How a `DERIVATION` link was made; `null` for a `MERGE` or `SPLIT` link, absent from servers that predate it. '
+            + '`FIELD` — inferred: the lot was used on the harvested field in its season, and nobody named it. '
+            + '`NAMED` — a person named this source on the harvest. '
+            + '`NOT_RECORDED` — the link was written before this was kept, so which of the two it was is not known. '
+            + 'Treat an absent or unknown value as `NOT_RECORDED`.',
     });
 
 const TraceWitnessStepSchema = z
@@ -290,6 +304,7 @@ const TraceWitnessStepSchema = z
                 + '`NOT_BOUNDED` — the harvest was recorded before the season rule, so its sources may include earlier seasons. '
                 + 'Treat a value you do not know as unbounded.',
         }),
+        origin: TraceLinkOriginSchema,
     })
     .openapi('TraceWitnessStep', {
         description: 'One link on a witness path, in the order the path runs from the root.',
@@ -317,7 +332,16 @@ const TraceNodeSchema = z
         unitSymbol: z.string(),
         quantityOnHand: z.number(),
         /** Parcels this lot was consumed on, plus a harvest lot's source field. */
-        fields: z.array(z.object({ id: z.string(), name: z.string() })),
+        fields: z.array(
+            z.object({
+                id: z.string(),
+                name: z.string(),
+                usedWithoutJournalEntry: z.boolean().optional().openapi({
+                    description:
+                        '`true` when some of this lot was used on the field with no journal entry, because the JOURNAL module was off. Absent when every use has one, and from servers that predate it.',
+                }),
+            }),
+        ),
         harvestFieldRecorded: z.boolean().nullable().optional().openapi({
             description:
                 'For a lot a harvest made: `false` when that harvest named no field, so nothing could be linked to it and having no sources listed does NOT mean none were used. `true` when it named one; null when no harvest is known to have made the lot. `fields` cannot answer this, because it also lists fields the lot was later used on. Absent from servers that predate it.',
@@ -581,7 +605,8 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         description:
             'The FOOD-SAFETY RECALL query. Walks the genealogy graph up to the seed and input lots this one derives from, and down to the harvest lots derived from it, annotating every node with the fields it touched. ' +
             '\n\n"Given this seed lot, which fields and which harvest lots are implicated?" — and its inverse, "given this harvest, what went into it?". `edges` carries the parent/child links so a client can draw the graph rather than infer it from the arrays.' +
-            '\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`, `DERIVATION`). A cut trace is a partial recall, and a client must not present it as the whole one. `fieldsTruncated` says the same about the `fields` lists.' +
+            '\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`, `DERIVATION`, `MISSING_LOT`). A cut trace is a partial recall, and a client must not present it as the whole one. `fieldsTruncated` says the same about the `fields` lists.' +
+            '\n\n`unharvestedUses` names the fields a lot was used on where the linked harvests may not hold what it went into. DOCUMENTS ARE NOT PART OF A TRACE: a lot has no document link in this product, so nothing here says whether a certificate, invoice or delivery note exists or is missing. There is no export of a trace.' +
             '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
         tags: ['Inventory'],
         params: LotParams,
@@ -600,6 +625,11 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                             parentLotId: z.string(),
                             childLotId: z.string(),
                             type: z.string(),
+                            linkId: z.string().optional(),
+                            seasonState: z.string().nullable().optional().openapi({
+                                description: 'As on `TraceWitnessStep`. Absent from servers that predate it.',
+                            }),
+                            origin: TraceLinkOriginSchema,
                         }),
                     ),
                     completeness: z
@@ -615,6 +645,25 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                     fieldsTruncated: z.boolean().optional().openapi({
                         description:
                             '`true` when more than 5,000 (lot, field) pairs were recorded across the traced lots, so some `fields` lists are short; the traced lot’s own come first. `completeness` is about lots and says nothing about fields. Absent from servers that predate it, which a client must read as UNKNOWN.',
+                    }),
+                    unharvestedUses: z
+                        .array(
+                            z.object({
+                                /** The traced lot, or one of `descendants`. */
+                                lotId: z.string(),
+                                field: z.object({ id: z.string(), name: z.string() }),
+                                lastUsedAt: z.string().datetime(),
+                                harvestedSince: z.boolean(),
+                                harvestedSameDay: z.boolean().optional(),
+                            }),
+                        )
+                        .optional()
+                        .openapi({
+                            description:
+                                'Where the traced lot, or a lot made from it, was used on a field and the linked harvests may not hold what it went into, the traced lot’s own first. `harvestedSince: false` — no harvest from the field has gone into stock, or been done as field work, on or after the day of the use. It does NOT say the crop is still standing: a yield typed on the yield page, a diary entry that names no field work, and a harvest recorded while the INVENTORY module was off are not read here. `true` — a harvest is recorded, but none linked to this lot holds the use (it made no stock, or belongs to another season). `harvestedSameDay: true`, only beside `harvestedSince: false` — the field’s latest harvest is linked, and the lot was used there later on that same farm day, so a crop sown after that harvest is not covered. In a recall these are fields to check by hand: `descendants` cannot show their produce. Not asked of `ancestors`. Absent from servers that predate it, which a client must read as UNKNOWN, never as none.',
+                        }),
+                    unharvestedUsesTruncated: z.boolean().optional().openapi({
+                        description: '`true` when there were more than 500 of them.',
                     }),
                 })
                 .openapi('TraceLotResult', {

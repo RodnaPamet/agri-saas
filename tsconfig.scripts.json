@@ -110,7 +110,8 @@
     "scripts/seed-load-channels.ts",
         "scripts/seed-load-streams.ts",
     "scripts/seed-promotions.ts",
-    "scripts/seed-staging.ts"
+    "scripts/seed-staging.ts",
+    "scripts/seed-trace-user-test.ts"
   ],
   "exclude": [
     "node_modules"

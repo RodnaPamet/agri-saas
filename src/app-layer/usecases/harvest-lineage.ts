@@ -19,6 +19,7 @@ import { logEvent } from '../events/audit';
 import { logger } from '@/lib/observability/logger';
 import { appendLotLinks, lockStockLedger, type LotLinkInput } from '@/lib/inventory/stock-ledger';
 import {
+    DERIVATION_LINK_NOTE,
     HARVEST_DERIVATION_PARENT_CAP,
     endOfFarmDay,
     farmDayOf,
@@ -144,7 +145,13 @@ export async function relinkFieldHarvests(
             .slice(0, HARVEST_DERIVATION_PARENT_CAP)
             .filter((id) => id !== lot.lotId && !linked.has(id));
         for (const parentLotId of add) {
-            missing.push({ parentLotId, childLotId: lot.lotId, type: 'DERIVATION', logEntryId: lot.logEntryId });
+            missing.push({
+                parentLotId,
+                childLotId: lot.lotId,
+                type: 'DERIVATION',
+                logEntryId: lot.logEntryId,
+                note: DERIVATION_LINK_NOTE.FIELD,
+            });
         }
 
         const before = readDerivationWindow(lot.attributesJson);

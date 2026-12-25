@@ -11,6 +11,9 @@ import { USE_REVERSAL_PREFIX } from '@/lib/inventory/use-keys';
 /** Most (lot, field) pairs one trace reads; one more is read to see a cut. */
 export const TRACE_FIELD_PAIR_CAP = 5_000;
 
+/** Most uses with no linked harvest one trace lists; one more is read to see a cut. */
+export const TRACE_UNHARVESTED_USE_CAP = 500;
+
 /** Most distinct (lot, instant) uses read from one field for the season rule. */
 export const FIELD_CONSUMPTION_CAP = 5_000;
 
@@ -22,6 +25,27 @@ export const FIELD_HARVEST_DAY_CAP = 1_000;
  * waiting uses, each on a field with several loads since.
  */
 export const RELINK_HARVEST_LOT_CAP = 5_000;
+
+/** The farm day of a stored (UTC) instant, as `YYYY-MM-DD`. */
+const farmDaySql = (at: Prisma.Sql) =>
+    Prisma.sql`to_char((${at} AT TIME ZONE 'UTC') AT TIME ZONE ${FARM_TIME_ZONE}, 'YYYY-MM-DD')`;
+
+/**
+ * One lot used on one field, where the harvests linked to it may not hold what
+ * that use went into. Both flags false: the season rule knows of no harvest
+ * there on the day of the use or later. A yield typed on the yield page and a
+ * diary entry that names no field work are not harvests it can see.
+ */
+export interface UnharvestedUse {
+    lotId: string;
+    parcelId: string;
+    /** The latest such use. */
+    lastUsedAt: Date;
+    /** A harvest of the field IS recorded on or after the use; it is just not linked to this lot for it. */
+    harvestedSince: boolean;
+    /** The field's latest harvest is linked and was on the use's own farm day, before it: what was sown after it is in no list. */
+    harvestedSameDay: boolean;
+}
 
 /** Shared include for the lot list projections (list + paginated). */
 const LOT_LIST_INCLUDE = {
@@ -349,7 +373,7 @@ export class InventoryRepository {
         if (childLotIds.length === 0) return [];
         return db.lotLink.findMany({
             where: { tenantId: ctx.tenantId, childLotId: { in: childLotIds }, parentLot: { deletedAt: null } },
-            select: { id: true, parentLotId: true, childLotId: true, type: true, logEntryId: true },
+            select: { id: true, parentLotId: true, childLotId: true, type: true, logEntryId: true, note: true },
             orderBy: { id: 'asc' },
             take,
         });
@@ -365,7 +389,7 @@ export class InventoryRepository {
         if (parentLotIds.length === 0) return [];
         return db.lotLink.findMany({
             where: { tenantId: ctx.tenantId, parentLotId: { in: parentLotIds }, childLot: { deletedAt: null } },
-            select: { id: true, parentLotId: true, childLotId: true, type: true, logEntryId: true },
+            select: { id: true, parentLotId: true, childLotId: true, type: true, logEntryId: true, note: true },
             orderBy: { id: 'asc' },
             take,
         });
@@ -431,16 +455,19 @@ export class InventoryRepository {
      * Each use is NETTED with its reversal: one that was taken back in full left
      * nothing on the field, so it is not a field the lot touched
      * (`usecases/stock-consumption.ts`). A reversal is on its use's own lot.
+     *
+     * `withoutEntry` says some of that stock was used with no journal entry (the
+     * JOURNAL module was off), so nothing but the work order describes the use.
      */
     static async findConsumptionFields(
         db: PrismaTx,
         ctx: RequestContext,
         lotIds: string[],
         rootLotId: string,
-    ): Promise<{ pairs: { lotId: string; parcelId: string }[]; truncated: boolean }> {
+    ): Promise<{ pairs: { lotId: string; parcelId: string; withoutEntry: boolean }[]; truncated: boolean }> {
         if (lotIds.length === 0) return { pairs: [], truncated: false };
-        const rows = await db.$queryRaw<{ lotId: string; parcelId: string }[]>(Prisma.sql`
-            SELECT used."lotId", op."parcelId"
+        const rows = await db.$queryRaw<{ lotId: string; parcelId: string; withoutEntry: boolean }[]>(Prisma.sql`
+            SELECT used."lotId", op."parcelId", BOOL_OR(le."id" IS NULL) AS "withoutEntry"
             FROM (
                 SELECT st."lotId",
                        MAX(st."logEntryId") AS "logEntryId",
@@ -463,6 +490,118 @@ export class InventoryRepository {
             LIMIT ${TRACE_FIELD_PAIR_CAP + 1}
         `);
         return { pairs: rows.slice(0, TRACE_FIELD_PAIR_CAP), truncated: rows.length > TRACE_FIELD_PAIR_CAP };
+    }
+
+    /**
+     * Uses of these lots that the linked harvests may not account for: the lot
+     * went onto a field, and no harvest is known there since, or one is and it is
+     * not linked to the lot (it made no stock, or its season does not hold the
+     * use). In a recall that is produce the lot list below cannot show.
+     *
+     * A use is accounted for by a linked harvest of the field on a LATER farm day
+     * whose own season holds it, by the harvest's marker; a harvest with no marker
+     * linked everything before it. A linked harvest on the use's own day settles
+     * it only when the use came first: work after it may be the next crop's, which
+     * is why the season rule counts such work for both harvests. Only a DONE line
+     * counts, as in the season rule. One read, the root's uses first.
+     *
+     * Uses and harvests meet by sorting, never by a join: Postgres has no
+     * statistics on a CTE, guesses a handful of rows and compares every use with
+     * every harvest (16 s for 7,200 against 24,000). `linked` puts a link beside
+     * the harvest it leads to by a window over the harvest's lot (a lot has one
+     * harvest); looked up one at a time, on a farm new to the planner, each harvest
+     * read every link of the input. `days` puts uses and harvests on one row per
+     * lot, field and farm day, and a window looks at the later days.
+     */
+    static async findUnharvestedUses(
+        db: PrismaTx,
+        ctx: RequestContext,
+        lotIds: string[],
+        rootLotId: string,
+    ): Promise<{ uses: UnharvestedUse[]; truncated: boolean }> {
+        if (lotIds.length === 0) return { uses: [], truncated: false };
+        const rows = await db.$queryRaw<UnharvestedUse[]>(Prisma.sql`
+            WITH "used" AS MATERIALIZED (${standingUses(ctx.tenantId, lotIds)}),
+            uses AS MATERIALIZED (
+                SELECT u."lotId", u."parcelId", ${farmDaySql(Prisma.sql`u."at"`)} AS "day", MAX(u."at") AS "at"
+                FROM (
+                    SELECT used."lotId", op."parcelId", COALESCE(used."entryAt", op."completedAt", used."occurredAt") AS "at"
+                    FROM "used"
+                    JOIN LATERAL (
+                        SELECT x."parcelId", x."completedAt" FROM "OperationParcel" x
+                        WHERE x."id" = used."lineId" AND x."tenantId" = ${ctx.tenantId} AND x."status" = 'DONE'
+                        LIMIT 1
+                    ) op ON TRUE
+                ) u
+                GROUP BY 1, 2, 3
+            ),
+            harvests AS MATERIALIZED (
+                SELECT f."parcelId", f."lotId", f."previousHarvestAt", f."occurredAt" AS "at",
+                       ${farmDaySql(Prisma.sql`f."occurredAt"`)} AS "day"
+                FROM (${fieldHarvests(ctx.tenantId, Prisma.sql`ARRAY(SELECT DISTINCT "parcelId" FROM uses)`)}) f
+            ),
+            linked AS (
+                SELECT m."lotId", m."parcelId", m."previousHarvestAt", m."at", m."day"
+                FROM (
+                    SELECT e."parentLotId" AS "lotId", MAX(e."parcelId") OVER own AS "parcelId",
+                           MAX(e."previousHarvestAt") OVER own AS "previousHarvestAt",
+                           MAX(e."at") OVER own AS "at", MAX(e."day") OVER own AS "day"
+                    FROM (
+                        SELECT ll."childLotId", ll."parentLotId", NULL::text AS "parcelId",
+                               NULL::timestamp AS "previousHarvestAt", NULL::timestamp AS "at", NULL::text AS "day"
+                        FROM "LotLink" ll
+                        WHERE ll."tenantId" = ${ctx.tenantId} AND ll."parentLotId" = ANY(${lotIds})
+                        UNION ALL
+                        SELECT "lotId", NULL, "parcelId", "previousHarvestAt", "at", "day" FROM harvests WHERE "lotId" IS NOT NULL
+                    ) e
+                    WINDOW own AS (PARTITION BY e."childLotId")
+                ) m
+                WHERE m."lotId" IS NOT NULL AND m."parcelId" IS NOT NULL
+            ),
+            days AS (
+                SELECT e."lotId", e."parcelId", e."day", MAX(e."usedAt") AS "usedAt", MAX(e."harvestedAt") AS "harvestedAt",
+                       MIN(e."seasonStart") AS "seasonStart", MAX(e."lastHarvest") AS "lastHarvest"
+                FROM (
+                    SELECT "lotId", "parcelId", "day", "at" AS "usedAt", NULL::timestamp AS "harvestedAt",
+                           NULL::timestamp AS "seasonStart", NULL::text AS "lastHarvest"
+                    FROM uses
+                    UNION ALL
+                    SELECT "lotId", "parcelId", "day", NULL, "at", COALESCE("previousHarvestAt", '-infinity'), NULL
+                    FROM linked
+                    UNION ALL
+                    SELECT NULL, "parcelId", NULL, NULL, NULL, NULL, MAX("day") FROM harvests GROUP BY 2
+                ) e
+                GROUP BY 1, 2, 3
+            ),
+            judged AS (
+                SELECT d.*,
+                       MAX(d."lastHarvest") OVER (PARTITION BY d."parcelId") AS "fieldLastHarvest",
+                       MIN(d."seasonStart") OVER (
+                           PARTITION BY d."parcelId", d."lotId" ORDER BY d."day" DESC
+                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+                       ) AS "laterSeasonStart"
+                FROM days d
+            ),
+            open_uses AS (
+                SELECT "lotId", "parcelId", "usedAt",
+                       COALESCE("fieldLastHarvest" > "day" OR ("fieldLastHarvest" = "day" AND "harvestedAt" IS NULL), false)
+                           AS "harvestedSince",
+                       COALESCE("fieldLastHarvest" = "day" AND "harvestedAt" IS NOT NULL, false) AS "harvestedSameDay"
+                FROM judged
+                WHERE "usedAt" IS NOT NULL
+                  AND ("laterSeasonStart" < "usedAt") IS NOT TRUE
+                  AND ("harvestedAt" >= "usedAt") IS NOT TRUE
+            )
+            SELECT "lotId", "parcelId", MAX("usedAt") AS "lastUsedAt", "harvestedSince", "harvestedSameDay"
+            FROM open_uses
+            GROUP BY "lotId", "parcelId", "harvestedSince", "harvestedSameDay"
+            ORDER BY ("lotId" = ${rootLotId}) DESC, "lotId", "parcelId", "harvestedSince", "harvestedSameDay"
+            LIMIT ${TRACE_UNHARVESTED_USE_CAP + 1}
+        `);
+        return {
+            uses: rows.slice(0, TRACE_UNHARVESTED_USE_CAP),
+            truncated: rows.length > TRACE_UNHARVESTED_USE_CAP,
+        };
     }
 
     // ─── The season rule's reads (`@/lib/inventory/harvest-season`) ──
@@ -509,30 +648,7 @@ export class InventoryRepository {
                            to_char((h."occurredAt" AT TIME ZONE 'UTC') AT TIME ZONE ${FARM_TIME_ZONE}, 'YYYY-MM-DD') AS "day",
                            h."itemId",
                            MAX(h."occurredAt") AS "at"
-                    FROM (
-                        SELECT s."parcelId", s."harvestedAt" AS "occurredAt", s."itemId"
-                        FROM (${harvestsInStock(ctx.tenantId)}) s
-                        WHERE s."isDoneHarvest" AND s."parcelId" = ANY(${parcelIds}::text[])
-                        UNION ALL
-                        SELECT op."parcelId", le."occurredAt", NULL
-                        FROM "LogEntry" le
-                        JOIN LATERAL (
-                            SELECT x."parcelId", x."taskId" FROM "OperationParcel" x
-                            WHERE x."id" = le."operationParcelId" AND x."tenantId" = ${ctx.tenantId} AND x."status" = 'DONE'
-                            LIMIT 1
-                        ) op ON op."parcelId" = ANY(${parcelIds}::text[])
-                        JOIN LATERAL (
-                            SELECT TRUE FROM "Task" x
-                            WHERE x."id" = op."taskId" AND x."tenantId" = ${ctx.tenantId} AND x."deletedAt" IS NULL
-                            LIMIT 1
-                        ) t ON TRUE
-                        WHERE le."tenantId" = ${ctx.tenantId}
-                          AND le."type" = 'HARVEST' AND le."status" = 'DONE'
-                          AND le."id" NOT IN (
-                              SELECT x."logEntryId" FROM "StockTransaction" x
-                              WHERE x."tenantId" = ${ctx.tenantId} AND x."type" = 'HARVEST_IN' AND x."logEntryId" IS NOT NULL
-                          )
-                    ) h
+                    FROM (${fieldHarvests(ctx.tenantId, Prisma.sql`${parcelIds}::text[]`)}) h
                     GROUP BY 1, 2, 3
                 ) g
             ) d
@@ -569,25 +685,7 @@ export class InventoryRepository {
         const after = JSON.stringify(Object.fromEntries(windows.map((w) => [w.parcelId, w.after?.toISOString() ?? '-infinity'])));
         const before = JSON.stringify(Object.fromEntries(windows.map((w) => [w.parcelId, w.before.toISOString()])));
         const rows = await db.$queryRaw<Array<FieldConsumption & { parcelId: string }>>(Prisma.sql`
-            WITH "used" AS MATERIALIZED (
-                SELECT st."lotId", st."occurredAt", le."occurredAt" AS "entryAt",
-                       COALESCE(le."operationParcelId",
-                                CASE WHEN st."idempotencyKey" LIKE 'spray:%'
-                                     THEN split_part(st."idempotencyKey", ':', 2) END) AS "lineId"
-                FROM "StockTransaction" st
-                LEFT JOIN LATERAL (
-                    SELECT x."occurredAt", x."operationParcelId" FROM "LogEntry" x
-                    WHERE x."id" = st."logEntryId" AND x."tenantId" = ${ctx.tenantId}
-                    LIMIT 1
-                ) le ON TRUE
-                WHERE st."tenantId" = ${ctx.tenantId}
-                  AND st."type" = 'CONSUMPTION' AND st."quantityDelta" < 0
-                  AND st."id" NOT IN (
-                      SELECT split_part(r."idempotencyKey", ':', 2) FROM "StockTransaction" r
-                      WHERE r."tenantId" = ${ctx.tenantId} AND r."type" = 'CONSUMPTION'
-                        AND r."idempotencyKey" LIKE ${`${USE_REVERSAL_PREFIX}%`}
-                  )
-            )
+            WITH "used" AS MATERIALIZED (${standingUses(ctx.tenantId)})
             SELECT d."parcelId", d."lotId", d."at"
             FROM (
                 SELECT g.*, ROW_NUMBER() OVER (PARTITION BY g."parcelId" ORDER BY g."at" DESC, g."lotId") AS "n"
@@ -724,6 +822,66 @@ const harvestsInStock = (tenantId: string) => Prisma.sql`
         LIMIT 1
     ) op ON TRUE
     WHERE st."tenantId" = ${tenantId} AND st."type" = 'HARVEST_IN' AND st."quantityDelta" > 0`;
+
+/**
+ * Every harvest recorded on the fields `parcelIds` (a SQL text array) names, in
+ * its two arms (`listFieldHarvests` says what they are). The one spelling of "a
+ * harvest of this field", shared by the season rule and the trace. `itemId`,
+ * `lotId` and `previousHarvestAt` are null for a harvest that made no lot.
+ */
+const fieldHarvests = (tenantId: string, parcelIds: Prisma.Sql) => Prisma.sql`
+    SELECT s."parcelId", s."harvestedAt" AS "occurredAt", s."itemId", s."lotId",
+           (s."attributesJson"->'derivationWindow'->>'previousHarvestAt')::timestamptz AT TIME ZONE 'UTC'
+               AS "previousHarvestAt"
+    FROM (${harvestsInStock(tenantId)}) s
+    WHERE s."isDoneHarvest" AND s."parcelId" = ANY(${parcelIds})
+    UNION ALL
+    SELECT op."parcelId", le."occurredAt", NULL, NULL, NULL
+    FROM "LogEntry" le
+    JOIN LATERAL (
+        SELECT x."parcelId", x."taskId" FROM "OperationParcel" x
+        WHERE x."id" = le."operationParcelId" AND x."tenantId" = ${tenantId} AND x."status" = 'DONE'
+        LIMIT 1
+    ) op ON op."parcelId" = ANY(${parcelIds})
+    JOIN LATERAL (
+        SELECT TRUE FROM "Task" x
+        WHERE x."id" = op."taskId" AND x."tenantId" = ${tenantId} AND x."deletedAt" IS NULL
+        LIMIT 1
+    ) t ON TRUE
+    WHERE le."tenantId" = ${tenantId}
+      AND le."type" = 'HARVEST' AND le."status" = 'DONE'
+      AND le."id" NOT IN (
+          SELECT x."logEntryId" FROM "StockTransaction" x
+          WHERE x."tenantId" = ${tenantId} AND x."type" = 'HARVEST_IN' AND x."logEntryId" IS NOT NULL
+      )`;
+
+/**
+ * The uses that STAND: not taken back since (un-marked, corrected, the record
+ * deleted). Each with its entry's time and the operation line it was made on:
+ * the entry's, else the one its dedup key names. Of `lotIds` only, when given;
+ * a reversal is on its use's own lot.
+ */
+const standingUses = (tenantId: string, lotIds?: string[]) => {
+    const ofLots = (column: Prisma.Sql) => (lotIds ? Prisma.sql`AND ${column} = ANY(${lotIds}::text[])` : Prisma.empty);
+    return Prisma.sql`
+        SELECT st."lotId", st."occurredAt", le."occurredAt" AS "entryAt",
+               COALESCE(le."operationParcelId",
+                        CASE WHEN st."idempotencyKey" LIKE 'spray:%'
+                             THEN split_part(st."idempotencyKey", ':', 2) END) AS "lineId"
+        FROM "StockTransaction" st
+        LEFT JOIN LATERAL (
+            SELECT x."occurredAt", x."operationParcelId" FROM "LogEntry" x
+            WHERE x."id" = st."logEntryId" AND x."tenantId" = ${tenantId}
+            LIMIT 1
+        ) le ON TRUE
+        WHERE st."tenantId" = ${tenantId}
+          AND st."type" = 'CONSUMPTION' AND st."quantityDelta" < 0 ${ofLots(Prisma.sql`st."lotId"`)}
+          AND st."id" NOT IN (
+              SELECT split_part(r."idempotencyKey", ':', 2) FROM "StockTransaction" r
+              WHERE r."tenantId" = ${tenantId} AND r."type" = 'CONSUMPTION' ${ofLots(Prisma.sql`r."lotId"`)}
+                AND r."idempotencyKey" LIKE ${`${USE_REVERSAL_PREFIX}%`}
+          )`;
+};
 
 /** Rows of several fields, each field's in the order they came. */
 function byField<R extends { parcelId: string }, T>(rows: R[], pick: (row: R) => T): Map<string, T[]> {

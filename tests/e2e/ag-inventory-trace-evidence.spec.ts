@@ -75,9 +75,18 @@ test('inventory: the lot modal opens a read-only trace page with its evidence la
         }
 
         // Exactly one step is not season-bounded: old harvest ← seed, on the seed's path.
-        await expect(main.getByText('Not season-bounded', { exact: true })).toHaveCount(1);
+        await expect(
+            main.getByRole('list', { name: /^Path from this lot to/ }).getByText('Not season-bounded', { exact: true }),
+        ).toHaveCount(1);
         const seedPath = main.getByRole('list', { name: 'Path from this lot to SEED-A3' });
         await expect(seedPath.getByText('Not season-bounded', { exact: true })).toBeVisible();
+        // The same link again from the old harvest's side: its path ends elsewhere, so it is listed.
+        const oldLinks = main.getByRole('list', { name: 'Other links of HARV-OLD-A3' });
+        await expect(oldLinks.getByRole('link', { name: 'SEED-A3' })).toHaveAttribute(
+            'href',
+            `/t/${slug}/inventory/lots/${seedLot}/trace`,
+        );
+        await expect(oldLinks.getByText('Not season-bounded', { exact: true })).toBeVisible();
         await expect(main.locator('#trace-not-season-bounded-explained')).toBeVisible();
         await expect(main.locator('#trace-witness-one-path')).toContainText(
             'shows one path to each lot, not every path',

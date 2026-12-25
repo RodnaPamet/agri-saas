@@ -589,7 +589,7 @@ describeFn('a returned consumption leaves no trace of use (DB-backed)', () => {
     it('the lot no longer names the field, and a harvest no longer derives from it', async () => {
         const { lotId, entryId, fields, parents } = await reversedSpray();
         // The control: before the reversal both reads do find it.
-        expect(await fields()).toEqual([{ lotId, parcelId: parcelA }]);
+        expect(await fields()).toEqual([{ lotId, parcelId: parcelA, withoutEntry: false }]);
         expect(await parents()).toBe(true);
 
         await runInTenantContext(ctx(), (db) =>

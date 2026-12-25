@@ -754,7 +754,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             'A linked id that is not this farm\'s is a 400 naming which one: `INVALID_LOCATION`, ' +
             '`INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`). ' +
             'A `harvest` payload on a PLANNED entry is a 400 `HARVEST_OUTPUT_NEEDS_DONE`, and one naming a ' +
-            'field that is not this farm\'s is a 404 `PARCEL_NOT_FOUND`.',
+            'field that is not this farm\'s is a 404 `PARCEL_NOT_FOUND`, and a `harvest.sourceLotIds` ' +
+            'that is not one of this farm\'s lots is a 400 `SOURCE_LOT_NOT_FOUND` (nothing is saved).',
         tags: ['Journal'],
         params: TenantParams,
         body: CreateLogEntrySchema,
@@ -1714,7 +1715,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                 'A linked id that is not this farm\'s is refused with the codes the create names. ' +
                 'A `harvest` payload needs the INVENTORY module (403 `MODULE_DISABLED`), a finished ' +
                 'harvest (400 `HARVEST_OUTPUT_NEEDS_DONE`), a product of this farm (404 `PRODUCT_NOT_FOUND`) and, ' +
-                'when it names a field, a field of this farm (404 `PARCEL_NOT_FOUND`). ' +
+                'when it names a field, a field of this farm (404 `PARCEL_NOT_FOUND`), and `sourceLotIds` only lots of this farm (400 `SOURCE_LOT_NOT_FOUND`). ' +
                 'A row of a recorded treatment or activity is editable by whoever recorded it ' +
                 'or a farm admin: anybody else gets 403 `TREATMENT_EDIT_NOT_PERMITTED`.',
             tags: ['Journal'],

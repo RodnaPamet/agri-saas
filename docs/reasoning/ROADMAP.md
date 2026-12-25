@@ -80,13 +80,15 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
 - ~~**A2 · witness paths**~~ — done (`docs/implementation-notes/2026-12-13-trace-witness-paths.md`). Every
   ancestor and descendant in `GET …/lots/{lotId}/trace` carries `witness`: one shortest path back to the traced
   lot, read off the walk's parent pointers (lowest link id among the shortest, so it does not depend on read
-  order), at no extra query. Each DERIVATION step says `seasonBounded`: `true` when the harvest lot carries the
+  order), at no extra query. The walk is held against a brute-force oracle over 400 seeded random graphs, with cycles
+  and small bounds (`tests/unit/trace-walk-oracle.test.ts`). Each DERIVATION step says `seasonBounded`: `true` when the harvest lot carries the
   `attributesJson.derivationWindow` marker every harvest has been written with since this change, `false` for an
   older harvest (not backfilled — its links really were not season-bounded) and, since 24 December 2026, for a link a
   correction left outside the season, `null` for MERGE/SPLIT; `seasonState` says which. The lot modal
   shows the path ("How it got here") and notes a harvest that is not season-bounded. A witness is one path, not a
   claim that no other path exists, and inherits the walk's depth and width bounds.
-- ~~**A3 · trace evidence view**~~ — done (`docs/implementation-notes/2026-12-17-trace-evidence-view.md`). A
+- **A3 · trace evidence view** — built, its user-test gate still open (below)
+  (`docs/implementation-notes/2026-12-17-trace-evidence-view.md`). A
   read-only, linkable page per lot, `/t/{slug}/inventory/lots/{lotId}/trace`, opened from the lot modal («Open
   full trace»). It reads the same `GET …/lots/{lotId}/trace` as the modal — no new API — and states, per
   direction, whether the walk was complete, cut (naming the bound, or a harvest that links fewer lots than it used)
@@ -96,7 +98,18 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   the only one. On a phone the tables become cards that keep every one of those labels.
   *Since 24 December 2026* the page also shows the fields each lot touched and names a harvest recorded without one,
   whose inputs are therefore not known, and the complete status says only that every recorded link was followed; see
-  `docs/implementation-notes/2026-12-24-trace-screens.md`.
+  `docs/implementation-notes/2026-12-24-trace-screens.md`. It also lists each lot's other direct links, opens every
+  listed lot on its own trace, says whether a harvest's input was found by its field or named by a person («not
+  recorded which» for links made before this was kept), names stock used on a field that the linked harvests may not
+  account for and stock used while the journal was off, and reports a link to a lot whose record is missing as a cut; see
+  `docs/implementation-notes/2026-12-24-trace-completion.md`.
+  *Documents are not checked, and the page says so.* A lot has no link to a certificate, an invoice or a delivery
+  note, so there is nothing to read; attaching documents to lots would be a feature of its own, for the owner to ask
+  for. *There is no trace export* (CSV or PDF): nobody asked for one, and a file leaves the page's warnings behind the
+  moment somebody forwards part of it. If one is wanted, the completeness, season and field warnings go at its top.
+  *The gate is open:* the user test (five people, four tasks, at least 18 of 20 right, no false all-clear) has not been
+  run and is **BLOCKED on the owner choosing the five people**. The script, sample lots, answers and a blank result
+  sheet are in `docs/reasoning/trace-user-test.md`.
 - **A4 · retrieval, rewritten.** The first decision is TAKEN (owner, 2026-12-13, #3505): advice goes through the
   safety advisor. `/knowledge/ask` calls `askAdvisor` for every question. It was behind the runtime flag
   `ai.advisor-routing`, on for everyone from 2026-12-18, until the owner made the safety layer permanent and the flag
@@ -225,18 +238,23 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
 
   | Feature | Decision | Its switch |
   |---|---|---|
-  | Trace (A1′ completeness, A2 witnesses, A3 evidence view) | Released | The INVENTORY module, or a revert. A cut is now logged (`lot trace cut`) and counted. |
+  | Trace (A1′ completeness, A2 witnesses, A3 evidence view) | Released | None of its own. Its only targeted rollback is a revert. A cut is now logged (`lot trace cut`) and counted. |
   | Advisor routing | Released, permanent since 2026-12-24 | None: the flag was retired (owner), because turning it off removed the disclaimer and the fallback rather than the answers. A revert. |
   | Vectors in retrieval | Released on recall, the original answer gate not met | `ai.keyword-only-retrieval` (new, within 30 s) |
+
+  The trace was first recorded here as switched by the INVENTORY module. That is not a switch for the trace: it is set
+  per farm, and it also stops the farm from listing, receiving and adjusting stock. No new switch was added (lead's
+  decision, 2026-12-24): the trace only reads, everything it added to the response is optional, and a revert needs no
+  data change. The cost is that turning off the evidence view alone takes a deploy, not a flag.
 
   The vectors decision is the owner's: recall@1 on the holdout is 64 of 80 against 54 keyword-only, but answers do
   not improve within run-to-run noise over four runs (A4), so the original gate of at least 8 more correct answers out
   of 80 is not met. Recovery was checked twice. An integration test against Postgres
   (`tests/integration/a5-recovery.test.ts`) holds that a trace is a read (the inventory rows hash the same, no audit
-  row), that the INVENTORY module turns it off and on with the ledger untouched, that a model outage gives an error
+  row), that turning the INVENTORY module off and on leaves the ledger untouched, that a model outage gives an error
   and never an answer, that a high-stakes question with no sources is refused and audited, that the keyword-only flag
   returns the same set as an embedder outage, that farms stay apart, and that the audit and stock chains verify. A
-  scratch drill on the VM (its own Postgres, Redis and TEI at production's digest and revision, the production
+  scratch drill on the VM (script and output in `docs/reasoning/a5-drill/`; its own Postgres, Redis and TEI at production's digest and revision, the production
   image, 6 questions a step, the scratch Redis flushed between steps so no step is served from cache) read: hybrid
   baseline, 6 TEI requests; keyword-only flag on, 0 TEI requests and the note once; flag off, vectors back (6 TEI
   requests); TEI paused, each question keyword-only after about 3 s, 6 fallbacks; advisor routing on, every answer
@@ -245,6 +263,19 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   high-stakes question found sources there, so the refusal path was shown by the integration test alone. That was a
   defect, not a property of the drill: with vectors on every question finds passages, so the fallback could not fire.
   Fixed 2026-12-24 (`docs/implementation-notes/2026-12-24-advice-safety.md`).
+
+  Three checks the drill left out were added on 2026-12-24 (`tests/integration/inventory-trace-access.test.ts`). The
+  trace ROUTE refuses with the module off and answers the same once it is on again. A membership removed between a call
+  and its retry refuses both the trace and the question, with no model asked. And as many traces at once as the
+  connection pool holds (12), over a graph of 501 links on each of 13 levels, beside questions whose embedder and
+  answer model are down, all return the same trace, with a fixed number of reads, no write and no answer. That last one
+  found a fault: together they can outlive the default 5-second transaction, and those traces failed, so a trace may
+  now take 20 seconds.
+  What a trace costs, reported once and not a gate (25 December 2026, local Postgres 16, inside a test, on a machine
+  shared with other work, 20 runs each): a chain past 12 levels, p50 45 ms, p95 59 ms, 2.6 MB of heap at the peak; the
+  widest trace the bounds allow, 501 links on every level both ways and 12,000 lots listed, p50 1.4 s, p95 1.5 s, 56 MB
+  of heap at the peak and a 25 MB response. Neither graph has stock used on a field. That was measured apart: one lot
+  used 7,200 times on 400 fields with 24,000 harvests, 0.72 to 0.98 s for the whole trace over 5 runs.
 
   Two defects the recovery test found are fixed in #3825: every advisor refusal and escalation audit row was lost
   (the advisor hands `logEvent` the global client, and since #1223 the best-effort SAVEPOINT failed outside a

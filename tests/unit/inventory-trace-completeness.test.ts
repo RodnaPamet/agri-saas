@@ -29,6 +29,7 @@ const getLotsByIds = jest.fn();
 const listParentLinks = jest.fn();
 const listChildLinks = jest.fn();
 const findConsumptionFields = jest.fn();
+const findUnharvestedUses = jest.fn();
 const hasUnvisitedParent = jest.fn();
 const hasUnvisitedChild = jest.fn();
 jest.mock('@/app-layer/repositories/InventoryRepository', () => ({
@@ -37,6 +38,7 @@ jest.mock('@/app-layer/repositories/InventoryRepository', () => ({
         listParentLinks,
         listChildLinks,
         findConsumptionFields,
+        findUnharvestedUses,
         hasUnvisitedParent,
         hasUnvisitedChild,
     },
@@ -65,7 +67,7 @@ import { traceLot } from '@/app-layer/usecases/inventory';
 
 // ─── The fake genealogy store ─────────────────────────────────────────
 
-type Link = { id: string; parentLotId: string; childLotId: string; type: string };
+type Link = { id: string; parentLotId: string; childLotId: string; type: string; note?: string | null };
 
 /** The repository's default per-level read cap. */
 const REPO_TAKE = 500;
@@ -138,6 +140,7 @@ beforeEach(() => {
     fakeDb.parcel.findMany.mockResolvedValue([]);
     getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) => ids.map(lot));
     findConsumptionFields.mockResolvedValue({ pairs: [], truncated: false });
+    findUnharvestedUses.mockResolvedValue({ uses: [], truncated: false });
 });
 
 const complete = { status: 'COMPLETE', reasons: [] };
@@ -297,6 +300,106 @@ describe('traceLot — the field list says when it was cut', () => {
     });
 });
 
+describe('traceLot — a reached lot whose own record is not found', () => {
+    const without = (...gone: string[]) => (_db: unknown, _ctx: unknown, ids: string[]) =>
+        ids.filter((id) => !gone.includes(id)).map(lot);
+
+    it('cuts the direction it is in by MISSING_LOT, keeps its link, and logs it', async () => {
+        installGraph([link('H', 'R'), link('S', 'H'), link('R', 'D')]);
+        getLotsByIds.mockImplementation(without('H'));
+        const r = await traceLot(ctx, 'R');
+        expect(r.ancestors.map((a) => a.id)).toEqual(['S']);
+        expect(r.completeness).toEqual({ upstream: truncated('MISSING_LOT'), downstream: complete });
+        // The relation is still stated: H is in the links, and on the path to S.
+        expect(r.edges.map((e) => [e.parentLotId, e.childLotId])).toEqual([['H', 'R'], ['S', 'H'], ['R', 'D']]);
+        expect(r.ancestors[0].witness!.lotIds).toEqual(['R', 'H', 'S']);
+        expect(mockLoggerInfo).toHaveBeenCalledWith('lot trace cut', expect.objectContaining({ upstream: 'MISSING_LOT' }));
+    });
+
+    it('says it downstream too, after the walk’s own bounds', async () => {
+        installGraph(downFan(501));
+        getLotsByIds.mockImplementation(without('c7'));
+        const r = await traceLot(ctx, 'R');
+        expect(r.descendants).toHaveLength(499);
+        expect(r.completeness).toEqual({ upstream: complete, downstream: truncated('WIDTH', 'MISSING_LOT') });
+    });
+});
+
+describe('traceLot — quantities', () => {
+    it('a diamond in litres and kilograms lists each lot once with its own balance, and no total', async () => {
+        // S (120 L) → A (80 kg), B (40 kg) → R. Two paths reach S; its 120 L are still 120 L.
+        installGraph([link('S', 'A'), link('S', 'B'), link('A', 'R'), link('B', 'R')]);
+        const stock: Record<string, [number, string]> = { R: [100, 'kg'], A: [80, 'kg'], B: [40, 'kg'], S: [120, 'L'] };
+        getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) =>
+            ids.map((id) => ({ ...lot(id), quantityOnHand: stock[id][0], unit: { id: stock[id][1], symbol: stock[id][1] } })),
+        );
+        const r = await traceLot(ctx, 'R');
+        expect([r.root, ...r.ancestors].map((n) => [n.id, n.quantityOnHand, n.unitSymbol]).sort()).toEqual([
+            ['A', 80, 'kg'], ['B', 40, 'kg'], ['R', 100, 'kg'], ['S', 120, 'L'],
+        ]);
+        // No member of the answer adds quantities up: across units there is no such number.
+        expect(Object.keys(r).sort()).toEqual([
+            'ancestors', 'completeness', 'descendants', 'edges', 'fieldsTruncated', 'root', 'unharvestedUses', 'unharvestedUsesTruncated',
+        ]);
+    });
+});
+
+describe('traceLot — names do not steer it', () => {
+    it('renamed lots and products give the same lots, depths and paths', async () => {
+        const links = [...upChain(4), link('X', 'R'), link('X', 'u3'), ...downChain(2)];
+        const shape = async () => {
+            installGraph(links);
+            const r = await traceLot(ctx, 'R');
+            return {
+                nodes: [...r.ancestors, ...r.descendants].map((n) => [n.id, n.depth, n.witness]),
+                edges: r.edges,
+                completeness: r.completeness,
+            };
+        };
+        const before = await shape();
+        getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) =>
+            // Codes reversed in sort order, and one name for every product.
+            ids.map((id) => ({ ...lot(id), lotCode: `ZZ-${99 - id.charCodeAt(id.length - 1)}`, item: { id: 'i', name: 'Same', category: 'SEED' } })),
+        );
+        expect(await shape()).toEqual(before);
+    });
+});
+
+describe('traceLot — how a harvest’s input came to be linked', () => {
+    it('reads it off the link, never guesses an older one, and says nothing of a blend', async () => {
+        installGraph([
+            { ...link('F', 'R'), note: 'origin:field' },
+            { ...link('N', 'R'), note: 'origin:named' },
+            { ...link('O', 'R'), note: null },
+            { ...link('M', 'R', 'MERGE'), note: null },
+        ]);
+        const r = await traceLot(ctx, 'R');
+        const expected = { F: 'FIELD', N: 'NAMED', O: 'NOT_RECORDED', M: null };
+        expect(Object.fromEntries(r.ancestors.map((a) => [a.id, a.witness!.steps[0].origin]))).toEqual(expected);
+        expect(Object.fromEntries(r.edges.map((e) => [e.parentLotId, e.origin]))).toEqual(expected);
+        expect(r.edges.find((e) => e.parentLotId === 'M')!.seasonState).toBeNull();
+    });
+});
+
+describe('traceLot — uses with no harvest', () => {
+    it('asks once, for the traced lot and those below it, and names the fields in the one field read', async () => {
+        installGraph([link('S', 'R'), link('R', 'D')]);
+        const at = new Date('2026-03-01T08:00:00Z');
+        findUnharvestedUses.mockResolvedValue({
+            uses: [{ lotId: 'R', parcelId: 'f1', lastUsedAt: at, harvestedSince: false, harvestedSameDay: true }],
+            truncated: true,
+        });
+        fakeDb.parcel.findMany.mockResolvedValue([{ id: 'f1', name: 'North' }]);
+        const r = await traceLot(ctx, 'R');
+        expect(findUnharvestedUses.mock.calls.map((c) => c.slice(2))).toEqual([[['R', 'D'], 'R']]);
+        expect(r.unharvestedUses).toEqual([
+            { lotId: 'R', field: { id: 'f1', name: 'North' }, lastUsedAt: at, harvestedSince: false, harvestedSameDay: true },
+        ]);
+        expect(r.unharvestedUsesTruncated).toBe(true);
+        expect(fakeDb.parcel.findMany).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('traceLot completeness — the measured rates', () => {
     it('false-complete rate on the four cut fixtures is 0% (was 100%)', async () => {
         const cutFixtures = [upChain(13), downChain(13), upFan(501), downFan(501)];
@@ -452,8 +555,8 @@ describe('traceLot — witness paths (A2)', () => {
         expect(x.witness).toEqual({
             lotIds: ['R', 'B', 'X'],
             steps: [
-                { linkId: toB.id, type: 'DERIVATION', parentLotId: 'B', childLotId: 'R', seasonBounded: false, seasonState: 'NOT_BOUNDED' },
-                { linkId: bx.id, type: 'DERIVATION', parentLotId: 'X', childLotId: 'B', seasonBounded: false, seasonState: 'NOT_BOUNDED' },
+                { linkId: toB.id, type: 'DERIVATION', parentLotId: 'B', childLotId: 'R', seasonBounded: false, seasonState: 'NOT_BOUNDED', origin: 'NOT_RECORDED' },
+                { linkId: bx.id, type: 'DERIVATION', parentLotId: 'X', childLotId: 'B', seasonBounded: false, seasonState: 'NOT_BOUNDED', origin: 'NOT_RECORDED' },
             ],
         });
         expect(r.root.witness).toBeUndefined();
