@@ -103,6 +103,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
             + 'потвърждава офертата. Agrent не е застраховател — полицата е при застрахователя.',
         where: '«Риск» → «Поискай застрахователна оферта» до парцела',
         route: '/farm-risk',
+        prepares: [{ kind: 'insurance', form: 'запитване за застраховка на парцел' }],
     },
     {
         name: 'Риск',
@@ -205,6 +206,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Борса»',
         route: '/exchange',
         gate: moduleOn('EXCHANGE'),
+        prepares: [{ kind: 'listing', form: 'обява' }],
     },
     {
         name: 'Тенденции',
@@ -231,6 +233,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Промоции»',
         route: '/offers',
         gate: () => hasVisiblePromotions(),
+        prepares: [{ kind: 'offer_request', form: 'запитване за оферта' }],
     },
     {
         name: 'Канали',
@@ -297,7 +300,7 @@ export async function listAgrentServices(
 function preparesSentence(forms: readonly string[]): string {
     return forms.length === 0
         ? ''
-        : ` Асистентът подготвя: ${forms.join(', ')}; Вие проверявате и записвате.`;
+        : ` Асистентът подготвя: ${forms.join(', ')}.`;
 }
 
 /** The guide's names, for the system prompt: static, so the cached prefix stays one entry. */

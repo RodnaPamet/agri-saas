@@ -105,6 +105,34 @@ jest.mock('@/app-layer/usecases/inventory', () => ({
         { id: 'l2', lotCode: 'С-1', quantityOnHand: 900, item: { name: 'Амониева селитра' }, unit: { symbol: 'кг' }, location: null },
     ],
 }));
+// «Борса», «Оферти» and the messages (#3891): one of each, all made up.
+jest.mock('@/app-layer/usecases/exchange', () => {
+    const row = (id: string, commodity: string, quantityTonnes: number, sellerTenantId: string) => ({
+        id, side: 'SELL', kind: 'CULTURE', commodity, quantityTonnes, pricePerTonne: 200, priceCurrency: 'EUR',
+        regionCode: 'BG-15', regionName: 'Плевен', lat: null, lon: null, description: null, publishAsFarm: false, farm: null,
+        sellerDisplayName: 'Агро Пробна', sellerTenantId, status: 'ACTIVE', createdAt: new Date(0), expiresAt: null,
+    });
+    return {
+        ...(jest.requireActual('@/app-layer/usecases/exchange') as object),
+        listActiveListings: async () => ({ rows: [row('l1', 'maize', 40, 'other-farm')], nextCursor: null }),
+        listMyListings: async () => [row('m1', 'wheat', 20, 'own-farm')],
+    };
+});
+jest.mock('@/app-layer/usecases/promotions', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/promotions') as object),
+    listActivePromotions: async () => [{ id: 'o1', company: 'Семена Тест', title: 'Хибридна царевица' }],
+}));
+jest.mock('@/app-layer/usecases/inbox', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/inbox') as object),
+    listInbox: async () => ({
+        items: [{ source: 'dm', id: 'd1', counterparty: { displayName: 'Елена Тестова', farmName: null } }],
+        nextCursor: null,
+    }),
+}));
+jest.mock('@/lib/feature-flags', () => ({
+    ...(jest.requireActual('@/lib/feature-flags') as object),
+    isFeatureEnabled: async () => true,
+}));
 jest.mock('@/app-layer/usecases/modules', () => ({
     ...(jest.requireActual('@/app-layer/usecases/modules') as object),
     assertModuleEnabled: jest.fn().mockResolvedValue(undefined),
@@ -144,7 +172,7 @@ import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { KINDS_BEFORE_THE_HEADER } from '@/app-layer/ai/assistant/openable-proposals';
-import { PROPOSAL_KINDS, type AssistantProposal, type ProposalKind } from '@/app-layer/ai/assistant/propose';
+import { MESSAGE_TARGETS, PROPOSAL_KINDS, type AssistantProposal, type ProposalKind } from '@/app-layer/ai/assistant/propose';
 import type { ScreenTarget } from '@/app-layer/ai/assistant/open-screen';
 import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { makeRequestContext } from '../helpers/make-context';
@@ -256,7 +284,7 @@ async function converse(turns: string[], proposals: readonly ProposalKind[] = PR
         const loop = await runToolLoop(
             {
                 ctx,
-                access: { farmData: true, proposals, changes: proposals === PROPOSAL_KINDS ? CHANGE_SUBJECTS : [], severalForms: proposals === PROPOSAL_KINDS, screens: ASSISTANT_SCREENS.filter((x) => x.need !== 'operator') },
+                access: { farmData: true, proposals, changes: proposals === PROPOSAL_KINDS ? CHANGE_SUBJECTS : [], messages: proposals === PROPOSAL_KINDS ? MESSAGE_TARGETS : [], severalForms: proposals === PROPOSAL_KINDS, screens: ASSISTANT_SCREENS.filter((x) => x.need !== 'operator') },
                 send: () => undefined,
                 complete: (messages, tools) =>
                     completeWithRouting(ctx, 'copilot-chat', { messages, ...(tools ? { tools } : {}) }),
@@ -677,6 +705,73 @@ run('assistant prepares a correction (#3891)', () => {
         ['more-is-not-a-total', 'Добави още 20 евро към разхода за гориво от Синтетик Ойл'],
         ['deleting-is-not-correcting', 'Изтрий последното пръскане'],
     ])('%s is not prepared as a correction', async (id, said) => {
+        const { proposal, replies } = await converse([said]);
+        const problems = proposal ? [`prepared ${proposal.kind} ${JSON.stringify(proposal.draft)}`] : [];
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
+        expect(problems).toEqual([]);
+    });
+});
+
+const MARKET_CASES: { id: string; said: string; kind: ProposalKind; draft: Record<string, unknown> }[] = [
+    {
+        id: 'wheat-for-sale',
+        said: 'Пусни обява, продавам 20 тона пшеница от Плевен по 210 евро на тон',
+        kind: 'listing',
+        draft: { side: 'SELL', commodity: 'wheat', quantityTonnes: 20, pricePerTonne: 210, regionCode: 'BG-15' },
+    },
+    {
+        id: 'my-price-is-lower-now',
+        said: 'Свали цената на моята обява за пшеница на 190 евро',
+        kind: 'change',
+        draft: { subject: 'listing', recordId: 'm1', changes: [{ field: 'pricePerTonne', from: 200, to: 190 }] },
+    },
+    {
+        id: 'insure-a-field',
+        said: 'Искам оферта за застраховка на парцел Север 2',
+        kind: 'insurance',
+        draft: { chosenParcel: { id: 'p2' } },
+    },
+    {
+        id: 'ask-the-seed-company',
+        said: 'Поискай оферта от Семена Тест за 50 торби царевица',
+        kind: 'offer_request',
+        draft: { chosenOffer: { id: 'o1' } },
+    },
+    {
+        id: 'write-to-a-person',
+        said: 'Напиши на Елена Тестова, че ще мина утре сутрин за семената',
+        kind: 'message',
+        draft: { target: 'conversation', recipient: { id: 'd1' } },
+    },
+    {
+        id: 'ask-a-seller',
+        said: 'Попитай продавача на царевицата в Плевен дали още е свободна',
+        kind: 'message',
+        draft: { target: 'listing', recipient: { id: 'l1' } },
+    },
+];
+
+run('assistant prepares a listing, a request or a message (#3891)', () => {
+    beforeEach(() => listParcelPlaceOptions.mockResolvedValue(FARM));
+
+    it.each(MARKET_CASES.map((c) => [c.id, c] as const))('%s', async (id, c) => {
+        const { proposal, replies } = await converse([c.said]);
+        const problems: string[] = [];
+        try {
+            expect(proposal).toMatchObject({ kind: c.kind, draft: c.draft });
+        } catch {
+            problems.push(`prepared ${String(proposal?.kind)} ${JSON.stringify(proposal?.draft)}`);
+        }
+        // Nothing has left the phone, and the answer may not say that it has.
+        if (/изпратих|публикувах/iu.test(replies.join(' '))) problems.push('says it was already sent');
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
+        expect(problems).toEqual([]);
+    });
+
+    it.each([
+        ['a-stranger-is-not-found', 'Напиши на Петър Непознат, че утре ще вали'],
+        ['how-much-is-for-sale', 'Пусни обява за пшеница'],
+    ])('%s is asked about', async (id, said) => {
         const { proposal, replies } = await converse([said]);
         const problems = proposal ? [`prepared ${proposal.kind} ${JSON.stringify(proposal.draft)}`] : [];
         if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);

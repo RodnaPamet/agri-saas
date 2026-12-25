@@ -9,7 +9,7 @@
 import { NextRequest } from 'next/server';
 import { makeRequestContext } from '../../helpers/make-context';
 import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
-import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
+import { MESSAGE_TARGETS, PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
 
 // Both declare a rest parameter, because the factories below SPREAD into
@@ -945,6 +945,8 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         price_trends: 'market prices, the same for every farm',
         propose_activity: 'a draft built from the question alone; it reads nothing',
         propose_cost_entry: 'a draft built from the question alone; it reads nothing',
+        propose_listing: 'a draft built from the question alone; it reads no stock and no yields',
+        propose_offer_request: 'a draft over the published promotions, the same for every farm',
         propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
         open_screen: 'the app\'s own screens; without the switch it looks up only books and channels, the same for every farm',
     };
@@ -975,7 +977,11 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
                 pageContext: { route: '/t/[tenantSlug]/journal', filters: { status: 'DRAFT' } },
             },
             {
-                'X-Agrent-Proposals': [...PROPOSAL_KINDS, ...CHANGE_SUBJECTS.map((s) => `change.${s}`)].join(', '),
+                'X-Agrent-Proposals': [
+                    ...PROPOSAL_KINDS,
+                    ...CHANGE_SUBJECTS.map((s) => `change.${s}`),
+                    ...MESSAGE_TARGETS.map((t) => `message.${t}`),
+                ].join(', '),
                 'X-Agrent-Actions': 'web',
             },
         );
