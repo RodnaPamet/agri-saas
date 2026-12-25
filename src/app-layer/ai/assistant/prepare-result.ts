@@ -66,3 +66,8 @@ export function theOne(
         },
     };
 }
+
+/** Why no form is prepared for a reader, for the model to say in its own words. */
+export const MAY_ONLY_LOOK =
+    'This person may only look at this farm. Nothing is prepared and nothing is missing: say that they can only look, '
+    + 'and that an owner or an administrator of the farm can change their role.';

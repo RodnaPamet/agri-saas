@@ -69,11 +69,18 @@ describe('buildContext', () => {
         const prompt = buildContext([chunk()], 'q');
         expect(prompt).toMatch(/ONLY the numbered sources/i);
         expect(prompt).toMatch(/Cite every claim with its source number/i);
+        // The sources are often in English and the question in Bulgarian.
+        expect(prompt).toMatch(/Write the answer in the language of the question/);
+        expect(prompt).toMatch(/cited source must itself state the claim/);
     });
 
-    it('embeds the exact refusal phrase for the unsupported case', () => {
+    it('embeds the exact refusal phrase, and says it stays English whatever the question is in', () => {
         const prompt = buildContext([chunk()], 'q');
         expect(prompt).toContain(NO_SOURCES_ANSWER);
+        // The rule above it asks for the language of the question. Without the
+        // exception the two contradict each other.
+        const rule = prompt.split('\n').find((line) => line.includes(NO_SOURCES_ANSWER));
+        expect(rule).toMatch(/EXACTLY this English sentence.*whatever language the question is in/);
     });
 
     it('includes the question', () => {
@@ -151,6 +158,9 @@ describe('askKnowledgeBase — the model finds no answer in what was retrieved',
         'I don’t have that in my sources',
         `«${NO_SOURCES_ANSWER}» [1]`,
         `**${NO_SOURCES_ANSWER}**`,
+        // Translated all the same, because the answer is to be in Bulgarian.
+        'Нямам това в източниците си.',
+        '«Нямам тази информация в източниците си» [1]',
     ])('%s comes back with no sources', async (text) => {
         mockRetrieve.mockResolvedValueOnce([chunk(), chunk({ id: 'c2' })]);
         mockComplete.mockResolvedValueOnce({ text });
@@ -168,6 +178,7 @@ describe('askKnowledgeBase — the model finds no answer in what was retrieved',
         mockComplete.mockResolvedValueOnce({ text });
         expect(await askKnowledgeBase(makeRequestContext('READER'), 'q')).toEqual({ answer: text, sources });
         expect(isNoSourcesAnswer(text)).toBe(false);
+        expect(isNoSourcesAnswer('Нямам това в източниците си, но дайте 5 кг азот [1].')).toBe(false);
         expect(isNoSourcesAnswer('')).toBe(false);
     });
 });

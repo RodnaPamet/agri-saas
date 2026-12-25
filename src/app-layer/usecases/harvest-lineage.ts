@@ -19,6 +19,7 @@ import { logEvent } from '../events/audit';
 import { logger } from '@/lib/observability/logger';
 import { appendLotLinks, lockStockLedger, type LotLinkInput } from '@/lib/inventory/stock-ledger';
 import {
+    DERIVATION_LINK_NOTE,
     HARVEST_DERIVATION_PARENT_CAP,
     endOfFarmDay,
     farmDayOf,
@@ -37,6 +38,9 @@ export interface HarvestParents {
     truncated: boolean;
     previousHarvestAt: Date | null;
 }
+
+/** The most lots the audit row names; its count is always whole. */
+const AUDITED_LOT_CAP = 50;
 
 const NO_USES = { uses: [], truncated: false };
 
@@ -134,7 +138,7 @@ export async function relinkFieldHarvests(
 
     const missing: LotLinkInput[] = [];
     const markers: Array<{ lotId: string; attributesJson: Prisma.InputJsonObject }> = [];
-    let changed = 0;
+    const changed: string[] = [];
     for (const { lot, previousHarvestAt } of seasons) {
         const { uses, truncated } = usesOf.get(lot.parcelId) ?? NO_USES;
         const season = lotsConsumedInSeason(uses, { after: previousHarvestAt, harvestedAt: lot.harvestedAt });
@@ -144,7 +148,13 @@ export async function relinkFieldHarvests(
             .slice(0, HARVEST_DERIVATION_PARENT_CAP)
             .filter((id) => id !== lot.lotId && !linked.has(id));
         for (const parentLotId of add) {
-            missing.push({ parentLotId, childLotId: lot.lotId, type: 'DERIVATION', logEntryId: lot.logEntryId });
+            missing.push({
+                parentLotId,
+                childLotId: lot.lotId,
+                type: 'DERIVATION',
+                logEntryId: lot.logEntryId,
+                note: DERIVATION_LINK_NOTE.FIELD,
+            });
         }
 
         const before = readDerivationWindow(lot.attributesJson);
@@ -171,31 +181,34 @@ export async function relinkFieldHarvests(
                 } as Prisma.InputJsonObject,
             });
         }
-        if (markerChanged || add.length > 0) changed += 1;
+        if (markerChanged || add.length > 0) changed.push(lot.lotId);
     }
     await InventoryRepository.setLotsAttributes(db, ctx, markers);
 
     const { created } = await appendLotLinks(db, ctx, missing);
-    if (changed > 0) {
+    if (changed.length > 0) {
         await logEvent(db, ctx, {
             action: 'HARVEST_LINEAGE_UPDATED',
             entityType: 'InventoryLot',
-            entityId: lots[0].lotId,
-            details: `Re-read the source lots of ${changed} harvest lot(s): ${created} link(s) added`,
+            // The lots this write CHANGED: the marker is written in bulk, so this
+            // row is the only record of it.
+            entityId: changed[0],
+            details: `Re-read the source lots of ${changed.length} harvest lot(s): ${created} link(s) added`,
             detailsJson: {
                 category: 'custom',
                 summary: `Harvest lineage re-read (${input.reason})`,
                 data: {
                     reason: input.reason,
                     parcelIds: parcelIds.slice(0, 50),
-                    lotIds: lots.slice(0, 50).map((l) => l.lotId),
-                    lotsChanged: changed,
+                    lotIds: changed.slice(0, AUDITED_LOT_CAP),
+                    ...(changed.length > AUDITED_LOT_CAP ? { lotIdsTruncated: true } : {}),
+                    lotsChanged: changed.length,
                     linksAdded: created,
                 },
             },
         });
     }
-    return { lots: changed, linksAdded: created };
+    return { lots: changed.length, linksAdded: created };
 }
 
 const earliest = (a: Date, b: Date) => (a < b ? a : b);

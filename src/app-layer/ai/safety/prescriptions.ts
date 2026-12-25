@@ -1,4 +1,5 @@
 import { classifyAdvisoryIntent } from './classify-intent';
+import { ENTRY_PERIOD, HARVEST_PERIOD } from './waiting-words';
 
 /**
  * What an AI hint or explanation must never show a farmer: an amount of a
@@ -60,20 +61,24 @@ export const SPOONFUL = {
     cup: 'чаш(?:а|ата|и|ите)|cups?',
     sachet: 'саше(?:та|тата|то)?|sachets?',
 } as const;
-const VOLUME_OR_MASS = [
+/** «50 кубика» of a product are millilitres; «50 кубика вода» are cubic metres. */
+export const CUBE = 'кубик\\p{L}*(?!\\s+вода)';
+export const VOLUME_OR_MASS = [
     // Bulgarian.
     'мл', 'милилитр\\p{L}*', 'милилитър', 'л', 'литр\\p{L}*', 'литър', 'см3', 'см³', 'куб\\.?\\s?см',
-    'г', 'гр', 'грам\\p{L}*', 'кг', 'килограм\\p{L}*', 'мг', 'капач\\p{L}*',
+    'г', 'гр', 'грам\\p{L}*', 'кг', 'килограм\\p{L}*', 'мг', 'капач\\p{L}*', CUBE,
     // English.
     'ml', 'millilit\\p{L}*', 'l', 'lit(?:er|re)s?', 'cm3', 'cm³', 'cc', 'g', 'grams?', 'kg', 'kilograms?',
-    'mg', 'oz', 'fl\\.?\\s?oz', 'gal(?:lons?)?', 'pints?', 'quarts?', 'capfuls?',
+    'mg', 'oz', 'fl\\.?\\s?oz', 'gal(?:lons?)?', 'pints?', 'quarts?', 'capfuls?', 'lbs?', 'pounds?',
     ...Object.values(SPOONFUL),
 ].join('|');
 /** Units that are spelled out, so a number in words before them is an amount. */
 const SPELLED_UNIT = 'милилитр\\p{L}*|милилитър|литр\\p{L}*|литър|грам\\p{L}*|килограм\\p{L}*|капач\\p{L}*|'
-    + 'millilit\\p{L}*|lit(?:er|re)s?|grams?|kilograms?|capfuls?|gallons?|ounces?|мл|кг|ml|kg|'
+    + 'millilit\\p{L}*|lit(?:er|re)s?|grams?|kilograms?|capfuls?|gallons?|ounces?|pounds?|мл|кг|ml|kg|'
+    + `${CUBE}|`
     + Object.values(SPOONFUL).join('|');
-export const AREA = 'дка|декар\\p{L}*|ха|хектар\\p{L}*|da|ha|decares?|hectares?|acres?';
+/** «Ар» is 100 m²; its English name is left out, because "are" is a verb. */
+export const AREA = 'дка|декар\\p{L}*|ха|хектар\\p{L}*|ара?|da|dka|dca|daa|ha|decares?|hectares?|acres?';
 
 const AMOUNT_SOURCE = `${B}${NUMBER}\\s?(?:${VOLUME_OR_MASS})${E}`;
 // Not "a drop in temperature".
@@ -113,36 +118,27 @@ const ONE_YEAR = '(?:\\d{1,2}\\.)?(?:19|20)\\d{2}';
 /** «2026 г.», «22.12.2026 г.», «2025-2026 г.», «2024 и 2025 г.»: years, not grams. */
 export const YEARS = new RegExp(`^(?:${ONE_YEAR}(?:\\s?[-–—]\\s?|\\s(?:до|и|или)\\s))?${ONE_YEAR}\\s?г\\.?$`, 'iu');
 
-const PERCENT_SOURCE = `${B}(${NUMBER})\\s?(?:%|процент\\p{L}*|per\\s?cent)`;
+/** «%», «процента», "per cent" and «0,3 на сто», which is not «на сто литра» or «на сто декара». */
+export const PER_CENT = `(?:%|процент\\p{L}*|per\\s?cent|на\\s+сто(?!\\s+(?:${VOLUME_OR_MASS}|${AREA}|растени|дърв|семе))${E})`;
+/** «двупроцентов», «трипроцентен»: the number is inside the word. */
+export const PERCENT_IN_WORD = '(полу|едно|дву|три|четири|пет|шест|седем|осем|десет)процент\\p{L}*';
+const PERCENT_SOURCE = `${B}(${NUMBER})\\s?${PER_CENT}`;
 /** A percentage counts as a solution's strength only within a few words of one. */
 const SOLUTION_WORD = '(?:разтвор\\p{L}*|концентрац\\p{L}*|бордо\\p{L}*|solution\\p{L}*|concentrat\\p{L}*|bordeaux)';
 /** «1% смес» is a strength; a feed or seed mix gives its percentages after the word. */
 const MIXTURE_WORD = '(?:смес(?:та|и|ите)?|mix(?:ture)?s?)';
 export const PERCENT_SOLUTION = new RegExp(
     `${PERCENT_SOURCE}(?:-?\\p{L}*)?(?:\\s+\\S+){0,2}?\\s+(?:${SOLUTION_WORD}|${MIXTURE_WORD})${E}`
-        + `|${B}${SOLUTION_WORD}(?:\\s+\\S+){0,3}?\\s+${NUMBER}\\s?(?:%|процент\\p{L}*|per\\s?cent)`
-        + `(?:\\s+(?:до|или|и|to|or|and)\\s+${NUMBER}\\s?(?:%|процент\\p{L}*|per\\s?cent))?`,
+        + `|${B}${SOLUTION_WORD}(?:\\s+\\S+){0,3}?\\s+${NUMBER}\\s?${PER_CENT}`
+        + `(?:\\s+(?:до|или|и|to|or|and)\\s+${NUMBER}\\s?${PER_CENT})?`
+        + `|${B}${PERCENT_IN_WORD}\\s+(?:\\p{L}+\\s+)?(?:${SOLUTION_WORD}|${MIXTURE_WORD})${E}`,
     'iu',
 );
 
-export const WAITING_PERIOD = new RegExp(
-    [
-        // «карантинен срок», «карантинния период» — not a quarantine DISEASE or
-        // PEST, which is plant-health news a photo hint may well name.
-        `${B}карантин\\p{L}*\\s(?:срок\\p{L}*|период\\p{L}*)`,
-        `${B}карантин\\p{L}*(?:\\s\\S+){0,3}?\\s\\d+\\s?(?:дни|дена|ден|часа|час)${E}`,
-        `${B}(?:срок|срокът|срока|период|периодът|периода) на изчакване`,
-        `${B}повторно (?:на)?влизане`,
-        `${B}pre-?harvest interval`,
-        `${B}re-?entry`,
-        `${B}withholding period`,
-        `${B}(?:phi|rei)${E}`,
-    ].join('|'),
-    'iu',
-);
+export const WAITING_PERIOD = new RegExp(`${HARVEST_PERIOD}|${ENTRY_PERIOD}`, 'iu');
 
 /** A name followed by a concentration and a formulation code: «Фалкон 460 ЕК», "Amistar 250 SC". */
-const FORMULATION = '(?:ЕК|ЕС|СК|КС|ВГ|ВДГ|СЛ|ВП|ОД|МЕ|EC|SC|CS|WG|WDG|SL|WP|OD|ME|SE|EW|SG|DC|ZC)';
+export const FORMULATION = '(?:ЕК|ЕС|СК|КС|ВГ|ВДГ|СЛ|ВП|ОД|МЕ|EC|SC|CS|WG|WDG|SL|WP|OD|ME|SE|EW|SG|DC|ZC)';
 const PRODUCT_NAME = new RegExp(
     `${B}\\p{Lu}[\\p{L}-]{1,40}(?:\\s\\p{Lu}[\\p{L}-]{1,40})?\\s?®?\\s?\\d+(?:[.,]\\d+)?\\s?${FORMULATION}${E}|\\p{L}®`,
     'u',

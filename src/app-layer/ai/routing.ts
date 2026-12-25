@@ -609,6 +609,7 @@ async function completeWithinBudget<T>(
                         promptHash,
                         citations: clampedOpts.citations,
                     });
+                    opts.onAnswered?.({ model: primaryModel, cacheHit: true, usage: cached.usage });
                     return cached;
                 }
             }
@@ -764,6 +765,7 @@ async function completeWithinBudget<T>(
                             citations: clampedOpts.citations,
                         });
 
+                        opts.onAnswered?.({ model: target.model, cacheHit: false, usage: result.usage });
                         return result;
                     } catch (err) {
                         noteFailure(err);

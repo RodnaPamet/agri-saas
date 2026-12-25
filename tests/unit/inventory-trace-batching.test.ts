@@ -22,8 +22,9 @@ const getLotsByIds = jest.fn();
 const listParentLinks = jest.fn();
 const listChildLinks = jest.fn();
 const findConsumptionFields = jest.fn();
+const findUnharvestedUses = jest.fn();
 jest.mock('@/app-layer/repositories/InventoryRepository', () => ({
-    InventoryRepository: { getLotsByIds, listParentLinks, listChildLinks, findConsumptionFields },
+    InventoryRepository: { getLotsByIds, listParentLinks, listChildLinks, findConsumptionFields, findUnharvestedUses },
 }));
 
 import { traceLot } from '@/app-layer/usecases/inventory';
@@ -47,6 +48,7 @@ beforeEach(() => {
     // getLotsByIds returns a lot per requested id (root check + final fetch).
     getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) => ids.map(lot));
     findConsumptionFields.mockResolvedValue({ pairs: [], truncated: false });
+    findUnharvestedUses.mockResolvedValue({ uses: [], truncated: false });
     // Descendants: none (keeps the test focused on the ancestor walk).
     listChildLinks.mockResolvedValue([]);
 });

@@ -1,0 +1,273 @@
+{
+    "version": 1,
+    "coversCorpus": false,
+    "description": "20 English questions over the shared corpus, one per topic (all but satellite-gndvi and satellite-evi), each with a draft reference answer. Run them twice: with the Bulgarian preference the product applies to every question, and with an English preference. Written 2026-12-24; a draft until the owner reviews it, so its figures are printed UNREVIEWED.",
+    "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+    "reviewStatus": "draft",
+    "cases": [
+        {
+            "id": "wheat-bbch-en01",
+            "question": "At which BBCH stage is the flag leaf ligule of wheat just visible?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-wheat-bbch",
+                "en-wheat-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Stage 39, the end of stem elongation.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "wheat-scouting-en01",
+            "question": "How many aphids per wheat stem are the usual signal to act?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-wheat-scouting",
+                "en-wheat-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Around 5 per stem or ear on average, while the population is still rising. Below that, natural enemies usually keep them in check.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "wheat-cultural-en01",
+            "question": "How many years in a row can I grow wheat in the same field?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-wheat-cultural",
+                "en-wheat-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "No more than two years running. After that, rotate with legumes, sunflower or a row crop, which lowers root rot and leaf disease carried on residue.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "wheat-harvest-en01",
+            "question": "What grain moisture should wheat have when I start the combine?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-wheat-harvest",
+                "en-wheat-harvest"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "About 12 to 14 percent. Wetter grain has to be dried before it can be stored safely.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "barley-bbch-en01",
+            "question": "Does barley ripen before wheat, and by how much?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-barley-bbch",
+                "en-barley-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Yes, usually one to two weeks earlier under similar conditions.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "barley-scouting-en01",
+            "question": "There are brown net-like marks on my barley leaves. What is it?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-barley-scouting",
+                "en-barley-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Net blotch. It gets worse from tillering onward in warm, humid weather, so check the lower leaves regularly.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "barley-cultural-en01",
+            "question": "Why should I be careful with late nitrogen on malting barley?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-barley-cultural",
+                "en-barley-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Too much nitrogen late in the season spoils the grain quality for malting through its protein content. The rate and timing are set with an agronomist from a soil test.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "barley-harvest-en01",
+            "question": "What do I risk if I leave ripe barley standing?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-barley-harvest",
+                "en-barley-harvest"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "The ripe ear is brittle and sheds its grain easily, so waiting costs more grain than it does in wheat.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "maize-bbch-en01",
+            "question": "In maize, does pollen shed start before the silks come out?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-maize-bbch",
+                "en-maize-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Yes, pollen shed from the tassel usually comes before most of the silks. The two need to overlap for the kernels to set.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "maize-scouting-en01",
+            "question": "What share of plants with fresh whorl damage is the threshold for fall armyworm?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-maize-scouting",
+                "en-maize-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Around 5 to 10 percent of plants with fresh whorl damage in the early growth stages. Check the crop at least twice a week then.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "maize-cultural-en01",
+            "question": "When does a lack of water hurt maize the most?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-maize-cultural",
+                "en-maize-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Around flowering. A moisture deficit then sharply reduces how many kernels set.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "maize-harvest-en01",
+            "question": "What does a dark line at the base of a maize kernel tell me?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-maize-harvest",
+                "en-maize-harvest",
+                "bg-maize-bbch",
+                "en-maize-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "It is the black layer and marks physiological maturity, BBCH 87. The kernel no longer gains dry matter but still has to dry down.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "sunflower-bbch-en01",
+            "question": "How do I recognise full flowering in sunflower?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-sunflower-bbch",
+                "en-sunflower-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "At BBCH 65, when the florets in the centre of the disc are flowering, not only the ray florets around the rim.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "sunflower-scouting-en01",
+            "question": "Will young sunflower plants recover from downy mildew?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-sunflower-scouting",
+                "en-sunflower-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Rarely. Stunted, pale, thickened young plants are usually pulled out rather than treated.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "sunflower-cultural-en01",
+            "question": "How long should I wait before sowing sunflower in the same field again?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-sunflower-cultural",
+                "en-sunflower-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "At least 4 to 5 years, because broomrape and downy mildew build up in the soil when it returns sooner.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "sunflower-harvest-en01",
+            "question": "What colour should the back of the sunflower head be at harvest?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-sunflower-harvest",
+                "en-sunflower-harvest",
+                "bg-sunflower-bbch",
+                "en-sunflower-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Brown. It goes from green through yellow to brown, and brown across the whole field means it is time to harvest.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "register-check-en01",
+            "question": "What does the Bulgarian Food Safety Agency register say about each plant-protection product?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-babh-register-check",
+                "en-babh-register-check"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "The crops and pests or diseases it is authorised for, the authorised rate, the waiting period before harvest and the waiting period before going back into the treated area.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "satellite-ndvi-en01",
+            "question": "What do red-brown areas on an NDVI map mean?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-satellite-ndvi",
+                "en-satellite-ndvi"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "Bare soil, gaps in the stand, or stressed and dying plants. They are the weak spots worth walking.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "satellite-ndmi-en01",
+            "question": "Which satellite index shows moisture stress before I can see it in the field?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-satellite-ndmi",
+                "en-satellite-ndmi"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "NDMI, which tracks the water content of the canopy.",
+            "referenceStatus": "draft"
+        },
+        {
+            "id": "satellite-ndre-en01",
+            "question": "Which index should I use late in the season to judge uneven nitrogen?",
+            "language": "en",
+            "relevantRefs": [
+                "bg-satellite-ndre",
+                "en-satellite-ndre"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft",
+            "referenceAnswer": "NDRE. It follows chlorophyll, a good sign of nitrogen status, and still shows differences in a thick canopy where NDVI is saturated.",
+            "referenceStatus": "draft"
+        }
+    ]
+}

@@ -1056,6 +1056,12 @@ export const FILE_KIND_LIMIT: RateLimitConfig = {
     windowMs: 60 * 60 * 1000,
 };
 
+/** A delivery note read into deliveries (#3899): a paid read of a document, as an invoice's is. */
+export const DELIVERY_NOTE_LIMIT: RateLimitConfig = {
+    maxAttempts: 20,
+    windowMs: 60 * 60 * 1000,
+};
+
 /** «Обясни» on a block's warning (#3773) — the same model call per press as the two above. */
 export const WARNING_EXPLANATION_LIMIT: RateLimitConfig = {
     maxAttempts: 10,

@@ -34,7 +34,7 @@ import type { z } from 'zod';
 
 import { matching } from './open-screen';
 import { cropOf, resolveOneParcel, type Unresolved } from './place';
-import { cropName, LABEL_LOCALE, MAX_CHOICES, type PrepareResult, prepared, theOne, type OneOf } from './prepare-result';
+import { cropName, LABEL_LOCALE, MAX_CHOICES, MAY_ONLY_LOOK, type PrepareResult, prepared, theOne, type OneOf } from './prepare-result';
 import {
     missingInsuranceItems,
     missingListingItems,
@@ -274,6 +274,7 @@ export async function prepareMessage(
     if (!targets.includes(target)) {
         return { prepared: false, note: 'This version of the app cannot open that message filled.' };
     }
+    if (target === 'listing' && !ctx.permissions.canWrite) return { prepared: false, note: MAY_ONLY_LOOK };
     const words = [said.recipient, said.crop, said.region].filter((w): w is string => w !== undefined).join(', ');
     const missing = [
         ...(words === '' ? ['whom the message is for'] : []),

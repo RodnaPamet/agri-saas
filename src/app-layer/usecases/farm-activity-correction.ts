@@ -65,6 +65,7 @@ import { assertCanRead, assertCanWrite } from '../policies/common';
 import { assertCanEditTreatment } from '../policies/task.policies';
 import { logEvent } from '../events/audit';
 import { resolveHarvestTarget } from './farm-activity';
+import { moveHarvestYieldDates } from './yield-record';
 import { createFieldOperation, markOperationParcel } from './field-operation';
 import { lockTreatmentRows, STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
 import { ACTIVITY_LABELS_BG } from '@/lib/operations/activity-labels';
@@ -664,6 +665,7 @@ export async function correctFarmActivity(
                 where: { tenantId: ctx.tenantId, treatmentGroupId: handle },
                 data: { occurredAt: day.day },
             });
+            await moveHarvestYieldDates(db, ctx, lockedEntries, day.day);
         }
 
         // ── Dropped parcels ──
@@ -873,7 +875,9 @@ export async function correctFarmActivity(
         // parcels moves which inputs the harvest lots around it rest on.
         if (movesSeason) {
             const before = previous.occurredOn ? parseRecordedDay(previous.occurredOn).day : null;
-            const dates = [before, day?.day].filter((d): d is Date => !!d);
+            // The entries' own dates as well, read under the lock: an edit that
+            // was waited for has moved them since `previous` was read.
+            const dates = [before, day?.day, ...lockedEntries.map((e) => e.occurredAt)].filter((d): d is Date => !!d);
             await relinkFieldHarvests(db, ctx, {
                 parcelIds: [...previous.lines.map((l) => l.parcelId), ...(setChange?.added ?? [])],
                 since: dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : new Date(0),

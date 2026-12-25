@@ -8,18 +8,18 @@
  * real `retrieve()` (the `keywordPrefixLength` measurement seam, which no
  * product caller passes), and prints one JSON line per (dataset, prefix):
  *
- *   { suite, dataset, reviewed, prefixLength, assessed, mode, reason,
+ *   { suite, dataset, reviewed, prefixLength, assessed, mode,
+ *     keywordQuestions, failedQuestions, passagesEmbedded, reason,
  *     overall: { at1, at3, at5, questions }, bg: { … } }
  *
  * Figures only: no passage text, no question, no case id, and no error
  * message (a connection error can quote a host from the environment), so
  * `reason` is the not-assessed reason with every parenthesised detail cut.
- * The holdout's figures are UNREVIEWED (`reviewed: false`): its cases are
- * drafts.
+ * Both sets are reviewed; `reviewed: false` marks a dataset holding a draft.
  *
  * Needs what the suite needs: DATABASE_URL, migrated, the GLOBAL corpus
  * ingested. For a keyword-only measurement, leave the embedding backend
- * unconfigured: the suite's probe then reports `keyword-only`.
+ * unconfigured; the report's `mode` says which branch each run really used.
  *
  * The application's own structured logs also go to stdout (one JSON object
  * per line, no `suite` member), so keep the figures with a filter.
@@ -65,6 +65,9 @@ export function sweepLine(report: RetrievalRecallReport): Record<string, unknown
         prefixLength: report.prefixLength,
         assessed: report.assessed,
         mode: report.mode,
+        keywordQuestions: report.keywordQuestions,
+        failedQuestions: report.failedQuestions,
+        passagesEmbedded: report.passagesEmbedded,
         reason: report.assessed ? null : report.modeDetail.replace(/\s*\([^)]*\)/g, ''),
         overall: figures(report.overall),
         bg: figures(report.byPassageLanguage.bg),

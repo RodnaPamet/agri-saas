@@ -220,6 +220,9 @@ describe('a timestamp a client reads declares its format (#1391)', () => {
             // committed files compiled on a day, the calendar's reasoning.
             'AgroThresholds.compiledAt',
             'CalculatorRow.priceObservedAt',
+            // The day printed on a paper, in the shape the delivery form
+            // is filled from (#3899). Nobody printed an hour.
+            'DeliveryNoteLine.receivedAt',
             'MarketReference.observedAt',
             'TrendSeries.lastObservedAt',
         ]);

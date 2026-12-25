@@ -9864,6 +9864,119 @@
           "ok"
         ]
       },
+      "DeliveryNoteLine": {
+        "type": "object",
+        "properties": {
+          "productName": {
+            "type": "string",
+            "description": "As printed. The form looks for it among the farm's products, and offers a new one."
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "SEED",
+              "PESTICIDE",
+              "FERTILIZER",
+              "AMENDMENT",
+              "FUEL",
+              "HARVESTED_PRODUCE",
+              "OTHER"
+            ]
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unitLabel": {
+            "type": "string",
+            "enum": [
+              "kg",
+              "g",
+              "t",
+              "l",
+              "ml",
+              "each"
+            ],
+            "description": "The key of the unit. Packs of a printed size are already multiplied out; of an unknown size they are `each`."
+          },
+          "unitCostAmount": {
+            "type": "number",
+            "description": "Euro, for one `unitLabel`. Never together with `totalCostAmount`."
+          },
+          "totalCostAmount": {
+            "type": "number",
+            "description": "Euro, for the whole line."
+          },
+          "supplier": {
+            "type": "string"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date",
+            "description": "The day of the document, when it could be read."
+          }
+        },
+        "required": [
+          "productName",
+          "quantity",
+          "unitLabel"
+        ]
+      },
+      "DeliveryNoteRequest": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        },
+        "required": [
+          "file"
+        ]
+      },
+      "DeliveryNoteResult": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryNoteLine"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryNoteWarning"
+            },
+            "description": "A code and its figures; the client words them. A client that does not know one says that the paper should be checked."
+          }
+        },
+        "required": [
+          "lines",
+          "warnings"
+        ]
+      },
+      "DeliveryNoteWarning": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "DELIVERY_NOTE_LINES_UNREADABLE",
+              "DELIVERY_NOTE_LINES_TRUNCATED",
+              "DELIVERY_NOTE_PRICES_NOT_IN_EURO"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
       "DetachTaskAssetResult": {
         "type": "object",
         "properties": {
@@ -14517,11 +14630,12 @@
             "type": "string",
             "enum": [
               "invoice",
+              "delivery",
               "plant",
               "document",
               "unsure"
             ],
-            "description": "`invoice` — `POST grain/costs/invoice-scan`. `plant` — `POST photo-hint`. `document` — `POST documents`. `unsure` — ask the person, with a button for each of `opens`. A client that meets a word it does not know treats it as `unsure`."
+            "description": "`invoice` — `POST grain/costs/invoice-scan`. `delivery` — `POST inventory/note-scan`. `plant` — `POST photo-hint`. `document` — `POST documents`. `unsure` — ask the person, with a button for each of `opens`. A client that meets a word it does not know treats it as `unsure`."
           },
           "opens": {
             "type": "array",
@@ -14529,6 +14643,7 @@
               "type": "string",
               "enum": [
                 "invoice",
+                "delivery",
                 "plant",
                 "document"
               ]
@@ -17669,6 +17784,14 @@
           "disclaimer": {
             "type": "string",
             "description": "Sent whenever `intent` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic or in Bulgarian typed with Latin letters, otherwise English). Show it with the answer."
+          },
+          "searchMode": {
+            "type": "string",
+            "enum": [
+              "hybrid",
+              "keyword"
+            ],
+            "description": "How the sources were searched for. `hybrid` is the usual search, by meaning and by words. `keyword` means only the words of the question were matched, because the meaning search was not available: a passage worded differently may have been missed, so say that other words may find more. Absent from an older server."
           }
         },
         "required": [
@@ -19630,7 +19753,7 @@
           "type",
           "title"
         ],
-        "description": "Create a field-journal entry (LogEntry). title is sanitized as plain text; notes is sanitized as rich-text HTML (TipTap). quantities carry the farmOS measure+value+unit lines (an INPUT_APPLICATION entry records the applied amount); locationIds / equipmentIds link the entry to field blocks and equipment. occurredAt defaults to now. plantingLinks record plan-vs-actual: each links the entry to a Planting + lifecycle stage (SOW/TRANSPLANT/HARVEST), writing a LogPlanting row (the entry becomes the ACTUAL for that milestone) and advancing the Planting status. On a HARVEST entry, an optional harvest payload mints a HARVEST_IN inventory lot of the harvested item and records lot genealogy: the input lots consumed on `harvest.parcelId` during this harvest’s season become DERIVATION parents. The season runs from the field’s previous recorded harvest up to the end of this entry’s farm day (Europe/Sofia), so `occurredAt` decides which lots are linked; loads of the same item from the same field, each within 30 days of the load before it, are ONE harvest and share the season’s inputs. Without `harvest.parcelId` the field of `operationParcelId` is used, when the entry has one. With no field and no `harvest.sourceLotIds` nothing is linked and a trace of the lot can name no input. The payload needs a DONE entry: on a PLANNED one it is refused with 400 `HARVEST_OUTPUT_NEEDS_DONE` and nothing is written."
+        "description": "Create a field-journal entry (LogEntry). title is sanitized as plain text; notes is sanitized as rich-text HTML (TipTap). quantities carry the farmOS measure+value+unit lines (an INPUT_APPLICATION entry records the applied amount); locationIds / equipmentIds link the entry to field blocks and equipment. occurredAt defaults to now. plantingLinks record plan-vs-actual: each links the entry to a Planting + lifecycle stage (SOW/TRANSPLANT/HARVEST), writing a LogPlanting row (the entry becomes the ACTUAL for that milestone) and advancing the Planting status. On a HARVEST entry, an optional harvest payload mints a HARVEST_IN inventory lot of the harvested item and records lot genealogy: the input lots consumed on `harvest.parcelId` during this harvest’s season become DERIVATION parents. The season runs from the field’s previous recorded harvest up to the end of this entry’s farm day (Europe/Sofia), so `occurredAt` decides which lots are linked; loads of the same item from the same field, each within 30 days of the load before it, are ONE harvest and share the season’s inputs. Without `harvest.parcelId` the field of `operationParcelId` is used, when the entry has one. With no field and no `harvest.sourceLotIds` nothing is linked and a trace of the lot can name no input. The payload needs a DONE entry: on a PLANNED one it is refused with 400 `HARVEST_OUTPUT_NEEDS_DONE` and nothing is written. A `harvest.itemId` that names no product of the farm is refused with 404 `PRODUCT_NOT_FOUND`, and nothing is written."
       },
       "LogEntryDetail": {
         "type": "object",
@@ -19685,14 +19808,14 @@
               "lotCode",
               "withdrawnAt"
             ],
-            "description": "The stock lot this entry’s harvest made; null when it made none, in which case a DONE harvest may still be put in stock with `harvest` on the update. Absent from servers that predate it: do not offer that then."
+            "description": "The stock lot this entry’s harvest made; null when it made none. When it is null, or withdrawn (`withdrawnAt`), a DONE harvest may still be put in stock with `harvest` on the update. Absent from servers that predate it: do not offer that then."
           },
           "harvestParcelId": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The field this harvest is known to come from, by the operation or the planting it records. Used when `harvest.parcelId` is absent, so offer it as the selected field. Null when neither names one field, when the entry is no harvest, and once its lot exists."
+            "description": "The field this harvest is known to come from, by the operation or the planting it records. Used when `harvest.parcelId` is absent, so offer it as the selected field. Null when neither names one field, when the entry is no harvest, and while its lot is in stock."
           },
           "mayEdit": {
             "type": "boolean",
@@ -20047,7 +20170,7 @@
             ]
           }
         },
-        "description": "Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape). A `harvest` payload puts a finished harvest in stock ONCE, exactly as it does on create, for an entry made without it (from the planting board, or as a field activity). The entry must be a HARVEST that is DONE once this edit is applied, else 400 `HARVEST_OUTPUT_NEEDS_DONE`; an entry that already made a lot answers 409 `JOURNAL_HARVEST_LOT_EXISTS`, and nothing of the edit is written. Omit it to leave stock alone. Correcting `occurredAt`, `type`, `status` or `operationParcelId` re-reads the lot genealogy of the harvests it affects: missing source lots are linked, and links that no longer belong to the season are labelled in the lot trace (they are append-only and stay)."
+        "description": "Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape). A `harvest` payload puts a finished harvest in stock ONCE, exactly as it does on create, for an entry made without it (from the planting board, or as a field activity). The entry must be a HARVEST that is DONE once this edit is applied, else 400 `HARVEST_OUTPUT_NEEDS_DONE`; an entry whose lot is in stock answers 409 `JOURNAL_HARVEST_LOT_EXISTS`, and nothing of the edit is written. Once that lot is withdrawn the real harvest may be sent: it gets its own lot (numbered `-2` when it asks for the same `lotCode`), and with `recordYield` its yield replaces the one the withdrawn harvest left. Omit it to leave stock alone. A `type` or `status` that makes the entry something other than a DONE HARVEST is refused with 409 `JOURNAL_HARVEST_LOT_STANDS` while its lot is in stock and the farm has INVENTORY on: withdraw the harvest on that lot first. Correcting `occurredAt` also moves the date of the yield record made from the entry, unless somebody changed that date. Correcting `occurredAt`, `type`, `status` or `operationParcelId` re-reads the lot genealogy of the harvests it affects: missing source lots are linked, and links that no longer belong to the season are labelled in the lot trace (they are append-only and stay)."
       },
       "LogoutRequest": {
         "type": "object",
@@ -34946,7 +35069,8 @@
               "enum": [
                 "DEPTH",
                 "WIDTH",
-                "DERIVATION"
+                "DERIVATION",
+                "MISSING_LOT"
               ]
             }
           }
@@ -34955,7 +35079,7 @@
           "status",
           "reasons"
         ],
-        "description": "Whether one direction of the walk read every lot reachable from the root through recorded links. It says nothing about links that were never recorded: a field input is linked to a harvest only when it was taken from a stock lot and the harvest named its field. `COMPLETE` is a statement about LOTS and carries no reasons. `TRUNCATED` names each bound that cut the walk, at most once each: `DEPTH` — the walk stopped at its 12-level bound and at least one lot on its last level has a further parent (upstream) or child (downstream) it never visited; `WIDTH` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed; `DERIVATION` — upstream only: a harvest in this direction (or the traced lot itself) had more input lots than the 500 one harvest links, so the oldest uses were never linked. Read a reason you do not know as a cut. A last level whose neighbours were all visited already is COMPLETE, not cut. At the depth bound the links between that last level and lots already visited are not read, so `edges` lists exactly the links the walk read."
+        "description": "Whether one direction of the walk read every lot reachable from the root through recorded links. It says nothing about links that were never recorded: a field input is linked to a harvest only when it was taken from a stock lot and the harvest named its field. `COMPLETE` is a statement about LOTS and carries no reasons. `TRUNCATED` names each bound that cut the walk, at most once each: `DEPTH` — the walk stopped at its 12-level bound and at least one lot on its last level has a further parent (upstream) or child (downstream) it never visited; `WIDTH` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed; `DERIVATION` — upstream only: a harvest in this direction (or the traced lot itself) had more input lots than the 500 one harvest links, so the oldest uses were never linked; `MISSING_LOT` — a recorded link leads to a lot whose own record was not found, so that lot is in `edges` and in no list. Read a reason you do not know as a cut. A last level whose neighbours were all visited already is COMPLETE, not cut. At the depth bound the links between that last level and lots already visited are not read, so `edges` lists exactly the links the walk read."
       },
       "TraceLotNode": {
         "type": "object",
@@ -35001,6 +35125,10 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "usedWithoutJournalEntry": {
+                  "type": "boolean",
+                  "description": "`true` when some of this lot was used on the field with no journal entry, because the JOURNAL module was off. Absent when every use has one, and from servers that predate it."
                 }
               },
               "required": [
@@ -35074,6 +35202,23 @@
                 },
                 "type": {
                   "type": "string"
+                },
+                "linkId": {
+                  "type": "string"
+                },
+                "seasonState": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "As on `TraceWitnessStep`. Absent from servers that predate it."
+                },
+                "origin": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "How a `DERIVATION` link was made; `null` for a `MERGE` or `SPLIT` link, absent from servers that predate it. `FIELD` — inferred: the lot was used on the harvested field in its season, and nobody named it. `NAMED` — a person named this source on the harvest. `NOT_RECORDED` — the link was written before this was kept, so which of the two it was is not known. Treat an absent or unknown value as `NOT_RECORDED`."
                 }
               },
               "required": [
@@ -35102,6 +35247,53 @@
           "fieldsTruncated": {
             "type": "boolean",
             "description": "`true` when more than 5,000 (lot, field) pairs were recorded across the traced lots, so some `fields` lists are short; the traced lot’s own come first. `completeness` is about lots and says nothing about fields. Absent from servers that predate it, which a client must read as UNKNOWN."
+          },
+          "unharvestedUses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lotId": {
+                  "type": "string"
+                },
+                "field": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "lastUsedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "harvestedSince": {
+                  "type": "boolean"
+                },
+                "harvestedSameDay": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "lotId",
+                "field",
+                "lastUsedAt",
+                "harvestedSince"
+              ]
+            },
+            "description": "Where the traced lot, or a lot made from it, was used on a field and the linked harvests may not hold what it went into, the traced lot’s own first. `harvestedSince: false` — no harvest from the field has gone into stock, or been done as field work, on or after the day of the use. It does NOT say the crop is still standing: a yield typed on the yield page, a diary entry that names no field work, and a harvest recorded while the INVENTORY module was off are not read here. `true` — a harvest is recorded, but none linked to this lot holds the use (it made no stock, or belongs to another season). `harvestedSameDay: true`, only beside `harvestedSince: false` — the field’s latest harvest is linked, and the lot was used there later on that same farm day, so a crop sown after that harvest is not covered. In a recall these are fields to check by hand: `descendants` cannot show their produce. Not asked of `ancestors`. Absent from servers that predate it, which a client must read as UNKNOWN, never as none."
+          },
+          "unharvestedUsesTruncated": {
+            "type": "boolean",
+            "description": "`true` when there were more than 500 of them."
           }
         },
         "required": [
@@ -35162,6 +35354,13 @@
               "null"
             ],
             "description": "What may be said about this one `DERIVATION` link; `null` for a `MERGE` or `SPLIT` step, absent from servers that predate it. `BOUNDED` — an input consumed on the harvest’s field during its season (since the previous harvest there; loads of one item within 30 days of each other are one harvest). `NO_EARLIER_HARVEST` — no earlier harvest is recorded for that field, so the link may be from ANY season before this one. `OUTSIDE_SEASON` — linked before a date was corrected or a record reopened, and no longer in the season; links are append-only, so it stays and is labelled. `CHOSEN` — a person named this source on the harvest. `NOT_BOUNDED` — the harvest was recorded before the season rule, so its sources may include earlier seasons. Treat a value you do not know as unbounded."
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How a `DERIVATION` link was made; `null` for a `MERGE` or `SPLIT` link, absent from servers that predate it. `FIELD` — inferred: the lot was used on the harvested field in its season, and nobody named it. `NAMED` — a person named this source on the harvest. `NOT_RECORDED` — the link was written before this was kept, so which of the two it was is not known. Treat an absent or unknown value as `NOT_RECORDED`."
           }
         },
         "required": [
@@ -37670,7 +37869,7 @@
       "post": {
         "operationId": "createJournalEntry",
         "summary": "Create a journal entry",
-        "description": "Send `Idempotency-Key` ALWAYS, minted BEFORE the first attempt and reused on every retry of the same logical write. The server maps it to `clientMutationId` under a unique index and returns the ORIGINAL entry on a replay. Minting a fresh key on retry means a response lost after the server committed creates a SECOND record (#924).\n\nA linked id that is not this farm's is a 400 naming which one: `INVALID_LOCATION`, `INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`). A `harvest` payload on a PLANNED entry is a 400 `HARVEST_OUTPUT_NEEDS_DONE`, and one naming a field that is not this farm's is a 404 `PARCEL_NOT_FOUND`.",
+        "description": "Send `Idempotency-Key` ALWAYS, minted BEFORE the first attempt and reused on every retry of the same logical write. The server maps it to `clientMutationId` under a unique index and returns the ORIGINAL entry on a replay. Minting a fresh key on retry means a response lost after the server committed creates a SECOND record (#924).\n\nA linked id that is not this farm's is a 400 naming which one: `INVALID_LOCATION`, `INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`). A `harvest` payload on a PLANNED entry is a 400 `HARVEST_OUTPUT_NEEDS_DONE`, and one naming a field that is not this farm's is a 404 `PARCEL_NOT_FOUND`, one naming a product that is not this farm's, or that was deleted, is a 404 `PRODUCT_NOT_FOUND`, and a `harvest.sourceLotIds` that is not one of this farm's lots is a 400 `SOURCE_LOT_NOT_FOUND` (nothing is saved).",
         "tags": [
           "Journal"
         ],
@@ -39931,7 +40130,7 @@
       "put": {
         "operationId": "replaceJournalEntry",
         "summary": "Replace a journal entry",
-        "description": "Send `If-Match: <version>` (digits only) AND `Idempotency-Key`. The version increment sits INSIDE the If-Match guard, so an unguarded write changes content without moving `version` and corrupts every later lock — treat If-Match as mandatory. `Idempotency-Key` also drives own-replay detection: a replay carrying the key of the write that already landed returns the existing entry instead of a 409 against your own success. PATCH and PUT are the SAME handler (`export const PATCH = PUT`). A linked id that is not this farm's is refused with the codes the create names. A `harvest` payload needs the INVENTORY module (403 `MODULE_DISABLED`), a finished harvest (400 `HARVEST_OUTPUT_NEEDS_DONE`), a product of this farm (404 `PRODUCT_NOT_FOUND`) and, when it names a field, a field of this farm (404 `PARCEL_NOT_FOUND`). A row of a recorded treatment or activity is editable by whoever recorded it or a farm admin: anybody else gets 403 `TREATMENT_EDIT_NOT_PERMITTED`.",
+        "description": "Send `If-Match: <version>` (digits only) AND `Idempotency-Key`. The version increment sits INSIDE the If-Match guard, so an unguarded write changes content without moving `version` and corrupts every later lock — treat If-Match as mandatory. `Idempotency-Key` also drives own-replay detection: a replay carrying the key of the write that already landed returns the existing entry instead of a 409 against your own success. PATCH and PUT are the SAME handler (`export const PATCH = PUT`). A linked id that is not this farm's is refused with the codes the create names. A `harvest` payload needs the INVENTORY module (403 `MODULE_DISABLED`), a finished harvest (400 `HARVEST_OUTPUT_NEEDS_DONE`), a product of this farm (404 `PRODUCT_NOT_FOUND`) and, when it names a field, a field of this farm (404 `PARCEL_NOT_FOUND`), and `sourceLotIds` only lots of this farm (400 `SOURCE_LOT_NOT_FOUND`). A row of a recorded treatment or activity is editable by whoever recorded it or a farm admin: anybody else gets 403 `TREATMENT_EDIT_NOT_PERMITTED`.",
         "tags": [
           "Journal"
         ],
@@ -40038,7 +40237,7 @@
             }
           },
           "409": {
-            "description": "`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry already made a lot (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.",
+            "description": "`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry's harvest is in stock already (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.\n\n`JOURNAL_HARVEST_LOT_STANDS` — the edit changes `type` or `status` so that the entry is no longer a `DONE` `HARVEST`, while its lot is in stock (`details.lotId`, `details.lotCode`). Nothing was written. Withdraw the harvest first with `POST /inventory/lots/{lotId}/withdraw`; the same edit then lands, and the real harvest may be recorded on the entry later. Not asked of a farm with INVENTORY off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -40109,7 +40308,7 @@
       "patch": {
         "operationId": "updateJournalEntry",
         "summary": "Update a journal entry",
-        "description": "Send `If-Match: <version>` (digits only) AND `Idempotency-Key`. The version increment sits INSIDE the If-Match guard, so an unguarded write changes content without moving `version` and corrupts every later lock — treat If-Match as mandatory. `Idempotency-Key` also drives own-replay detection: a replay carrying the key of the write that already landed returns the existing entry instead of a 409 against your own success. PATCH and PUT are the SAME handler (`export const PATCH = PUT`). A linked id that is not this farm's is refused with the codes the create names. A `harvest` payload needs the INVENTORY module (403 `MODULE_DISABLED`), a finished harvest (400 `HARVEST_OUTPUT_NEEDS_DONE`), a product of this farm (404 `PRODUCT_NOT_FOUND`) and, when it names a field, a field of this farm (404 `PARCEL_NOT_FOUND`). A row of a recorded treatment or activity is editable by whoever recorded it or a farm admin: anybody else gets 403 `TREATMENT_EDIT_NOT_PERMITTED`.",
+        "description": "Send `If-Match: <version>` (digits only) AND `Idempotency-Key`. The version increment sits INSIDE the If-Match guard, so an unguarded write changes content without moving `version` and corrupts every later lock — treat If-Match as mandatory. `Idempotency-Key` also drives own-replay detection: a replay carrying the key of the write that already landed returns the existing entry instead of a 409 against your own success. PATCH and PUT are the SAME handler (`export const PATCH = PUT`). A linked id that is not this farm's is refused with the codes the create names. A `harvest` payload needs the INVENTORY module (403 `MODULE_DISABLED`), a finished harvest (400 `HARVEST_OUTPUT_NEEDS_DONE`), a product of this farm (404 `PRODUCT_NOT_FOUND`) and, when it names a field, a field of this farm (404 `PARCEL_NOT_FOUND`), and `sourceLotIds` only lots of this farm (400 `SOURCE_LOT_NOT_FOUND`). A row of a recorded treatment or activity is editable by whoever recorded it or a farm admin: anybody else gets 403 `TREATMENT_EDIT_NOT_PERMITTED`.",
         "tags": [
           "Journal"
         ],
@@ -40216,7 +40415,7 @@
             }
           },
           "409": {
-            "description": "`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry already made a lot (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.",
+            "description": "`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry's harvest is in stock already (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.\n\n`JOURNAL_HARVEST_LOT_STANDS` — the edit changes `type` or `status` so that the entry is no longer a `DONE` `HARVEST`, while its lot is in stock (`details.lotId`, `details.lotCode`). Nothing was written. Withdraw the harvest first with `POST /inventory/lots/{lotId}/withdraw`; the same edit then lands, and the real harvest may be recorded on the entry later. Not asked of a farm with INVENTORY off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -49380,7 +49579,7 @@
       "patch": {
         "operationId": "updateCostEntry",
         "summary": "Update a cost entry",
-        "description": "Refusal code: `COST_ENTRY_NOT_FOUND` (404).\n\nThe RESULTING row is validated, so a cost of one crop takes a new `amount` without repeating its `commodityCanonical`. Moving to another `allocationBasis` clears the crop.\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.\n\n**Changing a legacy row’s currency is refused** — `COST_ENTRY_LEGACY_CURRENCY_LOCKED`, with the stored code in `params.stored`. A row recorded before costs became euro-only keeps its own currency: it is neither converted nor relabelled. Refusing a change TO euro is the point rather than an oversight — rewriting `BGN` to `EUR` without touching `amount` would overstate the cost by roughly double, silently. Delete and re-enter the row in euro instead; such a row is also withheld from every euro total, so it is not quietly counted at face value in the meantime. Omitting `currency` is the no-op, and is what the form does, so editing such a row’s description or supplier needs no special handling. Restating the row’s OWN code verbatim is also accepted, because an unchanged value is not a change.",
+        "description": "Refusal code: `COST_ENTRY_NOT_FOUND` (404).\n\nThe RESULTING row is validated, so a cost of one crop takes a new `amount` without repeating its `commodityCanonical`. Moving to another `allocationBasis` clears the crop.\n\nA new `amount` moves the stored `amountPerDca` with it, in proportion: the land did not change. An entry without a rate stays without one.\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); `COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); `COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).\n\n**The basis** — `COST_ENTRY_BASIS_CONFLICTS_WITH_SPATIAL_LINK` (a basis that spreads across land of its own, also linking a place; the basis is in `params.basis`); `COST_ENTRY_PARCEL_SUBSET_NEEDS_TWO` (a `PARCEL_SUBSET` naming fewer than two distinct parcels — one parcel is a `parcelId` link, not a subset).\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `€`, `E`), and anything else is refused. Lev is refused like any other non-euro code. It used to be the non-obvious case — the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here — and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (“can this be totalled in euro” and “may this be stored”) finally have the same answer.\n\n**Changing a legacy row’s currency is refused** — `COST_ENTRY_LEGACY_CURRENCY_LOCKED`, with the stored code in `params.stored`. A row recorded before costs became euro-only keeps its own currency: it is neither converted nor relabelled. Refusing a change TO euro is the point rather than an oversight — rewriting `BGN` to `EUR` without touching `amount` would overstate the cost by roughly double, silently. Delete and re-enter the row in euro instead; such a row is also withheld from every euro total, so it is not quietly counted at face value in the meantime. Omitting `currency` is the no-op, and is what the form does, so editing such a row’s description or supplier needs no special handling. Restating the row’s OWN code verbatim is also accepted, because an unchanged value is not a change.",
         "tags": [
           "Grain"
         ],
@@ -84572,7 +84771,7 @@
       "get": {
         "operationId": "traceInventoryLot",
         "summary": "Trace a lot’s provenance both ways",
-        "description": "The FOOD-SAFETY RECALL query. Walks the genealogy graph up to the seed and input lots this one derives from, and down to the harvest lots derived from it, annotating every node with the fields it touched. \n\n\"Given this seed lot, which fields and which harvest lots are implicated?\" — and its inverse, \"given this harvest, what went into it?\". `edges` carries the parent/child links so a client can draw the graph rather than infer it from the arrays.\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`, `DERIVATION`). A cut trace is a partial recall, and a client must not present it as the whole one. `fieldsTruncated` says the same about the `fields` lists.\n\nRefusal code: `LOT_NOT_FOUND` (404).",
+        "description": "The FOOD-SAFETY RECALL query. Walks the genealogy graph up to the seed and input lots this one derives from, and down to the harvest lots derived from it, annotating every node with the fields it touched. \n\n\"Given this seed lot, which fields and which harvest lots are implicated?\" — and its inverse, \"given this harvest, what went into it?\". `edges` carries the parent/child links so a client can draw the graph rather than infer it from the arrays.\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`, `DERIVATION`, `MISSING_LOT`). A cut trace is a partial recall, and a client must not present it as the whole one. `fieldsTruncated` says the same about the `fields` lists.\n\n`unharvestedUses` names the fields a lot was used on where the linked harvests may not hold what it went into. DOCUMENTS ARE NOT PART OF A TRACE: a lot has no document link in this product, so nothing here says whether a certificate, invoice or delivery note exists or is missing. There is no export of a trace.\n\nRefusal code: `LOT_NOT_FOUND` (404).",
         "tags": [
           "Inventory"
         ],
@@ -86683,7 +86882,7 @@
       "post": {
         "operationId": "askKnowledgeBase",
         "summary": "Ask the knowledge base a question",
-        "description": "Answers ONLY from retrieved sources, and the thing to get right as a client is which outcomes are errors.\n\n**\"The knowledge base had nothing to say\" is a 200, not a 4xx.** When retrieval finds nothing, or the model finds no answer in what was retrieved, the response is a fixed, calibrated answer with `sources: []` — so this route cannot fall through to an ungrounded completion. A real 4xx or 5xx therefore means the REQUEST failed: bad input, permission, rate limit, or a genuine server error. Those two cases must stay apart in a client; folding an empty retrieval into an error, or an error into the answer body, both mislead.\n\n**Every answer passes a safety check.** An answer to a dosage, mixing or regulatory question must cite a source, and any amount or waiting period an answer states must be written in a passage it cites. Otherwise the answer is replaced whole by a safe fallback (see `intent`).\n\n`sources` is a deliberate PROJECTION of the retrieved chunks: id, the human-legible provenance label, type and language. The chunk TEXT and its ranking `score` are withheld — they are internal ranking detail, not citation material, and a client rendering a score would be presenting retrieval confidence as if it were answer confidence.\n\nUnlike the sibling article routes, which sit on the coarser usecase-layer read gate, this one carries the AUDITED `knowledge.view` permission check and a rate limit of **10 requests per minute** per IP-and-user. Each call is a model call the farm pays for, so the rate bound exists alongside the monthly AI budget: a monthly cap alone permits a loop spending it in a minute.",
+        "description": "Answers ONLY from retrieved sources, and the thing to get right as a client is which outcomes are errors.\n\n**\"The knowledge base had nothing to say\" is a 200, not a 4xx.** When retrieval finds nothing, or the model finds no answer in what was retrieved, the response is a fixed, calibrated answer with `sources: []` — so this route cannot fall through to an ungrounded completion. A real 4xx or 5xx therefore means the REQUEST failed: bad input, permission, rate limit, or a genuine server error. Those two cases must stay apart in a client; folding an empty retrieval into an error, or an error into the answer body, both mislead.\n\n**Every answer passes a safety check.** An answer to a dosage, mixing or regulatory question must cite a source, and any amount or waiting period an answer states must be written in a passage it cites. Otherwise the answer is replaced whole by a safe fallback (see `intent`).\n\n`sources` is a deliberate PROJECTION of the retrieved chunks: id, the human-legible provenance label, type and language. The chunk TEXT and its ranking `score` are withheld — they are internal ranking detail, not citation material, and a client rendering a score would be presenting retrieval confidence as if it were answer confidence.\n\nUnlike the sibling article routes, which sit on the coarser usecase-layer read gate, this one carries the AUDITED `knowledge.view` permission check and a rate limit of **10 requests per minute** per person. Each call is a model call the farm pays for, so the rate bound exists alongside the monthly AI budget: a monthly cap alone permits a loop spending it in a minute.",
         "tags": [
           "Knowledge"
         ],
@@ -86777,7 +86976,7 @@
             }
           },
           "429": {
-            "description": "Over 10 requests per minute for this IP and user.",
+            "description": "Over 10 requests per minute for this person.",
             "content": {
               "application/json": {
                 "schema": {
@@ -86965,6 +87164,193 @@
           },
           "503": {
             "description": "`SERVER_BUSY` — the server is processing other files and this one waited its full turn. One person has one file decoded at a time, so sending many together makes the later ones wait. Nothing was stored; send the same request again after the seconds in the `Retry-After` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/inventory/note-scan": {
+      "post": {
+        "operationId": "scanDeliveryNote",
+        "summary": "Read a delivery note into filled deliveries",
+        "description": "Send ONE photo (JPEG, PNG, WebP) or PDF of at most 10 MB and 5 pages. The answer has one line for each product, in the shape «Нова доставка» opens with.\n\n**Nothing is stored:** not the file, and not a delivery. The person checks each line and saves it through `POST /inventory/receipts`.\n\nPrices are euro or absent; a price in another currency is left out and counted in `warnings`.\n\nRequires the INVENTORY module, the right to write, the AI consent (403 `AI_CONSENT_REQUIRED`) and the farm's AI budget; 20 requests per hour per caller.",
+        "tags": [
+          "Inventory"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "acme"
+            },
+            "required": true,
+            "name": "tenantSlug",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryNoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The lines, none of them saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryNoteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`FILE_EMPTY`, `FILE_TOO_LARGE`, `FILE_TYPE_NOT_ALLOWED` (by what the bytes are), or `INVALID_BODY` when there is no `file`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not permitted.\n\nFive of these come from `src/middleware.ts` rather than from any handler, so they are reachable on EVERY route and are the ones worth switching on:\n\n- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n- `CSRF_BLOCKED` — a cross-site admin request, or a cookie-authenticated write whose `Origin` is not this app. Retrying will not help; the request must originate from the app. A bearer client never receives the second.\n- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete it and retry; the credential is valid. `error.params.tenantSlug` names the farm to send the code to (`POST /api/t/{tenantSlug}/security/mfa/challenge/verify`) — the farm in the path on a farm route, the first farm still owed on a person route — and is absent when the server does not know it. It is always one of the caller’s own farms.\n- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. `POST /api/auth/accept-terms` is the way out, and the session must be re-minted afterwards because `termsPending` is a JWT claim.\n- `AGE_CONFIRMATION_REQUIRED` — an account made before the 18+ declaration existed has not made it yet, and the `auth.age-confirmation` flag is on for it (OD33). `POST /api/auth/confirm-age` with `{ \"ageConfirmed\": true }` is the way out; re-mint the session afterwards because `agePending` is a JWT claim.\n\nEach carries a `message`. Since #1677 the SERVER translates it, into the language on the signed-in person's profile (`User.uiLanguage`, default Bulgarian) — NOT negotiated from `Accept-Language`, which this API deliberately ignores.\n\n  That migration is COMPLETE: every refusal code this server raises has a Bulgarian entry, with documented exceptions that keep their English developer-facing sentence on purpose — `BLOCK_SELLER_ONLY` and `THREAD_BLOCKED`. So `message` is safe to render to a user.\n\n  Switch on `code` and hold your own copy anyway — not because `message` is unreliable, which it no longer is, but because the wording, the tone and the offline case are yours. A client that renders only the server's sentence cannot phrase a refusal in its own voice, and can say nothing at all when the request never reached a server. Route-level 403s carry their own codes and are described on the operation that returns them.\n\nOne route-level code is described HERE rather than per-operation. MOST operations cannot return it — it is confined to the five capability families named below — but it means the same thing on each of them, and one of the five (`upload`) is gated at a choke point that many unrelated routes reach, so an exhaustive per-operation list would be the kind that is wrong by omission:\n\n- `ACCOUNT_DELETION_PENDING` — this person asked to delete their account and is inside the 30-day grace period, so the account creates nothing new. It is NOT a moderator action and NOT a permission problem: do not offer an appeal. Reachable on any MUTATION outside `/api/auth/**` and `/api/account/**`, which stay open precisely so the way out stays open — `DELETE /api/account/deletion` cancels it, and the person recovers their account and their listings in full. Reads are unaffected, and `GET /api/account/export` keeps working, because a right of access does not lapse because a right of erasure was invoked.\n\n- `ENTRA_GROUP_REQUIRED` — this farm admits only members of its Microsoft Entra groups and the caller's last Microsoft sign-in matched none. Reachable on any `/api/t/{tenantSlug}/**` operation; the person's other farms are unaffected. It clears when they are added to a group and sign in with Microsoft again, so a retry with the same session changes nothing.\n\n- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send the person's data to the external AI provider: the assistant stream, `knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing`, `locations/{id}/warning-explanation` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` with `{ \"agree\": true, \"version\": <the version of the words the client showed>, \"extraData\": <the second switch> }`, then retry. A client whose words are older than `params.currentVersion` must not send that version: it asks the person to update or reload. `GET /api/auth/me` carries the same state as `user.aiConsent`, so a client can ask before the first request rather than after a refusal.\n\n- `AI_EXTRA_DATA_CONSENT_REQUIRED` — the caller agreed to AI features but has not turned on the second switch, «Асистентът да вижда данните на стопанството» (owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which exists to send the farm's data. Also a question: show the second switch with its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n- `VOICE_CONSENT_REQUIRED` — the caller has not agreed to send their voice to the speech service (#3902). Reachable ONLY on `POST assistant/transcribe`. Also a question: name `params.provider`, and on yes call `POST /api/account/voice-consent`, then retry. `GET /api/auth/me` carries the state as `user.voiceConsent`.\n\n- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is untouched and nothing was exceeded. The withheld capabilities are exactly `exchange`, `trends`, `task.create`, `upload` and `journal.create`; every other surface, including reading everything already recorded, is unaffected. The tenant's own ACTIVE exchange listings stay visible to other farms and inbound threads keep arriving — this is the unpaid tenant's own view closing, not a withdrawal.\n\n  The restriction is COMPUTED per request, with no sweep and nothing to settle, so a cleared balance lifts it on the very next request — a client can honestly tell the user to resolve it and refresh. This description deliberately names no remedy beyond that: App Store guideline 3.1.1 keeps the native client from pointing anyone to pay outside the app, so a prescribed destination would be unreachable for one of the two clients (#1490). What both clients CAN do is distinguish this from `PLAN_LIMIT_EXCEEDED` and say which happened.\n\nFive billing and capability codes are described here for the same reason and with the same caveat: each is confined to the routes that reach one gate, those gates sit below many operations, and an exhaustive per-operation list would be wrong by omission. Each carries `params` so a client composes its own sentence rather than rendering ours (#1679):\n\n- `PLAN_LIMIT_EXCEEDED` — a per-plan ceiling on a COUNT was reached. Params: `plan`, `resource`, `limit`, `current`. Reachable wherever `assertWithinLimit` guards a create. It is NOT a payment problem and NOT a permission shortfall: nothing failed and no role lifts it. The remedy is a higher plan or deleting something, and this description names no destination for the same reason `PAST_DUE_RESTRICTED` does not.\n- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. Params: `plan`, `limit`, `used`, and `reason: unverified_farm` when what was spent is the smaller allowance of a farm that is not verified: verifying the farm then raises the limit at once. It resets at the start of the next **UTC** month with nothing to settle, so a client can honestly say \"next month\" — which is what distinguishes it from the one above, where waiting changes nothing. UTC is stated because it is not local: for a Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), so copy naming a DAY would be wrong for a few hours each month. Raised by agrent-ios, which got this right before the spec said it.\nTwo more AI refusals arrive at OTHER statuses. `AI_BUDGET_IN_USE` (409): the farm is near its limit and its own running AI requests have the rest reserved, so the same request may succeed in a moment. `AI_DEPLOYMENT_LIMIT_REACHED` (503): AI is paused for every farm on this installation, and nothing about this farm is exhausted.\n- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan's ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code on purpose: the refusal is on capability, not on spend, so retrying at `ceiling` succeeds immediately and retrying the same tier never will.\n- `MODULE_DISABLED` — a product module is off for this tenant. Params: `module` and `reason`. AVAILABLE is a conjunction (plan-allowed AND tenant-enabled) and `reason` says which half failed, because the remedies differ: `\"tenant\"` means an administrator of THIS farm can turn it on, `\"plan\"` means the plan does not include it and no administrator can. Do NOT name an administrator without reading `reason` — telling somebody to ask an admin who cannot help is the defect agrent-ios#241 is about, and an earlier draft of this paragraph said exactly that. A client that ignores `reason` should stay neutral; the code alone only means \"off\".\n- `BILLING_UNAVAILABLE` — this deployment runs self-hosted and exposes no in-app checkout at all. Params: `mode`. Nothing the client or the user can do lifts it; do not offer a retry or a plan picker.\n\n  TWO of the five are TRANSLATED by the server (#1677) — `MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is renderable to a user. The other three still carry an English developer-facing sentence: their Bulgarian needs ICU plural agreement, which the server-side renderer does not yet do, and shipping copy that interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into a farmer's screen would have been worse than the English. They are tracked on #1677 (closed).\n\n  All five carried a legacy `lower_snake:` prefix at the start of `message` until #1677; that prefix is GONE for all of them. If you are reading a cached copy of this spec and your client matches on `plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was removed once the only client depending on it had shipped the codes.\n\n`ROLE_PERMISSION_WITHHELD` — the caller's role in this farm, usually a CUSTOM one, has the switch this operation needs turned off. Params: `permission`, the switch, e.g. `tasks.edit`. For `reports.export` the built-in READER and MECHANISATOR get it too: every export of farm data needs that switch. Same remedy as the codes below: an administrator of that farm changes the role.\n\nTHREE PERMISSION codes are described here, and they are the most diffuse of all of them — 106, 51 and 1 call sites respectively, under most mutating and administrative operations in this document:\n\n- `WRITE_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not modify records. Params: `role`. It refuses exactly three of the six roles — READER, MECHANISATOR and AUDITOR — and no other condition produces it: it is NOT a plan ceiling, NOT a payment problem, and NOT a moderator action, so retrying, paying or waiting all change nothing. The remedy is a different role, which only an administrator of that farm can grant, and `params.role` is there so a client can name the role the person actually holds rather than guessing.\n\n  Distinguish it from `ADMIN_REQUIRED` above, which comes from the Edge and means the ROUTE is admin-only. This one comes from a usecase and means the OPERATION needs write. A role can pass the Edge and still meet this.\n\n  Uncoded until #1767, which is why a client reading a cached copy of this spec should treat its absence as \"this server predates the code\" rather than \"this server cannot refuse a write\".\n\n- `OPERATOR_SCOPE` — the caller is a MECHANISATOR (machine operator) and this route is outside that persona's scope. The Edge refuses the same persona on farm routes with `operator_scope`; this coded form comes from the routes that carry no farm in the URL.\n\n- `ADMIN_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not perform this ADMINISTRATIVE action. Params: `role`. 51 call sites, and it refuses four of the six roles — EDITOR, AUDITOR, READER and MECHANISATOR.\n\n  **Distinguish it from `ADMIN_REQUIRED` above, which is a different condition and not a variant of this one.** That one comes from the Edge and means the ROUTE is admin-only: the whole area is closed to this role. This one comes from a usecase and means the route is NOT admin-only — the caller reached the handler legitimately — and this particular OPERATION needs admin. A role can pass the Edge and still meet this check, so a client that shows one sentence for both will tell an EDITOR they lack access to a screen they are looking at.\n\n  Uncoded until #1779. `ADMIN_REQUIRED` was deliberately NOT renamed to make room for it: that code is one of the four reachable on every route and the most likely of all of them to be live in a shipped client, and a clearer name is not worth a breaking change to it.\n\n- `AUDIT_FORBIDDEN_FOR_ROLE` — the caller's role may not perform AUDIT actions. Params: `role`. ONE call site, refusing EDITOR, READER and MECHANISATOR. Coded in the same change as its sibling rather than on its own merits: three sibling helpers raising two coded refusals and one bare string is the state that invites a reader to assume the bare one is deliberate.\n\nTwo more are described here rather than per-operation, and their scope is NARROWER than the four above: they come from `getUserCtx`, so they are reachable on the PERSON-scoped routes only — `/api/account/**`, `/api/me/**` and `/api/social/**`. No tenant route can answer either. They are here because that one function is the choke point all of those routes reach and three of their paths are not in this document yet, so a per-operation list would be wrong by omission:\n\n- `API_KEY_NOT_PERSON_SCOPED` — an `iflk_` API key was presented on a route about a PERSON. A key belongs to a farm and authorises nobody in particular, so this is a category error rather than a permission shortfall: retrying with a wider-scoped key cannot work. Use a user session or a bearer token minted for one.\n- `OPERATOR_SCOPE` — the signed-in user is a MECHANISATOR and the route is a social surface. Deliberately narrower than the Edge lockdown of the same persona: an operator reaches their own account and security pages normally, because a lockdown that locks somebody out of their own credentials is a defect (owner ruling, 2026-10-02). Nothing the client can do lifts it; do not offer a retry.\n\nOn a TENANT route the lockdown answers the bare body `{ \"error\": \"operator_scope\" }` from the Edge, and this same `OPERATOR_SCOPE` in the usual envelope when the role changed after the token was minted. Treat the two alike.\n\nBoth carried their code in `error.message` with a generic `error.code` until #1645. If you are reading a cached copy of this spec, check that it carries this sentence before switching on either.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "The request declared no `Content-Length`. `error.code` is `UPLOAD_LENGTH_REQUIRED`, with no `params` — nothing was measured.\n\nAn unmeasurable body is one the server cannot bound: the proxy truncates it exactly as it truncates an over-limit one, `formData()` then throws on the remainder, and this reached the client as a generic 500 until #3319.\n\n**411 and not 413**, because only one of them is actionable. 413 says \"this file is too big\"; 411 says \"declare the size and I will tell you\". A client shown the first for the second sends somebody off to shrink a file that was never the problem.\n\nThis narrows the contract: a streamed upload — `fetch` with `duplex: 'half'`, or `curl --data-binary @-` — must now declare a length. HTTP/1.1 requires a body-carrying request to use exactly one of `Content-Length` or chunked framing, so such a request was already malformed rather than merely unusual, and browsers and URLSession both compute the length for a FormData or file body — so no shipped client is affected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\n`STORAGE_QUOTA_EXCEEDED` is the other code here: the farm has used all of its file storage, across documents, photos, evidence, invoices, map files and saved registers. Params: `usedBytes`, `limitBytes`, `incomingBytes`. It is NOT a plan ceiling and no role lifts it; the remedy is deleting files. Nothing was kept from the refused upload. `DOCUMENT_STORAGE_FULL` is the smaller ceiling of the documents library alone.\n\nA request with NO `Content-Length` is a **411** instead — see that response (#3319). `DELIVERY_NOTE_TOO_MANY_PAGES` — a PDF of more than 5 pages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`DELIVERY_NOTE_NOT_RECOGNISED` — no delivered goods could be read from it. Ask for a clearer photo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DELIVERY_NOTE_UNAVAILABLE` — this installation has no AI to read with.",
             "content": {
               "application/json": {
                 "schema": {
@@ -102935,7 +103321,7 @@
       "post": {
         "operationId": "recordUsageEvents",
         "summary": "Record a batch of product-usage events",
-        "description": "First-party product analytics — screen opens and key actions. No third-party analytics is involved.\n\nSend at most 50 events per batch. Answers **204 with no body**, deliberately: a client must not branch on what telemetry replied, and parsing a body invites exactly that.\n\n**Unknown names are DROPPED, never refused.** A shipped build cannot be recalled, so retiring a name here must not start failing requests — and telemetry must never break the product it measures. A batch containing unknown names still answers 204; the unknown ones are simply not stored, and the drop COUNT is logged server-side so client drift stays visible.\n\n**Treat every non-2xx as a no-op.** Never surface a telemetry failure to a user, never block a screen on it, never retry aggressively. Drop the batch and move on.\n\n`tenantId` and `userId` come from the SESSION. Sending either in the body has it silently STRIPPED rather than rejected, so an error can never teach a caller that the field exists.\n\n`at` is the client’s clock and is **advisory**: it is clamped to now if it is in the future or more than 48h old, because a phone left in a vehicle reports a past that never happened. The server stamps `receivedAt` and every count groups by that. Clamped rather than rejected — discarding it would bias the data toward people with correct clocks.\n\nGated on the `usage.events` feature flag, **default OFF**; expect 403 until an operator enables it, which is the normal state rather than a fault. The resolved flag is also returned by `GET /api/auth/me` under `featureFlags`, so a client should check it and record nothing while it is false rather than learning from a refusal. An ABSENT key means off.\n\nRate-limited in its OWN bucket (30 requests/min per IP+user), deliberately not the shared mutation budget — on that budget a looping telemetry client would consume the allowance a farmer’s journal write needs, putting the failure on the field record instead of on the measurement.\n\n**Retention: 90 days**, swept daily. This is Product Interaction data LINKED to the user, so declare it that way in App Privacy — linked to the user, NOT used for tracking.\n\n**The 43 accepted names:** `screen_opened`, `treatment_saved`, `activity_saved`, `treatment_corrected`, `treatment_deleted`, `diary_pdf_downloaded`, `farm_diary_downloaded`, `cost_saved`, `cost_deleted`, `invoice_scanned`, `task_created`, `task_closed`, `task_comment_added`, `document_uploaded`, `document_scanned`, `drive_copy_requested`, `listing_created`, `listing_edited`, `listing_fulfilled`, `listing_withdrawn`, `inquiry_sent`, `message_sent`, `profile_prompt_shown`, `profile_published`, `profile_share_native`, `profile_share_viber`, `profile_share_whatsapp`, `profile_share_copied`, `profile_card_downloaded`, `listing_share_native`, `listing_share_viber`, `listing_share_whatsapp`, `listing_share_copied`, `referral_share_native`, `referral_share_viber`, `referral_share_whatsapp`, `referral_share_copied`, `assistant_asked`, `assistant_entry_opened`, `photo_hint_requested`, `photo_hint_shown`, `notification_opened`, `parcel_located`.\n\n**The 28 accepted surfaces**, for `screen_opened` only (sent on any other name, `surface` is discarded): `/journal`, `/grain/calculator`, `/exchange`, `/locations`, `/farm-tasks`, `/trends`, `/news`, `/farm-risk`, `/dashboard`, `/notifications`, `/documents`, `/offers`, `/channels`, `/channels/for-you`, `channel_feed`, `channel_thread`, `/exchange/threads`, `exchange_conversation`, `dm_conversation`, `/admin/public-profile`, `public_farm`, `/hubs/home`, `/hubs/field`, `/hubs/conversations`, `/hubs/profile`, `mechanisator_home`, `profile`, `menu`.\n\nA surface must be one of those STATIC values. A parameterised route such as `/locations/{id}` is a screen plus a farm record identifier and is dropped — the vocabulary is a closed union precisely so a record id, a crop or a parcel cannot reach this table by way of a client that means well.",
+        "description": "First-party product analytics — screen opens and key actions. No third-party analytics is involved.\n\nSend at most 50 events per batch. Answers **204 with no body**, deliberately: a client must not branch on what telemetry replied, and parsing a body invites exactly that.\n\n**Unknown names are DROPPED, never refused.** A shipped build cannot be recalled, so retiring a name here must not start failing requests — and telemetry must never break the product it measures. A batch containing unknown names still answers 204; the unknown ones are simply not stored, and the drop COUNT is logged server-side so client drift stays visible.\n\n**Treat every non-2xx as a no-op.** Never surface a telemetry failure to a user, never block a screen on it, never retry aggressively. Drop the batch and move on.\n\n`tenantId` and `userId` come from the SESSION. Sending either in the body has it silently STRIPPED rather than rejected, so an error can never teach a caller that the field exists.\n\n`at` is the client’s clock and is **advisory**: it is clamped to now if it is in the future or more than 48h old, because a phone left in a vehicle reports a past that never happened. The server stamps `receivedAt` and every count groups by that. Clamped rather than rejected — discarding it would bias the data toward people with correct clocks.\n\nGated on the `usage.events` feature flag, **default OFF**; expect 403 until an operator enables it, which is the normal state rather than a fault. The resolved flag is also returned by `GET /api/auth/me` under `featureFlags`, so a client should check it and record nothing while it is false rather than learning from a refusal. An ABSENT key means off.\n\nRate-limited in its OWN bucket (30 requests/min per person), deliberately not the shared mutation budget — on that budget a looping telemetry client would consume the allowance a farmer’s journal write needs, putting the failure on the field record instead of on the measurement.\n\n**Retention: 90 days**, swept daily. This is Product Interaction data LINKED to the user, so declare it that way in App Privacy — linked to the user, NOT used for tracking.\n\n**The 45 accepted names:** `screen_opened`, `treatment_saved`, `activity_saved`, `treatment_corrected`, `treatment_deleted`, `diary_pdf_downloaded`, `farm_diary_downloaded`, `cost_saved`, `cost_deleted`, `invoice_scanned`, `task_created`, `task_closed`, `task_comment_added`, `document_uploaded`, `document_scanned`, `drive_copy_requested`, `listing_created`, `listing_edited`, `listing_fulfilled`, `listing_withdrawn`, `inquiry_sent`, `message_sent`, `profile_prompt_shown`, `profile_published`, `profile_share_native`, `profile_share_viber`, `profile_share_whatsapp`, `profile_share_copied`, `profile_card_downloaded`, `listing_share_native`, `listing_share_viber`, `listing_share_whatsapp`, `listing_share_copied`, `referral_share_native`, `referral_share_viber`, `referral_share_whatsapp`, `referral_share_copied`, `assistant_asked`, `assistant_entry_opened`, `photo_hint_requested`, `photo_hint_shown`, `knowledge_answer_useful`, `knowledge_answer_not_useful`, `notification_opened`, `parcel_located`.\n\n**The 28 accepted surfaces**, for `screen_opened` only (sent on any other name, `surface` is discarded): `/journal`, `/grain/calculator`, `/exchange`, `/locations`, `/farm-tasks`, `/trends`, `/news`, `/farm-risk`, `/dashboard`, `/notifications`, `/documents`, `/offers`, `/channels`, `/channels/for-you`, `channel_feed`, `channel_thread`, `/exchange/threads`, `exchange_conversation`, `dm_conversation`, `/admin/public-profile`, `public_farm`, `/hubs/home`, `/hubs/field`, `/hubs/conversations`, `/hubs/profile`, `mechanisator_home`, `profile`, `menu`.\n\nA surface must be one of those STATIC values. A parameterised route such as `/locations/{id}` is a screen plus a farm record identifier and is dropped — the vocabulary is a closed union precisely so a record id, a crop or a parcel cannot reach this table by way of a client that means well.",
         "tags": [
           "Telemetry"
         ],

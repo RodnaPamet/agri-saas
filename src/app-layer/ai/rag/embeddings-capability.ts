@@ -97,7 +97,8 @@ async function probe(): Promise<EmbeddingsState> {
 /**
  * The farms counted are the farms `runEmbedChunksSweep` serves: a deleted one
  * keeps its chunks until it is erased, and counting them would raise the
- * backlog alert for a month with nothing to do. The LEFT JOIN keeps the shared
+ * backlog alert for a month with nothing to do. The same for a farm row that is
+ * not an article, which is never embedded. The LEFT JOIN keeps the shared
  * passages, which belong to no farm.
  */
 async function missingVectors(db: EmbeddingsReader): Promise<EmbeddingsCapability['missingVectors']> {
@@ -109,6 +110,7 @@ async function missingVectors(db: EmbeddingsReader): Promise<EmbeddingsCapabilit
                  WHERE c."embedding" IS NULL
                    AND c."updatedAt" < (now() AT TIME ZONE 'UTC') - interval '1 hour'
                    AND t."deletedAt" IS NULL
+                   AND (c."tenantId" IS NULL OR c."sourceType" = 'KB')
                  LIMIT ${MANY_MISSING}
              ) missing`,
         );

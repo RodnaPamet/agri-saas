@@ -325,17 +325,20 @@ executorRegistry.register('embed-chunks', async (payload) => {
 
 // ── embed-chunks-sweep ───────────────────────────────────────────────
 //
-// Every farm's leftovers, one farm after another in one worker slot.
+// Every farm's leftovers, one farm after another in one worker slot. Articles
+// whose passages lost text are written again first, so the same run embeds them.
 
 executorRegistry.register('embed-chunks-sweep', async () => {
     const startedAt = new Date().toISOString();
     const startMs = performance.now();
+    const { runKnowledgeResync } = await import('./reindex-knowledge-article');
     const { runEmbedChunksSweep } = await import('./embed-chunks');
+    const resync = await runKnowledgeResync();
     const r = await runEmbedChunksSweep();
     return makeResult(
         'embed-chunks-sweep', startedAt, startMs,
         r.tenants, r.tenants - r.refused - r.failed - r.notReached, r.refused + r.failed + r.notReached,
-        { ...r },
+        { ...r, resyncedArticles: resync.articles - resync.failed, resyncFailed: resync.failed },
     );
 });
 
