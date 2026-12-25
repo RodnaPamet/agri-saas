@@ -673,6 +673,13 @@ model User {
   /// when, and under which `AI_CONSENT_VERSION`. NULL means off.
   aiExtraDataConsentAt      DateTime?
   aiExtraDataConsentVersion String?
+  /// When this person agreed that their VOICE may be sent to the speech service
+  /// (Google, in the EU), and under which wording (`@/lib/legal/voice-consent`,
+  /// #3902). Separate from the two above: another company, another kind of data
+  /// and its own version, so a change to one never re-asks the other. NULL means
+  /// not agreed, or withdrawn, and the sound is refused. No backfill.
+  voiceConsentAt      DateTime?
+  voiceConsentVersion String?
   /// When platform moderation withheld this account's access (P5.9, #1600).
   ///
   /// A TIMESTAMP rather than a boolean, because "suspended since when" is a

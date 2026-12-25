@@ -139,6 +139,12 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 + 'explain how to get there. Say that something opens only '
                 + 'when the tool says so, and if it gives choices, ask '
                 + 'which one. '
+                // #3890: «купих селитра и глифозат» is two records.
+                + 'When one message names several separate things to record, '
+                + 'prepare each with its own tool call, all in the same step, '
+                + 'and name each of them in the answer. One treatment on '
+                + 'several parcels is ONE record. Never prepare the same '
+                + 'thing twice. '
                 + 'Never send the person to an outside company, site or '
                 + 'office for something Agrent does, and never say Agrent '
                 + 'does something the tool does not describe; if nothing '

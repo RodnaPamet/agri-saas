@@ -384,6 +384,10 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 '(owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which ' +
                 'exists to send the farm\'s data. Also a question: show the second switch with ' +
                 'its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n' +
+                '- `VOICE_CONSENT_REQUIRED` — the caller has not agreed to send their voice to ' +
+                'the speech service (#3902). Reachable ONLY on `POST assistant/transcribe`. Also a ' +
+                'question: name `params.provider`, and on yes call `POST /api/account/voice-consent`, ' +
+                'then retry. `GET /api/auth/me` carries the state as `user.voiceConsent`.\n\n' +
                 '- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day ' +
                 'grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is ' +
                 'untouched and nothing was exceeded. The withheld capabilities are exactly ' +

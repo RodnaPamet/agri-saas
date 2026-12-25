@@ -130,6 +130,36 @@ describe('emitAnswer (#2578)', () => {
         expect('proposal' in ev2).toBe(false);
     });
 
+    it('every prepared form is scanned, not only the last one', async () => {
+        const clean = { kind: 'activity' as const, draft: { title: 'Оран' } };
+        const { sent, send } = collect();
+        const out = await emitAnswer(send, 'Подготвих два записа.', {
+            tenantId: 't1',
+            proposal: clean,
+            proposals: [
+                { id: 'a', kind: 'activity', draft: { title: 'x', notes: `key ${AWS_EXAMPLE}` } },
+                { id: 'b', ...clean },
+            ],
+        });
+        expect(out.sent).toBe(false);
+        expect(types(sent)).toEqual(['refusal']);
+        expect(sent.join('')).not.toContain(AWS_EXAMPLE.slice(0, 8));
+    });
+
+    it('several forms ride along in order, and are ABSENT when there are none', async () => {
+        const proposals = [
+            { id: 'a', kind: 'activity' as const, draft: { title: 'Оран' } },
+            { id: 'b', kind: 'cost' as const, draft: { amount: 5 } },
+        ];
+        const some = collect();
+        await emitAnswer(some.send, 'Подготвих два записа.', { tenantId: 't1', proposals });
+        expect(JSON.parse(some.sent[0].replace(/^data: /, '').trim())).toMatchObject({ proposals });
+
+        const none = collect();
+        await emitAnswer(none.send, 'Нищо.', { tenantId: 't1', proposals: [] });
+        expect('proposals' in JSON.parse(none.sent[0].replace(/^data: /, '').trim())).toBe(false);
+    });
+
     it('an empty or whitespace answer is no-grounding, not an empty bubble', async () => {
         for (const text of ['', '   ', '\n\t ']) {
             const { sent, send } = collect();

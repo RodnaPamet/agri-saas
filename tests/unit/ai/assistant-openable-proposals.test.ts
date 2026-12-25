@@ -8,8 +8,11 @@
 import {
     KINDS_BEFORE_THE_HEADER,
     OPENABLE_PROPOSALS_HEADER,
+    openableChanges,
     openableProposals,
+    opensSeveralForms,
 } from '@/app-layer/ai/assistant/openable-proposals';
+import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS, runTool, toolDefs } from '@/app-layer/ai/assistant/tools';
 import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
@@ -41,6 +44,18 @@ describe('the header an app names its forms in', () => {
         expect(openableProposals('lease')).toEqual([]);
     });
 
+    it('«several» says the app shows every form, and is never a kind', () => {
+        expect(opensSeveralForms('cost, Several')).toBe(true);
+        expect(openableProposals('cost, several')).toEqual(['cost']);
+        for (const header of [null, '', 'cost', 'severally']) expect(opensSeveralForms(header)).toBe(false);
+        expect(PROPOSAL_KINDS).not.toContain('several');
+    });
+
+    it('a correction is named record by record, and the bare word names none', () => {
+        expect(openableChanges('cost, change.expense, Change.Task, change.lease')).toEqual(['task', 'expense']);
+        for (const header of [null, '', 'change', 'task, expense']) expect(openableChanges(header)).toEqual([]);
+    });
+
     it('reads no further than 500 characters', () => {
         expect(openableProposals(`${'x'.repeat(490)}, cost`)).toEqual(['cost']);
         expect(openableProposals(`${'x'.repeat(500)}, cost`)).toEqual([]);
@@ -54,7 +69,9 @@ describe('a proposal the app cannot open', () => {
 
     it.each(PROPOSING)('%s is offered exactly when its kind is named', (name, tool) => {
         const offered = (proposals: readonly (typeof PROPOSAL_KINDS)[number][]) =>
-            toolDefs({ farmData: true, proposals }).some((d) => d.name === name);
+            // A correction is named by its records; the bare kind names none.
+            toolDefs({ farmData: true, proposals, changes: proposals.includes('change') ? CHANGE_SUBJECTS : [] })
+                .some((d) => d.name === name);
         expect(offered([tool.proposes!])).toBe(true);
         expect(offered(PROPOSAL_KINDS.filter((k) => k !== tool.proposes))).toBe(false);
     });

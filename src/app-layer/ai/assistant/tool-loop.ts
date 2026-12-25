@@ -32,12 +32,14 @@
  * see that data — which is a better answer than a dead socket, and is why
  * `runTool` never throws.
  */
+import { randomUUID } from 'node:crypto';
+
 import { endingEvent } from './endings';
 import { mergeLinks, type AssistantLink } from './links';
-import type { AssistantProposal } from './propose';
+import type { AssistantProposal, PreparedProposal } from './propose';
 import type { DiaryDocumentOffer } from './documents';
 import type { ScreenTarget } from './open-screen';
-import { runTool, toolDefs, type AssistantPromotionBlock, type ToolAccess } from './tools';
+import { preparesForm, runTool, toolDefs, type AssistantPromotionBlock, type ToolAccess } from './tools';
 import { sseFormat, type AssistantStreamEvent } from './stream-events';
 import type { HaltCode } from '../safety/refusal-codes';
 import type { AiCompletion, AiMessage } from '../provider/types';
@@ -47,6 +49,24 @@ import { recordStageTiming } from './stage-timing-store';
 
 /** At most four tool calls for one question. */
 export const MAX_TOOL_CALLS = 4;
+
+/**
+ * At most eight prepared forms for one message (#3890), counted apart from the
+ * reads: «купих селитра, глифозат, семена, нафта и филтри» is five calls in one
+ * round that read little or nothing, and the cap above would drop the fifth.
+ * Only for an app that shows several; any other keeps the one cap.
+ */
+export const MAX_PREPARED_FORMS = 8;
+
+/** What the model is told about a call that was over the budget. */
+const NOT_RUN =
+    'Not done: too many calls for one message. Say plainly which part was not done '
+    + 'and ask the person to send it again.';
+
+/** What the model is told when an app that shows ONE form got a second. */
+const ONLY_THE_LAST_IS_SHOWN =
+    ' This app shows only the LAST form prepared in an answer. Tell the person which one '
+    + 'that is, and that the others are to be sent again after it is saved.';
 /** Wall-clock bound on the TOOL phase. */
 export const TOOL_PHASE_BUDGET_MS = 25_000;
 
@@ -59,11 +79,16 @@ export interface ToolLoopResult {
      */
     readonly links: readonly AssistantLink[];
     /**
-     * The LAST prepared draft of the turn, if any. Last rather than all: a
-     * person confirms one form, and offering two would ask them to choose
-     * between drafts the assistant could not decide between itself.
+     * The LAST prepared draft of the turn, if any: the one form an app shows
+     * that shipped before it could show several.
      */
     readonly proposal: AssistantProposal | null;
+    /**
+     * EVERY draft of the turn, in the order they were asked for (#3890).
+     * «Купих 100 кг селитра и 20 л глифозат» is two records, not two guesses at
+     * one. Empty unless the app said it shows several.
+     */
+    readonly proposals: readonly PreparedProposal[];
     /**
      * The LAST download offered this turn (#3158), last-call-wins like
      * `proposal`: one button, not a choice between documents the assistant
@@ -169,6 +194,9 @@ export async function runToolLoop(
      */
     const promotions: AssistantPromotionBlock[] = [];
     let proposal: AssistantProposal | null = null;
+    const proposals: PreparedProposal[] = [];
+    let formsMade = 0;
+    let readsMade = 0;
     let document: DiaryDocumentOffer | null = null;
     let open: ScreenTarget | null = null;
     let choices: readonly ScreenTarget[] = [];
@@ -263,9 +291,20 @@ export async function runToolLoop(
          * better for the phone than before: it can name every tool it is
          * reading at once rather than one at a time.
          */
-        const room = Math.max(0, MAX_TOOL_CALLS - toolCallsMade);
-        const admitted = calls.slice(0, room);
-        const overBudget = admitted.length < calls.length;
+        const severalForms = deps.access.severalForms === true;
+        const admitted: typeof calls = [];
+        const refused: typeof calls = [];
+        for (const call of calls) {
+            const isForm = severalForms && preparesForm(call.name);
+            if (isForm ? formsMade >= MAX_PREPARED_FORMS : readsMade >= MAX_TOOL_CALLS) {
+                refused.push(call);
+                continue;
+            }
+            if (isForm) formsMade += 1;
+            else readsMade += 1;
+            admitted.push(call);
+        }
+        const overBudget = refused.length > 0;
         toolCallsMade += admitted.length;
 
         for (const call of admitted) {
@@ -289,7 +328,14 @@ export async function runToolLoop(
             if (outcome.promotions && outcome.promotions.length > 0) {
                 promotions.push(...outcome.promotions);
             }
-            if (outcome.proposal !== null) proposal = outcome.proposal;
+            let content = outcome.content;
+            if (outcome.proposal !== null) {
+                if (proposal !== null && !severalForms) content += ONLY_THE_LAST_IS_SHOWN;
+                proposal = outcome.proposal;
+                if (severalForms && !alreadyPrepared(proposals, proposal)) {
+                    proposals.push({ id: randomUUID(), ...proposal });
+                }
+            }
             if (outcome.document) document = outcome.document;
             if (outcome.open || outcome.choices) {
                 open = outcome.open ?? null;
@@ -304,9 +350,14 @@ export async function runToolLoop(
             });
             messages.push({
                 role: 'tool',
-                content: outcome.content,
+                content,
                 toolCallId: call.id,
             } as AiMessage);
+        }
+        // Every call of the assistant turn above needs a result, or the final
+        // call is refused as malformed and the person gets no answer at all.
+        for (const call of refused) {
+            messages.push({ role: 'tool', content: NOT_RUN, toolCallId: call.id } as AiMessage);
         }
 
         if (overBudget) {
@@ -314,7 +365,7 @@ export async function runToolLoop(
             break;
         }
         if (halt !== null) break;
-        if (toolCallsMade >= MAX_TOOL_CALLS) {
+        if (readsMade >= MAX_TOOL_CALLS) {
             halt = 'ASSISTANT_TOOL_BUDGET';
             break;
         }
@@ -391,6 +442,7 @@ export async function runToolLoop(
         text,
         links: mergeLinks(linkGroups),
         proposal,
+        proposals,
         document,
         open: open !== null && readStrangersText ? { ...open, mode: 'tap' } : open,
         choices,
@@ -401,6 +453,18 @@ export async function runToolLoop(
         promotions,
         timing: { totalMs, providerMs, providerCalls, toolSelectMs, toolPhaseMs },
     };
+}
+
+/**
+ * The same form prepared twice in one turn is one form: the model repeats a
+ * call now and then, and two identical forms would be saved as two records.
+ */
+function alreadyPrepared(
+    prepared: readonly PreparedProposal[],
+    next: AssistantProposal,
+): boolean {
+    const wanted = JSON.stringify([next.kind, next.draft]);
+    return prepared.some((p) => JSON.stringify([p.kind, p.draft]) === wanted);
 }
 
 /** Emit the halt, if there is one. Separate so the caller controls ordering. */
