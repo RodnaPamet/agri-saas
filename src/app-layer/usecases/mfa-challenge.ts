@@ -9,7 +9,7 @@
  */
 import { prisma } from '@/lib/prisma';
 import { decryptTotpSecret, verifyTotpCode } from '@/lib/security/totp-crypto';
-import { logEvent } from '../events/audit';
+import { logEventStandalone } from '../events/audit';
 import type { RequestContext } from '../types';
 import { codedBadRequest, internal } from '@/lib/errors/types';
 import { env } from '@/env';
@@ -79,7 +79,7 @@ export async function verifyMfaChallenge(
     if (!isValid) {
         // Audit: failed challenge
         try {
-            await logEvent(prisma, auditCtx, {
+            await logEventStandalone(auditCtx, {
                 action: 'MFA_CHALLENGE_FAILED',
                 entityType: 'User',
                 entityId: userId,
@@ -90,7 +90,7 @@ export async function verifyMfaChallenge(
                     detail: `MFA challenge failed. ${remaining} attempts remaining.`,
                 },
             });
-        } catch { /* audit is best-effort */ }
+        } catch { /* reported by logEventStandalone; the act itself stands */ }
 
         logger.warn('mfa challenge failed', { component: 'mfa', userId, remaining });
         return {
@@ -108,7 +108,7 @@ export async function verifyMfaChallenge(
 
     // Audit: passed challenge
     try {
-        await logEvent(prisma, auditCtx, {
+        await logEventStandalone(auditCtx, {
             action: 'MFA_CHALLENGE_PASSED',
             entityType: 'User',
             entityId: userId,
@@ -119,7 +119,7 @@ export async function verifyMfaChallenge(
                 detail: 'MFA challenge passed successfully.',
             },
         });
-    } catch { /* audit is best-effort */ }
+    } catch { /* reported by logEventStandalone; the act itself stands */ }
 
     logger.info('mfa challenge passed', { component: 'mfa', userId });
     return {
