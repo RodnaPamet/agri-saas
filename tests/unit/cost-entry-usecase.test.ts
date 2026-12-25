@@ -81,6 +81,7 @@ jest.mock('@/app-layer/repositories/FileRepository', () => ({
     },
 }));
 
+import { Prisma } from '@prisma/client';
 import {
     listCostEntries,
     createCostEntry,
@@ -505,6 +506,37 @@ describe('the currency a cost may be saved in — #2398', () => {
         expect(mockDb.costEntry.update).toHaveBeenCalledTimes(1);
     });
 
+});
+
+describe('updateCostEntry — the rate follows a corrected total (agrent-ios #921)', () => {
+    const written = () => mockDb.costEntry.update.mock.calls[0][0].data;
+    const correct = async (stored: { amount: string; amountPerDca: string | null }, patch: object) => {
+        mockDb.costEntry.update.mockClear();
+        mockDb.costEntry.findFirst.mockResolvedValue(
+            row({
+                currency: 'EUR',
+                amount: new Prisma.Decimal(stored.amount),
+                amountPerDca: stored.amountPerDca === null ? null : new Prisma.Decimal(stored.amountPerDca),
+            }),
+        );
+        await updateCostEntry(ctx, 'ce-1', patch);
+    };
+
+    it('moves in proportion, for the land did not change', async () => {
+        // 740 dca at 1.6683 is 1234.54.
+        await correct({ amount: '1234.54', amountPerDca: '1.6683' }, { amount: 2469.08 });
+        expect(String(written().amountPerDca)).toBe('3.3366');
+    });
+
+    it.each([
+        ['the total is the same', { amount: '100', amountPerDca: '2' }, { amount: 100 }],
+        ['the total is not mentioned', { amount: '100', amountPerDca: '2' }, { description: 'бележка' }],
+        ['the farmer typed a total and no rate', { amount: '100', amountPerDca: null }, { amount: 150 }],
+        ['the old total was nothing', { amount: '0', amountPerDca: '2' }, { amount: 150 }],
+    ])('is left alone when %s', async (_name, stored, patch) => {
+        await correct(stored, patch);
+        expect(written()).not.toHaveProperty('amountPerDca');
+    });
 });
 
 describe('updateCostEntry — validates the RESULTING row', () => {
