@@ -3482,6 +3482,7 @@
         "navFrameworks": "Go to Frameworks",
         "navEvents": "Go to Agriculture events",
         "navAdmin": "Go to Admin",
+        "actionOpenAssistant": "Open the assistant",
         "actionToggleTheme": "Toggle theme",
         "actionSignOut": "Sign out"
     },
@@ -7268,6 +7269,37 @@
         "recHarvestGrainForStorage": "Bring in grain for storage.",
         "recSeedSaving": "Collect seed for sowing.",
         "recWinterPruning": "Winter pruning."
+    },
+    "assistant": {
+        "title": "Assistant",
+        "newConversation": "New conversation",
+        "close": "Close",
+        "conversation": "Conversation with the assistant",
+        "intro": "Ask about your stock, diary, tasks, costs or prices. For example: “How much urea do I have?”",
+        "caution": "The answers come from artificial intelligence and can be wrong. Check what matters.",
+        "farmDataLead": "For now the assistant gets only your question and does not see the farm's records. To let it answer from them, turn on “Let the assistant see the farm's data”:",
+        "questionLabel": "Question for the assistant",
+        "questionPlaceholder": "Your question…",
+        "send": "Ask",
+        "stop": "Stop",
+        "yourQuestion": "Your question:",
+        "answer": "Answer:",
+        "answering": "Answering…",
+        "stopped": "You stopped the answer.",
+        "answerReady": "The answer is ready.",
+        "promotions": "Supplier promotions",
+        "promotionsNote": "This is advertising and not part of the answer.",
+        "problem": {
+            "signedOut": "You are signed out.",
+            "signIn": "Sign in again",
+            "switchedOff": "The assistant is not available right now.",
+            "tooMany": "Too many questions in a short time. Try again in {seconds} sec.",
+            "consent": "To answer, the assistant needs your consent to the AI features.",
+            "offline": "There is no connection. The question was not sent.",
+            "interrupted": "The connection was lost. The answer may be incomplete.",
+            "refused": "The assistant could not answer. Try again.",
+            "retry": "Try again"
+        }
     },
     "aiConsent": {
         "dialog": {

@@ -45,7 +45,7 @@ export function useAssistantPanel(): AssistantPanelState {
     );
 }
 
-/** Called by the panel itself, so that nothing offers to open one that is not there. */
+/** Called by `AssistantMount`, so that nothing offers to open a panel that is not there. */
 export function useAssistantMounted(): void {
     useEffect(() => {
         change({ mounted: true });

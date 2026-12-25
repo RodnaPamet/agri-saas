@@ -8,9 +8,9 @@
  *     the expected tenant-scoped `/t/<slug>/<route>` href, and
  *     selecting one calls `router.push()` + closes the palette.
  *
- *   - Action commands (Toggle theme / Sign out) invoke the
- *     appropriate handler. No action command issues a destructive
- *     operation — the two shipped are deliberately universal.
+ *   - Action commands (Toggle theme / Sign out, and the assistant where
+ *     it is on the page) invoke the appropriate handler. No action
+ *     command issues a destructive operation.
  *
  *   - Both buckets are hidden outside tenant routes (the palette on
  *     /login shows only the keyboard-shortcut discoverability group).
@@ -62,6 +62,7 @@ jest.mock('@/components/theme/ThemeProvider', () => ({
 }));
 
 
+import { setAssistantOpen, useAssistantMounted, useAssistantPanel } from '@/components/assistant/panel-state';
 import { KeyboardShortcutProvider } from '@/lib/hooks/use-keyboard-shortcut';
 
 import {
@@ -210,6 +211,26 @@ describe('Command Palette — action commands', () => {
             'command-palette-action-action:sign-out',
             'command-palette-action-action:toggle-theme',
         ]);
+    });
+
+    it('opens the assistant, and offers that only where there is one', async () => {
+        const id = '[data-testid="command-palette-action-action:open-assistant"]';
+        const { unmount } = render(<Shell />);
+        expect(document.querySelector(id)).toBeNull();
+        unmount();
+
+        function Assistant() {
+            useAssistantMounted();
+            return <p>{useAssistantPanel().open ? 'assistant open' : 'assistant closed'}</p>;
+        }
+        const { findByText } = render(
+            <Shell>
+                <Assistant />
+            </Shell>,
+        );
+        fireEvent.click(document.querySelector(id)!);
+        expect(await findByText('assistant open')).toBeInTheDocument();
+        act(() => setAssistantOpen(false));
     });
 
     it('selecting "Toggle theme" invokes the theme hook and closes the palette', async () => {
