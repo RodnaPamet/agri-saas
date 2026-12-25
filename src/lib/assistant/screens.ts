@@ -223,6 +223,7 @@ export const NOT_OPENED: Readonly<Record<string, string>> = {
     '/t/[tenantSlug]/field/[taskId]': "The field worker's view of a task, reached from «Моята работа».",
     '/t/[tenantSlug]/assets/new': 'Only redirects to the machine form in «Активи».',
     '/f/[handle]': "Another farm's page. Reached from its listing.",
+    '/social/message/[handle]': "Opens a conversation with the farm whose page it is reached from.",
 
     // Not reachable, or pointless, for somebody who is signed in to a farm.
     '/t/[tenantSlug]/auth/mfa': 'A step of signing in.',
