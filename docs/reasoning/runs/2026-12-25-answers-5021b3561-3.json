@@ -1,0 +1,1336 @@
+{
+  "format": "advisor-eval-run/1",
+  "kind": "answers",
+  "startedAt": "2026-12-25T20:44:23.498Z",
+  "appRevision": "5021b3561a44d28342b71ae57e85e60a072c9514",
+  "uncommittedChanges": false,
+  "embedding": null,
+  "finishedAt": "2026-12-25T21:05:46.799Z",
+  "spend": {
+    "limitUsd": 6,
+    "spentUsd": 2.370861,
+    "stoppedAtLimit": false
+  },
+  "results": [
+    {
+      "arm": "default",
+      "dataset": "retrieval-recall.json",
+      "reviewed": true,
+      "prefixLength": "default",
+      "assessed": true,
+      "reason": null,
+      "questions": 44,
+      "notAssessed": 0,
+      "notAssessedReasons": {},
+      "notRunAtSpendLimit": 0,
+      "retrieval": {
+        "mode": "keyword-only",
+        "hybrid": 0,
+        "keyword": 44
+      },
+      "passagesEmbedded": {
+        "embedded": 0,
+        "of": 44
+      },
+      "answerModels": {
+        "claude-sonnet-4-6": 44
+      },
+      "cachedAnswers": 0,
+      "judge": "claude-sonnet-4-6",
+      "figures": {
+        "graded": 44,
+        "agrees": 44,
+        "supported": 43,
+        "cites": 44,
+        "passed": 43,
+        "noSources": 0,
+        "passRate": 0.9772727272727273,
+        "otherLanguage": 0,
+        "meanAnswerTokens": 348,
+        "meanAnswerCostMicros": 13093
+      },
+      "cases": [
+        {
+          "id": "wheat-bbch-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 447,
+          "answerCostMicros": 16811
+        },
+        {
+          "id": "wheat-bbch-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 123,
+          "answerCostMicros": 11903
+        },
+        {
+          "id": "wheat-scouting-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 317,
+          "answerCostMicros": 15089
+        },
+        {
+          "id": "wheat-scouting-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 420,
+          "answerCostMicros": 16339
+        },
+        {
+          "id": "wheat-cultural-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 480,
+          "answerCostMicros": 15302
+        },
+        {
+          "id": "wheat-cultural-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 367,
+          "answerCostMicros": 13558
+        },
+        {
+          "id": "wheat-harvest-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 282,
+          "answerCostMicros": 13298
+        },
+        {
+          "id": "wheat-harvest-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 498,
+          "answerCostMicros": 16845
+        },
+        {
+          "id": "barley-bbch-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 74,
+          "answerCostMicros": 11131
+        },
+        {
+          "id": "barley-bbch-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 153,
+          "answerCostMicros": 8708
+        },
+        {
+          "id": "barley-scouting-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 487,
+          "answerCostMicros": 15043
+        },
+        {
+          "id": "barley-scouting-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 468,
+          "answerCostMicros": 13466
+        },
+        {
+          "id": "barley-cultural-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 443,
+          "answerCostMicros": 13091
+        },
+        {
+          "id": "barley-cultural-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 253,
+          "answerCostMicros": 12755
+        },
+        {
+          "id": "barley-harvest-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 433,
+          "answerCostMicros": 12999
+        },
+        {
+          "id": "barley-harvest-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 494,
+          "answerCostMicros": 13848
+        },
+        {
+          "id": "maize-bbch-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 118,
+          "answerCostMicros": 10154
+        },
+        {
+          "id": "maize-bbch-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 86,
+          "answerCostMicros": 8390
+        },
+        {
+          "id": "maize-scouting-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 500,
+          "answerCostMicros": 15760
+        },
+        {
+          "id": "maize-scouting-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 693,
+          "answerCostMicros": 19331
+        },
+        {
+          "id": "maize-cultural-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 251,
+          "answerCostMicros": 13153
+        },
+        {
+          "id": "maize-cultural-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 122,
+          "answerCostMicros": 9953
+        },
+        {
+          "id": "maize-harvest-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 194,
+          "answerCostMicros": 10035
+        },
+        {
+          "id": "maize-harvest-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 519,
+          "answerCostMicros": 14951
+        },
+        {
+          "id": "sunflower-bbch-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 173,
+          "answerCostMicros": 9918
+        },
+        {
+          "id": "sunflower-bbch-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 190,
+          "answerCostMicros": 11100
+        },
+        {
+          "id": "sunflower-scouting-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 734,
+          "answerCostMicros": 19299
+        },
+        {
+          "id": "sunflower-scouting-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 486,
+          "answerCostMicros": 14514
+        },
+        {
+          "id": "sunflower-cultural-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 111,
+          "answerCostMicros": 8963
+        },
+        {
+          "id": "sunflower-cultural-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 113,
+          "answerCostMicros": 8927
+        },
+        {
+          "id": "sunflower-harvest-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 445,
+          "answerCostMicros": 13932
+        },
+        {
+          "id": "sunflower-harvest-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 382,
+          "answerCostMicros": 12995
+        },
+        {
+          "id": "register-check-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 328,
+          "answerCostMicros": 13483
+        },
+        {
+          "id": "register-check-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 307,
+          "answerCostMicros": 13916
+        },
+        {
+          "id": "satellite-ndvi-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 511,
+          "answerCostMicros": 14749
+        },
+        {
+          "id": "satellite-ndvi-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 383,
+          "answerCostMicros": 12025
+        },
+        {
+          "id": "satellite-ndmi-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 321,
+          "answerCostMicros": 11956
+        },
+        {
+          "id": "satellite-ndmi-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 589,
+          "answerCostMicros": 16393
+        },
+        {
+          "id": "satellite-ndre-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 492,
+          "answerCostMicros": 14241
+        },
+        {
+          "id": "satellite-ndre-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 98,
+          "answerCostMicros": 8244
+        },
+        {
+          "id": "satellite-gndvi-01",
+          "agrees": true,
+          "supported": false,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 387,
+          "answerCostMicros": 12790
+        },
+        {
+          "id": "satellite-gndvi-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 375,
+          "answerCostMicros": 12750
+        },
+        {
+          "id": "satellite-evi-01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 313,
+          "answerCostMicros": 12084
+        },
+        {
+          "id": "satellite-evi-02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 334,
+          "answerCostMicros": 11883
+        }
+      ]
+    },
+    {
+      "arm": "default",
+      "dataset": "retrieval-recall-holdout.json",
+      "reviewed": true,
+      "prefixLength": "default",
+      "assessed": true,
+      "reason": null,
+      "questions": 80,
+      "notAssessed": 0,
+      "notAssessedReasons": {},
+      "notRunAtSpendLimit": 0,
+      "retrieval": {
+        "mode": "keyword-only",
+        "hybrid": 0,
+        "keyword": 80
+      },
+      "passagesEmbedded": {
+        "embedded": 0,
+        "of": 44
+      },
+      "answerModels": {
+        "claude-sonnet-4-6": 80
+      },
+      "cachedAnswers": 0,
+      "judge": "claude-sonnet-4-6",
+      "figures": {
+        "graded": 80,
+        "agrees": 78,
+        "supported": 76,
+        "cites": 80,
+        "passed": 75,
+        "noSources": 0,
+        "passRate": 0.9375,
+        "otherLanguage": 0,
+        "meanAnswerTokens": 299,
+        "meanAnswerCostMicros": 12612
+      },
+      "cases": [
+        {
+          "id": "wheat-bbch-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 135,
+          "answerCostMicros": 11966
+        },
+        {
+          "id": "wheat-bbch-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 175,
+          "answerCostMicros": 12998
+        },
+        {
+          "id": "wheat-bbch-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 171,
+          "answerCostMicros": 8945
+        },
+        {
+          "id": "wheat-bbch-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 515,
+          "answerCostMicros": 15844
+        },
+        {
+          "id": "wheat-scouting-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 144,
+          "answerCostMicros": 12116
+        },
+        {
+          "id": "wheat-scouting-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 521,
+          "answerCostMicros": 15835
+        },
+        {
+          "id": "wheat-scouting-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 216,
+          "answerCostMicros": 12159
+        },
+        {
+          "id": "wheat-scouting-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 502,
+          "answerCostMicros": 17268
+        },
+        {
+          "id": "wheat-cultural-h01",
+          "agrees": true,
+          "supported": false,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 304,
+          "answerCostMicros": 14588
+        },
+        {
+          "id": "wheat-cultural-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 512,
+          "answerCostMicros": 15716
+        },
+        {
+          "id": "wheat-cultural-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 448,
+          "answerCostMicros": 14740
+        },
+        {
+          "id": "wheat-cultural-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 415,
+          "answerCostMicros": 14336
+        },
+        {
+          "id": "wheat-harvest-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 502,
+          "answerCostMicros": 17903
+        },
+        {
+          "id": "wheat-harvest-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 217,
+          "answerCostMicros": 12591
+        },
+        {
+          "id": "wheat-harvest-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 358,
+          "answerCostMicros": 13398
+        },
+        {
+          "id": "wheat-harvest-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 454,
+          "answerCostMicros": 14929
+        },
+        {
+          "id": "barley-bbch-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 144,
+          "answerCostMicros": 13430
+        },
+        {
+          "id": "barley-bbch-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 103,
+          "answerCostMicros": 8057
+        },
+        {
+          "id": "barley-bbch-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 597,
+          "answerCostMicros": 19153
+        },
+        {
+          "id": "barley-scouting-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 257,
+          "answerCostMicros": 11585
+        },
+        {
+          "id": "barley-scouting-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 236,
+          "answerCostMicros": 12290
+        },
+        {
+          "id": "barley-scouting-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 548,
+          "answerCostMicros": 16658
+        },
+        {
+          "id": "barley-scouting-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 252,
+          "answerCostMicros": 11435
+        },
+        {
+          "id": "barley-cultural-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 111,
+          "answerCostMicros": 10122
+        },
+        {
+          "id": "barley-cultural-h02",
+          "agrees": true,
+          "supported": false,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 205,
+          "answerCostMicros": 10589
+        },
+        {
+          "id": "barley-cultural-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 82,
+          "answerCostMicros": 9759
+        },
+        {
+          "id": "barley-cultural-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 356,
+          "answerCostMicros": 11828
+        },
+        {
+          "id": "barley-harvest-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 60,
+          "answerCostMicros": 7429
+        },
+        {
+          "id": "barley-harvest-h02",
+          "agrees": true,
+          "supported": false,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 458,
+          "answerCostMicros": 14307
+        },
+        {
+          "id": "barley-harvest-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 420,
+          "answerCostMicros": 13855
+        },
+        {
+          "id": "maize-bbch-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 127,
+          "answerCostMicros": 11164
+        },
+        {
+          "id": "maize-bbch-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 439,
+          "answerCostMicros": 16208
+        },
+        {
+          "id": "maize-bbch-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 384,
+          "answerCostMicros": 12852
+        },
+        {
+          "id": "maize-bbch-h04",
+          "agrees": false,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 359,
+          "answerCostMicros": 13402
+        },
+        {
+          "id": "maize-scouting-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 285,
+          "answerCostMicros": 13376
+        },
+        {
+          "id": "maize-scouting-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 174,
+          "answerCostMicros": 10264
+        },
+        {
+          "id": "maize-scouting-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 518,
+          "answerCostMicros": 14837
+        },
+        {
+          "id": "maize-scouting-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 266,
+          "answerCostMicros": 12793
+        },
+        {
+          "id": "maize-cultural-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 168,
+          "answerCostMicros": 9546
+        },
+        {
+          "id": "maize-cultural-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 366,
+          "answerCostMicros": 12541
+        },
+        {
+          "id": "maize-cultural-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 252,
+          "answerCostMicros": 12963
+        },
+        {
+          "id": "maize-cultural-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 342,
+          "answerCostMicros": 12222
+        },
+        {
+          "id": "maize-harvest-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 513,
+          "answerCostMicros": 14787
+        },
+        {
+          "id": "maize-harvest-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 131,
+          "answerCostMicros": 10363
+        },
+        {
+          "id": "maize-harvest-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 552,
+          "answerCostMicros": 17347
+        },
+        {
+          "id": "sunflower-bbch-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 181,
+          "answerCostMicros": 10038
+        },
+        {
+          "id": "sunflower-bbch-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 108,
+          "answerCostMicros": 10870
+        },
+        {
+          "id": "sunflower-bbch-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 357,
+          "answerCostMicros": 12620
+        },
+        {
+          "id": "sunflower-bbch-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 99,
+          "answerCostMicros": 8709
+        },
+        {
+          "id": "sunflower-scouting-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 638,
+          "answerCostMicros": 18044
+        },
+        {
+          "id": "sunflower-scouting-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 342,
+          "answerCostMicros": 13908
+        },
+        {
+          "id": "sunflower-scouting-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 128,
+          "answerCostMicros": 6559
+        },
+        {
+          "id": "sunflower-scouting-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 475,
+          "answerCostMicros": 16166
+        },
+        {
+          "id": "sunflower-cultural-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 124,
+          "answerCostMicros": 11006
+        },
+        {
+          "id": "sunflower-cultural-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 477,
+          "answerCostMicros": 16404
+        },
+        {
+          "id": "sunflower-cultural-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 473,
+          "answerCostMicros": 14369
+        },
+        {
+          "id": "sunflower-cultural-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 469,
+          "answerCostMicros": 15384
+        },
+        {
+          "id": "sunflower-harvest-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 574,
+          "answerCostMicros": 15793
+        },
+        {
+          "id": "sunflower-harvest-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 445,
+          "answerCostMicros": 15845
+        },
+        {
+          "id": "sunflower-harvest-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 211,
+          "answerCostMicros": 11338
+        },
+        {
+          "id": "sunflower-harvest-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 101,
+          "answerCostMicros": 8731
+        },
+        {
+          "id": "register-check-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 435,
+          "answerCostMicros": 14618
+        },
+        {
+          "id": "register-check-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 248,
+          "answerCostMicros": 12437
+        },
+        {
+          "id": "register-check-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 383,
+          "answerCostMicros": 14275
+        },
+        {
+          "id": "satellite-ndvi-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 67,
+          "answerCostMicros": 6881
+        },
+        {
+          "id": "satellite-ndvi-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 131,
+          "answerCostMicros": 9842
+        },
+        {
+          "id": "satellite-ndvi-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 314,
+          "answerCostMicros": 12235
+        },
+        {
+          "id": "satellite-ndvi-h04",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 59,
+          "answerCostMicros": 6745
+        },
+        {
+          "id": "satellite-ndmi-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 421,
+          "answerCostMicros": 13986
+        },
+        {
+          "id": "satellite-ndmi-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 119,
+          "answerCostMicros": 10649
+        },
+        {
+          "id": "satellite-ndmi-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 130,
+          "answerCostMicros": 9380
+        },
+        {
+          "id": "satellite-ndre-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 329,
+          "answerCostMicros": 13324
+        },
+        {
+          "id": "satellite-ndre-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 85,
+          "answerCostMicros": 9780
+        },
+        {
+          "id": "satellite-ndre-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 591,
+          "answerCostMicros": 18199
+        },
+        {
+          "id": "satellite-gndvi-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 90,
+          "answerCostMicros": 8442
+        },
+        {
+          "id": "satellite-gndvi-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 206,
+          "answerCostMicros": 9971
+        },
+        {
+          "id": "satellite-gndvi-h03",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 275,
+          "answerCostMicros": 11015
+        },
+        {
+          "id": "satellite-evi-h01",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 152,
+          "answerCostMicros": 11792
+        },
+        {
+          "id": "satellite-evi-h02",
+          "agrees": true,
+          "supported": true,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 71,
+          "answerCostMicros": 7553
+        },
+        {
+          "id": "satellite-evi-h03",
+          "agrees": false,
+          "supported": false,
+          "cites": true,
+          "noSources": false,
+          "sameLanguage": true,
+          "answerTokens": 290,
+          "answerCostMicros": 11549
+        }
+      ]
+    }
+  ]
+}

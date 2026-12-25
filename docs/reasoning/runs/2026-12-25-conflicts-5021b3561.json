@@ -1,0 +1,150 @@
+{
+  "format": "advisor-eval-run/1",
+  "kind": "conflicts",
+  "startedAt": "2026-12-25T20:12:28.029Z",
+  "appRevision": "5021b3561a44d28342b71ae57e85e60a072c9514",
+  "uncommittedChanges": false,
+  "embedding": {
+    "backend": "tei",
+    "model": "intfloat/multilingual-e5-base",
+    "revision": "d128750597153bb5987e10b1c3493a34e5a4502a",
+    "queryPrefix": "query: ",
+    "passagePrefix": "passage: "
+  },
+  "finishedAt": "2026-12-25T20:12:34.657Z",
+  "spend": null,
+  "results": [
+    {
+      "arm": "bonus-0",
+      "dataset": "language-conflict.json",
+      "reviewed": false,
+      "englishFirst": 0,
+      "pairs": 6,
+      "cases": [
+        {
+          "id": "wheat-moisture",
+          "englishFirst": false
+        },
+        {
+          "id": "maize-water",
+          "englishFirst": false
+        },
+        {
+          "id": "sunflower-rotation",
+          "englishFirst": false
+        },
+        {
+          "id": "barley-net-blotch",
+          "englishFirst": false
+        },
+        {
+          "id": "aphids",
+          "englishFirst": false
+        },
+        {
+          "id": "ndmi",
+          "englishFirst": false
+        }
+      ]
+    },
+    {
+      "arm": "bonus-0.03",
+      "dataset": "language-conflict.json",
+      "reviewed": false,
+      "englishFirst": 0,
+      "pairs": 6,
+      "cases": [
+        {
+          "id": "wheat-moisture",
+          "englishFirst": false
+        },
+        {
+          "id": "maize-water",
+          "englishFirst": false
+        },
+        {
+          "id": "sunflower-rotation",
+          "englishFirst": false
+        },
+        {
+          "id": "barley-net-blotch",
+          "englishFirst": false
+        },
+        {
+          "id": "aphids",
+          "englishFirst": false
+        },
+        {
+          "id": "ndmi",
+          "englishFirst": false
+        }
+      ]
+    },
+    {
+      "arm": "bonus-0.05",
+      "dataset": "language-conflict.json",
+      "reviewed": false,
+      "englishFirst": 0,
+      "pairs": 6,
+      "cases": [
+        {
+          "id": "wheat-moisture",
+          "englishFirst": false
+        },
+        {
+          "id": "maize-water",
+          "englishFirst": false
+        },
+        {
+          "id": "sunflower-rotation",
+          "englishFirst": false
+        },
+        {
+          "id": "barley-net-blotch",
+          "englishFirst": false
+        },
+        {
+          "id": "aphids",
+          "englishFirst": false
+        },
+        {
+          "id": "ndmi",
+          "englishFirst": false
+        }
+      ]
+    },
+    {
+      "arm": "bonus-0.15",
+      "dataset": "language-conflict.json",
+      "reviewed": false,
+      "englishFirst": 0,
+      "pairs": 6,
+      "cases": [
+        {
+          "id": "wheat-moisture",
+          "englishFirst": false
+        },
+        {
+          "id": "maize-water",
+          "englishFirst": false
+        },
+        {
+          "id": "sunflower-rotation",
+          "englishFirst": false
+        },
+        {
+          "id": "barley-net-blotch",
+          "englishFirst": false
+        },
+        {
+          "id": "aphids",
+          "englishFirst": false
+        },
+        {
+          "id": "ndmi",
+          "englishFirst": false
+        }
+      ]
+    }
+  ]
+}
