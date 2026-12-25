@@ -467,17 +467,31 @@ describe('no text makes a pattern blow up', () => {
         'колко се ', 'норма на ',
         'между ', 'между пръскане и ', 'срок до ', 'общо ', '1 част ', 'едно към ', 'сто ', 'след ', 'след пръскане ', 'within ', 'keep ', 'процент', 'дву',
         'седмица след ', '5-ия ден ', 'петия ден ', 'интервал ', 'карантинен срок. ', 'изчакайте 7 дни. ', '2 опаковки ', 'на сто ', 'под дърво ', 'това е на ', '. '];
+    const took = (start: string, run: string, length: number) => {
+        const text = `${start}${run.repeat(Math.ceil(length / run.length))}x`;
+        const began = performance.now();
+        statedFigures(text);
+        statesDose(text);
+        classifyAdvisoryIntent(text);
+        checkAnswerSupport(`${text} [1]`, src(text), text);
+        return performance.now() - began;
+    };
+    /**
+     * Four times the text may take sixteen times as long: every length of time
+     * in it is looked at beside the others. More than this is a pattern that
+     * goes back over its own steps. Milliseconds alone say how busy the runner
+     * is: the same text took 60 ms here and 1,400 ms there (#3966).
+     */
+    const MOST_FOR_FOUR_TIMES = 40;
     it.each(['Добив ', 'Карантинен срок ', '5 мл ', ''])('after «%s»', (start) => {
         for (const run of runs) {
             for (let length = 16; length <= 2000; length = Math.ceil(length * (length < 100 ? 1.15 : 4))) {
-                const text = `${start}${run.repeat(Math.ceil(length / run.length))}x`;
-                const began = performance.now();
-                statedFigures(text);
-                statesDose(text);
-                classifyAdvisoryIntent(text);
-                checkAnswerSupport(`${text} [1]`, src(text), text);
-                const ms = performance.now() - began;
-                if (ms > 1000) throw new Error(`${JSON.stringify(run)}, ${length} characters, took ${Math.round(ms)} ms`);
+                const ms = took(start, run, length);
+                if (ms <= 1000) continue;
+                const quarter = took(start, run, length / 4);
+                if (ms > quarter * MOST_FOR_FOUR_TIMES) {
+                    throw new Error(`${JSON.stringify(run)}, ${length} characters, took ${Math.round(ms)} ms, and a quarter of it ${Math.round(quarter)} ms`);
+                }
             }
         }
     });

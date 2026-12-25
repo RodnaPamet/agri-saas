@@ -83,6 +83,7 @@ it('reads a recognised invoice into expenses, with the invoice on each', async (
         kind: 'lines',
         lines: [{ category: 'FUEL', amount: 12.5, supplier: 'Тест', invoiceFileId: 'file-1' }],
         leftOut: false,
+        warnings: [],
     });
     // Pressed again, the same lines are there: a second reading keeps a second file.
     await act(async () => at.current.choose('invoice'));
@@ -96,17 +97,17 @@ it('reads a delivery note into goods, with what the paper is missing', async () 
     const others = global.fetch;
     global.fetch = jest.fn(async (url: string) =>
         url.endsWith('/inventory/note-scan')
-            ? answers({ lines: [goods, { productName: 'Нещо', quantity: 'много' }], warnings })
+            ? answers({ lines: [{ productName: 'Нещо', quantity: 'много' }, goods], inCosts: [1], warnings })
             : others(url),
     ) as unknown as typeof fetch;
     const at = hook();
     await act(async () => void (await at.current.take(photo(), '')));
-    expect(at.current.attachment?.step).toEqual({ kind: 'goods', goods: [goods], warnings });
+    expect(at.current.attachment?.step).toEqual({ kind: 'goods', goods: [{ ...goods, inCosts: true }], warnings });
     // Another form and back: the goods are not read again, and what was opened stays marked.
     act(() => at.current.markOpened('delivery:0'));
     await act(async () => at.current.choose('invoice'));
     await act(async () => at.current.choose('delivery'));
-    expect(at.current.attachment).toMatchObject({ step: { kind: 'goods', goods: [goods] }, opened: ['delivery:0'] });
+    expect(at.current.attachment).toMatchObject({ step: { kind: 'goods', goods: [{ ...goods, inCosts: true }] }, opened: ['delivery:0'] });
     expect(calls().filter((url) => url.endsWith('/note-scan'))).toHaveLength(1);
 });
 
@@ -183,7 +184,17 @@ it.each([
     await act(async () => void (await at.current.take(photo(), '')));
     invoice(body);
     await act(async () => at.current.choose('invoice'));
-    expect(at.current.attachment?.step).toEqual({ kind: 'lines', lines: [line], leftOut: true });
+    expect(at.current.attachment?.step).toEqual({ kind: 'lines', lines: [line], leftOut: true, warnings: [] });
+});
+
+it('says that an expense may be there already, and not that a line is missing', async () => {
+    const at = hook();
+    kind = async () => answers({ kind: 'unsure', opens: ['invoice', 'document'] });
+    await act(async () => void (await at.current.take(photo(), '')));
+    const warnings = [{ code: 'INVOICE_LINES_ALREADY_RECORDED', params: { count: 1 } }];
+    invoice({ lines: [line], warnings });
+    await act(async () => at.current.choose('invoice'));
+    expect(at.current.attachment?.step).toEqual({ kind: 'lines', lines: [line], leftOut: false, warnings });
 });
 
 it('reads the copy the farm has when an invoice did not read the first time', async () => {

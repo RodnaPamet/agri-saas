@@ -23,9 +23,14 @@ export type AttachmentStep =
     /** What it was taken for, or null. The person is asked then, and before an invoice is kept. */
     | { readonly kind: 'known'; readonly taken: AttachedForm | null }
     | { readonly kind: 'reading' }
-    /** `leftOut`: some of the invoice's lines are not among them. */
-    | { readonly kind: 'lines'; readonly lines: readonly DailyValues<'cost'>[]; readonly leftOut: boolean }
-    | { readonly kind: 'goods'; readonly goods: readonly DailyValues<'stock_receipt'>[]; readonly warnings: readonly GoodsWarning[] }
+    | {
+          readonly kind: 'lines';
+          readonly lines: readonly DailyValues<'cost'>[];
+          /** Some of the invoice's lines are not among them. */
+          readonly leftOut: boolean;
+          readonly warnings: readonly PaperWarning[];
+      }
+    | { readonly kind: 'goods'; readonly goods: readonly DailyValues<'stock_receipt'>[]; readonly warnings: readonly PaperWarning[] }
     | { readonly kind: 'hint'; readonly hint: PhotoHintView }
     | { readonly kind: 'blocks'; readonly blocks: readonly { id: string; name: string }[] }
     /** Not one of the pictures that can be read. */
@@ -35,7 +40,7 @@ export type AttachmentStep =
     | { readonly kind: 'failed'; readonly refused: Refused | null };
 
 /** What the server says of the paper as a whole; the words are here. */
-export interface GoodsWarning {
+export interface PaperWarning {
     readonly code: string;
     readonly params?: Readonly<Record<string, number>>;
 }
@@ -90,12 +95,28 @@ export function linesOf(body: unknown): DailyValues<'cost'>[] {
     });
 }
 
+/** One sentence says all of these: lines of the invoice are missing here. */
+const LINES_LEFT_OUT: readonly string[] = [
+    'INVOICE_LINES_TRUNCATED',
+    'INVOICE_LINES_UNREADABLE',
+    'INVOICE_LINE_FOREIGN_CURRENCY',
+    'INVOICE_LINE_AMOUNT_UNREADABLE',
+];
+
+function warningsOf(body: unknown): PaperWarning[] {
+    const warnings = (body as { warnings?: unknown } | null)?.warnings;
+    return Array.isArray(warnings) ? (warnings as PaperWarning[]) : [];
+}
+
 /** The goods of a delivery note as «Нова доставка» takes them. */
-export function goodsOf(body: unknown): { goods: DailyValues<'stock_receipt'>[]; warnings: GoodsWarning[] } {
-    const { lines, warnings } = (body ?? {}) as { lines?: unknown; warnings?: unknown };
+export function goodsOf(body: unknown): { goods: DailyValues<'stock_receipt'>[]; warnings: PaperWarning[] } {
+    const { lines, inCosts } = (body ?? {}) as { lines?: unknown; inCosts?: unknown };
+    const recorded = new Set(Array.isArray(inCosts) ? inCosts : []);
     return {
-        goods: (Array.isArray(lines) ? lines : []).flatMap((line) => readDailyForm('stock_receipt', line) ?? []),
-        warnings: Array.isArray(warnings) ? (warnings as GoodsWarning[]) : [],
+        goods: (Array.isArray(lines) ? lines : []).flatMap(
+            (line, i) => readDailyForm('stock_receipt', recorded.has(i) ? { ...(line as object), inCosts: true } : line) ?? [],
+        ),
+        warnings: warningsOf(body),
     };
 }
 
@@ -164,13 +185,15 @@ export function useAttachment(
                     if (refused.params?.invoiceFileId) scan.current = { ...before, id, fileId: String(refused.params.invoiceFileId) };
                     return step(id, { kind: 'failed', refused });
                 }
-                const read = (await res.json()) as { lines?: unknown[]; warnings?: unknown[] };
+                const read = (await res.json()) as { lines?: unknown[] };
                 let found: AttachmentStep;
                 if (form === 'delivery') found = { kind: 'goods', ...goodsOf(read) };
                 else {
                     const lines = linesOf(read);
-                    const leftOut = (read.warnings?.length ?? 0) > 0 || lines.length < (read.lines?.length ?? 0);
-                    found = { kind: 'lines', lines, leftOut };
+                    const said = warningsOf(read);
+                    const warnings = said.filter(({ code }) => !LINES_LEFT_OUT.includes(code));
+                    const leftOut = warnings.length < said.length || lines.length < (read.lines?.length ?? 0);
+                    found = { kind: 'lines', lines, leftOut, warnings };
                 }
                 scan.current = { ...before, id, [form]: found };
                 step(id, found);

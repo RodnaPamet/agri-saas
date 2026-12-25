@@ -1039,7 +1039,8 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             '\n\n`warnings` carry a CODE and figures, never a sentence: the client writes the copy in the reader\'s ' +
             'language. `INVOICE_LINES_TRUNCATED` (the invoice has more than the batch\'s 25-line bound — reported, ' +
             'never silently dropped), `INVOICE_LINES_UNREADABLE`, `INVOICE_LINE_FOREIGN_CURRENCY` and ' +
-            '`INVOICE_LINE_AMOUNT_UNREADABLE`.' +
+            '`INVOICE_LINE_AMOUNT_UNREADABLE`. `INVOICE_LINES_ALREADY_RECORDED`: `count` of the lines have the total and ' +
+            'the day of an expense that is there already, as when the delivery note came first; a hint, nothing is refused.' +
             '\n\nGated on the tenant AI budget and, for the `file` path, on the `upload` past-due capability; the ' +
             'bytes are AV-scanned before a single token is spent. An uploaded file the scanner refused is ' +
             '`UPLOAD_INFECTED` (400), and one it could not check on a deployment that fails closed is ' +

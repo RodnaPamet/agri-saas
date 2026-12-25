@@ -537,11 +537,7 @@ const ROOT = path.resolve(__dirname, '../..');
 // 342 → 343 (#3903): `unsaved-changes` — what counts as an unsaved form: open
 // windows on both surfaces, the message box, the deliveries sheet, and the
 // parcel sheet.
-// 344 → 345 (#3903): `assistant-store-hooks` — a component sees its own farm's
-// conversation only, and an open panel is open again when it comes back.
-// 345 → 346 (#3903): `assistant-panel` — asking, stopping, consent, the notes an
-// answer owes and its promotions, on a phone and on a desktop.
-// 342 → 343: `swr-saved-lists-hydration` — a list saved on the phone does not
+// 353 → 354: `swr-saved-lists-hydration` — a list saved on the phone does not
 // contradict the HTML the server sent, and still shows without the network.
 const RENDERED_TEST_FLOOR = 354;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):

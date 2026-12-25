@@ -53,6 +53,8 @@ const FIELDS = {
         productName: 'text',
         category: 'text',
         unitLabel: 'text',
+        // Not the assistant's: the purchase is in the costs already (#3899).
+        inCosts: 'flag',
     },
     task: {
         title: 'text',
@@ -92,6 +94,7 @@ export const dailyFieldsOf = (form: DailyFormName): readonly string[] => Object.
 interface FieldValue {
     text: string;
     number: number;
+    flag: true;
     texts: readonly string[];
     record: PageFormRecord;
     parcels: readonly ChosenParcel[];
@@ -117,6 +120,7 @@ const isRecord = (value: unknown): value is PageFormRecord =>
 const READS: { readonly [K in FieldKind]: (value: unknown) => boolean } = {
     text: isText,
     number: (value) => typeof value === 'number' && Number.isFinite(value),
+    flag: (value) => value === true,
     texts: (value) => Array.isArray(value) && value.every(isText),
     record: isRecord,
     parcels: (value) => Array.isArray(value) && value.every(isRecord),
