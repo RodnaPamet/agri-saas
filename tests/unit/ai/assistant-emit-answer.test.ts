@@ -185,3 +185,32 @@ describe('emitAnswer carries the promotions block (#3159)', () => {
         expect(sent.join('')).not.toContain(AWS_EXAMPLE);
     });
 });
+
+describe('emitAnswer carries the screen to open (#3897)', () => {
+    const answered = async (meta: object) => {
+        const sent: string[] = [];
+        const out = await emitAnswer((c) => sent.push(c), 'Отварям.', { tenantId: 't1', ...meta });
+        return { out, raw: sent.join(''), event: JSON.parse(sent[0]!.replace(/^data: /, '').trim()) as object };
+    };
+    const target = { key: 'map.open-block', label: 'Север', params: {}, web: '/locations/loc1', mode: 'now' as const };
+
+    it('the screen, or the places to choose between, are on the answer', async () => {
+        expect((await answered({ open: target })).event).toMatchObject({ type: 'answer', open: target });
+        expect((await answered({ choices: [target] })).event).toMatchObject({ choices: [target] });
+    });
+
+    it('nothing to open leaves both off the event', async () => {
+        const { event } = await answered({ open: null, choices: [] });
+        expect(event).not.toHaveProperty('open');
+        expect(event).not.toHaveProperty('choices');
+    });
+
+    it('a secret-shaped name of a record discards the answer, as anywhere else', async () => {
+        const named = { ...target, label: AWS_EXAMPLE };
+        for (const meta of [{ open: named }, { choices: [named] }]) {
+            const { out, raw } = await answered(meta);
+            expect(out.sent).toBe(false);
+            expect(raw).not.toContain(AWS_EXAMPLE);
+        }
+    });
+});

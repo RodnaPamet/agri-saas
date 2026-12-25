@@ -7,6 +7,7 @@
  * `scanEgress` a caller — it shipped in #2584 with none, which #2578 records.
  */
 import { NextRequest } from 'next/server';
+import { makeRequestContext } from '../../helpers/make-context';
 import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
 
@@ -914,6 +915,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         propose_activity: 'a draft built from the question alone; it reads nothing',
         propose_cost_entry: 'a draft built from the question alone; it reads nothing',
         propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
+        open_screen: 'the app\'s own screens; without the switch it looks up only books and channels, the same for every farm',
     };
 
     it('every registered tool is placed, and the basic side is the reviewed list', () => {
@@ -934,14 +936,14 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         };
     }
 
-    // An app that opens every form, so the switch is the only thing that decides.
+    // An app that opens every form and screen, so the switch is the only thing that decides.
     const request = () =>
         ask(
             {
                 question: 'Какво пръскахме миналата седмица?',
                 pageContext: { route: '/t/[tenantSlug]/journal', filters: { status: 'DRAFT' } },
             },
-            { 'X-Agrent-Proposals': PROPOSAL_KINDS.join(', ') },
+            { 'X-Agrent-Proposals': PROPOSAL_KINDS.join(', '), 'X-Agrent-Actions': 'web' },
         );
 
     beforeEach(() => {
@@ -1030,5 +1032,35 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         completeWithRouting.mockClear();
         await drain(await POST(...ask({ question: 'кога' })));
         expect(proposing()).toEqual(['activity', 'cost', 'treatment']);
+    });
+
+    it('a screen the model opens reaches the app that can open one, and no other (#3897)', async () => {
+        assertAiConsent.mockResolvedValue({ extraData: false });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const { getTenantCtx } = await import('@/app-layer/context');
+        const asked = () => {
+            // Whether the page may be opened is read from the person's rights.
+            jest.mocked(getTenantCtx).mockResolvedValueOnce(
+                makeRequestContext('EDITOR', { userId: 'u1', tenantId: 't1' }) as never,
+            );
+            completeWithRouting
+                .mockResolvedValueOnce({
+                    text: '',
+                    toolCalls: [{ id: 'c1', name: 'open_screen', arguments: '{"screen":"account.open"}' }],
+                } as never)
+                .mockResolvedValue({ text: 'Отварям.' });
+        };
+
+        asked();
+        const web = await drain(await POST(...ask({ question: 'отвори профила ми' }, { 'X-Agrent-Actions': 'web' })));
+        expect(web.events.find((e) => e.type === 'answer')).toMatchObject({
+            open: { key: 'account.open', mode: 'now', web: expect.stringMatching(/^\//) },
+        });
+
+        completeWithRouting.mockReset();
+        asked();
+        const other = await drain(await POST(...ask({ question: 'отвори профила ми' })));
+        expect(other.events.find((e) => e.type === 'answer')).not.toHaveProperty('open');
+        expect(sent().toolNames.has('open_screen')).toBe(false);
     });
 });

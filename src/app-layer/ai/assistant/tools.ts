@@ -66,6 +66,7 @@ import { resolveRequestLocale } from '@/lib/i18n/request-locale';
 import { TREND_CHARTABLE, TrendRange } from '@/app-layer/schemas/trends.schemas';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { enumLabel } from '@/lib/assistant/enum-labels';
+import { ASSISTANT_SCREENS, type AssistantScreen } from '@/lib/assistant/screens';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { farmToday } from '@/lib/calendar-day-key';
 import { LUNAR_TIME_ZONE, lunarRange } from '@/lib/lunar/lunar-day';
@@ -86,6 +87,15 @@ import { oneCropProblem, resolvePlace } from './place';
 import { buildDiaryOffer, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, type DiaryDocumentOffer } from './documents';
 import { linksFromPages, linksFromRows, type AssistantLink, type LinkShape } from './links';
 import { answerAgrentServices } from './agrent-services';
+import {
+    openScreen,
+    OpenScreenArgs,
+    openScreenDef,
+    openScreenForModel,
+    ScreenTargetSchema,
+    type OpenScreenResult,
+    type ScreenTarget,
+} from './open-screen';
 import { KINDS_BEFORE_THE_HEADER } from './openable-proposals';
 import {
     ACTIVITY_KIND_VALUES,
@@ -180,6 +190,15 @@ export interface ToolOutcome {
      * person taps.
      */
     readonly document?: DiaryDocumentOffer;
+    /**
+     * The screen to open, and the places to choose between when several match
+     * (#3897). Built by `open-screen.ts` from the action list and the farm's
+     * own rows, re-validated in `runTool`.
+     */
+    readonly open?: ScreenTarget;
+    readonly choices?: readonly ScreenTarget[];
+    /** The result carried text other companies wrote. See `strangersText`. */
+    readonly strangersText?: boolean;
     /**
      * Promotions to render as a DISTINCT block beside the answer — #2665.
      *
@@ -344,6 +363,19 @@ interface AssistantTool {
      * lifting lives once in `runTool`.
      */
     readonly offersDocument?: boolean;
+    /**
+     * The tool that opens a screen (#3897): its result's `open` and `choices`
+     * go on the answer, and the model reads back only their labels. Offered
+     * only to an app that says it can open screens, and described with the
+     * screens this person has, so its `def` is written per request.
+     */
+    readonly opensScreen?: boolean;
+    /**
+     * Its rows hold text written outside the farm: another farm's listing, a
+     * supplier's advert. Such text can ask for something, so a turn that read
+     * it never moves the person by itself (`tool-loop.ts`).
+     */
+    readonly strangersText?: boolean;
     /**
      * The per-tenant MODULE this tool's surface sits behind, asserted by
      * `runTool` before `run` — #2629.
@@ -890,6 +922,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
      * contents in prose.
      */
     list_promotions: {
+        strangersText: true,
         keyScopes: [],
         farmData: false,
         def: {
@@ -1265,6 +1298,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     list_exchange_listings: {
+        strangersText: true,
         keyScopes: ['exchange'],
         farmData: true,
         def: {
@@ -2218,13 +2252,25 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             return { offered: true, document };
         },
     },
+    open_screen: {
+        // It acts in the person's own app; a key has no screen to open.
+        keyScopes: 'person',
+        // The screens are the app's own. The records behind them are read only
+        // with the second switch on: `openScreen` takes it as an argument.
+        farmData: false,
+        def: openScreenDef(ASSISTANT_SCREENS),
+        args: OpenScreenArgs,
+        opensScreen: true,
+        run: async (ctx, args, access) =>
+            openScreen(ctx, OpenScreenArgs.parse(args), { farmData: access.farmData }),
+    },
 };
 
 /** Refuses an API key a tool its scopes do not cover. See `keyScopes`. */
 function assertKeyMayUseTool(ctx: RequestContext, keyScopes: AssistantTool['keyScopes']): void {
     if (!ctx.apiKeyId) return;
     if (keyScopes === 'person') {
-        throw forbidden('This reads one person\'s own conversations, which an API key cannot.');
+        throw forbidden('This is for a signed-in person, which an API key is not.');
     }
     for (const family of keyScopes) enforceApiKeyScope(ctx, family, 'read');
 }
@@ -2239,11 +2285,17 @@ export interface ToolAccess {
      * a caller that forgets it must not offer a form nobody can open.
      */
     readonly proposals?: readonly ProposalKind[];
+    /**
+     * The screens to offer (`screensToName`), when the calling app said it can
+     * open them. Absent ⇒ `open_screen` is not offered at all.
+     */
+    readonly screens?: readonly AssistantScreen[];
 }
 
 /** Whether a tool exists at all for this request. */
 function isOffered(tool: AssistantTool, access: ToolAccess): boolean {
     if (tool.farmData && !access.farmData) return false;
+    if (tool.opensScreen) return (access.screens?.length ?? 0) > 0;
     return !tool.proposes || (access.proposals ?? KINDS_BEFORE_THE_HEADER).includes(tool.proposes);
 }
 
@@ -2255,7 +2307,10 @@ function isOffered(tool: AssistantTool, access: ToolAccess): boolean {
 export function toolDefs(access: ToolAccess): AiToolDef[] {
     return Object.values(ASSISTANT_TOOLS)
         .filter((t) => isOffered(t, access))
-        .map((t) => (access.farmData ? t.def : (t.basicDef ?? t.def)));
+        .map((t) => {
+            if (t.opensScreen) return openScreenDef(access.screens ?? []);
+            return access.farmData ? t.def : (t.basicDef ?? t.def);
+        });
 }
 
 /**
@@ -2348,6 +2403,16 @@ export async function runTool(
             ? DiaryDocumentOfferSchema.safeParse((result as { document?: unknown } | null)?.document)
             : null;
         const document = offered?.success ? offered.data : undefined;
+        // The same for a screen: only a target of the event's own shape leaves.
+        const opened = tool.opensScreen ? (result as OpenScreenResult) : null;
+        const open = opened?.open ? ScreenTargetSchema.parse(opened.open) : undefined;
+        const choices = opened?.choices?.map((choice) => ScreenTargetSchema.parse(choice));
+        const extras = {
+            ...(document ? { document } : {}),
+            ...(open ? { open } : {}),
+            ...(choices && choices.length > 0 ? { choices } : {}),
+            ...(tool.strangersText ? { strangersText: true } : {}),
+        };
         // Built from the ROWS, before serialising — so truncation below cannot
         // silently drop the links for records the model was still shown.
         const links = tool.link
@@ -2388,7 +2453,7 @@ export async function runTool(
         // screenshot, 2026-11-20: the answer read «Разходи (/grain/costs)»).
         // `links` above was built from the full result; the model's copy
         // drops each row's `route`, so there is no path for it to repeat.
-        const forModel = tool.pageLinks ? withoutRoutes(result) : result;
+        const forModel = opened ? openScreenForModel(opened) : tool.pageLinks ? withoutRoutes(result) : result;
         const full = JSON.stringify(forModel);
         if (full.length <= TOOL_RESULT_MAX_CHARS) {
             return {
@@ -2398,7 +2463,7 @@ export async function runTool(
                 links,
                 proposal,
                 partial,
-                ...(document ? { document } : {}),
+                ...extras,
                 ...(promotions && promotions.length > 0 ? { promotions } : {}),
             };
         }
@@ -2412,7 +2477,7 @@ export async function runTool(
             partial,
             links,
             proposal,
-            ...(document ? { document } : {}),
+            ...extras,
             ...(promotions && promotions.length > 0 ? { promotions } : {}),
         };
     } catch (err) {

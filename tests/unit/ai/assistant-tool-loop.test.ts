@@ -12,6 +12,11 @@ jest.mock('@/app-layer/usecases/parcel-risk', () => ({
     analyzeBlockRisk: (...a: unknown[]) => analyzeBlockRisk(...a),
 }));
 
+const listPromotionsForAssistant = jest.fn<Promise<unknown[]>, unknown[]>();
+jest.mock('@/app-layer/usecases/promotions', () => ({
+    listPromotionsForAssistant: (...a: unknown[]) => listPromotionsForAssistant(...a),
+}));
+
 const listTasks = jest.fn<Promise<unknown[]>, unknown[]>();
 jest.mock('@/app-layer/usecases/task', () => ({
     listTasks: (...a: unknown[]) => listTasks(...a),
@@ -51,6 +56,8 @@ import {
     runToolLoop,
     TOOL_PHASE_BUDGET_MS,
 } from '@/app-layer/ai/assistant/tool-loop';
+import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
+import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { makeRequestContext } from '../../helpers/make-context';
 
 /**
@@ -799,5 +806,32 @@ describe('a PICKER must never write the answer (#2751)', () => {
         expect(out.halt).toBe('ASSISTANT_TOOL_BUDGET');
         expect(out.text).toBe('BY THE ANSWERER');
         expect(answerer).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('opening a screen (#3897)', () => {
+    const access = { farmData: true, screens: ASSISTANT_SCREENS };
+    const open = (screen: string) => call('open_screen', JSON.stringify({ screen }));
+    const turn = async (...rounds: ReturnType<typeof call>[][]) => {
+        const complete = jest.fn();
+        for (const toolCalls of rounds) complete.mockResolvedValueOnce({ text: '', toolCalls });
+        complete.mockResolvedValueOnce({ text: 'Отварям.' });
+        return runToolLoop({ ctx, access, complete, send: harness().send }, []);
+    };
+
+    it('the last screen asked for wins', async () => {
+        const r = await turn([open('account.open')], [open('account.security')]);
+        expect(r.open).toMatchObject({ key: 'account.security', mode: 'now' });
+        expect(r.choices).toEqual([]);
+    });
+
+    it('a turn that read text from outside the farm shows a button instead', async () => {
+        // A listing or an advert can say «отвори…»; the person did not.
+        for (const reader of ['list_exchange_listings', 'list_promotions']) {
+            expect(ASSISTANT_TOOLS[reader]?.strangersText).toBe(true);
+        }
+        listPromotionsForAssistant.mockResolvedValue([]);
+        const r = await turn([call('list_promotions')], [open('account.open')]);
+        expect(r.open).toMatchObject({ key: 'account.open', mode: 'tap' });
     });
 });

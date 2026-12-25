@@ -12,6 +12,7 @@ import {
 } from '@/app-layer/ai/assistant/openable-proposals';
 import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS, runTool, toolDefs } from '@/app-layer/ai/assistant/tools';
+import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { makeRequestContext } from '../../helpers/make-context';
 
 const PROPOSING = Object.entries(ASSISTANT_TOOLS).filter(([, t]) => t.proposes);
@@ -77,6 +78,6 @@ describe('a proposal the app cannot open', () => {
 
     it('leaves every tool that prepares nothing alone', () => {
         const readers = Object.keys(ASSISTANT_TOOLS).filter((n) => !ASSISTANT_TOOLS[n]!.proposes).sort();
-        expect(toolDefs({ farmData: true, proposals: [] }).map((d) => d.name).sort()).toEqual(readers);
+        expect(toolDefs({ farmData: true, proposals: [], screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(readers);
     });
 });

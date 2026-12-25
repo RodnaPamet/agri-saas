@@ -36,6 +36,7 @@ import { endingEvent } from './endings';
 import { mergeLinks, type AssistantLink } from './links';
 import type { AssistantProposal } from './propose';
 import type { DiaryDocumentOffer } from './documents';
+import type { ScreenTarget } from './open-screen';
 import { runTool, toolDefs, type AssistantPromotionBlock, type ToolAccess } from './tools';
 import { sseFormat, type AssistantStreamEvent } from './stream-events';
 import type { HaltCode } from '../safety/refusal-codes';
@@ -69,6 +70,14 @@ export interface ToolLoopResult {
      * could not decide between itself.
      */
     readonly document: DiaryDocumentOffer | null;
+    /**
+     * The LAST screen opened this turn (#3897), and the places to choose
+     * between when several records matched. Never both: the later call replaces
+     * what the earlier one left. A turn that read text written outside the farm
+     * opens nothing by itself, only with a button.
+     */
+    readonly open: ScreenTarget | null;
+    readonly choices: readonly ScreenTarget[];
     readonly truncatedAny: boolean;
     /** Any tool reported its own result INCOMPLETE — #2639. */
     readonly partialAny: boolean;
@@ -161,6 +170,9 @@ export async function runToolLoop(
     const promotions: AssistantPromotionBlock[] = [];
     let proposal: AssistantProposal | null = null;
     let document: DiaryDocumentOffer | null = null;
+    let open: ScreenTarget | null = null;
+    let choices: readonly ScreenTarget[] = [];
+    let readStrangersText = false;
     let halt: HaltCode | null = null;
     let text: string | null = null;
     /*
@@ -279,6 +291,11 @@ export async function runToolLoop(
             }
             if (outcome.proposal !== null) proposal = outcome.proposal;
             if (outcome.document) document = outcome.document;
+            if (outcome.open || outcome.choices) {
+                open = outcome.open ?? null;
+                choices = outcome.choices ?? [];
+            }
+            if (outcome.strangersText) readStrangersText = true;
             emit({
                 type: 'tool_result',
                 name: call.name,
@@ -375,6 +392,8 @@ export async function runToolLoop(
         links: mergeLinks(linkGroups),
         proposal,
         document,
+        open: open !== null && readStrangersText ? { ...open, mode: 'tap' } : open,
+        choices,
         truncatedAny,
         partialAny,
         halt,

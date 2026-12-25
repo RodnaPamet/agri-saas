@@ -131,6 +131,14 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 + 'the screen\'s NAME («Разходи»); never write a path or URL '
                 + 'such as /grain/costs — the app shows a link to the screen '
                 + 'under your answer. '
+                // #3897: the app opens the screen itself, so the answer is
+                // one short sentence and never directions.
+                + 'When `open_screen` is available and the person asks to '
+                + 'open, show or go to something in the app, call it and say '
+                + 'in one short sentence what you are opening; do not '
+                + 'explain how to get there. Say that something opens only '
+                + 'when the tool says so, and if it gives choices, ask '
+                + 'which one. '
                 + 'Never send the person to an outside company, site or '
                 + 'office for something Agrent does, and never say Agrent '
                 + 'does something the tool does not describe; if nothing '
