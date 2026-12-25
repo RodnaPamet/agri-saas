@@ -188,6 +188,7 @@ model Tenant {
   parcelLeases               ParcelLease[]
   landOwners                 LandOwner[]
   taskTemplates              TaskTemplate[]
+  idempotentRequests         IdempotentRequest[]
   landOwnerShares            LandOwnerShare[]
   landOwnerHeirs             LandOwnerHeir[]
   landProperties             LandProperty[]

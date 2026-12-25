@@ -360,6 +360,7 @@ export function registerPlanningPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/planning/seasons',
         operationId: 'createSeason',
+        createsOnce: true,
         summary: 'Create a season',
         description:
             '`startDate` and `endDate` are calendar days (`yyyy-mm-dd`) on the way in and come back as full instants.\n\n'
@@ -406,6 +407,7 @@ export function registerPlanningPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/planning/crop-types',
         operationId: 'createCropType',
+        createsOnce: true,
         summary: 'Create a crop type',
         description:
             '**Refusal code.** `CROP_TYPE_NAME_REQUIRED` — the name was blank or sanitised to nothing.\n\n'
@@ -434,6 +436,7 @@ export function registerPlanningPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/planning/crop-varieties',
         operationId: 'createCropVariety',
+        createsOnce: true,
         summary: 'Create a crop variety',
         description:
             'Note the direction of the Decimal fields: spacings, `seedsPerGram`, `germinationRate` and `gddBaseC` are sent as NUMBERS and read back as decimal STRINGS.\n\n'
@@ -468,6 +471,7 @@ export function registerPlanningPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/planning/crop-plans',
         operationId: 'createCropPlan',
+        createsOnce: true,
         summary: 'Create a crop plan',
         description:
             'Creates the PLAN only. No plantings exist until `POST /crop-plans/{id}/generate` is called — `_count.plantings` of 0 is the tell.\n\n'

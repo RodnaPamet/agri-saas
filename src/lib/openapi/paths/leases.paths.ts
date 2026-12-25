@@ -136,6 +136,7 @@ export function registerLeasePaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/leases',
         operationId: 'createTenantLease',
+        createsOnce: true,
         summary: 'Register a lease',
         description:
             'The tenant-wide entry point: `parcelId` travels in the BODY here, because the Rent page picks the parcel in a combobox. The parcel-scoped route takes it as a path parameter instead.'

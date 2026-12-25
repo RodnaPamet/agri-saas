@@ -46,7 +46,7 @@ import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { apiPost, apiPut } from '@/lib/api-client';
+import { apiPut } from '@/lib/api-client';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { BULGARIA_REGION_OPTIONS } from '@/lib/geo/bulgaria-regions';
 import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
@@ -57,6 +57,7 @@ import type {
     ExchangePublicListing,
 } from '@/lib/exchange/public-listing';
 import { commodityLabel, type CommodityTranslator } from '@/lib/market/commodity-label';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 /**
  * Offered commodities, DERIVED from the canonical vocabulary.
@@ -137,6 +138,7 @@ export function OfferModal({
 }: OfferModalProps) {
     const t = useTranslations('exchange.offer');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
 
     const editing = mode.kind === 'edit' ? mode : null;
     const initial = editing?.initial ?? null;
@@ -300,7 +302,7 @@ export function OfferModal({
                 // the operator an empty version of what they just saved.
                 return;
             }
-            const created = await apiPost<ExchangePublicListing>(buildUrl('/exchange/listings'), payload());
+            const created = await writeKey.post<ExchangePublicListing>(buildUrl('/exchange/listings'), payload());
             mode.onCreated(created);
             setOpen(false);
             reset();

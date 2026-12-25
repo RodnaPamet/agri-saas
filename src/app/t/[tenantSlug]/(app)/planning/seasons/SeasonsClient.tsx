@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } fr
 import { useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
-import { apiPost, apiPatch } from '@/lib/api-client';
+import { apiPatch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Plus, CalendarIcon, PenWriting } from '@/components/ui/icons/nucleo';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -24,6 +24,7 @@ import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
 import { useFormStart } from '@/lib/hooks/use-form-start';
 import { useStartRecord } from '@/lib/hooks/use-start-record';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 interface SeasonRow {
     id: string;
@@ -301,6 +302,7 @@ function SeasonModal({
         [t],
     );
     const [name, setName] = useState(startText(starting, 'name') ?? season?.name ?? '');
+    const writeKey = useWriteKey();
     const [status, setStatus] = useState(season?.status ?? 'PLANNING');
     const [startDate, setStartDate] = useState<Date | null>(
         startDay(starting, 'startDate') ?? (season ? new Date(season.startDate) : new Date()),
@@ -328,7 +330,7 @@ function SeasonModal({
             if (isEdit && season) {
                 await apiPatch(buildUrl(`/planning/seasons/${season.id}`), body);
             } else {
-                await apiPost(buildUrl('/planning/seasons'), body);
+                await writeKey.post(buildUrl('/planning/seasons'), body);
                 setName('');
                 setStatus('PLANNING');
                 setStartDate(new Date());

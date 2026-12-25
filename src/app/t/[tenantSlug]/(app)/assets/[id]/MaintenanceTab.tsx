@@ -35,6 +35,7 @@ import { useToast } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 const KINDS = ['SERVICE', 'REPAIR', 'INSPECTION', 'BREAKDOWN'] as const;
 type Kind = (typeof KINDS)[number];
@@ -277,6 +278,7 @@ function AddMaintenanceModal({
     const [cost, setCost] = useState(startText(starting, 'cost') ?? '');
     const [nextDueAt, setNextDueAt] = useState<Date | null>(startDay(starting, 'nextDueOn') ?? null);
     const [nextDueMeter, setNextDueMeter] = useState(startText(starting, 'nextDueMeter') ?? '');
+    const writeKey = useWriteKey();
     const [submitting, setSubmitting] = useState(false);
 
     const kindOptions: ComboboxOption[] = KINDS.map((k) => ({
@@ -287,10 +289,8 @@ function AddMaintenanceModal({
     const submit = async () => {
         setSubmitting(true);
         try {
-            const res = await fetch(apiUrl(`/assets/${assetId}/maintenance`), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+            const url = apiUrl(`/assets/${assetId}/maintenance`);
+            const record = {
                     kind,
                     openedAt: doneOn ? doneOn.toISOString() : undefined,
                     description: description.trim() || null,
@@ -298,9 +298,14 @@ function AddMaintenanceModal({
                     cost: cost.trim() ? Number(cost) : null,
                     nextDueAt: nextDueAt ? nextDueAt.toISOString() : null,
                     nextDueMeter: nextDueMeter.trim() ? Number(nextDueMeter) : null,
-                }),
+            };
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Idempotency-Key': writeKey.keyFor(url, record) },
+                body: JSON.stringify(record),
             });
             if (!res.ok) throw new Error('save failed');
+            writeKey.done();
             const body = (await res.json()) as { suggestStatus?: string | null };
             await onSaved(body.suggestStatus ?? null);
         } catch {
