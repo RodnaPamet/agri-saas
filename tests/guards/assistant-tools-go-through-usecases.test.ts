@@ -23,7 +23,7 @@ import path from 'node:path';
 
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
-import { routesOfKind, UNGATED_KINDS } from '../helpers/proposal-kind-routes';
+import { routesOfKind, UNGATED_KINDS, routeFileOf } from '../helpers/proposal-kind-routes';
 
 const TOOLS = 'src/app-layer/ai/assistant/tools.ts';
 
@@ -210,7 +210,7 @@ describe('assistant tools go through usecases (#2578)', () => {
             const routes = routesOfKind(kind);
             if (routes.length === 0) required.add(`no route recorded for the kind «${kind}»`);
             for (const [name, posted] of routes) {
-                const route = path.join(REPO_ROOT, 'src/app/api/t/[tenantSlug]', posted, 'route.ts');
+                const route = path.join(REPO_ROOT, routeFileOf(posted));
                 const gates = [...readFileSync(route, 'utf8').matchAll(/assertModuleEnabled\(\s*ctx\s*,\s*'([A-Z_]+)'\s*\)/g)];
                 // None would let the kind through unread, unless that is recorded.
                 if ((gates.length === 0) !== name in UNGATED_KINDS) {

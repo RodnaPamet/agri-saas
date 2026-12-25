@@ -81,9 +81,12 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'diary-treatment#getDiaryTreatment',
     'diary-treatment#getDiaryTreatmentDefinition',
     'exchange#listActiveListings',
+    'exchange#listMyListings',
+    'exchange-messaging#listExchangeThreads',
     'farm-activity-correction#getFarmActivityDefinition',
     'grain-bin#listBins',
     'grain-net-worth#getGrainNetWorth',
+    'inbox#listInbox',
     'inventory#listLots',
     'journal#listLogEntriesPaginated',
     'knowledge#getSoilSection',
@@ -102,6 +105,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'parcel-risk#getParcelRiskHistory',
     'promotion-disclosure#promotionDisclosures',
     'promotions#hasVisiblePromotions',
+    'promotions#listActivePromotions',
     'promotions#listPromotionsForAssistant',
     'search#getUnifiedSearch',
     'task#getTask',
@@ -365,10 +369,15 @@ describe('the assistant proposes but never writes (#2578)', () => {
                     .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
                     .join('\\$\\{[^}]+\\}'),
             );
+            // The person's own routes are built in two steps: a constant for the
+            // conversation, then its tail. Both halves in one file is a poster.
+            const [head, tail] = route.split(/\[[^\]]+\]/);
+            const inTwoSteps = (c: string) =>
+                route.startsWith('/') && c.includes(`/api${head}\${`) && c.includes(`}${tail}\``);
             const posters = clients.filter((f) => {
                 if (!/\.tsx$/.test(f)) return false;
                 const c = blankNonCode(readFileSync(f, 'utf8'), { strings: false });
-                return posted.test(c);
+                return posted.test(c) || inTwoSteps(c);
             });
             // …and of those, the ones some page MOUNTS, or that are a page.
             const mounted = posters.filter((f) => {

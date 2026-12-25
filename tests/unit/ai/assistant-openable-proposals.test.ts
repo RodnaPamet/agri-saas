@@ -9,11 +9,12 @@ import {
     KINDS_BEFORE_THE_HEADER,
     OPENABLE_PROPOSALS_HEADER,
     openableChanges,
+    openableMessages,
     openableProposals,
     opensSeveralForms,
 } from '@/app-layer/ai/assistant/openable-proposals';
 import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
-import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
+import { MESSAGE_TARGETS, PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { ASSISTANT_TOOLS, runTool, toolDefs } from '@/app-layer/ai/assistant/tools';
 import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { makeRequestContext } from '../../helpers/make-context';
@@ -52,8 +53,13 @@ describe('the header an app names its forms in', () => {
     });
 
     it('a correction is named record by record, and the bare word names none', () => {
-        expect(openableChanges('cost, change.expense, Change.Task, change.lease')).toEqual(['task', 'expense']);
+        expect(openableChanges('cost, change.expense, Change.Task, change.lease, change.listing')).toEqual(['task', 'expense', 'listing']);
         for (const header of [null, '', 'change', 'task, expense']) expect(openableChanges(header)).toEqual([]);
+    });
+
+    it('a message is named composer by composer, and the bare word names none', () => {
+        expect(openableMessages('cost, message.channel, Message.Listing, message.sms')).toEqual(['listing', 'channel']);
+        for (const header of [null, '', 'message', 'listing, channel']) expect(openableMessages(header)).toEqual([]);
     });
 
     it('reads no further than 500 characters', () => {
@@ -70,7 +76,7 @@ describe('a proposal the app cannot open', () => {
     it.each(PROPOSING)('%s is offered exactly when its kind is named', (name, tool) => {
         const offered = (proposals: readonly (typeof PROPOSAL_KINDS)[number][]) =>
             // A correction is named by its records; the bare kind names none.
-            toolDefs({ farmData: true, proposals, changes: proposals.includes('change') ? CHANGE_SUBJECTS : [] })
+            toolDefs({ farmData: true, proposals, changes: proposals.includes('change') ? CHANGE_SUBJECTS : [], messages: proposals.includes('message') ? MESSAGE_TARGETS : [] })
                 .some((d) => d.name === name);
         expect(offered([tool.proposes!])).toBe(true);
         expect(offered(PROPOSAL_KINDS.filter((k) => k !== tool.proposes))).toBe(false);

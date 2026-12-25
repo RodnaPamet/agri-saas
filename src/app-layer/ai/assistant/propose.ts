@@ -56,14 +56,19 @@ import { z } from 'zod';
 import { CreateFarmTaskSchema, RecordDiaryTreatmentSchema, RecordFarmActivitySchema } from '@/lib/schemas';
 import { CostCategorySchema, CreateCostEntrySchema } from '@/app-layer/schemas/grain.schemas';
 import { CreateItemSchema } from '@/app-layer/schemas/catalog.schemas';
+import { CreateInquirySchema, CreateListingSchema } from '@/app-layer/schemas/exchange.schemas';
+import { CreateInsuranceLeadSchema } from '@/app-layer/schemas/insurance.schemas';
 import { ReceiveDeliverySchema } from '@/app-layer/schemas/inventory.schemas';
 import {
     AddParcelCommentSchema,
     CreateCropSeasonSchema,
     CreateWeedObservationSchema,
 } from '@/app-layer/schemas/parcel-history.schemas';
+import { CreatePromotionLeadSchema } from '@/app-layer/schemas/promotions.schemas';
 import { ChangeDraftSchema } from './change-draft';
 import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
+import { INSURANCE_PRODUCT_KEYS, MAX_AREA_DCA, MAX_SUM_INSURED_CENTS } from '@/lib/insurance';
+import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
 
 /**
  * The kinds of thing the assistant may propose. A closed set, and every member
@@ -80,7 +85,7 @@ import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
  * A kind added here reaches only an app that says it has the form
  * (`openable-proposals.ts`): a phone stays on an old version for weeks.
  */
-export const PROPOSAL_KINDS = ['treatment', 'activity', 'cost', 'stock_receipt', 'task', 'field_note', 'weeds', 'crop_season', 'task_close', 'change'] as const;
+export const PROPOSAL_KINDS = ['treatment', 'activity', 'cost', 'stock_receipt', 'task', 'field_note', 'weeds', 'crop_season', 'task_close', 'change', 'listing', 'insurance', 'offer_request', 'message'] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
 export interface AssistantProposal {
@@ -482,6 +487,122 @@ export const TaskCloseDraftSchema = z
     .partial()
     .strict();
 
+/**
+ * A listing for «Борса». The contact, the name shown on it and whether it
+ * carries the farm's name are left out: they decide what strangers learn about
+ * the farm, so only the person sets them, on the form.
+ */
+const LISTING_DRAFT_FIELDS = ['side', 'kind', 'commodity', 'quantityTonnes', 'pricePerTonne', 'regionCode', 'description'] as const;
+const LISTING_SAID = {
+    ...saidFieldsFrom(CreateListingSchema, LISTING_DRAFT_FIELDS, 'CreateListingSchema'),
+    // The body's own fields turn what they read into the stored value; a draft
+    // holds that value already.
+    quantityTonnes: z.number().finite().positive().max(1_000_000),
+    pricePerTonne: z.number().finite().min(0).max(10_000_000),
+    description: z.string().min(1).max(NOTE_LIMIT),
+    /** The last day it is shown. The form turns it into the body's instant. */
+    expiresOn: CalendarDay,
+};
+export const ProposeListingToolArgs = z
+    .object({
+        ...LISTING_SAID,
+        /** The crop and the oblast as said; the server finds the stored value. */
+        commodity: z.string().min(1).max(60),
+        regionCode: z.never(),
+        region: z.string().min(1).max(60),
+    })
+    .partial()
+    .strict();
+export const ListingDraftSchema = z
+    .object({ ...LISTING_SAID, commodity: z.enum(CANONICAL_COMMODITIES) })
+    .partial()
+    .strict();
+
+/**
+ * A request for an insurance offer on one parcel. The price is never here: the
+ * form shows it from the catalogue. The sum is in euro, as it is said; the
+ * form writes the body's cents.
+ */
+const INSURANCE_SAID = {
+    ...saidFieldsFrom(CreateInsuranceLeadSchema, ['message'], 'CreateInsuranceLeadSchema'),
+    message: z.string().min(1).max(NOTE_LIMIT),
+    productKey: z.enum(INSURANCE_PRODUCT_KEYS),
+    areaDca: z.number().finite().positive().max(MAX_AREA_DCA),
+    sumInsured: z.number().finite().positive().max(MAX_SUM_INSURED_CENTS / 100),
+    instalments: z.number().int().min(1).max(4),
+};
+export const ProposeInsuranceToolArgs = z.object({ ...INSURANCE_SAID, ...ONE_PARCEL_WORDS }).partial().strict();
+export const InsuranceDraftSchema = z.object({ ...INSURANCE_SAID, chosenParcel: ChosenParcel }).partial().strict();
+
+/**
+ * A record found by the person's own words, and those words. What it is called
+ * is somebody else's text (an advertiser's title, another person's name), so
+ * the model gets only the words back and the form shows the rest by the id.
+ */
+const FoundBySaying = z.object({ id: z.string().min(1), said: z.string().min(1).max(200) }).strict();
+
+/**
+ * A question to the company behind an offer in «Оферти». The consent to share
+ * the farm's contact is not here, nor could be: the person ticks it.
+ */
+const OFFER_REQUEST_SAID = {
+    ...saidFieldsFrom(CreatePromotionLeadSchema, ['message'], 'CreatePromotionLeadSchema'),
+    message: z.string().min(1).max(NOTE_LIMIT),
+};
+export const ProposeOfferRequestToolArgs = z
+    .object({ ...OFFER_REQUEST_SAID, offerName: z.string().min(1).max(200) })
+    .partial()
+    .strict();
+export const OfferRequestDraftSchema = z
+    .object({ ...OFFER_REQUEST_SAID, chosenOffer: FoundBySaying })
+    .partial()
+    .strict();
+
+/**
+ * Where a message can go. Each has a composer of its own in the app, so each
+ * is named on its own in the header, like the subjects of a correction.
+ */
+export const MESSAGE_TARGETS = ['listing', 'thread', 'conversation', 'channel'] as const;
+export type MessageTarget = (typeof MESSAGE_TARGETS)[number];
+
+/** The text of an inquiry: the shortest of the four composers, so none has to cut a draft. */
+const MessageText = CreateInquirySchema.shape.message;
+export const ProposeMessageToolArgs = z
+    .object({
+        target: z.enum(MESSAGE_TARGETS),
+        text: MessageText,
+        /** The person, the farm or the channel, as said. */
+        recipient: z.string().min(1).max(200),
+        /** What a listing is told apart by, as said. */
+        crop: z.string().min(1).max(60),
+        region: z.string().min(1).max(60),
+    })
+    .partial()
+    .strict();
+export const MessageDraftSchema = z
+    .object({ target: z.enum(MESSAGE_TARGETS), text: MessageText, recipient: FoundBySaying })
+    .strict();
+
+/**
+ * What a listing still LACKS. Without a region the form asks for it, and
+ * without a price it reads «по договаряне», so neither is asked for here.
+ */
+export function missingListingItems(draft: { side?: unknown; commodity?: unknown; quantityTonnes?: unknown }): string[] {
+    const missing: string[] = [];
+    if (!draft.side) missing.push('whether it is for sale or wanted');
+    if (!draft.commodity) missing.push('crop');
+    if (draft.quantityTonnes === undefined) missing.push('quantity in tonnes');
+    return missing;
+}
+
+/** What a request for an insurance offer still LACKS: the rest is on the form. */
+export function missingInsuranceItems(draft: { chosenParcel?: unknown; message?: unknown; productKey?: unknown }): string[] {
+    const missing: string[] = [];
+    if (!draft.chosenParcel) missing.push('one parcel (its name or cadastral number)');
+    if (!draft.message && !draft.productKey) missing.push('what to insure against, or a question to the insurer');
+    return missing;
+}
+
 /** What a task draft still LACKS. Field, day and person are the form's to leave empty. */
 export function missingTaskItems(draft: { title?: unknown; farmTaskType?: unknown }): string[] {
     const missing: string[] = [];
@@ -567,6 +688,14 @@ export const DRAFT_STAND_INS: Readonly<Record<string, string>> = {
     weeds: 'resolution',
     noWeeds: 'resolution',
     comment: 'resolution',
+    // The market (#3891): the last day becomes an instant, the insured
+    // product, area and sum the body's quote.
+    expiresOn: 'expiresAt',
+    productKey: 'quote',
+    areaDca: 'quote',
+    sumInsured: 'quote',
+    instalments: 'quote',
+    chosenOffer: 'promotionId',
 };
 
 /**
@@ -606,6 +735,10 @@ export const PROPOSAL_SCHEMAS: Readonly<Record<ProposalKind, z.ZodType<unknown>>
     crop_season: CropSeasonDraftSchema,
     task_close: TaskCloseDraftSchema,
     change: ChangeDraftSchema,
+    listing: ListingDraftSchema,
+    insurance: InsuranceDraftSchema,
+    offer_request: OfferRequestDraftSchema,
+    message: MessageDraftSchema,
 };
 
 /**

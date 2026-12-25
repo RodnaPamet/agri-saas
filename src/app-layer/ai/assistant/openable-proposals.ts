@@ -15,7 +15,7 @@
  * tool gets while the second AI switch is off.
  */
 import { CHANGE_SUBJECTS, type ChangeSubject } from '@/app-layer/ai/assistant/change-draft';
-import { PROPOSAL_KINDS, type ProposalKind } from '@/app-layer/ai/assistant/propose';
+import { MESSAGE_TARGETS, PROPOSAL_KINDS, type MessageTarget, type ProposalKind } from '@/app-layer/ai/assistant/propose';
 
 export const OPENABLE_PROPOSALS_HEADER = 'X-Agrent-Proposals';
 
@@ -56,6 +56,16 @@ export function openableChanges(header: string | null): readonly ChangeSubject[]
     if (header === null) return [];
     const named = namesIn(header);
     return CHANGE_SUBJECTS.filter((subject) => named.has(`change.${subject}`));
+}
+
+/**
+ * The composers the app can open with a text in them: `message.listing`,
+ * `message.channel` (#3891). Named one by one, like the corrections.
+ */
+export function openableMessages(header: string | null): readonly MessageTarget[] {
+    if (header === null) return [];
+    const named = namesIn(header);
+    return MESSAGE_TARGETS.filter((target) => named.has(`message.${target}`));
 }
 
 /** Whether the app shows every prepared form of an answer, or only the last. */

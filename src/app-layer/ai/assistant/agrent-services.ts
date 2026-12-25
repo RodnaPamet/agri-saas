@@ -103,6 +103,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
             + 'потвърждава офертата. Agrent не е застраховател — полицата е при застрахователя.',
         where: '«Риск» → «Поискай застрахователна оферта» до парцела',
         route: '/farm-risk',
+        prepares: [{ kind: 'insurance', form: 'запитване за застраховка' }],
     },
     {
         name: 'Риск',
@@ -130,7 +131,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Задачи',
-        what: 'Опашката със земеделска работа — задачи и операции, най-скоро дължимите първи.',
+        what: 'Задачите и операциите на стопанството, най-скоро дължимите първи.',
         where: '«Задачи»',
         route: '/farm-tasks',
         prepares: [
@@ -146,7 +147,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'График',
-        what: 'Важните дати — задачи, срокове на наеми, засаждане и прибиране, прозорци за пръскане.',
+        what: 'Важните дати — задачи, наеми, засаждане, прибиране, прозорци за пръскане.',
         where: '«График»',
         route: '/calendar',
     },
@@ -173,13 +174,13 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Документи',
-        what: 'Качване и пазене на документите на стопанството — PDF, снимки, сканирани листове.',
+        what: 'Качване и пазене на документите на стопанството — PDF и снимки.',
         where: '«Документи»',
         route: '/evidence',
     },
     {
         name: 'Зърно',
-        what: 'Договори за продажба и покупка, силози с наличната продукция и действителният добив по полета.',
+        what: 'Договори, силози с наличната продукция и действителният добив по полета.',
         where: '«Договори», «Силози», «Добив»',
         route: '/grain/contracts',
         gate: moduleOn('GRAIN'),
@@ -205,6 +206,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Борса»',
         route: '/exchange',
         gate: moduleOn('EXCHANGE'),
+        prepares: [{ kind: 'listing', form: 'обява' }],
     },
     {
         name: 'Тенденции',
@@ -231,6 +233,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Промоции»',
         route: '/offers',
         gate: () => hasVisiblePromotions(),
+        prepares: [{ kind: 'offer_request', form: 'запитване за оферта' }],
     },
     {
         name: 'Канали',
@@ -297,7 +300,7 @@ export async function listAgrentServices(
 function preparesSentence(forms: readonly string[]): string {
     return forms.length === 0
         ? ''
-        : ` Асистентът подготвя: ${forms.join(', ')}; Вие проверявате и записвате.`;
+        : ` Асистентът подготвя: ${forms.join(', ')}.`;
 }
 
 /** The guide's names, for the system prompt: static, so the cached prefix stays one entry. */

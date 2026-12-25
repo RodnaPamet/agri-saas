@@ -68,6 +68,7 @@ import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { enumLabel } from '@/lib/assistant/enum-labels';
 import { ASSISTANT_SCREENS, type AssistantScreen } from '@/lib/assistant/screens';
 import { translateFor } from '@/lib/i18n/server-messages';
+import { INSURANCE_PRODUCT_KEYS } from '@/lib/insurance/products';
 import { farmToday } from '@/lib/calendar-day-key';
 import { LUNAR_TIME_ZONE, lunarRange } from '@/lib/lunar/lunar-day';
 import { CROP_GROUPS, recommendationKey } from '@/lib/lunar/rules';
@@ -87,6 +88,13 @@ import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
 import { cropValue, weedValue } from './catalogue-words';
 import { CHANGE_SUBJECTS, type ChangeSubject } from './change-draft';
 import { prepareChange, proposeChangeDef, ProposeChangeToolArgs } from './changes';
+import {
+    prepareInsurance,
+    prepareListing,
+    prepareMessage,
+    prepareOfferRequest,
+    proposeMessageDef,
+} from './market-drafts';
 import { resolvePerson } from './people';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
@@ -108,6 +116,7 @@ import type { ScreenClient } from './openable-screens';
 import {
     ACTIVITY_KIND_VALUES,
     COST_CATEGORY_VALUES,
+    MESSAGE_TARGETS,
     missingCostItems,
     proposeDraft,
     ProposeCostToolArgs,
@@ -120,6 +129,10 @@ import {
     missingTaskItems,
     ProposeCropSeasonToolArgs,
     ProposeFieldNoteToolArgs,
+    ProposeInsuranceToolArgs,
+    ProposeListingToolArgs,
+    ProposeMessageToolArgs,
+    ProposeOfferRequestToolArgs,
     ProposeTaskCloseToolArgs,
     ProposeTaskToolArgs,
     ProposeWeedsToolArgs,
@@ -127,6 +140,7 @@ import {
     STOCK_UNIT_KEYS,
     TREATMENT_KIND_VALUES,
     type AssistantProposal,
+    type MessageTarget,
     type ProposalKind,
 } from './propose';
 import { toPublicListing } from '@/lib/exchange/public-listing';
@@ -861,7 +875,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'service names from the list in your instructions — to get just those, with a link '
                 + 'to each screen for the person; call it with no `names` for the whole guide. '
                 + '`unavailableHere` lists services this farm has switched off, and `notOffered` '
-                + 'names that are not Agrent services at all: say so rather than inventing one.',
+                + 'names that are not Agrent services at all: say so rather than inventing one. '
+                + '«Асистентът подготвя» in a row means you can fill that form; the person checks and confirms it.',
             parameters: AGRENT_SERVICES_PARAMETERS,
         },
         // Without the second switch no module gate is read, so nothing here may
@@ -877,7 +892,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'to each screen for the person; call it with no `names` for the whole guide. '
                 + 'It is one guide for everybody and nothing about the person was looked up, so do '
                 + 'not say whether a service is switched on for them. `notOffered` names '
-                + 'what is not an Agrent service at all: say so rather than inventing one.',
+                + 'what is not an Agrent service at all: say so rather than inventing one. '
+                + '«Асистентът подготвя» in a row means you can fill that form; the person checks and confirms it.',
             parameters: AGRENT_SERVICES_PARAMETERS,
         },
         args: AgrentServicesArgs,
@@ -2500,7 +2516,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         proposes: 'task_close',
     },
     propose_change: {
-        keyScopes: ['tasks', 'journal', 'grain', 'inventory'],
+        keyScopes: ['tasks', 'journal', 'grain', 'inventory', 'exchange'],
         farmData: true,
         // No `module` here: each record's own is asked for by `prepareChange`.
         def: proposeChangeDef(CHANGE_SUBJECTS),
@@ -2517,6 +2533,106 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
         },
         proposes: 'change',
+    },
+    propose_listing: {
+        // Reads nothing: the draft is the person's own words.
+        keyScopes: ['exchange'],
+        farmData: false,
+        module: 'EXCHANGE',
+        def: {
+            name: 'propose_listing',
+            description:
+                'PREPARE a new listing in «Борса» for the person to read and publish themselves. Publishes '
+                + 'NOTHING. Use it for «пусни обява», «искам да продам 20 тона пшеница», «търся ечемик». Only '
+                + 'crops can be listed. While the result has `prepared: false`, ask for exactly what is '
+                + '`missing` or `unresolved`, offering the `candidates`, then call again with everything. A '
+                + 'price nobody said is left out: the form offers «по договаряне». Never take a price from '
+                + 'the news or another listing; never invent a value.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    side: { type: 'string', enum: ['SELL', 'BUY'], description: 'SELL to sell, BUY when looking for it.' },
+                    commodity: { type: 'string', description: 'The crop as said, «пшеница».' },
+                    quantityTonnes: { type: 'number', description: 'Tonnes. Divide kilograms by 1000.' },
+                    pricePerTonne: { type: 'number', description: 'EUR per tonne, only when said. EUR per kg times 1000.' },
+                    region: { type: 'string', description: 'The region (област) as said, «Плевен».' },
+                    expiresOn: { type: 'string', description: 'The last day it is valid, YYYY-MM-DD, if said.' },
+                    description: { type: 'string', description: 'What else was said for the buyer. No phone or name.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: ProposeListingToolArgs,
+        run: async (_ctx, args) => prepareListing(ProposeListingToolArgs.parse(args)),
+        proposes: 'listing',
+    },
+    propose_insurance_request: {
+        keyScopes: ['locations'],
+        farmData: true,
+        def: {
+            name: 'propose_insurance_request',
+            description:
+                'PREPARE a request to the insurer about ONE parcel for the person to read and send '
+                + 'themselves. Sends NOTHING. Use it for «искам застраховка за парцел 3», «застраховай '
+                + 'пшеницата срещу градушка». Never state or estimate what it will cost: the form works that '
+                + 'out. '
+                + ONE_PARCEL_RULE,
+            parameters: {
+                type: 'object',
+                properties: {
+                    ...ONE_PARCEL_PROPERTIES,
+                    productKey: {
+                        type: 'string',
+                        enum: [...INSURANCE_PRODUCT_KEYS],
+                        description: 'A crop, or the one danger to insure against. Leave out when not said.',
+                    },
+                    areaDca: { type: 'number', description: 'Decares, only when less than the whole parcel. Hectares times 10.' },
+                    sumInsured: { type: 'number', description: 'The sum insured in EUR, only when said.' },
+                    instalments: { type: 'integer', description: 'In how many payments, 1 to 4, only when said.' },
+                    message: { type: 'string', description: 'A question or note to the insurer, in the person\'s words.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: ProposeInsuranceToolArgs,
+        run: async (ctx, args) => prepareInsurance(ctx, ProposeInsuranceToolArgs.parse(args)),
+        proposes: 'insurance',
+    },
+    propose_offer_request: {
+        keyScopes: [],
+        farmData: false,
+        def: {
+            name: 'propose_offer_request',
+            description:
+                'PREPARE a request to a company about its offer in «Оферти» for the person to read and send '
+                + 'themselves. Sends NOTHING, and the form asks for the person\'s consent: never say it was '
+                + 'given. Only when the person asks for that offer. While the result has `prepared: false`, '
+                + 'ask what its `missing`, `unresolved` or `note` says, then call again. Never send an id.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    offerName: { type: 'string', description: 'The company or a word from the title, as the person said it.' },
+                    message: { type: 'string', description: 'What they want to ask, in their words.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: ProposeOfferRequestToolArgs,
+        run: async (ctx, args) => prepareOfferRequest(ctx, ProposeOfferRequestToolArgs.parse(args)),
+        proposes: 'offer_request',
+    },
+    propose_message: {
+        // Exchange listings are read for one target; the others are a person's
+        // own conversations, which no key family covers.
+        keyScopes: ['exchange'],
+        farmData: true,
+        // No `module` here: only a question about a listing needs «Борса», and
+        // `prepareMessage` asks for it.
+        def: proposeMessageDef(MESSAGE_TARGETS),
+        args: ProposeMessageToolArgs,
+        run: async (ctx, args, access) =>
+            prepareMessage(ctx, ProposeMessageToolArgs.parse(args), access.messages ?? []),
+        proposes: 'message',
     },
     offer_diary_document: {
         keyScopes: ['journal', 'locations'],
@@ -2593,6 +2709,8 @@ export interface ToolAccess {
     readonly proposals?: readonly ProposalKind[];
     /** The records the app can open for a correction (`openableChanges`). Absent ⇒ none. */
     readonly changes?: readonly ChangeSubject[];
+    /** The messages the app can open filled (`openableMessages`). Absent ⇒ none. */
+    readonly messages?: readonly MessageTarget[];
     /** The record open on the person's screen (`openRecordOf`), for a tool told `onScreen`. */
     readonly openRecord?: OpenRecord;
     /** Whether the app shows every prepared form of an answer (`opensSeveralForms`). */
@@ -2616,6 +2734,7 @@ function isOffered(tool: AssistantTool, access: ToolAccess): boolean {
     if (tool.farmData && !access.farmData) return false;
     if (tool.opensScreen) return (access.screens?.length ?? 0) > 0;
     if (tool.proposes === 'change') return (access.changes?.length ?? 0) > 0;
+    if (tool.proposes === 'message') return (access.messages?.length ?? 0) > 0;
     return !tool.proposes || (access.proposals ?? KINDS_BEFORE_THE_HEADER).includes(tool.proposes);
 }
 
@@ -2630,6 +2749,7 @@ export function toolDefs(access: ToolAccess): AiToolDef[] {
         .map((t) => {
             if (t.opensScreen) return openScreenDef(access.screens ?? []);
             if (t.proposes === 'change') return proposeChangeDef(access.changes ?? []);
+            if (t.proposes === 'message') return proposeMessageDef(access.messages ?? []);
             return access.farmData ? t.def : (t.basicDef ?? t.def);
         });
 }
