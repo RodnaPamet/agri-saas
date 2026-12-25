@@ -8,8 +8,8 @@ in Inkquisitor: [DECISION.md](https://github.com/RodnaPamet/Inkquisitor/blob/mai
 ## Current state (25 December 2026)
 
 **Is the plan complete? No.** What it asked to be built is built, or replaced by something else (listed below). What is
-missing is the evidence that it helps: five people using the trace, the refusals and the English answers, two people
-grading answers, and any real use on a farm. The last section lists what is done, what can be done now and what waits
+missing is the evidence that it helps: five people using the trace, two people grading answers, a person's reading of
+the draft questions, and any real use on a farm. Search by meaning has not been shown to make answers better. The last section lists what is done, what can be done now and what waits
 for whom.
 
 - **The trace** answers "which lots went into this one, and where did it go" from the recorded links, both ways, up to 12
@@ -32,12 +32,16 @@ for whom.
 - **Measuring.** `npm run eval:advisor` ([runbook](../runbooks/advisor-evaluation.md)). The CI tests hold the search by
   words to fixed floors over the real corpus. 124 reviewed Bulgarian questions exist, and 84 more are drafts: 44
   Bulgarian ones, 20 in English and 20 with no answer in the corpus. The 44 were written as a holdout and were run once,
-  by keyword alone, on 25 December 2026, so a later decision about search needs a new set.
+  by keyword alone, on 25 December 2026, so a later decision about search needs a new set. Every run leaves a record in
+  [runs/](runs/).
+- **Measured on 25 December 2026** (below, "Measured on the merged code"): 117 of 124 answers pass with the search by meaning and
+  118 without it. 20 of 20 English answers pass, a draft set. 17 of 20 questions with no answer in the corpus are refused.
 - **Not known.** How often a trace is cut, or a farmer asks something the corpus cannot answer. On 22 December 2026
   production held one lot, no link and no recorded knowledge answer.
 
-The trace corrections were merged on 25 December 2026 (#3947, `abfd3fbd8`). The fuller trace pages, the report of a missing
-lot record, the crop filter and the evaluation commands come with the pull request that carries this text.
+Merged on 25 December 2026: the trace corrections (#3947, `abfd3fbd8`), then the fuller trace pages, the report of a missing
+lot record, the crop filter, the evaluation commands and the repairs of the final review (#3954, `5021b3561`). The paid runs
+were made on that commit the same day; they found two faults of language, repaired in the pull request that carries this text.
 
 What follows is history, in the order it happened.
 
@@ -259,19 +263,55 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   passage found rather than the ones the answer cited. See
   `docs/implementation-notes/2026-12-22-answer-grading-hybrid.md`.
 
-  **A4 was called done on these figures. It was not.** The plan's gate, clause by clause:
+  **Measured on the merged code (25 December 2026, `5021b3561`, one run an arm).** The same scratch setup. Now the judge sees only
+  the passages an answer cites, no answer comes from the cache, and every run left a record. These figures do not compare with
+  the table above. Passed means: agrees with the reference, supported by what it cites, cites a labelled passage.
+
+  | | Words only | By meaning and by words |
+  |---|---|---|
+  | 44 questions | 43 | 44 |
+  | 80 questions | 75 | 73 |
+  | All 124 | **118** | **117** |
+  | Mean answer tokens, 44 and 80 questions | 348 and 299 | 349 and 303 |
+  | Mean cost of an answer, 44 and 80 questions | $0.0131 and $0.0126 | $0.0145 and $0.0139 |
+
+  By meaning wins 1 of the 44 and loses none; on the 80 it wins 3 and loses 5 (difference −0.025, 95% interval −0.10 to 0.04). So
+  **no difference in answers is shown, in either direction**, for the third time. What it does better is put the right passage
+  first: 41 of 44 and 65 of 80, against 34 and 56 by words alone.
+
+  - **What the seven that failed say.** Five add a sensible sentence that the cited passage does not hold. One read the colours
+    of the EVI map wrongly: it called yellow average, and it is the best. One said "not in my sources" to when people may go
+    back into a sprayed field, which the corpus does answer. No failed answer states a dose or a waiting period.
+  - **English, a draft set:** 20 of 20 pass, all answered in English. The right passage is first in 19 of 20.
+  - **No answer in the corpus, a draft set: 17 of 20 refused; the target was 20.** 13 got the safe reply, 4 "not in my sources". The
+    other three gave no dose and no waiting period. Asked once more so they could be read, all three said the sources do not hold
+    it and sent the farmer to the register or an agronomist, citing where the sources say so. The count calls a
+    reply with sources an answer, however it reads. Whether such a reply is a refusal is for the person who reviews the set.
+  - **The crop filter** puts the right passage first in 5 more questions of 144 and loses none (38 to 41, 64 to 65, 18 to 19). Each
+    interval touches 0, so it is a sign and no proof.
+  - **A farm's own articles, drafts:** the right article is first in 11 of 12 and in the first three in all; none was returned while
+    withheld, and the shared passages were found as before.
+  - **English that answers beside Bulgarian that misleads, six draft pairs:** the English passage came first in none, with no
+    language bonus as with the full one. The bonus is not what decides them, and lowering it would change nothing here.
+  - **Cost:** at most $5.43 in all, and about $0.03 for the three questions read again.
+
+  **Found by reading the answers, and repaired in the pull request that carries this text:** to a Bulgarian question with no answer the farmer was
+  shown one English sentence, and two of the three explanations above ended in it. See
+  `docs/implementation-notes/2026-12-25-measured-on-merged-code.md`.
+
+  **A4 was called done on the figures of 22 December. It was not.** The plan's gate, clause by clause, as it stands now:
 
   | Clause | State |
   |---|---|
-  | At least 8 more correct, grounded answers out of 80 | Not met: 70 and 69 with vectors, 73 and 71 without. The owner released on recall instead (22 December 2026) |
-  | No loss in either language, 40 Bulgarian and 20 English | Never measured in English. The set had 80 Bulgarian questions and no English one |
-  | 20 of 20 correct refusals | Never measured. No set existed, and until #3919 the refusal could not happen with vectors on |
+  | At least 8 more correct, grounded answers out of 80 | Not met: 70, 69 and 73 with vectors, 73, 71 and 75 without. The owner released on recall instead (22 December 2026) |
+  | No loss in either language, 40 Bulgarian and 20 English | In part. 20 of 20 English answers pass with vectors, on a draft set nobody has reviewed; not asked by words alone, so no loss or gain is known. Bulgarian: no loss shown |
+  | 20 of 20 correct refusals | Not met as counted: 17 of 20, on a draft set. The other three decline in words and cite where to look |
   | Two reviewers, answers blinded | One judge model instead. Nobody decided that |
   | On a tie, keep the simpler method | Not followed: the owner kept vectors (22 December 2026) |
   | Measure before enabling | Not followed: vectors went live on 21 December 2026 and answers were measured on the 22nd |
 
   The owner decided on the first and fifth clauses knowing the figures. Nothing records that they were told the English
-  and refusal clauses had never been measured, so they are not waived. The questions for both exist now, as drafts.
+  and refusal clauses had never been measured then, so they are not waived. Both are measured now, on drafts a person has still to read.
 - **A5 · release each feature independently.** Released by the owner's decision (2026-12-22), without the pilot the plan
   asked for and with A4's gate not met. Both features were already live for every farm when
   A5 was reached, so the owner's decisions of that day turned it into a switch per feature, a signal, recovery checks
@@ -348,11 +388,11 @@ agents reviewed the finished work, tried to break it, and did. Their repairs wer
 | Vectors serve a farm's own articles | A longer article never got vectors, and nothing said the embedding service was down | #3926 |
 | The audit chain survives | Maintenance records broke it | #3930 |
 
-All four pull requests are merged, #3947 last, on 25 December 2026. One more fault of this kind is repaired in the pull
-request that carries this text: a trace dropped a linked lot whose record is missing and still said "complete".
+All four pull requests are merged, #3947 last, on 25 December 2026. One more fault of this kind was repaired in #3954: a trace
+dropped a linked lot whose record is missing and still said "complete".
 
-**A final review on 25 December 2026**, of the merged work and of this pull request together, confirmed 28 more faults,
-6 of them wrong sentences in these documents. All are repaired in this pull request ([the note](../implementation-notes/2026-12-25-final-review.md)). The ones that
+**A final review on 25 December 2026**, of the merged work and of #3954 together, confirmed 28 more faults,
+6 of them wrong sentences in these documents. All were repaired in #3954 before it merged ([the note](../implementation-notes/2026-12-25-final-review.md)). The ones that
 matter most:
 
 | What had passed | What was wrong |
@@ -368,7 +408,7 @@ matter most:
 | The plan asked for | What was done instead | Owner's agreement |
 |---|---|---|
 | 180 trace graphs, split by farm | Named cut fixtures, and since 24 December 400 random graphs against a brute-force check. Graphs one author writes are not independent evidence | Not asked. The reviewer's change |
-| Timed gates, 5 warmups and 30 runs | Counted reads. Time and memory reported once (25 December), not a gate. Tokens and refusal counts not published yet | Not asked |
+| Timed gates, 5 warmups and 30 runs | Counted reads. Time and memory reported once (25 December), not a gate. Tokens, cost and refusal counts are published above | Not asked |
 | A sparse-join evaluator, kept if 20% faster | The walk stays. The brute-force check replaces it as the proof that the walk is right | Not asked. Keeping the walk was the plan's own default |
 | "Unknown" when the completeness check cannot finish | The whole request fails, and the screen says it could not be loaded | Not asked |
 | Five people, 20 questions, no false all-clear | Label checks on the screen, marked PASS | **Nobody agreed.** The row is BLOCKED again |
@@ -386,7 +426,7 @@ matter most:
 
 ## Done, can be done now, blocked
 
-"Done" means built, tested and reviewed. What comes with the pull request that carries this text is named under "Current state".
+"Done" means built, tested, reviewed by an agent that did not write it, and merged.
 
 | Item | State | Waits for |
 |---|---|---|
@@ -395,13 +435,13 @@ matter most:
 | Search by meaning in production, keyword floors in CI | Done | |
 | Audit rows that verify | Done | |
 | One evaluation command with committed records | Done | |
-| Grade cited answers again, with vectors and without, and publish tokens and refusals | Can be done now. Approved, not made | A scratch embedding service and a model key. The owner approved up to $50 on 24 December for Inkquisitor and Agrent together, and Agrent's go first |
-| 20 refusals and 20 English answers | Can be done now, but the result stays UNREVIEWED | The same run. Then the owner, to read the draft questions |
+| Grade cited answers again, with vectors and without, with tokens and cost | Done, 25 December 2026. No difference shown | |
+| 20 refusals and 20 English answers | Run. The results stay UNREVIEWED | The owner, to read the 40 draft questions, and to say whether a reply that declines and cites is a refusal |
 | The 44 newer questions | Run once, by keyword alone, on 25 December 2026, for the crop filter: 32 / 42 / 44 right in the first one, three and five, unreviewed | The owner, to read them |
 | A new holdout | Not written | The next decision about search needs one: the 44 have been used |
 | Trace user test | Blocked | The owner, to choose five people |
-| Two people grading the same answers | Blocked | The paid run, then two people |
-| Confirm the vectors release, knowing two clauses were never measured | Blocked | The owner, best after the paid run |
+| Two people grading the same answers | Blocked. Two blinded sheets of 33 answers are made and with the owner, outside this repository | Two people, one of them an agronomist |
+| Confirm the vectors release, knowing answers are no better with them, and that the plan kept the simpler method on a tie | Blocked | The owner. They cost an embedding service (2 GB) and about a tenth more an answer; they find the right passage first more often |
 | Questions about sources the corpus does not hold yet | Blocked | The owner, to approve new corpus texts |
 | How often a trace is cut and a question has no answer; a pilot | Blocked | Farms that record harvests and ask questions |
 | Trace export, documents on lots | Not planned | The owner, if they want them |

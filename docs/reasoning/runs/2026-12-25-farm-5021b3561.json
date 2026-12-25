@@ -1,0 +1,561 @@
+{
+  "format": "advisor-eval-run/1",
+  "kind": "farm",
+  "startedAt": "2026-12-25T20:12:11.533Z",
+  "appRevision": "5021b3561a44d28342b71ae57e85e60a072c9514",
+  "uncommittedChanges": false,
+  "embedding": {
+    "backend": "tei",
+    "model": "intfloat/multilingual-e5-base",
+    "revision": "d128750597153bb5987e10b1c3493a34e5a4502a",
+    "queryPrefix": "query: ",
+    "passagePrefix": "passage: "
+  },
+  "finishedAt": "2026-12-25T20:12:22.754Z",
+  "spend": null,
+  "results": [
+    {
+      "arm": "own-articles",
+      "dataset": "farm-articles.json",
+      "reviewed": false,
+      "mode": "hybrid",
+      "own": {
+        "questions": 12,
+        "at1": 11,
+        "at3": 12,
+        "at5": 12
+      },
+      "withheldLeaks": 0,
+      "sharedAlone": {
+        "questions": 44,
+        "at1": 41,
+        "at3": 44,
+        "at5": 44
+      },
+      "sharedBesideFarm": {
+        "questions": 44,
+        "at1": 41,
+        "at3": 44,
+        "at5": 44
+      },
+      "cases": [
+        {
+          "id": "farm-drying-plan",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "farm-silo-check",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "farm-north-block",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "farm-seed-drill",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "farm-maize-drill",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "farm-sprayer-wash",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "farm-fuel-log",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "farm-bees",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "farm-barley-buyer",
+          "branch": "hybrid",
+          "rank": 2
+        },
+        {
+          "id": "farm-new-worker",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "farm-irrigation-turn",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "farm-stubble",
+          "branch": "hybrid",
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "arm": "shared-alone",
+      "dataset": "retrieval-recall.json",
+      "reviewed": true,
+      "mode": "hybrid",
+      "cases": [
+        {
+          "id": "wheat-bbch-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-bbch-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-scouting-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-scouting-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-cultural-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-cultural-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-harvest-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-harvest-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-bbch-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-bbch-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-scouting-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-scouting-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-cultural-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-cultural-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-harvest-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-harvest-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-bbch-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-bbch-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-scouting-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-scouting-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-cultural-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-cultural-02",
+          "branch": "hybrid",
+          "rank": 2
+        },
+        {
+          "id": "maize-harvest-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-harvest-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-bbch-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-bbch-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-scouting-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-scouting-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-cultural-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-cultural-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-harvest-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-harvest-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "register-check-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "register-check-02",
+          "branch": "hybrid",
+          "rank": 2
+        },
+        {
+          "id": "satellite-ndvi-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndvi-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndmi-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndmi-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndre-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndre-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-gndvi-01",
+          "branch": "hybrid",
+          "rank": 2
+        },
+        {
+          "id": "satellite-gndvi-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-evi-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-evi-02",
+          "branch": "hybrid",
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "arm": "shared-beside-farm",
+      "dataset": "retrieval-recall.json",
+      "reviewed": true,
+      "mode": "hybrid",
+      "cases": [
+        {
+          "id": "wheat-bbch-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-bbch-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-scouting-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-scouting-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-cultural-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-cultural-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-harvest-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "wheat-harvest-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-bbch-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-bbch-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-scouting-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-scouting-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-cultural-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-cultural-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-harvest-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "barley-harvest-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-bbch-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-bbch-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-scouting-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-scouting-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-cultural-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-cultural-02",
+          "branch": "hybrid",
+          "rank": 3
+        },
+        {
+          "id": "maize-harvest-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "maize-harvest-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-bbch-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-bbch-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-scouting-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-scouting-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-cultural-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-cultural-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-harvest-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "sunflower-harvest-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "register-check-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "register-check-02",
+          "branch": "hybrid",
+          "rank": 2
+        },
+        {
+          "id": "satellite-ndvi-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndvi-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndmi-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndmi-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndre-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-ndre-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-gndvi-01",
+          "branch": "hybrid",
+          "rank": 2
+        },
+        {
+          "id": "satellite-gndvi-02",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-evi-01",
+          "branch": "hybrid",
+          "rank": 1
+        },
+        {
+          "id": "satellite-evi-02",
+          "branch": "hybrid",
+          "rank": 1
+        }
+      ]
+    }
+  ]
+}
