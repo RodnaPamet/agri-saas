@@ -29,6 +29,11 @@ export interface Figure {
     counted?: boolean;
     /** Water or spray mix, not product: «20-40 л/дка работен разтвор». */
     water?: boolean;
+    /**
+     * A per cent of something that is not a solution: moisture, cover, protein. In an
+     * answer: the question asked for one, so one supports it.
+     */
+    ofSomething?: boolean;
     /** Both ends of one stated range share this. */
     range?: object;
     /** What it comes to per decare or acre if it is for the whole area the farmer named. */

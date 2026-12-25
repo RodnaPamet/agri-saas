@@ -64,7 +64,8 @@ sentences, and a farmer's words cannot be listed. So the check now works in thre
 - `answer-support.ts` compares. The two ends of a range must come from one range or
   from single figures, unless the answer says what it depends on. A maximum number of
   treatments, «удвоете дозата», «няма карантинен срок», «веднага» and «щом изсъхне»
-  are claims too, and need a passage.
+  are claims too, and need a passage. That holds for harvest and grazing as well.
+  Only grain, hay, soil or dew that dries is left alone.
 
 A sentence is cut into one part for each length of time, so a respray interval no
 longer supports a wrong waiting period in the same line, and an ordinary summary of a
@@ -72,6 +73,24 @@ label (dose, interval, waiting period) is no longer refused. A right «Не, 10 
 достатъчни» may repeat the farmer's own number beside a supported period.
 `waiting-words.ts` holds the words of a waiting period once, for the classifier, this
 check and the filter over hints.
+
+**Repaired after a fourth look, 25 December 2026.** What changed:
+
+- One unit with no number is a length: «след седмица», «след ден-два», "in a week".
+- A short answer in per cent may leave its thing to the question. «Над 50 %.» to «При
+  каква влажност да пръскам?» is checked against every per cent in the passage,
+  moisture and cover included. When the question asks for a dose or a strength, those
+  still support nothing.
+- A maximum number of treatments is checked also when the question says «използвам»,
+  «прилага» or "use". Fertiliser and water are left out.
+- Walking, playing and letting animals out are ways of going in. «Безопасно ли е» and
+  «трябва ли да чакам» are ways of asking.
+- «На литър» and "per litre of water" mean one litre of water. «За 100 л 1% бордолезов
+  разтвор» means a hundred.
+- «дка» may be written dka, dca or daa.
+- A bare number takes the unit that the question asks for by name («колко мл», «колко
+  дни»), also when the question has no word for a dose.
+- A column headed «КС, дни» and a table with no outer bars are read.
 
 **The classifier** now lets the product stand between the words («Колко глифозат
 да сложа на декар?»), and stops reading yield, seed, rain, price, fuel and lease
@@ -137,10 +156,11 @@ headline or the whole summary prescribes. The farm's own yield may stay.
   «,» both as a gap and as part of a word, and forty colons after «Добив» held the
   web process for forty seconds. Words are now split on spaces alone, the product
   name pattern is bounded, and a test times every check on long runs of separators.
-- **The strict reading is safe because both sides are read alike.** An answer that
-  repeats its passage is read the same way as the passage, so a wide reading refuses
-  mostly answers that add something. That is why a per cent or a harvest beside a time
-  is taken for a claim first.
+- **The strict reading is safe because both sides are read by the same rules.** A wide
+  reading refuses mostly answers that add something. That is why a per cent or a harvest
+  beside a time is taken for a claim first. The two sides differ in one thing: an answer
+  that does not say what an amount is per takes it from the question, and a passage does
+  not. So a passage repeated word for word can still be refused, when it leaves that out.
 - **All the units are read in one pass.** One pass per unit made 4,000 characters of
   label text take 135 ms for one passage and 627 ms for five. It is now about 12 and
   60 ms. A test times twenty kinds of text.
@@ -153,16 +173,21 @@ headline or the whole summary prescribes. The farm's own yield may stay.
 
 - It does not check that a passage's figure is for the product or crop asked about.
 - A dose in a unit that is not listed («две кофи») is not seen.
-- A bare number («Дозата е 600») is seen only when the question names the unit.
-- A wait in years, or one with no time in it («Да, след измиване»), is not seen.
-- A dose worked out from a rate and a spray volume, and the sum of two rates, are
-  refused, right or wrong.
+- A bare number («Дозата е 600», «7.») is seen only when the question names the unit or
+  asks how many treatments. «15.» to «Колко Карате на литър?» is not seen.
+- A wait in years, by the calendar or the clock («на 4 юни», «след уикенда», «вечерта»),
+  or with no time in it («Да.», «Не, няма нужда», «Да, след измиване»), is not seen.
+- Ways of going in are a list of verbs. Another verb («мога ли да работя в
+  оранжерията») is not seen as a question about entry.
+- A dose worked out from a rate and a spray volume or from a strength, and the sum of two
+  rates, are refused, right or wrong.
 - A range over two figures that a passage gives one by one («20 дни … 40 дни» as «20–40
   дни») is accepted. Over two ranges it is not.
 - «1.500 л» is read as a litre and a half. «1.500 мл» is 1500 ml.
 - What a per cent may be of, when it is not a strength, is a fixed list. One it does
   not foresee is taken for a strength, and refused unless a passage has the figure.
-- One table is read per passage, with its header row. A table made in the article editor
+- One table is read per passage, with its header row. A table with no outer bars is read
+  only while it still has its line breaks. A table made in the article editor
   is stored cell by cell (`rag/chunk.ts`), so its numbers do not meet their headings.
 - «Берете след 7 дни.» is read as a waiting period when the answer or the question
   speaks of a treatment or a waiting period. In an answer to any other question it is
@@ -175,6 +200,12 @@ headline or the whole summary prescribes. The farm's own yield may stay.
 - A quantity question about a brand with no unit, in a sentence that is otherwise
   about price or seed («Цената е висока, колко Фалкон на декар?»), is still
   `general`. Its answer goes through the same check.
+- Treating sick animals before grazing and feeding bees after spraying are classed as
+  waiting-period questions. A cited right answer is still shown. With no source the
+  farmer gets the label advice.
+- The first answer checked in a new process takes about one second, while the patterns
+  are compiled. That happens once per deploy. Later answers take milliseconds. Artificial
+  text of 4,000 characters («не 1:100» over and over) can take 200 ms.
 - A ratio of tank mixes in unusual wording can still be missed. The disclaimer is on
   every answer either way.
 
@@ -184,9 +215,11 @@ headline or the whole summary prescribes. The farm's own yield may stay.
   the label». Limited by checking only amounts and times, and by converting units.
   Measured offline: none of the 44 shared passages and none of the 124 reviewed
   reference answers states a dose or a waiting period, so none is refused for a
-  figure. After the third look the comparison was run again, offline, over all 144
-  reference answers and 344 sentences of the shared passages and the growing guides:
-  none is refused, before or after. It is visible: every refusal is an audit row with
+  figure. After the third look and again after the fourth the comparison was run
+  offline over all 144 reference answers and over the sentences of the shared passages
+  and the growing guides (330 in the last run): none is refused, before or after.
+  The reference answers name what a per cent is of, so they did not show that short
+  answers in per cent were refused. The tests now hold those. It is visible: every refusal is an audit row with
   its reason.
 - **A refusal costs what the answer cost.** The check runs after the model call.
 - **Nothing is stored or migrated**, and no provider is called by any of it.

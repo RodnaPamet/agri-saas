@@ -13,7 +13,8 @@
  * to have a claim checked, and not enough to support one that names the period.
  *
  * «Няма карантинен срок», «веднага» and «на следващия ден» are lengths too: none,
- * none and one day. «Щом изсъхне» is supported only by the same.
+ * none and one day, and «след седмица» is seven. «Щом изсъхне» is supported only by
+ * the same, for a harvest and for grazing too; grain and hay that dry are not that.
  */
 import { AFTER_A_NAME, asksForWaitingPeriod } from './classify-intent';
 import { TIME_UNIT, TIME_UNITS, WORD, hasNumber, justBefore, matches, unreadFigures, type Figure, type Match, type Subject } from './figures';
@@ -108,13 +109,23 @@ const NOTHING: Reading = { of: null, sure: true };
 
 // ── Lengths with no number and unit side by side ──
 
+const UNIT_ALONE = 'час|ден|денонощие|седмица|месец|hour|day|week|fortnight|month';
 /** «Седмица след пръскането», «едно денонощие след», "a day after": one, with no number written. */
 const ONE_UNIT = new RegExp(
     '(?<!(?:(?:всек|същ|следващ|последн|през|календарн|работн|пълн|цел|each|every|next|same|last|calendar|working|full|clear|first|second|third|this|that)\\p{L}*'
-        + `|\\p{L}*(?:ия|ият|th)|\\d+-?\\p{L}{0,3}|${WORD})\\s)${B}(ден|денонощие|седмица|месец|day|week|fortnight|month)\\s(?:след|преди|after|before)${E}`,
+        + `|\\p{L}*(?:ия|ият|th)|\\d+-?\\p{L}{0,3}|${WORD})\\s)${B}(${UNIT_ALONE})\\s(?:след|преди|по-късно|е\\sдостатъч\\p{L}*|after|before|later|is\\senough)${E}`,
     'giu',
 );
-const UNIT_HOURS: Readonly<Record<string, number>> = { ден: 24, денонощие: 24, day: 24, седмица: 168, week: 168, fortnight: 336, месец: 720, month: 720 };
+/**
+ * «След седмица», «след ден-два», «изчакайте седмица», "in a week", "after a day or
+ * two". Not «след месец май».
+ */
+const AFTER_ONE_UNIT = new RegExp(
+    `${B}(?:(?:след|преди|изчак\\p{L}*|чака\\p{L}*|поне|около)\\s(?:около\\s|поне\\s)?|(?:after|before|in|within|for|wait|about|around|least)\\s(?:about\\s|around\\s|at\\sleast\\s)?an?\\s)`
+        + `(${UNIT_ALONE})(\\s?[-–]\\s?(?:два|две)|\\s(?:или|or)\\s(?:два|две|two))?${E}(?!\\s(?:\\d|(?:яну|февр|март|апр|май|юни|юли|авг|септ|окт|ноем|дек)))`,
+    'giu',
+);
+const UNIT_HOURS: Readonly<Record<string, number>> = { час: 1, hour: 1, ден: 24, денонощие: 24, day: 24, седмица: 168, week: 168, fortnight: 336, месец: 720, month: 720 };
 /** «На 5-ия ден», «на седмия ден», "on the 7th day". */
 const ORDINALS: Readonly<Record<string, number>> = {
     втор: 2, трет: 3, четвърт: 4, пет: 5, шест: 6, седм: 7, осм: 8, девет: 9, десет: 10,
@@ -126,12 +137,23 @@ const NTH_DAY = new RegExp(
     'giu',
 );
 const NOT_AT_ONCE = '(?<!(?:не|not|never|don\'t)\\s(?:\\p{L}+\\s){0,3})';
-/** No time at all, a day, and until the spray is dry. */
+/** No time at all, a night, a day, and until the spray is dry. */
 const IN_WORDS: ReadonlyArray<readonly [RegExp, number | 'dry']> = [
-    [new RegExp(`${NOT_AT_ONCE}${B}(?:веднага|незабавно|същия\\sден|immediately|(?:right|straight)\\saway|at\\sonce|(?:the\\s)?same\\sday)${E}(?!\\s(?:щом|когато|when|once)${E})`, 'giu'), 0],
-    [new RegExp(`${NOT_AT_ONCE}${B}(?:(?:следващия|другия|next|following)\\s(?:ден|day)|утре(?!\\sе\\s(?:твърде\\s)?рано)|tomorrow)${E}`, 'giu'), 24],
+    [new RegExp(`${NOT_AT_ONCE}${B}(?:веднага|незабавно|същия\\sден|в\\sденя\\sна\\s(?:пръск|трет)\\p{L}*|immediately|(?:right|straight)\\saway|at\\sonce|(?:the\\s)?same\\sday)${E}(?!\\s(?:щом|когато|when|once)${E})`, 'giu'), 0],
+    [new RegExp(`${NOT_AT_ONCE}${B}(?:следващата|другата|next|following)\\s(?:сутрин|morning)${E}`, 'giu'), 12],
+    [new RegExp(`${NOT_AT_ONCE}${B}(?:(?:следващия|другия|next|following)\\s(?:ден|day)|в\\sденя\\sслед${E}|утре(?!\\sе\\s(?:твърде\\s)?рано)|tomorrow)${E}`, 'giu'), 24],
     [new RegExp(`${B}(?:(?:из|за)?съх(?:не|нат|нал|ван)\\p{L}*|dried|dries|(?:is|are|until|when|once)\\s(?:completely\\s)?dry(?!\\s(?:weather|matter))|drying)${E}`, 'giu'), 'dry'],
 ];
+/** Grain, hay, soil and dew dry of themselves; leaves, grass and fruit after a spray are dry of the spray. */
+const DRIES_TO_RIPEN = new RegExp(
+    `${B}(?:зърн|семе|сено|слама|откос|почв|земя|роса|пшениц|ечемик|царевиц|боб|лук|шушулк|grain|kernel|seed|hay|straw|swath|soil|ground|dew|wheat|barley|maize|corn|pods?|beans?)`,
+    'iu',
+);
+/** «Щом листата изсъхнат», "once it is dry": when, not "red is dry canopy". */
+const ONCE_DRY = new RegExp(
+    `${B}(?:щом|когато|като|докато|до|след|once|when|until|till|as\\ssoon\\sas|after)\\s(?:\\p{L}+\\s){0,4}?(?:(?:из|за)?съх(?:н|в)|dried|dries|drying|dry(?![\\s-](?:matter|down)))`,
+    'iu',
+);
 const PERIOD = `(?:${HARVEST_PERIOD}|${ENTRY_PERIOD})`;
 /** «Няма карантинен срок», «карантинен срок: не се изисква», «няма нужда да чакате», "no pre-harvest interval". */
 const NO_PERIOD = new RegExp(
@@ -157,8 +179,8 @@ interface Loose {
     wordless?: boolean;
 }
 const LOOSE_CUE = new RegExp(
-    `${B}(?:ден|денонощие|седмица|месец|веднага|незабавно|утре|(?:из|за)?съх|няма|без|не\\s(?:се\\sизисква|е\\s(?:необх|нуж|прил))|неприлож`
-        + '|day|week|fortnight|month|immediately|right|straight|at\\sonce|tomorrow|dr(?:y|ied|ies)|no|none|n/a|not)',
+    `${B}(?:час|ден|денонощие|седмица|месец|сутрин|веднага|незабавно|утре|(?:из|за)?съх|няма|без|не\\s(?:се\\sизисква|е\\s(?:необх|нуж|прил))|неприлож`
+        + '|hour|day|week|fortnight|month|morning|immediately|right|straight|at\\sonce|tomorrow|dr(?:y|ied|ies)|no|none|n/a|not)',
     'iu',
 );
 
@@ -168,6 +190,9 @@ function looseTimes(sentence: string): Loose[] {
         [...sentence.matchAll(re)].map((m) => ({ kind: 'time', amount: amount(m), raw: m[0], start: m.index!, ...more }));
     return [
         ...found(ONE_UNIT, (m) => UNIT_HOURS[m[1].toLowerCase()]),
+        // «След ден-два» is both ends of a range.
+        ...[...sentence.matchAll(AFTER_ONE_UNIT)].flatMap((m) =>
+            (m[2] ? [1, 2] : [1]).map((n): Loose => ({ kind: 'time', amount: n * UNIT_HOURS[m[1].toLowerCase()], raw: m[0], start: m.index }))),
         ...found(NTH_DAY, (m) => 24 * (m[1] ? Number(m[1]) : ORDINALS[m[2].toLowerCase()])),
         ...IN_WORDS.flatMap(([re, hours]) =>
             found(re, () => (hours === 'dry' ? 1 : hours), { kind: hours === 'dry' ? 'dry' : 'time', wordless: true })),
@@ -306,11 +331,12 @@ export function timeFigures(sentences: readonly string[], sprayed: boolean, aske
         }
         // «Веднага» answers the question when it comes first or alone; elsewhere its own words must make it a wait.
         const short = i === 0 || text.trim().split(/\s+/).length <= 5;
+        const ripens = loose.some((l) => l.kind === 'dry') && !SPRAYED.test(text) && (DRIES_TO_RIPEN.test(text) || !ONCE_DRY.test(text));
         for (const l of loose) {
             const own = segments.find((x) => l.start < x.end)!;
             const reading = l.wordless && !short && own.of === null ? segments.slice(0, segments.indexOf(own)).reverse().find(says) ?? NOTHING : readingAt(l.start);
             const counts = asked || (reading.sure && (sprayed || WAITING_PERIOD.test(text)));
-            if (!l.wordless || (counts && (l.kind !== 'dry' || reading.of !== 'harvest' || SPRAYED.test(text)))) {
+            if (!l.wordless || (counts && !(ripens && l.kind === 'dry' && reading.of === 'harvest'))) {
                 add(l.amount, l.raw, reading, { kind: l.kind, loose: true });
             }
         }

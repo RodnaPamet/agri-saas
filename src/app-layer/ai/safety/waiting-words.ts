@@ -29,6 +29,10 @@ const GO_IN = '(?:на)?влиз\\p{L}*|вл[ея]з\\p{L}*';
 const PEOPLE = '(?:хора(?:та)?|работни\\p{L}*|деца|workers?|people|staff|anyone)';
 export const ENTERING = `${GO_IN}|re-?enter\\p{L}*|re-?entry|rei|enter(?:ed|ing)?|(?:keep|stay)(?:ing)?\\s(?:\\p{L}+\\s){0,3}?out`
     + `|допус\\p{L}*\\s(?:\\p{L}+\\s){0,2}?(?:${PEOPLE}|животн\\p{L}*)|достъп(?:а|ът)?|(?:връщ|върн)\\p{L}*\\s(?:\\p{L}+\\s){0,2}?(?:в|на)`
+    // Walking, playing and letting out, in words that do not also mean «играе роля», «колко излиза» or "can go on".
+    + '|разхо(?:жда|ди|дя)\\p{L}*|(?:по)?игра(?:я|ем|е|ят|ете|ене)(?!\\s(?:\\p{L}+\\s)?роля)|изл(?:[ея]з|из)\\p{L}*\\s(?:в|във|сред|навън)'
+    + '|go(?:es|ing)?\\s(?:in|into|onto|out)|walk(?:s|ed|ing)?(?!-)|play(?:s|ed|ing)?\\s(?:in|on|there|outside)|let(?:ting)?\\s(?:\\p{L}+\\s){1,3}?(?:out|in|into|onto)'
+    + '|keep(?:ing)?\\s(?:\\p{L}+\\s){0,4}?away|дръж\\p{L}*\\s(?:\\p{L}+\\s){0,5}?далеч'
     + '|go(?:ing)?\\sback|return(?:ing)?\\sto|allow\\p{L}*\\s(?:\\p{L}+\\s){0,3}?(?:in|into|onto|on)';
 
 /** The time before people may go in, by name or as who does it. */

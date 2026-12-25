@@ -78,7 +78,7 @@ const SPELLED_UNIT = 'милилитр\\p{L}*|милилитър|литр\\p{L}*
     + `${CUBE}|`
     + Object.values(SPOONFUL).join('|');
 /** «Ар» is 100 m²; its English name is left out, because "are" is a verb. */
-export const AREA = 'дка|декар\\p{L}*|ха|хектар\\p{L}*|ара?|da|ha|decares?|hectares?|acres?';
+export const AREA = 'дка|декар\\p{L}*|ха|хектар\\p{L}*|ара?|da|dka|dca|daa|ha|decares?|hectares?|acres?';
 
 const AMOUNT_SOURCE = `${B}${NUMBER}\\s?(?:${VOLUME_OR_MASS})${E}`;
 // Not "a drop in temperature".

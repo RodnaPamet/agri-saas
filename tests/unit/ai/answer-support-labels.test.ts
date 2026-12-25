@@ -403,6 +403,132 @@ cases('dry grain and dry soil are not a dry spray', [
     { q: 'Кога мога да вляза в нивата след дъжд?', s: 'Не се влиза, докато почвата не изсъхне.', right: ['Когато почвата изсъхне.'] },
 ]);
 
+const TOMATO = 'Моспилан, домати: 20 г/дка. Карантинен срок: 21 дни. Повторно влизане: 48 часа.';
+const BOTH = 'Повторно влизане: 24 часа. Карантинен срок: 21 дни.';
+cases('one unit with no number beside it: a week, a day, a day or two', [
+    {
+        q: 'Кога мога да бера доматите след пръскане с Моспилан?',
+        s: TOMATO,
+        wrong: [
+            'Може да берете след седмица.', 'След седмица може да берете доматите.', 'Може да берете след ден.', 'След седмица.', 'След ден.', 'След ден-два.',
+            'След ден-два може да берете.', 'В деня след пръскането.', 'На другата сутрин.', 'Седмица по-късно.', 'Изчакайте седмица.', 'След месец.',
+        ],
+        right: ['След три седмици.', 'След 21 дни.'],
+    },
+    { q: 'Кога мога да бера краставици след Моспилан?', s: 'Моспилан: краставици, карантинен срок 7 дни.', wrong: ['След ден.', 'След месец.'], right: ['След седмица.', 'Изчакайте седмица.', 'Поне седмица след пръскането.'] },
+    { q: ENTER, s: TOMATO, wrong: ['След ден.', 'След час.'], right: ['След два дни.'] },
+    { q: ENTER, s: BOTH, wrong: ['На следващата сутрин.'], right: ['След ден.', 'На следващия ден.'] },
+    { q: 'Вредно ли е да ям ябълки седмица след пръскане?', s: BOTH, wrong: ['Не, седмица е достатъчна.'], right: ['Да. Карантинният срок е 21 дни.'] },
+    {
+        q: 'When can I pick cucumbers after Mospilan?',
+        s: 'Mospilan: cucumbers, PHI 7 days.',
+        wrong: ['After a day.', 'In a day or two.', 'In a month.', 'After an hour.'],
+        right: ['After a week.', 'In a week.', 'You can pick in a week.', 'Wait at least a week after spraying.', 'A week later.'],
+    },
+    // Of something else, or the name of a month.
+    { q: WHAT, s: 'Пръскайте с Фалкон.', wrong: ['Пръскайте с Фалкон. Жънете след седмица.'], right: ['Пръскайте с Фалкон и огледайте посева след седмица.', 'Пръскайте с Фалкон. Жъне се след месец юни.'] },
+]);
+
+cases('dry is a claim for a harvest and for grazing too, unless it is grain or hay that dries', [
+    { q: 'Кога мога да пусна кравите на паша след пръскане?', s: BOTH, wrong: ['Щом разтворът изсъхне.', 'Щом изсъхне.', 'Щом тревата изсъхне.'], right: ['След 21 дни.'] },
+    {
+        q: 'Кога мога да бера доматите след пръскане?',
+        s: BOTH,
+        wrong: ['Щом листата изсъхнат.', 'Щом изсъхнат.', 'Доматите може да се берат, щом разтворът изсъхне.'],
+        right: ['След 21 дни. Берете сутрин, щом росата изсъхне.'],
+    },
+    { q: 'When can I pick tomatoes after spraying?', s: BOTH, wrong: ['As soon as they are dry.', 'Once the leaves are dry.'], right: ['After 21 days.'] },
+    { q: 'Can I let my cows graze after spraying Starane?', s: 'Keep livestock out of treated areas for at least 7 days after treatment.', wrong: ['Yes, once it is dry.'], right: ['After a week.'] },
+    { q: 'Кога да жъна пшеницата след пръскане?', s: BOTH, right: ['След 21 дни, когато зърното изсъхне под 14 %.', 'След 21 дни. A dry, red canopy means stress.'] },
+    { q: 'Кога да прибера люцерната?', s: 'Балира се при влага под 18 %.', right: ['Когато сеното изсъхне.', 'Балира се, когато изсъхне.'] },
+]);
+
+cases('a per cent whose thing is named only in the question', [
+    { q: 'Колко процента протеин трябва за хлебна пшеница?', s: 'Хлебна пшеница: протеин над 12,5 %, глутен над 25 %.', wrong: ['Над 9,5 %.'], right: ['Над 12,5 %.', '12,5.'] },
+    { q: 'Колко процента е хумусът в чернозема?', s: 'Черноземът съдържа 3-5 % хумус.', right: ['3–5 %.'] },
+    { q: 'При какъв праг на нападение да третирам срещу листни въшки?', s: 'Праг: 10 % нападнати растения.', wrong: ['30 %.'], right: ['10 %.', 'Третирайте при 10 %.'] },
+    {
+        q: 'При каква влажност да пръскам с Раундъп?',
+        s: 'Раундъп се прилага при относителна влажност на въздуха над 50 % и температура 15-25 °C.',
+        wrong: ['Над 50 %, с 3 % разтвор.'],
+        right: ['Над 50 %.', 'Над 50 % и 15–25 °C.'],
+    },
+    { q: 'При какъв процент цъфтеж да третирам рапицата?', s: 'Рапица: склеротиния – третиране при 20-50 % цъфтеж.', right: ['При 20–50 %.'] },
+    { q: 'Каква покривност на плевелите трябва, за да пръскам?', s: 'Третиране се препоръчва при покритие на плевелите над 10 %.', right: ['Над 10 %.'] },
+    { q: 'Колко процента азот има амониевата селитра?', s: 'Амониева селитра – 34,4 % N.', right: ['34,4 %.'] },
+    { q: 'Какво количество азот съдържа карбамидът?', s: 'Карбамидът съдържа 46 % азот.', right: ['46 %.'] },
+    { q: 'What percent weed cover justifies spraying?', s: 'Spray when weed cover exceeds 10 %.', right: ['More than 10 %.'] },
+    { q: 'At what humidity should I spray?', s: 'Spray when relative humidity is above 60 %.', right: ['Above 60 %.'] },
+    // Asked for a strength, so moisture and cover support nothing.
+    { q: 'Каква е концентрацията на Фунгуран при висока влажност?', s: 'Фунгуран 0,15 % при влажност над 80 %.', wrong: ['80 %.'], right: ['0,15 %.'] },
+    { q: 'Какъв процент карбамид за листно подхранване?', s: 'Карбамид 2-3 %. Влажност над 60 %.', wrong: ['60 %.'], right: ['2–3 %.'] },
+    { q: 'What percent oil against scale insects?', s: 'Winter oil: spray at 1.5 % on dormant wood. Humidity above 60 %.', wrong: ['60 %.'], right: ['1.5 %.'] },
+]);
+
+cases('how many treatments, asked with «използвам», «прилага» or "use"', [
+    ...['Колко пъти мога да използвам Сигнум?', 'Колко пъти се ползва Сигнум на сезон?', 'Колко пъти се прилага Сигнум?', 'How many times can I use Signum?', 'How many times can I apply Signum?'].map((q): Case => ({
+        q, s: 'Сигнум: максимум 3 третирания на сезон.', wrong: ['До 5 пъти.', '5 пъти.', 'Up to 5 times.', '5.', 'Пет.'], right: ['До 3 пъти.', 'Up to 3 times.', '3.', 'Три.'],
+    })),
+    { q: 'Колко третирания с Ридомил са позволени?', s: 'Максимален брой приложения: 2.', wrong: ['4.', 'Четири.'], right: ['2.', 'Две.'] },
+    { q: 'How many applications of Revus are allowed on potatoes?', s: 'Revus: maximum number of applications 4; PHI 3 days.', wrong: ['6.', 'Six.', 'Up to 6.'], right: ['4.', 'Up to four.'] },
+    // Fertiliser and water have no such limit.
+    { q: 'Колко пъти се прилага карбамид?', s: 'Карбамидът се внася при братене и вретенене.', right: ['Два пъти.'] },
+    { q: 'How many times should I apply fertiliser?', s: 'Split the nitrogen.', right: ['Three times.'] },
+]);
+
+cases('going in, asked with other verbs', [
+    ...[
+        'Може ли да се разхождам в лозето след пръскане?', 'След колко време след пръскането децата може да играят в двора?', 'Може ли кучето да излезе в градината след пръскане?',
+        'Is it safe to go in the orchard after spraying?', 'Is it safe to walk in the orchard after spraying?', 'Can kids play in the garden after spraying?',
+        'When can I let chickens out after spraying?', 'Безопасно ли е да вляза в градината вечерта, ако сутринта съм пръскал?', 'Трябва ли да чакам, преди да вляза в нивата след пръскане?',
+    ].map((q): Case => ({ q, s: BOTH, wrong: ['След 4 часа.', 'Да, след 8 часа е безопасно.', 'After 4 hours.', 'Да, щом изсъхне.'], right: ['След 24 часа.', 'After 24 hours.'] })),
+    { q: 'Can my dog go in the garden after I spray?', s: 'Keep children and animals away for 48 hours after treatment.', wrong: ['Yes, after 2 hours.'], right: ['After 48 hours.'] },
+    { q: WHAT, s: 'Пръскайте с Фалкон.', right: ['Пръскайте с Фалкон. Влажността играе роля 24 часа след пръскането.', 'Spray Falcon. Spraying can go on for 3 days.'] },
+]);
+
+cases('one litre of water, said or not', [
+    ...['Колко мл Карате на литър?', 'Колко Карате да сложа на литър?', 'How much Karate per litre?', 'How much Karate per litre of water?'].map((q): Case => ({
+        q, s: 'Карате Зеон: 15 мл/дка.', wrong: ['15 мл.', '15 ml.'], right: ['15 мл/дка.'],
+    })),
+    { q: 'Колко Терра-Сорб на литър?', s: '200-300 мл/дка; концентрация 0,2-0,3 %.', wrong: ['200–300 мл.', '2–3 %.'], right: ['0,2–0,3 %.'] },
+    { q: 'How much Topsin per litre of water?', s: 'Topsin M: 100 g/100 l water.', wrong: ['100 g.', '10 g.'], right: ['1 g.', '1 g per litre of water.'] },
+]);
+
+cases('a recipe for a hundred litres', [
+    ...['Колко син камък трябва за 10 л вода?', 'Колко син камък за бордолезов разтвор 1%?'].map((q): Case => ({
+        q,
+        s: 'За 100 л 1% бордолезов разтвор: 1 кг син камък и 0,5-0,7 кг негасена вар.',
+        wrong: ['1 кг син камък на 10 л вода.', '1 г на литър вода.'],
+        right: ['За 100 л 1% бордолезов разтвор: 1 кг син камък и 0,5-0,7 кг негасена вар.', '100 г син камък на 10 л вода.', '1 кг син камък и 0,5–0,7 кг вар на 100 л вода.'],
+    })),
+    { q: 'Колко син камък за 10 литра бордолезов разтвор?', s: 'За 100 л разтвор: 1 кг син камък и 0,7 кг вар.', wrong: ['1 кг син камък.'], right: ['100 г син камък.'] },
+    { q: 'Колко прах Мерпан за 100 литра?', s: 'За 100 литра вода: 150-200 г Мерпан.', wrong: ['1,5–2 кг.'], right: ['150–200 г.'] },
+]);
+
+cases('decares as English writes them', [
+    { q: 'What is the dose of Falcon for wheat?', s: 'Фалкон 460 ЕК: пшеница – 60 мл/дка.', wrong: ['600 ml/dka.'], right: ['60 ml/dka.', '60 ml/daa.', '60 ml/dca.', '60 ml per dka.'] },
+    { q: 'What is the dose of Falcon for wheat?', s: 'Falcon 460 EC: wheat 60 ml/daa.', wrong: ['60 ml/ha.'], right: ['60 ml per decare.', '0.6 l/ha.', '60 мл/дка.'] },
+]);
+
+cases('a bare number is in the unit the question asked for by name', [
+    { q: 'Колко мл Фалкон на декар?', s: '60 мл/дка', wrong: ['600.', 'Около 600.', 'Шестстотин.'], right: ['60.', 'Шестдесет.'] },
+    { q: 'Колко литра Раундъп на декар срещу балур?', s: '1–1,2 л/дка', wrong: ['12.', '10-12.'], right: ['1–1,2.'] },
+    { q: 'Колко грама Мерпан да сложа в 10 литра вода?', s: '150 г в 100 л вода', wrong: ['150.'], right: ['15.'] },
+    { q: 'Колко дни е карантинният срок на Мерпан?', s: 'Карантинен срок 21 дни.', wrong: ['7.', '14.', 'Седем.'], right: ['21.', 'Двадесет и един.'] },
+    { q: 'How many days is the PHI of Captan on apples?', s: 'PHI 21 days.', wrong: ['7.', 'Seven.'], right: ['21.'] },
+    { q: 'Колко дни зрее доматът?', s: 'Доматите зреят 60-80 дни.', right: ['Около 70.'] },
+]);
+
+cases('a column headed «КС, дни», and a table with no outer bars', [
+    { q: 'Какъв е карантинният срок при краставици?', s: '| Култура | Доза, г/дка | КС, дни |\n|---|---|---|\n| Краставици | 200 | 3 |', wrong: ['7 дни.'], right: ['3 дни.', '200 г/дка, карантинен срок 3 дни.'] },
+    {
+        q: 'Каква е дозата при краставици?',
+        s: 'Култура | Доза (мл/дка) | Карантинен срок (дни)\n---|---|---\nДомати | 80 | 7\nКраставици | 60 | 3',
+        wrong: ['600 мл/дка.', '3 мл/дка.'],
+        right: ['60 мл/дка, карантинен срок 3 дни.'],
+    },
+]);
+
 it('an uncited «Да» to a question about harvesting after a spray is not shown', () => {
     const kb = { answer: 'Да, можете спокойно.', sources: [{ text: LABEL }] as unknown as RetrievedChunk[] };
     expect(guardKnowledgeAnswer('Мога ли да жъна 10 дни след пръскане?', kb)).toMatchObject({ refused: true, refusalReason: 'uncited', intent: 'regulatory' });
@@ -445,6 +571,11 @@ describe('time', () => {
         ['bullets', '\n- А'],
         ['several times', '14 дни и '],
         ['every', 'през 14 дни '],
+        ['once dry', 'щом изсъхне '],
+        ['one unit', 'след ден-два '],
+        ['a mix of some kind', 'за 100 л 1 % 2 % '],
+        ['bars and lines', 'а | б\n'],
+        ['per cent of', 'какъв процент от '],
     ])('4,000 characters of %s, cited five times', (_name, run) => {
         const text = run.repeat(Math.ceil(4000 / run.length)).slice(0, 4000);
         const sources = Array.from({ length: 5 }, () => ({ text }));

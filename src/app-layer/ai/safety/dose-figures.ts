@@ -84,7 +84,7 @@ const FILLER = `(?:(?:площ\\p{L}*(?:\\s+от)?|блок\\p{L}*\\s+от|вс[
 const ADJECTIVE = `(?:((?!(?:${PREPOSITION}|от|до|по|с|и|или|of|and|or|${VOLUME_OR_MASS})${E})\\p{L}+)\\s+)?`;
 const HECTOLITRE = 'хл|hl|хектолит\\p{L}*|hectolit\\p{L}*';
 const LITRE = 'литр\\p{L}*|литър|л|lit(?:er|re)s?|l';
-const WATER_WORD = '(?:вода\\p{L}*|разтвор\\p{L}*|работен\\s+разтвор|water|solution)';
+const WATER_WORD = '(?:вода\\p{L}*|разтвор\\p{L}*|работен\\s+разтвор|(?:of\\s+)?(?:water|solution))';
 const KILOGRAM = 'килограм\\p{L}*|кг|kilograms?|kg';
 /** Kilograms or a hundred of them; anything else that a dose of mass is per is a tonne. */
 const MASS_UNIT = `(${KILOGRAM}|dt|центнер\\p{L}*)`;
@@ -138,10 +138,16 @@ const LEAD = `(?:${B}(${PREPOSITION})\\s+${FILLER})`;
 const ANY_AREA = new RegExp(`${LEAD}?${B}(?:${COUNT}[\\s-]?)?${ADJECTIVE}(${AREA})${E}`, 'giu');
 /** A square metre must be what something is per: «Площта е 500 м²» is a size. */
 const ANY_METRE = new RegExp(`${LEAD}(?:${COUNT}[\\s-]?)?${ADJECTIVE}(${SQUARE_METRE})${E}`, 'giu');
+/** «За 100 л 1% бордолезов разтвор»: a word or two that say which mix. */
+const WHICH_MIX = `(?:(?:${DIGITS}\\s?%|(?!(?:${PREPOSITION}|от|с|със|и|или|of|with|and|or|${VOLUME_OR_MASS})${E})\\p{L}+)\\s+){0,2}?`;
 const ANY_WATER = new RegExp(
-    `${LEAD}(?:${COUNT}[\\s-]?(?:(${HECTOLITRE})|${LITRE})${E}(\\s+${WATER_WORD})?|(?:${LITRE})\\s+${WATER_WORD}|(?:${HECTOLITRE})${E})`,
+    `${LEAD}(?:${COUNT}[\\s-]?(?:(${HECTOLITRE})|${LITRE})${E}(\\s+${WHICH_MIX}${WATER_WORD})?|(?:${LITRE})\\s+${WATER_WORD}|(?:${HECTOLITRE})${E})`,
     'giu',
 );
+/** «Колко Карате на литър?», "per litre": one litre of water, said or not. Not "in litres" or "a litre". */
+const PER_LITRE = new RegExp(`${B}(?:на|per)\\s+${FILLER}(?:литър|л|lit(?:er|re)|l)${E}(?!\\s+${WATER_WORD})`, 'giu');
+/** «Колко за 100 литра?»: nothing follows that would say litres of what. */
+const NOTHING_FOLLOWS = /^\s*(?:[?.!,;:–—-]|$)/u;
 const ANY_SEED = new RegExp(`${LEAD}(?:${COUNT}[\\s-]?)?(?:${MASS_UNIT}|${TONNE})\\s+(?:\\p{L}+\\s+)?${SEED}`, 'giu');
 /** «100 кг семе – 50 мл», «10 л вода: 20 мл»: the heading of what follows, with no preposition. */
 const HEADS = `(?:^|[.;,:(])\\s?${COUNT}[\\s-]?`;
@@ -209,10 +215,12 @@ function persIn(sentence: string): Per[] {
     if (out.length === 0) for (const m of sentence.matchAll(ANY_METRE)) area(m);
     for (const m of sentence.matchAll(ANY_WATER)) {
         // «За 3 л препарат» is not water; «на 10 л» is, said or not.
-        if (m[4] === undefined && m[2] !== undefined && /^(?:за|for)$/iu.test(m[1])) continue;
+        const unsaid = m[4] === undefined && m[2] !== undefined && /^(?:за|for)$/iu.test(m[1]);
+        if (unsaid && !NOTHING_FOLLOWS.test(sentence.slice(m.index + m[0].length))) continue;
         const hectolitre = m[3] ?? (m[2] === undefined && ENDS_IN_HECTOLITRE.test(m[0]) ? 'hl' : undefined);
         add(m, 'water', litres(m[2], hectolitre), m[2] ?? hectolitre, true);
     }
+    for (const m of sentence.matchAll(PER_LITRE)) add(m, 'water', 1, undefined, true);
     for (const m of sentence.matchAll(ANY_SEED)) add(m, 'mass', kilograms(m[2], m[3]), m[2], true);
     for (const m of sentence.matchAll(SEED_HEAD)) add(m, 'mass', kilograms(m[1], m[2]), m[1], true);
     for (const m of sentence.matchAll(WATER_HEAD)) add(m, 'water', litres(m[1], m[2]), m[1], true);
@@ -288,6 +296,8 @@ export interface Asked {
     farm: Per | null;
     /** It asks how much or how strong, or is about a treatment: a per cent in the answer is a strength. */
     strength: boolean;
+    /** It asks for a per cent of something else: «колко процента протеин», "at what humidity". */
+    percentOf: boolean;
     /** It asks how much WATER. */
     water: boolean;
     /** It asks how many times to treat. */
@@ -313,12 +323,14 @@ export function askedAmount(question: string): Asked {
     const inVessel: Per | null = VESSEL.test(question)
         ? { basis: size ? 'water' : 'tank', size: size ? readNumber(size[1]) : 1, counted: size !== null, start: 0, end: 0, linked: true }
         : null;
+    const per = perArea.length > 0 ? one(perArea) : inVessel ?? one(linked);
     return {
-        per: perArea.length > 0 ? one(perArea) : inVessel ?? one(linked),
+        per,
         farm: one(pers.filter((p) => isArea(p) && (p.counted || p.size !== 1))),
-        strength: ASKS_STRENGTH.test(question) || TREATS.test(question) || classifyAdvisoryIntent(question) === 'dosage',
+        strength: per?.basis === 'water' || ASKS_STRENGTH.test(question) || TREATS.test(question) || classifyAdvisoryIntent(question) === 'dosage',
+        percentOf: asksForPercentOf(question),
         water: ASKS_WATER.test(question),
-        treatments: ASKS_HOW_OFTEN.test(question) && PROTECTS.test(question),
+        treatments: ASKS_HOW_OFTEN.test(question) && (PROTECTS.test(question) || (USED.test(question) && !FED_OR_WATERED.test(question))),
     };
 }
 
@@ -329,6 +341,12 @@ const HAS_AREA = new RegExp(`(?:${AREA}|${SQUARE_METRE})${E}`, 'iu');
 
 /** Crop protection. Fertiliser is split over the season as well, and no label limits that. */
 const PROTECTS = new RegExp(`${B}(?:${SPRAYING}|${SPRAY_PRODUCT}|приложени\\p{L}*|applications?)${E}`, 'iu');
+/** «Колко пъти мога да използвам Сигнум?», "how many times can I apply it". Of a fertiliser or water it is ordinary. */
+const USED = new RegExp(`${B}(?:(?:из)?полз\\p{L}*|употреб\\p{L}*|прил(?:ага|ож)\\p{L}*|used?|appl(?:y|ied))${E}`, 'iu');
+const FED_OR_WATERED = new RegExp(
+    `${B}(?:(?:на)?тор(?:я|им|ене\\p{L}*|а|ът|ове\\p{L}*)?${E}|подхран|карбамид|селитр|азот|компост|оборск|полив|напоя|вода|fertili|urea|nitrogen|manure|compost|irrigat|water)`,
+    'iu',
+);
 /** Something is applied, or an amount of it is named. */
 const TREATS = new RegExp(
     `${B}(?:(?:на|о|из)?пръс[кн]|третир|прил(?:ага|ож)|използв|препарат|доз(?:а|ата|и|ите|ировк\\p{L}*)${E}|норм(?:а|ата|и|ите)${E}`
@@ -460,7 +478,7 @@ function amounts(sentence: string, context?: DoseContext): Figure[] {
 }
 
 /** What the per cents of farming are of, when they are not a strength. */
-const NOT_A_STRENGTH = '(?:влаж|влаг|кълн|покрит|сянк|засенч|наклон|облачн|нападн|нападе|зараз|повред|загуб|листа|листн|растени|посев|площ|декар|добив|реколт|зърн|клас'
+const NOT_A_STRENGTH = '(?:влаж|влаг|кълн|покрит|покривн|сянк|засенч|наклон|облачн|нападн|нападе|зараз|повред|загуб|листа|листн|растени|посев|площ|декар|добив|реколт|зърн|клас'
     + '|белтъ|протеин|глутен|маслен|нишест|захар|сухо|хумус|органич|цъфт|цъфн|узр|съдърж|ефикас|ефектив|вероятн|отстъпк'
     + '|humid|moist|germin|cover|slope|shade|cloud|infest|infect|damage|loss|lea[fv]|plants|crop|area|yield|protein|gluten|oil|starch|sugar|humus|organic|flower|bloom|ripe|grain'
     + '|effic|effect|contain|content|chance|probab|discount)\\p{L}*';
@@ -484,25 +502,45 @@ const OF_A_SOLUTION = new RegExp(
         + `|solution|concentrat|bordeaux|mix(?:ture)?s?${E}|glyphosate|roundup|urea|sulphur|sulfur|copper|vinegar|soap)`,
     'iu',
 );
+/**
+ * What a question asks the per cent of: «при какъв праг на нападение», "what percent
+ * weed cover". Never when it asks for a dose or a strength as well.
+ */
+const ASKS_PERCENT_OF = new RegExp(
+    `${B}(?:колко\\s(?:процент\\p{L}*|%)|как(?:ъв|ва|во|ви)|what|which)\\s`
+        + `(?:(?!(?:за|при|върху|срещу|с|със|в|във|for|on|in|with|against)${E})[\\p{L}%]+\\s){0,3}?`
+        + `(?:(?!oil${E}(?!\\scontent))${NOT_A_STRENGTH}|(?:праг|семен|азот|фосфор|калий|threshold|seed|nitrogen|potas))`,
+    'iu',
+);
+const ASKS_DOSE = new RegExp(`${B}(?:доз|норм|разтвор|концентрац|dose|rate${E}|solution|concentrat|strength)`, 'iu');
+function asksForPercentOf(question: string): boolean {
+    const asked = ASKS_PERCENT_OF.exec(question);
+    return asked !== null && !OF_A_SOLUTION.test(asked[0]) && !ASKS_DOSE.test(question);
+}
 const SAID_WITHOUT_A_NUMBER = new RegExp(`${PERCENT_IN_WORD}|${B}(?:еднократн|двукратн|трикратн|веднъж|once|twice)`, 'iu');
 
 /**
  * Every per cent that nothing beside it explains otherwise. In an answer it counts
  * when the question, or the sentence, is about a dose, a treatment or a solution.
+ *
+ * «Над 50 %.» to «При каква влажност да пръскам?» says only the number: the question
+ * says what it is of. It is checked against every per cent of the passage, moisture
+ * and cover included, which otherwise support nothing.
  */
 function strengths(sentence: string, context?: DoseContext): Figure[] {
     if (!PERCENT_CUE.test(sentence)) return [];
     if (context && !context.asked.strength && !TREATS.test(sentence) && !OF_A_SOLUTION.test(sentence)) return [];
-    const figure = (amount: number | null, raw: string, range?: object): Figure =>
-        ({ kind: 'percent', amount, basis: null, rate: null, range, raw: raw.toLowerCase() });
+    const figure = (amount: number | null, raw: string, range?: object, ofSomething = false): Figure =>
+        ({ kind: 'percent', amount, basis: null, rate: null, range, ofSomething, raw: raw.toLowerCase() });
     return [
         ...matches(sentence, PERCENT).flatMap((m) => {
             const after = ELSE_AFTER.exec(m.rest);
-            if (after && !OF_A_SOLUTION.test(after[0])) return [];
             const named = OF_A_SOLUTION.test(NEXT_WORDS.exec(m.rest)![0]);
-            if (!named && (ELSE_BEFORE.test(justBefore(sentence, m.start)) || (context && A_SHARE.test(m.rest)))) return [];
+            const ofElse = (after && !OF_A_SOLUTION.test(after[0]))
+                || (!named && (ELSE_BEFORE.test(justBefore(sentence, m.start)) || (context !== undefined && A_SHARE.test(m.rest))));
+            if (ofElse && context) return [];
             const range = m.amounts.length > 1 ? {} : undefined;
-            return m.amounts.map((amount) => figure(amount, m.raw, range));
+            return m.amounts.map((amount) => figure(amount, m.raw, range, context ? context.asked.percentOf && !named : ofElse));
         }),
         ...[...sentence.matchAll(IN_WORD)].map((m) => figure(PREFIXES[m[1].toLowerCase()], m[0])),
     ];
@@ -513,7 +551,7 @@ const TREATMENT_NOUN = '(?:път(?:и)?|третиран\\p{L}*|пръскан\
 const TREATMENT_CUE = /път|третир|пръск|прилож|внас|кратн|веднъж|once|twice|times|appl|treat|spray/iu;
 const TREATMENTS = figurePattern(TREATMENT_NOUN);
 const TREATMENTS_HEADED = new RegExp(
-    `${B}(?:брой|number\\sof|макс\\p{L}*\\.?|max\\p{L}*\\.?)\\s(?:[\\p{L}.]+\\s){0,2}?${TREATMENT_NOUN}(?:\\s\\p{L}+){0,3}\\s?[:–-]\\s?(?:(?:до|макс\\p{L}*\\.?|max\\p{L}*\\.?|up\\sto)\\s)?(\\d{1,2})(?![\\d.,]*\\d|\\s?(?:дни|days|%))`,
+    `${B}(?:брой|number\\sof|макс\\p{L}*\\.?|max\\p{L}*\\.?)\\s(?:[\\p{L}.]+\\s){0,2}?${TREATMENT_NOUN}(?:\\s\\p{L}+){0,3}?(?:\\s?[:–-]\\s?|\\s)(?:(?:до|макс\\p{L}*\\.?|max\\p{L}*\\.?|up\\sto)\\s)?(\\d{1,2})(?![\\d.,]*\\d|\\s?(?:дни|дена|days|%|[-–/]|(?:${VOLUME_OR_MASS}|${AREA})${E}))`,
     'giu',
 );
 const TREATMENTS_IN_A_WORD = new RegExp(`${B}(еднократн|двукратн|трикратн|веднъж|once|twice)\\p{L}*`, 'giu');

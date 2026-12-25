@@ -1630,8 +1630,8 @@ count («На десет декара са нужни 300 мл» is 30 мл/дк
 against the same words, and a length of time is supported only by one for the same
 purpose (a respray interval is not a waiting period). A length that does not say what
 it is for is for what the QUESTION asked: «7 дни.» to «Какъв е карантинният срок?» is a
-waiting period. A new name for one joins `WAITING_PERIOD`, a new verb `HARVEST` or
-`ENTRY`, and a new thing a time can be said of `OTHER_WORK`. For the same reason a caller that wants
+waiting period. A new name for one joins `WAITING_PERIOD`, a new verb `HARVESTING` or
+`ENTERING` in `waiting-words.ts`, and a new thing a time can be said of `OTHER_WORK`. For the same reason a caller that wants
 passages ABOUT something says so in the query's `where` (`retrieve()`'s
 `cropNames`), never by trusting the top results. A new question pattern in
 `classify-intent.ts` adds a row to BOTH tables in its test: what must match and

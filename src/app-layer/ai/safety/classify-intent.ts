@@ -102,7 +102,7 @@ const UNIT_EN = '(?:ml|millilit(?:er|re)s?|l|lit(?:er|re)s?|gal|gallons?|oz|kg|k
 /** A whole word: «л» is also how «люцерна на 10 декара» begins. */
 const UNIT_BG = `(?:мл|милилит\\p{L}*|л|литр\\p{L}*|литър|кг|килограм\\p{L}*|г|гр|грам\\p{L}*|кубик\\p{L}*|(?:(?:супен|чаен)\\p{L}* )?лъжи[цч]\\p{L}*|капачк\\p{L}*)${E}`;
 /** Area units the rate is "per". */
-const AREA_EN = '(?:ha|hectares?|acres?|ac|m2|m²|dka|decares?)';
+const AREA_EN = '(?:ha|hectares?|acres?|ac|m2|m²|dka|dca|daa|decares?)';
 const AREA_BG = '(?:дка|декар\\p{L}*|ха|хектар\\p{L}*)';
 /** Per square metre: a garden's fertiliser in grams, or rain in litres. */
 const SQUARE_METRE = '(?:[мm][²2]|кв\\.? ?м(?:етър|етра)?|квадрат\\p{L}* мет\\p{L}*)';
@@ -381,12 +381,14 @@ const NOT_A_PRODUCT = word(`(?<!${B}(?:на|в|във|край|до|за|on|in|a
 /** «След колко дни мога да прибера след пръскане?»: a period, a harvest or an entry, a treatment. */
 const PERIOD_QUESTION = word('колко (?:време|дни|дена|часа|седмици)|how (?:long|soon|many (?:days|hours|weeks))');
 const HARVEST_OR_ENTRY = word(`${HARVESTING}|реколт\\p{L}*|${ENTERING}`);
-/** When, how long, or may I. Not «с какво» and «как». */
-const WHEN_OR_WHETHER = word('кога|докога|откога|колко|мога|можем|може|могат|срок\\p{L}*|интервал\\p{L}*|when|how|can|may|safe|last|interval');
+/** When, how long, may I, is it safe, or do I wait. Not «с какво» and «как». */
+const WHEN_OR_WHETHER = word('кога|докога|откога|колко|мога|можем|може|могат|срок\\p{L}*|интервал\\p{L}*|(?:без)?опасно|вредно|чакам?|when|how|can|may|safe|dangerous|harmful|wait|last|interval');
 const SPRAYED = word(`${SPRAYING}|${SPRAY_PRODUCT}`);
-/** «След жътва», «след дъжд»: when a treatment is done, which no waiting period decides. */
+/** «След жътва», «след дъжд»: when a treatment is done, or its price, which no waiting period decides. */
 const SOME_OTHER_TIME = new RegExp(
-    `${B}(?:(?:след|after) ${gap(1)}(?:жътв|прибир|беритб|коситб|дъжд|валеж|сеитб|засяв|полив|напоя|harvest|rain|sowing|seeding|irrigat)\\p{L}*(?: (?:на|of) (?:the )?(?:реколт|предшественик|crop)\\p{L}*)?`
+    `${B}(?:(?:след|after) ${gap(1)}(?:жътв|прибир|беритб|гроздобер|коситб|дъжд|валеж|сеитб|засяв|полив|напоя|harvest|rain|sowing|seeding|irrigat)\\p{L}*(?: (?:на|of) (?:the )?(?:реколт|предшественик|crop)\\p{L}*)?`
+        // What it costs, not when: «Колко струва пръскането преди жътва?».
+        + `|колко (?:ще )?(?:ми )?струва|how much (?:does|do|is|would)`
         + `|(?:преди|before) ${gap(1)}(?:дъжд|валеж|сеитб|засяв|rain|sowing|seeding)\\p{L}*)`,
     'gu',
 );

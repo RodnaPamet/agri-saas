@@ -8,16 +8,29 @@
  * a heading moves to the number under it, and a line, a bullet or a second
  * heading starts a new sentence. Nothing here knows what a dose is.
  *
- * Limits: one table per passage, with its header row; and a table written in the
- * article editor is stored cell by cell, so its numbers never meet their headings.
+ * Limits: one table per passage, with its header row; a table with no bars at the
+ * ends of its rows is read only while it keeps its line breaks; and a table written
+ * in the article editor is stored cell by cell, so its numbers never meet their
+ * headings.
  */
 import { AREA, B, DIGITS, E, SQUARE_METRE, VOLUME_OR_MASS, joinThousands, splitSentences } from './prescriptions';
+
+/** «a | b» over «1 | 2» is the same table as «| a | b |» over «| 1 | 2 |». */
+function withOuterBars(text: string): string {
+    const lines = text.split('\n');
+    const bars = (line: string) => line.split('|').length - 1;
+    const wide = lines.map((l) => (/^\s*\|/.test(l) ? 0 : bars(l)));
+    const isRow = (i: number) => wide[i] > 0 && (wide[i] === wide[i - 1] || wide[i] === wide[i + 1]);
+    return lines.map((l, i) => (isRow(i) ? `|${l}|` : l)).join('\n');
+}
 
 /**
  * A Markdown table as «heading: cell; heading: cell» lines. The line breaks may be
  * gone («| a | b | | c | d |»), so rows are counted out by the length of the first.
  */
-function tableAsLines(text: string): string {
+function tableAsLines(written: string): string {
+    if (!written.includes('|')) return written;
+    const text = withOuterBars(written);
     const first = text.indexOf('|');
     const last = text.lastIndexOf('|');
     const cells = text.slice(first + 1, last).split('|').map((c) => c.trim());
@@ -69,7 +82,7 @@ const NEXT_HEADING = /(:[^:\n]*?)\s+(?:[-–—•*·]\s+)?(?=\p{Lu}[^:\n.;]{1,4
 const BULLET = / [•·] /g;
 
 /** «КС: 28 дни», not the formulation in «Карате 5 КС». */
-const SHORT_NAME = /(?<![\p{L}\p{N}])(?:К\.\s?С\.?(?=[\s:])|(?<!\d\s?)КС(?=\s?(?:[:=–-]|\((?:дни|days))|\sе\s|\s\d+\s?дни)|[Кк]арант\.\s?срок)/gu;
+const SHORT_NAME = /(?<![\p{L}\p{N}])(?:К\.\s?С\.?(?=[\s:])|(?<!\d\s?)КС(?=\s?(?:[:=–-]|[(,]\s?(?:дни|days))|\sе\s|\s\d+\s?дни)|[Кк]арант\.\s?срок)/gu;
 /** «0,6÷0,8», «80...100». */
 const RANGE_SIGN = /(\d)\s?(?:÷|\.{2,3}|…)\s?(?=\d)/g;
 /** «1.000 мл», «1,500 г»: thousands, because nobody measures a thousandth of a millilitre. */

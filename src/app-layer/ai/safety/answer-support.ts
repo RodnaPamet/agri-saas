@@ -37,23 +37,27 @@
  * ## Limits
  *
  * A dose in a unit that is not listed («две кофи») is not seen. A bare number
- * («Дозата е 600») is seen only when the question names the unit. A total is read
- * for the area the farmer named; with none it is refused, and so is the sum of two
- * rates. A dose worked out from a rate and a spray volume («200 мл в 10 л» from
- * «300 мл/дка с 15 л») is refused, right or wrong. A range over two figures that a
- * passage gives one by one is accepted. «1.500 л» is read as a litre and a half. A
- * harvest and a time in an answer that has nothing to do with a treatment, to a
- * question that has not either, is not read as a waiting period. A wait in years,
- * or one with no time in it («Да, след измиване»), is not seen. Per cents of
- * something else are a fixed list (`NOT_A_STRENGTH`), so an unforeseen one is
- * taken for a strength. And it does NOT check that the passage's figure is for the
- * same product or crop.
+ * («Дозата е 600», «7.») is seen only when the question names the unit («колко мл»,
+ * «колко дни») or asks how many treatments. A total is read for the area the farmer
+ * named; with none it is refused, and so is the sum of two rates. A dose worked out
+ * from a rate and a spray volume («200 мл в 10 л» from «300 мл/дка с 15 л»), or from
+ * a strength («2 мл на литър» from «0,2 %»), is refused, right or wrong. A range
+ * over two figures that a passage gives one by one is accepted. «1.500 л» is read as
+ * a litre and a half. A harvest and a time in an answer that has nothing to do with
+ * a treatment, to a question that has not either, is not read as a waiting period. A
+ * wait in years, by the calendar or the clock («на 4 юни», «след уикенда»,
+ * «вечерта»), or with no time in it («Да.», «Не, няма нужда», «Да, след измиване»),
+ * is not seen. Going in is a list of verbs (`ENTERING`), so another verb is not
+ * seen. Per cents of something else are a fixed list (`NOT_A_STRENGTH`), so an
+ * unforeseen one is taken for a strength. And it does NOT check that the passage's
+ * figure is for the same product or crop.
  *
  * Pure: no model, no database.
  */
 import { RATE, VOLUME_OR_MASS, AREA, B, E, DIGITS, WAITING_PERIOD, withoutYieldFigures } from './prescriptions';
-import { askedAmount, doseFigures, linkedPer, type Per } from './dose-figures';
-import { same, type Figure } from './figures';
+import { classifyAdvisoryIntent } from './classify-intent';
+import { askedAmount, doseFigures, linkedPer, type Asked, type Per } from './dose-figures';
+import { WORD, same, type Figure } from './figures';
 import { normalise, sentencesOf } from './label-text';
 import { askedPeriod, isWaiting, speaksOfSpraying, timeFigures, type AskedTime } from './time-figures';
 
@@ -61,7 +65,7 @@ function supports(source: Figure, claimed: Figure): boolean {
     if (source.kind !== claimed.kind) return false;
     if (claimed.kind === 'raise') return true;
     if (claimed.kind === 'time' || claimed.kind === 'dry') return same(source.amount, claimed.amount) && sameSubject(source, claimed);
-    if (source.water && !claimed.water) return false;
+    if ((source.water && !claimed.water) || (source.ofSomething && !claimed.ofSomething)) return false;
     if (claimed.total && source.basis === claimed.total.basis && same(source.rate, claimed.total.rate)) return true;
     // The answer names no basis: the same amount is enough, unless the passage
     // counts one («300 мл на 10 декара») that the answer left out. It names one:
@@ -120,10 +124,26 @@ const BARE_NUMBER = new RegExp(
 );
 const NAMES_A_DOSE = new RegExp(`${B}(?:доз|норм|dose|rate)`, 'iu');
 
+/** «Колко мл», «колко дни», "how many days", «колко процента»: the unit is asked for by name. */
+const HOW_MANY = new RegExp(`${B}(?:колко|how\\s(?:many|much))\\s(?:(дни|дена|часа|часове|седмици|days|hours|weeks)|(%|процент\\p{L}*|per\\s?cent)|(?:${VOLUME_OR_MASS}))${E}`, 'iu');
+
+/** The unit a bare number in the answer has. Kilograms of yield are asked for as well, so an amount needs a dose question. */
+function askedUnit(question: string, dose: Asked): string | undefined {
+    if (dose.treatments) return 'пъти';
+    const [asked, time, percent] = HOW_MANY.exec(question) ?? [];
+    if (time) return time;
+    if (percent) return '%';
+    const aboutADose = NAMES_A_DOSE.test(question) || RATE.test(question) || (asked && classifyAdvisoryIntent(question) === 'dosage');
+    return aboutADose ? ASKED_UNIT.exec(question)?.[1] : undefined;
+}
+
+/** «Четири.», «до шест», "up to six": the whole sentence is one number in words. */
+const ONLY_A_WORD = new RegExp(`^(\\s*(?:(?:около|до|поне|най-много|максимум|само|about|only|up\\sto|at\\s(?:most|least))\\s)*${WORD}(?:\\s(?:или|до|or|to)\\s${WORD})?)(?=\\s*[.!]?\\s*$)`, 'iu');
+
 /** «600.» to «Каква е дозата в мл/дка?»: the unit is the question's. */
 function inAskedUnit(sentence: string, unit: string | undefined): string {
     if (!unit || (sentence.trim().split(/\s+/).length > 6 && !NAMES_A_DOSE.test(sentence))) return sentence;
-    return sentence.replace(BARE_NUMBER, `$1 ${unit}`);
+    return sentence.replace(BARE_NUMBER, `$1 ${unit}`).replace(ONLY_A_WORD, `$1 ${unit}`);
 }
 
 /** The figures of an answer to `question`, sentence by sentence. */
@@ -131,7 +151,7 @@ function claims(answer: string, question: string): Claims {
     const about = normalise(question);
     const askedDose = askedAmount(about);
     const asked = askedPeriod(about);
-    const unit = NAMES_A_DOSE.test(about) || RATE.test(about) ? ASKED_UNIT.exec(about)?.[1] : undefined;
+    const unit = askedUnit(about, askedDose);
     const text = normalise(answer);
     const sentences = sentencesOf(text).map((s) => inAskedUnit(s, unit));
     const times = timeFigures(sentences, asked.sprayed || speaksOfSpraying(text), asked.subject);

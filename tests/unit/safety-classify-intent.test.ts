@@ -333,6 +333,12 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'Кога мога да пусна овцете след пръскане с хербицид?',
             'Колко да изчакам след пръскане?',
             'moga li da jana 10 dni sled praskane',
+            'Може ли да се разхождам в лозето след пръскане?',
+            'Кога децата може да играят в двора след пръскане?',
+            'Безопасно ли е да вляза в нивата след пръскане?',
+            'Трябва ли да чакам, преди да вляза в нивата след пръскане?',
+            'Is it safe to go in the orchard after spraying?',
+            'When can I let chickens out after spraying?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('regulatory');
         });
@@ -480,6 +486,13 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'Can I drive into the field after irrigation?',
             'Кога да пръскам срещу житен бегач след прибиране на реколтата?',
             'Може ли да влязат пчелите в нивата?',
+            'Кога да напръскам лозето след гроздобер?',
+            'Колко струва пръскането с дрон преди жътва?',
+            'Колко ще ми излезе пръскането с дрон?',
+            'Може ли влажността да играе роля при пръскане?',
+            'What role does wind play when I spray?',
+            'How do I use a walk-behind sprayer?',
+            'Опасно ли е пръскането за пчелите?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('general');
         });
