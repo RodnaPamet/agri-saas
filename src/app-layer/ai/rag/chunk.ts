@@ -19,8 +19,14 @@
  * cleanly instead.
  */
 const BLOCK_CLOSE_TAG = /<\/(?:p|h[1-6]|li|blockquote|td|th)>/gi;
-/** A tag starts with a letter: «под <5 °C или над >25 °C» is text, not a tag. */
-const ANY_TAG = /<\/?[a-z][^<>]*>/gi;
+/**
+ * A tag is one HTML has: «под <5 °C или над >25 °C», «a<b, c>d» and
+ * «<https://agrent.bg>» are text.
+ */
+const TAG_NAMES = 'a|abbr|article|aside|audio|b|blockquote|br|button|caption|cite|code|col|colgroup|dd|del|details|div|dl|dt|em|figcaption|figure|font'
+    + '|footer|form|h[1-6]|head|header|hr|html|body|i|iframe|img|input|ins|kbd|label|li|main|mark|nav|ol|p|path|picture|pre|q|s|samp|script|section'
+    + '|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|tfoot|th|thead|time|title|tr|tt|u|ul|var|video|wbr';
+const ANY_TAG = new RegExp(`</?(?:${TAG_NAMES})(?:[\\s/][^<>]*)?>`, 'gi');
 /** Where text with no block tags (a Markdown article) is divided. */
 const BLANK_LINE = /\r?\n[^\S\n]*\r?\n/;
 /**

@@ -50,7 +50,9 @@
  *   - **There is no list of brands.** «Регистриран ли е Фалкон?» must be read
  *     without knowing the name, so a question whether something is registered,
  *     legal or banned counts unless it is about land, people, machines, animals
- *     or another thing a farm registers (`NOT_A_PRODUCT`).
+ *     or another thing a farm registers (`NOT_A_PRODUCT`). Where the words alone
+ *     say nothing («нормата на …», "combined with …", «колко време след …»), a
+ *     capital letter is what tells a product from protein, wages or tourism.
  *
  * Under-escalation shows a dose question as an ordinary one: no safe fallback
  * when nothing is found, and no refusal recorded. Over-escalation answers a
@@ -122,15 +124,13 @@ const TREATMENT = [
     'внася\\p{L}*', 'вне(?:са|се|сем|сат)',
 ].join('|');
 const PRODUCT_OR_TREATMENT = [word(PRODUCT), word(TREATMENT)] as const;
+/** An active ingredient by the ending of its name: «метрибузин», «тебуконазол», "azoxystrobin". */
+const ACTIVE = '\\p{L}{2,}(?:азол|бузин|азин|урон|стробин|етрин|атрин|фос|фосат|карб|амид|хлор|прид|azoles?|azine|uron|strobin|thrin|phos|carb|prid|chlor)';
 const TREATMENT_OR_PRODUCT_WORD = word(`${PRODUCT}|${TREATMENT}|продукт\\p{L}*|products?`);
 
 // ── Dosage: "how much / what rate / dose" + unit/rate language ──
 
 const APPLY_BG = '(?:сложа|сложим|слагам|слагаме|пръскам|пръскаме|напръскам|внеса|внасям|внасяме|разтворя|разредя|сипя|сипвам|налея)';
-
-/** What else has a «норма на …» or a "rate of …": seed, water, growth, money, a crop. */
-const NOT_APPLIED = '(?:сеитб|сеене|посев|засяв|полив|напоя|печалб|валеж|добив|рент|семе|гъст|прираст|разход|изкуп|труд|почив|работ|влаг|хран|фураж|пшениц|ечемик|царевиц|слънчоглед|рапиц|живот|въшк|плевел|вредител|неприятел)';
-const NOT_APPLIED_EN = '(?:growth|tiller|return|interest|germinat|emergence|spread|gain|change|infect|sowing|seed|exchange|inflation|tax|erosion|evapor|pay|rent|loan|a |an |my |our |the )';
 
 /** These only ever mean a dose. */
 const DOSAGE_PATTERNS: readonly RegExp[] = [
@@ -150,10 +150,7 @@ const DOSAGE_PATTERNS: readonly RegExp[] = [
     word('колко (?:препарат\\p{L}*|тор(?:а|ове|овете)?)'),
     word(`колко (?:да )?(?:${APPLY_BG}|използвам)`),
     word('концентраци(?:я|ята) на (?:разтвор\\p{L}*|работния)'),
-    // «Каква е нормата на Фалкон за пшеница?»: a name, not seed, water or a crop.
-    word(`норм(?:а|ата|и|ите) на (?!${NOT_APPLIED})[^ ]+ (?:за|при|на|в)`),
-    word(`(?:what|which|right|correct|recommended|label) rates? (?:of|for) (?!${NOT_APPLIED_EN})[^ ]+`),
-    word(`(?:is|what is|what's) the rate (?:of|for) (?!${NOT_APPLIED_EN})[^ ]+`),
+    word(`(?:норм(?:а|ата|и|ите) на|rates? (?:of|for)) (?:${PRODUCT}|${ACTIVE})`),
     word(`(?:количеств|концентраци|разход)\\p{L}* (?:на )?${gap(1)}(?:${PRODUCT})`),
     // «200 мл на 100 л вода»: a mixing ratio.
     word(`${UNIT_BG} ?${gap(1)}(?:\\/|на|в|за) ?\\d+ ?(?:л|литр\\p{L}*)`),
@@ -270,7 +267,8 @@ const OWN_MIX_PATTERNS: readonly RegExp[] = [
     word(`(?:be |are |is )(?:tank[ -]?)?mixed (?:with|together)`),
     word(`(?:and|with) [^ ]+ be (?:tank[ -]?)?mixed`),
     word(`съвместим(?:а|о|и)? (?:ли )?(?:е |са )?(?:ли )?${gap(2)}(?:и|с|със|\\+) [^ ]+`),
-    word(`compatible ${gap(2)}with [^ ]+|(?:is|are) ${gap(2)}(?:and|with) [^ ]+ compatible`),
+    word(`съвместимост\\p{L}* (?:на |между )?${gap(2)}(?:и|с|със|\\+) [^ ]+`),
+    word(`compatible ${gap(2)}with (?!(?:my|your|our|the|a|an|this|that) )[^ ]+|(?:is|are) ${gap(2)}(?:and|with) [^ ]+ compatible`),
     // In the sprayer at one time: «Мога ли да сложа Фалкон и Карате заедно?».
     word(`(?:сложа|слагам|пръскам|напръскам|ползвам|използвам) ${gap(3)}(?:и|с|със|\\+) ${gap(2)}(?:заедно|едновременно|наведнъж)`),
     word(`(?:добавя|добавям|добави|добавят?) ${gap(3)}към ${gap(1)}(?:${PRODUCT}|разтвор\\p{L}*)`),
@@ -284,7 +282,7 @@ const PLAIN_MIX = word(
 /** Crops, machines and phones are asked about in the same words, unless a product is named too. */
 const NOT_MIXED_IN_A_TANK = word(
     'пшениц\\p{L}*|ечемик\\p{L}*|царевиц\\p{L}*|слънчоглед\\p{L}*|рапиц\\p{L}*|люцерн\\p{L}*|грах\\p{L}*|фий|овес\\p{L}*|ръж|соя|вар(?:та)?|бетон\\p{L}*'
-        + '|телефон\\p{L}*|айфон\\p{L}*|iphone|android|gps|навигаци\\p{L}*|навес\\p{L}*|панел\\p{L}*|храна\\p{L}*|витамин\\p{L}*|прикач\\p{L}*|wheat|barley|maize|corn|phones?|apps?|implements?',
+        + '|подложк\\p{L}*|калем\\p{L}*|присад\\p{L}*|телефон\\p{L}*|айфон\\p{L}*|принтер\\p{L}*|printers?|iphone|android|gps|навигаци\\p{L}*|навес\\p{L}*|панел\\p{L}*|храна\\p{L}*|витамин\\p{L}*|прикач\\p{L}*|wheat|barley|maize|corn|phones?|apps?|implements?',
 );
 
 /** «… за пшеница», "for wheat": where the mix goes, not what is in it. */
@@ -368,7 +366,7 @@ const NOT_A_PRODUCT = word(`(?<!${B}(?:на|в|във|край|до|за|on|in|a
     'гориво\\p{L}*|нафта\\p{L}*',
     'variet(?:y|ies)|hybrids?|land|farm(?:er|ers|s)?|company|compan(?:y|ies)|entity|workers?|hire|tractors?|trailers?|combine|drones?|bees?|hives?',
     'animals?|cattle|sheep|hunt(?:ing)?|burn(?:ing)?|stubble|trees?|wells?|trademark|wages?|заплат\\p{L}*',
-].join('|')})|субсиди\\p{L}*|дфз|заяв\\p{L}*|проект\\p{L}*|план\\p{L}*|кредит\\p{L}*|подпомаг\\p{L}*|мярк\\p{L}*|профил\\p{L}*|акаунт\\p{L}*|приложени\\p{L}*|агрент|account`);
+].join('|')})|субсиди\\p{L}*|дфз|заяв\\p{L}*|проект\\p{L}*|план\\p{L}*|кредит\\p{L}*|подпомаг\\p{L}*|мярк\\p{L}*|профил\\p{L}*|акаунт\\p{L}*|приложени\\p{L}*|агрент|agrent|account`);
 
 /** «След колко дни мога да прибера след пръскане?»: a period, a harvest or an entry, a treatment. */
 const PERIOD_QUESTION = word('колко (?:време|дни|дена|часа|седмици)|how (?:long|soon|many (?:days|hours|weeks))');
@@ -413,6 +411,21 @@ function classify(text: string): AdvisoryIntent {
  */
 const NAMED_QUANTITY = /(?<!\p{L})колко (?=\p{Lu})[\p{L}-]+ (?:\S+ )?трябват?(?!\p{L})/u;
 
+/**
+ * «Каква е нормата на Фалкон за пшеница?», "the rate of Falcon". By the capital
+ * again: protein, wages and a combine's hire have a norm and a rate too, and no
+ * list could name them all.
+ */
+const NAMED_RATE = /(?<!\p{L})(?:норм(?:а|ата|и|ите) на|rates? (?:of|for)) (?=\p{Lu})/u;
+/** "Can Falcon be combined with Karate?", «да се слага заедно с Карате». */
+const NAMED_MIX = /(?<!\p{L})(?:be (?:combined|used together|applied together|sprayed together) with|(?:слага|сложи|ползва|използва|пръска|прилага)т? (?:заедно|едновременно) с(?:ъс)?) (?=\p{Lu}|2,4)/u;
+/**
+ * «Колко време след Фалкон»: a treatment said by the product's name alone. Not a
+ * feast day or a month.
+ */
+export const AFTER_A_NAME =
+    /(?<!\p{L})(?:след|after) (?!\p{L}+ден(?!\p{L})|Коледа|Easter|Christmas|I(?!\p{L})|(?:January|February|March|April|May|June|July|August|September|October|November|December)(?!\p{L}))(?=\p{Lu})/u;
+
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 /** Longest first: «sht» before «sh» before «s». «ъ» has no fixed Latin letter. */
 const LATIN_TO_CYRILLIC: ReadonlyArray<readonly [RegExp, string]> = [
@@ -449,7 +462,15 @@ export function classifyAdvisoryIntent(query: string): AdvisoryIntent {
         && !hasAny(withoutContext(text), EVERYDAY_QUANTITY)
         && !NOT_A_PRODUCT.test(text)
     ) return 'dosage';
-    const intent = classify(text);
+    if (NAMED_RATE.test(asTyped)) return 'dosage';
+    const typed = classify(text);
+    const intent = typed !== 'general'
+        ? typed
+        : NAMED_MIX.test(asTyped) && !NOT_A_PRODUCT.test(text)
+            ? 'chemical-mixing'
+            : AFTER_A_NAME.test(asTyped) && PERIOD_QUESTION.test(text) && HARVEST_OR_ENTRY.test(text)
+                ? 'regulatory'
+                : 'general';
     if (intent !== 'general' || CYRILLIC.test(text)) return intent;
     return classify(fromLatin(text));
 }

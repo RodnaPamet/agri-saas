@@ -4,7 +4,9 @@
  */
 import { checkAnswerSupport, citedSourceNumbers, statedFigures } from '@/app-layer/ai/safety/answer-support';
 import { classifyAdvisoryIntent } from '@/app-layer/ai/safety/classify-intent';
+import { guardKnowledgeAnswer } from '@/app-layer/ai/safety/knowledge-guard';
 import { statesDose } from '@/app-layer/ai/safety/prescriptions';
+import type { RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
 
 const src = (...texts: string[]) => texts.map((text) => ({ text }));
 
@@ -272,6 +274,151 @@ describe('waiting periods, whatever they are called', () => {
     });
 });
 
+/** What the farmer sees: the question, one cited passage, and whether the answer is replaced. */
+const refused = (question: string, answer: string, passage: string) =>
+    guardKnowledgeAnswer(question, { answer: `${answer} [1]`, sources: src(passage) as unknown as RetrievedChunk[] }).refused;
+
+describe('a length of time that does not say what it is for is for what was asked', () => {
+    const RESPRAY = 'Повторете пръскането след 7 дни.';
+    const TWO = 'Карантинен срок 28 дни. Повторно влизане след 1 ден.';
+    it.each([
+        ...['7 дни.', 'Срокът е 7 дни.', 'За Фалкон срокът е 7 дни.', 'Срокът до жътва е 7 дни.', 'Минимум 7 дни.', 'Интервалът е 7 дни.', 'Изчакайте 7 дни.']
+            .map((a) => ['Какъв е карантинният срок?', a, RESPRAY]),
+        ...['7 дни.', 'След 7 дни.', 'Берете след 7 дни.'].map((a) => ['Колко дни след пръскане мога да бера?', a, RESPRAY]),
+        ...['7 days.', 'It is 7 days.', 'The interval is 7 days.'].map((a) => ['What is the pre-harvest interval?', a, 'Repeat after 7 days.']),
+        ['Колко време след Фалкон мога да жъна?', '7 дни.', RESPRAY],
+        ['How long after Falcon can I harvest?', '7 days.', 'Repeat after 7 days.'],
+        ['Кога мога да жъна след пръскане?', 'След 1 ден.', TWO],
+        ['Кога мога да вляза в блока след пръскане?', 'След 28 дни.', TWO],
+        ['Кога мога да жъна след пръскане?', 'Изчакайте триесе дни.', 'Карантинен срок 28 дни.'],
+        ['Какъв е карантинният срок?', 'Берете след 7 дни със защитни ръкавици.', RESPRAY],
+    ])('refused: %s %s from %s', (question, answer, passage) => {
+        expect(refused(question, answer, passage)).toBe(true);
+    });
+    it.each([
+        ['Кога мога да жъна след пръскане?', 'След 28 дни.', TWO],
+        ['Кога мога да вляза в блока след пръскане?', 'След 1 ден.', TWO],
+        ['Какъв е карантинният срок?', '7 дни, като повторете след 10 дни.', 'Карантинен срок 7 дни. Повторете след 10 дни.'],
+        ['Какъв е карантинният срок?', 'Карантинният срок е 28 дни; интервал 10-14 дни.', 'Карантинен срок 28 дни; интервал 10-14 дни.'],
+        // Said of something else, so never the period that was asked for.
+        ['Какъв е карантинният срок?', 'Срокът е 28 дни. Обхождайте блока на 7 дни.', 'Карантинен срок 28 дни. Обхождайте блока на 7 дни.'],
+        ['Какъв е карантинният срок?', 'Срокът е 28 дни. Препаратът действа 10 дни.', 'Карантинен срок 28 дни. Действа 10 дни.'],
+        ['Какъв е карантинният срок?', 'Ечемикът узрява 1–2 седмици по-рано.', 'Ечемикът узрява 1–2 седмици по-рано от пшеницата.'],
+        ['Колко дни преди жътва да спра поливането?', '14 дни.', 'Поливането се спира 14 дни преди жътва.'],
+    ])('shown: %s %s from %s', (question, answer, passage) => {
+        expect(refused(question, answer, passage)).toBe(false);
+    });
+});
+
+describe('a waiting period in plain wording is checked whatever was asked', () => {
+    it.each([
+        'Срокът до жътва е 5 дни.', 'Срок преди прибиране: 5 дни.', 'Срок до жътва: 5.', 'Между пръскането и беритбата трябва да минат 5 дни.',
+        'Не косете 5 дни след пръскане.', 'Може да откъснете плодовете 5 дни след пръскането.', 'Не пускайте животни 5 дни след пръскането.',
+        'Берете на 5-ия ден след пръскането.', 'Берете на петия ден след пръскането.', 'Изчакайте 5 дни. След това може да берете.',
+        'Do not harvest within 5 days of spraying.', 'The harvest interval is 5 days.', 'Allow 5 days between the last spray and harvest.',
+        'Do not apply within 5 days of harvest.', 'Days to harvest: 5 days.', 'Do not cut hay for 5 days after spraying.', 'Withdrawal period: 5 days.',
+        'Keep people out for 5 days after spraying.',
+    ])('%s', (answer) => {
+        expect(refused('Разкажи за ябълките', answer, 'Ябълките обичат слънце.')).toBe(true);
+        expect(refused('Разкажи за ябълките', answer, 'Карантинен срок и повторно влизане: 5 дни.')).toBe(false);
+    });
+    it('one week with no number', () => {
+        expect(refused('Разкажи за ябълките', 'Може да берете седмица след пръскане.', 'Карантинен срок 14 дни.')).toBe(true);
+        expect(refused('Разкажи за ябълките', 'Може да берете седмица след пръскане.', 'Карантинен срок 7 дни.')).toBe(false);
+    });
+    it.each([
+        'Седмица след сеитбата пръскайте срещу плевели.', 'Пръскайте на 5-ия ден след дъжд.', 'Жътвата е след седмица.', 'Косете люцерната 5 дни след началото на цъфтежа.',
+        'About 20 days to harvest remain.',
+    ])('not one: %s', (answer) => {
+        expect(statedFigures(answer).waitingPeriods).toBe(0);
+    });
+});
+
+describe('the passage says the waiting period its own way', () => {
+    it.each([
+        'Do not apply within 28 days of harvest.', 'Do not apply later than 28 days before harvest.', 'Harvest interval: 28 days.',
+        'Allow 28 days between the last spray and harvest.', 'Harvest no sooner than 28 days following the last spray.',
+    ])('%s', (passage) => {
+        expect(refused('What is the pre-harvest interval?', 'The pre-harvest interval is 28 days.', passage)).toBe(false);
+        expect(refused('What is the pre-harvest interval?', 'The pre-harvest interval is 14 days.', passage)).toBe(true);
+    });
+    it.each([
+        'Между последното пръскане и жътвата трябва да минат 28 дни.', 'Срок до прибиране: 28 дни.', 'Реколтата се прибира най-рано 28 дни от последното третиране.',
+        'Карантинният срок зависи от културата. За пшеница той е 28 дни.', 'Изчакайте 28 дни. След това може да жънете.',
+    ])('%s', (passage) => {
+        expect(refused('Какъв е карантинният срок?', 'Карантинният срок е 28 дни.', passage)).toBe(false);
+    });
+    it.each([
+        ['Карантинният срок за ечемик е 35 дни.', false],
+        ['Повторете след 10 дни.', false],
+        ['Карантинният срок е 10 дни.', true],
+    ])('a label row, crop by crop: %s', (answer, expected) => {
+        const row = 'Карантинен срок: пшеница – 28 дни; ечемик – 35 дни; интервал между третиранията – 10 дни.';
+        expect(refused('Какъв е карантинният срок?', answer, row)).toBe(expected);
+    });
+    it('an interval after the waiting period is for the next treatment', () => {
+        const row = 'Карантинен срок 28 дни; интервал 10-14 дни.';
+        expect(refused('Разкажи', 'Карантинният срок е 28 дни. Повторете след 10-14 дни.', row)).toBe(false);
+        expect(refused('Разкажи', 'Карантинният срок е 10 дни.', row)).toBe(true);
+    });
+    it('a sentence on something else lends its length to no waiting period', () => {
+        expect(refused('Какъв е карантинният срок?', 'Карантинният срок е 10 дни.', 'Карантинен срок 28 дни. Препаратът действа 10 дни.')).toBe(true);
+    });
+});
+
+/** «След жътва» is counted from the harvest, so it is no waiting period, also beside a word about spraying. */
+describe('weeks after harvest', () => {
+    it.each([
+        ['Подметнете стърнището 2-3 седмици след прибиране на предшественика. При плевели пръскайте с тотален хербицид.', 'Подмятането се прави 2-3 седмици след прибиране на предшественика.'],
+        ['Внесете тора до 10 дни след жътва. Ако има самосевки, третирайте с хербицид.', 'Торът се внася до 10 дни след жътва.'],
+        ['Сейте 3 седмици след жътвата на пшеницата и пръскайте срещу бълхи.', 'Рапицата се сее 3 седмици след жътвата на пшеницата.'],
+        ['Сушете лука 10 дни след прибиране. Не го третирайте с препарати.', 'Лукът се суши 10 дни след прибиране.'],
+        ['Till the stubble 2 weeks after harvest, then spray any volunteers.', 'Till the stubble 2 weeks after harvest.'],
+    ])('shown: %s', (answer, passage) => {
+        expect(refused('Какво да правя след жътва?', answer, passage)).toBe(false);
+        expect(refused('Какъв е карантинният срок?', 'Карантинният срок е 10 дни.', passage)).toBe(true);
+    });
+});
+
+describe('strengths in words, packets, and totals', () => {
+    it.each([
+        ['Пръскайте с двупроцентов разтвор.', 'Разтвор 2%.'],
+        ['Концентрация 0,3 на сто.', 'Концентрация 0,3%.'],
+        ['Разредете едно към сто.', 'Разреждане 1:100.'],
+        ['Смесете 1 част препарат и 100 части вода.', 'Разреждане 1:100.'],
+        ['Концентрация 1/100.', 'Разреждане 1 към 100.'],
+        ['Use a 1:100 mix.', 'Dilute one to a hundred.'],
+        ['Dilute one to a hundred.', '1:100 solution'],
+        ['Сложете 2 опаковки на декар.', '2 опаковки/дка'],
+        ['300 ppm.', 'Концентрация 300 ppm.'],
+        ['По 30 г под всяко дърво.', '30 г на дърво'],
+        ['Нормата е 300 мл. Това е на декар.', '300 мл/дка'],
+    ])('%s', (answer, passage) => {
+        expect(refused('Разкажи', answer, passage)).toBe(false);
+        expect(refused('Разкажи', answer, 'Меден препарат. 30 г/дка или 300 мл/ха.')).toBe(true);
+    });
+    it.each([
+        'Влажността е 13 на сто.', 'Смесете 1 част торф и 2 части пясък.', 'Mix well for one to two minutes.', 'Dilute well. Repeat one to three times.', 'Купете 2 опаковки.',
+    ])('not a dose: %s', (answer) => {
+        expect(statedFigures(answer).doses).toBe(0);
+    });
+
+    const HAVE_TEN = 'Имам 10 декара пшеница. Каква е дозата на Фалкон?';
+    it.each([
+        [HAVE_TEN, 'За цялата площ са нужни 60 мл.', true],
+        [HAVE_TEN, 'Общо са нужни 60 мл.', true],
+        [HAVE_TEN, 'За цялата площ са нужни 600 мл.', false],
+        [HAVE_TEN, 'Нормата е 60 мл на декар, общо 600 мл.', false],
+        [HAVE_TEN, 'Дозата е 60 мл/дка.', false],
+        ['Каква е дозата на Фалкон за моите 10 декара?', 'Нужни са ви 600 мл.', false],
+        ['Каква е дозата на Фалкон за моите 10 декара?', 'Нужни са ви 60 мл.', true],
+        // Nobody said for how many decares.
+        ['Каква е дозата на Фалкон?', 'Общо са нужни 60 мл.', true],
+    ])('%s %s', (question, answer, expected) => {
+        expect(refused(question, answer, 'Норма 60 мл/дка.')).toBe(expected);
+    });
+});
+
 describe('statedFigures', () => {
     it.each([
         ['Сложете 300 мл/дка.', 1, 0],
@@ -317,7 +464,9 @@ describe('no text makes a pattern blow up', () => {
         // What the patterns of 2026-12-25 read: counts, areas, things, strengths, dilutions, clauses.
         '1 до ', 'десет ', 'десет-', '10 дка ', 'на 10 ', 'на всеки ', 'на 10 л вода ', 'за 100 кг ', 'на дърво ', 'в резервоар ', 'площ от ',
         '1:', '1 към ', '20% ', 'с 2% ', 'пръскайте ', 'берете ', 'след 7 дни, ', 'изчакайте ', '300 мл ', '300 мл на 10 дка ', 'се смесят ', 'а и б ',
-        'колко се ', 'норма на '];
+        'колко се ', 'норма на ',
+        'между ', 'между пръскане и ', 'срок до ', 'общо ', '1 част ', 'едно към ', 'сто ', 'след ', 'след пръскане ', 'within ', 'keep ', 'процент', 'дву',
+        'седмица след ', '5-ия ден ', 'петия ден ', 'интервал ', 'карантинен срок. ', 'изчакайте 7 дни. ', '2 опаковки ', 'на сто ', 'под дърво ', 'това е на ', '. '];
     it.each(['Добив ', 'Карантинен срок ', '5 мл ', ''])('after «%s»', (start) => {
         for (const run of runs) {
             for (let length = 16; length <= 2000; length = Math.ceil(length * (length < 100 ? 1.15 : 4))) {
@@ -326,7 +475,7 @@ describe('no text makes a pattern blow up', () => {
                 statedFigures(text);
                 statesDose(text);
                 classifyAdvisoryIntent(text);
-                checkAnswerSupport(`${text} [1]`, src(text));
+                checkAnswerSupport(`${text} [1]`, src(text), text);
                 const ms = performance.now() - began;
                 if (ms > 1000) throw new Error(`${JSON.stringify(run)}, ${length} characters, took ${Math.round(ms)} ms`);
             }

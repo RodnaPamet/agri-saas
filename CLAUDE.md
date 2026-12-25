@@ -1587,8 +1587,8 @@ cited, and that is asked at READ time** (`CITABLE_SQL` in `retrieve.ts`). An
 article's passages are written in the transaction that changes the article
 (`syncArticleChunks`), so a lost `reindex-knowledge-article` job cannot leave
 the old text in an answer; the job and the hourly sweep add vectors, and
-only to `sourceType = 'KB'` rows. **No text of an article is dropped**
-(`ai/rag/chunk.ts`): text with no block tags (Markdown) divides at blank lines, and
+only to `sourceType = 'KB'` rows. **No text of an article is dropped**,
+only the tags HTML has (`ai/rag/chunk.ts`; «a<b, c>d» is text): text with no block tags (Markdown) divides at blank lines, and
 a block over `MAX_CHUNK_CHARS` becomes several passages. That limit is 3999, not
 4000, because a stored passage of exactly 4000 characters is one the old code cut:
 `runKnowledgeResync`, first in the hourly sweep, finds published articles by it, and
@@ -1628,7 +1628,10 @@ any amount or waiting period an answer states must be in a passage it cites
 `AI_ADVISORY_REFUSED` row naming why. What an amount is PER is part of it, with its
 count («На десет декара са нужни 300 мл» is 30 мл/дка), an unknown "per" counts only
 against the same words, and a length of time is supported only by one for the same
-purpose (a respray interval is not a waiting period). For the same reason a caller that wants
+purpose (a respray interval is not a waiting period). A length that does not say what
+it is for is for what the QUESTION asked: «7 дни.» to «Какъв е карантинният срок?» is a
+waiting period. A new name for one joins `WAITING_PERIOD`, a new verb `HARVEST` or
+`ENTRY`, and a new thing a time can be said of `OTHER_WORK`. For the same reason a caller that wants
 passages ABOUT something says so in the query's `where` (`retrieve()`'s
 `cropNames`), never by trusting the top results. A new question pattern in
 `classify-intent.ts` adds a row to BOTH tables in its test: what must match and

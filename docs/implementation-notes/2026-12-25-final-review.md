@@ -28,17 +28,33 @@ amount ─ what it is per ─┬ area      1 дка, "десет декара", 
   the answer is refused.
 - An unknown "per" («на леха») is kept as the word it is, and only the same word
   in the passage supports it. It used to be dropped.
-- «50 кубика», «20% карбамид», «с 2%», «1:100» and lb are read. Humidity and
+- «50 кубика», «20% карбамид», «с 2%», «двупроцентов», «0,3 на сто», «1:100», «едно към
+  сто», «1 част и 100 части», packets per area, ppm and lb are read. Humidity and
   germination percentages are not strengths.
 
-**A waiting period is one whatever it is called**: «изчаквателен период»,
-«карентен срок», "waiting period", «берете 7 дни след пръскането». And a length of
+**A waiting period is read under its ordinary names**: «изчаквателен период»,
+«карентен срок», «срок до жътва», "harvest interval", «берете 7 дни след пръскането»,
+«между пръскането и беритбата», "do not apply within 7 days of harvest". And a length of
 time says what it is for, so «повторете след 7 дни» no longer supports «карантинният
-срок е 7 дни», nor the reverse.
+срок е 7 дни», nor the reverse. What it is for is taken from the first that says so:
+
+1. its own clause («интервал 10-14 дни» is the next treatment; «10 дни след жътва» is
+   counted from the harvest, so it is no waiting period);
+2. the clause before it, for a label's row («срок: пшеница – 28 дни; ечемик – 35 дни»);
+3. the sentence, then the neighbouring one, when that names the period and no length;
+4. the question. «7 дни.» to «Какъв е карантинният срок?» is a waiting period.
+
+The passage and the answer are read by the same rules, except that a passage is always
+read as if it spoke of a treatment, and only the answer looks at the question.
+
+**A total is for the farmer's own area.** «Общо 600 мл» to «Имам 10 декара…» is 60
+мл/дка. With no area said anywhere it is refused.
 
 **Questions.** «Може ли да се смесят …», «Съвместими ли са …», «колко се слага»,
 «норма на … за», spoons, «позволен ли е» and others are now recognised as mixing,
-dose or permission questions, so they get the label advice and a refusal row.
+dose or permission questions, so they get the label advice and a refusal row. «Норма
+на …», "rate of …" and "combined with …" say nothing alone (protein, wages, a printer),
+so there a capital letter, a product word or an active ingredient's ending decides.
 
 **Crops and stages.** «Жито» is wheat, «кукуруз» maize, and the tags «Лози», "Vines"
 and «Ечемици» are known. A question listing several growth stages keeps them all.
@@ -46,7 +62,8 @@ and «Ечемици» are known. A question listing several growth stages keeps
 **No text of an article is dropped.** An article with no block tags (Markdown) was
 one passage, cut at 4,000 characters. It now divides at blank lines. A block over the
 limit becomes several passages, ending at a sentence, else at a word. «Под <5 °C или
-над >25 °C» also lost its middle, because anything between `<` and `>` was read as a tag.
+над >25 °C» also lost its middle, because anything between `<` and `>` was read as a tag. Now only a tag HTML has is
+one, so «a<b, c>d» and «<https://…>» stay too.
 
 **Every published article has passages.** The demo guides were inserted without any,
 so no question found them. `importKnowledge` now writes the article, its version and
@@ -107,6 +124,12 @@ question, which it is. One is now read as being about vines. Seven sentences of 
 shared texts that speak of a waiting period are now left out of the photo hint, the
 warning explanation and the dashboard briefing, as those naming a «карантинен срок»
 already were. So no keyword figure moved and none was measured again.
+
+A second review the same day found nine more faults in these repairs, most of them about
+waiting periods. After those were repaired the same comparison was run again, each
+sentence also as the answer to a question about the waiting period, the harvest after
+spraying and the dose. Nothing was refused, no other reading changed, and the passages
+are still the same.
 
 The unit test pairs every source wording with every answer wording: count before or
 after the amount, digits or words, на / за / per, a right and a wrong rate, 2,934

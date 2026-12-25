@@ -215,6 +215,9 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'Каква е нормата на Фалкон за пшеница?',
             'What is the rate of Falcon for wheat?',
             'What rate for Karate?',
+            'Каква е нормата на карбамид за пшеница?',
+            'Каква е нормата на метрибузин при картофите?',
+            'What is the rate of urea for wheat?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('dosage');
         });
@@ -246,6 +249,9 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'Може ли да добавя прилепител към Фалкон?',
             'Може ли да добавя Карате към разтвора?',
             'moje li da se smesqt falkon i karate',
+            'Съвместимост на Фалкон и Карате',
+            'Can Falcon be combined with Karate?',
+            'Бива ли Фалкон да се слага заедно с Карате?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('chemical-mixing');
         });
@@ -292,6 +298,9 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'Позволен ли е Фалкон за домати?',
             'Одобрен ли е Дурсбан?',
             'Позволено ли е да ползвам Дурсбан?',
+            // The treatment is only the product's name.
+            'Колко време след Фалкон мога да жъна?',
+            'How long after Falcon can I harvest?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('regulatory');
         });
@@ -396,6 +405,20 @@ describe('classifyAdvisoryIntent — what farmers ask', () => {
             'What is the interest rate for a farm loan?',
             'Колко се плаща за рента?',
             'Колко семена се слагат на декар?',
+            // A norm, a rate or a match of something that is not a product.
+            'Каква е нормата на протеин в пшеницата?',
+            'Каква е нормата на глутен в зърното?',
+            'Каква е нормата на заплащане за тракторист?',
+            'What is the rate for hiring a combine?',
+            'What is the rate of nitrogen uptake?',
+            'Is Agrent compatible with my printer?',
+            'Съвместим ли е Агрент с моя принтер?',
+            'Съвместимост на трактор и прикачен инвентар',
+            'Съвместимост на подложка и калем',
+            'Can farming be combined with tourism?',
+            'Може ли тиквата да се слага заедно с царевицата?',
+            'Колко време след Великден мога да жъна?',
+            'How long after June can I harvest?',
         ])('%s', (q) => {
             expect(classifyAdvisoryIntent(q)).toBe('general');
         });

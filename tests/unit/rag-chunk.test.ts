@@ -68,7 +68,13 @@ describe('chunkHtmlByParagraph', () => {
             ]);
         });
 
-        it('keeps a comparison sign: only something that starts with a letter is a tag', () => {
+        it('keeps text in signs that is no tag HTML has', () => {
+            expect(chunkHtmlByParagraph('ниво a<b, c>d край')).toEqual(['ниво a<b, c>d край']);
+            expect(chunkHtmlByParagraph('Виж <https://agrent.bg/x> край')).toEqual(['Виж <https://agrent.bg/x> край']);
+            expect(chunkHtmlByParagraph('<p class="x">а <strong>б</strong><br/>в <a href="/y">г</a></p>')).toEqual(['а б в г']);
+        });
+
+        it('keeps a comparison sign: a digit starts no tag', () => {
             expect(chunkHtmlByParagraph('Не пръскайте при <5 °C или при вятър >5 m/s.')).toEqual([
                 'Не пръскайте при <5 °C или при вятър >5 m/s.',
             ]);

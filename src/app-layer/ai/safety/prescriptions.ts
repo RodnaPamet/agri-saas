@@ -117,15 +117,20 @@ const ONE_YEAR = '(?:\\d{1,2}\\.)?(?:19|20)\\d{2}';
 /** «2026 г.», «22.12.2026 г.», «2025-2026 г.», «2024 и 2025 г.»: years, not grams. */
 export const YEARS = new RegExp(`^(?:${ONE_YEAR}(?:\\s?[-–—]\\s?|\\s(?:до|и|или)\\s))?${ONE_YEAR}\\s?г\\.?$`, 'iu');
 
-const PERCENT_SOURCE = `${B}(${NUMBER})\\s?(?:%|процент\\p{L}*|per\\s?cent)`;
+/** «%», «процента», "per cent" and «0,3 на сто», which is not «на сто литра» or «на сто декара». */
+export const PER_CENT = `(?:%|процент\\p{L}*|per\\s?cent|на\\s+сто(?!\\s+(?:${VOLUME_OR_MASS}|${AREA}|растени|дърв|семе))${E})`;
+/** «двупроцентов», «трипроцентен»: the number is inside the word. */
+export const PERCENT_IN_WORD = '(полу|едно|дву|три|четири|пет|шест|седем|осем|десет)процент\\p{L}*';
+const PERCENT_SOURCE = `${B}(${NUMBER})\\s?${PER_CENT}`;
 /** A percentage counts as a solution's strength only within a few words of one. */
 const SOLUTION_WORD = '(?:разтвор\\p{L}*|концентрац\\p{L}*|бордо\\p{L}*|solution\\p{L}*|concentrat\\p{L}*|bordeaux)';
 /** «1% смес» is a strength; a feed or seed mix gives its percentages after the word. */
 const MIXTURE_WORD = '(?:смес(?:та|и|ите)?|mix(?:ture)?s?)';
 export const PERCENT_SOLUTION = new RegExp(
     `${PERCENT_SOURCE}(?:-?\\p{L}*)?(?:\\s+\\S+){0,2}?\\s+(?:${SOLUTION_WORD}|${MIXTURE_WORD})${E}`
-        + `|${B}${SOLUTION_WORD}(?:\\s+\\S+){0,3}?\\s+${NUMBER}\\s?(?:%|процент\\p{L}*|per\\s?cent)`
-        + `(?:\\s+(?:до|или|и|to|or|and)\\s+${NUMBER}\\s?(?:%|процент\\p{L}*|per\\s?cent))?`,
+        + `|${B}${SOLUTION_WORD}(?:\\s+\\S+){0,3}?\\s+${NUMBER}\\s?${PER_CENT}`
+        + `(?:\\s+(?:до|или|и|to|or|and)\\s+${NUMBER}\\s?${PER_CENT})?`
+        + `|${B}${PERCENT_IN_WORD}\\s+(?:\\p{L}+\\s+)?(?:${SOLUTION_WORD}|${MIXTURE_WORD})${E}`,
     'iu',
 );
 
@@ -140,7 +145,13 @@ export const WAITING_PERIOD = new RegExp(
         `${B}карента(?:та)?${E}`,
         `${B}waiting (?:period|interval)`,
         `${B}повторно (?:на)?влизане`,
-        `${B}pre-?harvest interval`,
+        // «Срокът до жътва», «интервалът преди беритба»: the period, by what it runs to.
+        `${B}(?:срок|интервал)\\p{L}*\\s(?:до|преди)\\s(?:жътв|прибир|беритб|коситб)`,
+        `${B}(?:pre-?)?harvest interval`,
+        `${B}(?:interval|period) (?:to|before) harvest`,
+        // The heading of a label's column, not "20 days to harvest".
+        `(?<!\\d\\s)${B}days (?:to|before) harvest`,
+        `${B}withdrawal period`,
         `${B}re-?entry`,
         `${B}withholding period`,
         `${B}(?:phi|rei)${E}`,
