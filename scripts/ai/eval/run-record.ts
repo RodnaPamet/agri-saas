@@ -7,7 +7,7 @@
  * passage or an error message (`assertNoFreeText`).
  */
 import { execFileSync } from 'child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join, relative, resolve } from 'path';
 import { embeddingBackendConfigured, embeddingCacheIdentity } from '@/app-layer/ai/provider';
 import { env } from '@/env';
@@ -80,10 +80,22 @@ export function assertNoFreeText(record: unknown, texts: Iterable<string>): void
 export function writeRunRecord(dir: string, record: RunRecord): string {
     mkdirSync(dir, { recursive: true });
     const base = `${record.startedAt.slice(0, 10)}-${record.kind}-${record.appRevision.slice(0, 9)}`;
-    let path = join(dir, `${base}.json`);
-    for (let n = 2; existsSync(path); n++) path = join(dir, `${base}-${n}.json`);
-    writeFileSync(path, JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
-    return path;
+    const text = JSON.stringify(record, null, 2) + '\n';
+    for (let n = 1; ; n++) {
+        const path = join(dir, n === 1 ? `${base}.json` : `${base}-${n}.json`);
+        if (createFile(path, text)) return path;
+    }
+}
+
+/** Creates a file in one step and says whether it did: false when one is already there. */
+function createFile(path: string, text: string, mode?: number): boolean {
+    try {
+        writeFileSync(path, text, { flag: 'wx', mode });
+        return true;
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
+        throw err;
+    }
 }
 
 export function readRunRecord(path: string): RunRecord {
@@ -120,7 +132,6 @@ export function assertOutsideRepository(path: string): string {
 export function reserveTranscript(path: string): string {
     const full = assertOutsideRepository(path);
     mkdirSync(dirname(full), { recursive: true });
-    if (existsSync(full)) throw new Error(`${full} already exists: name a new transcript file`);
-    writeFileSync(full, '[]\n', { mode: 0o600, flag: 'wx' });
+    if (!createFile(full, '[]\n', 0o600)) throw new Error(`${full} already exists: name a new transcript file`);
     return full;
 }

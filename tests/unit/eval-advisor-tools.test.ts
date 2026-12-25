@@ -169,9 +169,10 @@ describe('a run record', () => {
             expect(reserveTranscript(file)).toBe(file);
             expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([]);
             expect(statSync(file).mode & 0o077).toBe(0);
-            writeFileSync(file, '["paid for"]');
-            expect(() => reserveTranscript(file)).toThrow(/already exists/);
-            expect(readFileSync(file, 'utf8')).toBe('["paid for"]');
+            const taken = join(dir, 'taken.json');
+            writeFileSync(taken, '["paid for"]');
+            expect(() => reserveTranscript(taken)).toThrow(/already exists/);
+            expect(readFileSync(taken, 'utf8')).toBe('["paid for"]');
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
