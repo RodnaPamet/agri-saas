@@ -332,7 +332,8 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             'The КАИС «поземлени имоти» inside an outline the client sends — a МЗХ physical block from ' +
             '`/ortho/blocks`, the farm’s own or a neighbour’s (#3459) — each with its full number and outline, in ' +
             'numeric order. An имот is inside when at least half of ITS OWN area lies within the outline.' +
-            '\n\nThe settlement: the ФБ number’s first five digits (`block`), indexed on demand as a lookup is, AND ' +
+            '\n\nThe settlement: the ФБ number’s first five digits (`block`), or without one those of the physical ' +
+            'blocks the server finds under the outline, indexed on demand as a lookup is, AND ' +
             'any settlement the server has already indexed under the outline — a ФБ is filed under a settlement ' +
             'that is not always the cadastre’s. Read `state` as on `/cadastre/parcels/search`; `ekatte` echoes the ' +
             'hint. Nothing is written but, for a settlement not yet indexed, the start of its download.' +
