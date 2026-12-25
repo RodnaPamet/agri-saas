@@ -10329,6 +10329,131 @@ exports[`API contract — per-schema snapshots schema: DeleteConversationResult 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: DeliveryNoteLine 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "productName": {
+      "type": "string",
+      "description": "As printed. The form looks for it among the farm's products, and offers a new one."
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "SEED",
+        "PESTICIDE",
+        "FERTILIZER",
+        "AMENDMENT",
+        "FUEL",
+        "HARVESTED_PRODUCE",
+        "OTHER"
+      ]
+    },
+    "quantity": {
+      "type": "number"
+    },
+    "unitLabel": {
+      "type": "string",
+      "enum": [
+        "kg",
+        "g",
+        "t",
+        "l",
+        "ml",
+        "each"
+      ],
+      "description": "The key of the unit. Packs of a printed size are already multiplied out; of an unknown size they are \`each\`."
+    },
+    "unitCostAmount": {
+      "type": "number",
+      "description": "Euro, for one \`unitLabel\`. Never together with \`totalCostAmount\`."
+    },
+    "totalCostAmount": {
+      "type": "number",
+      "description": "Euro, for the whole line."
+    },
+    "supplier": {
+      "type": "string"
+    },
+    "receivedAt": {
+      "type": "string",
+      "format": "date",
+      "description": "The day of the document, when it could be read."
+    }
+  },
+  "required": [
+    "productName",
+    "quantity",
+    "unitLabel"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: DeliveryNoteRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary"
+    }
+  },
+  "required": [
+    "file"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: DeliveryNoteResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "lines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/DeliveryNoteLine"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/DeliveryNoteWarning"
+      },
+      "description": "A code and its figures; the client words them. A client that does not know one says that the paper should be checked."
+    }
+  },
+  "required": [
+    "lines",
+    "warnings"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: DeliveryNoteWarning 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "DELIVERY_NOTE_LINES_UNREADABLE",
+        "DELIVERY_NOTE_LINES_TRUNCATED",
+        "DELIVERY_NOTE_PRICES_NOT_IN_EURO"
+      ]
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    }
+  },
+  "required": [
+    "code"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: DetachTaskAssetResult 1`] = `
 "{
   "type": "object",
@@ -15307,11 +15432,12 @@ exports[`API contract — per-schema snapshots schema: FileKindAnswer 1`] = `
       "type": "string",
       "enum": [
         "invoice",
+        "delivery",
         "plant",
         "document",
         "unsure"
       ],
-      "description": "\`invoice\` — \`POST grain/costs/invoice-scan\`. \`plant\` — \`POST photo-hint\`. \`document\` — \`POST documents\`. \`unsure\` — ask the person, with a button for each of \`opens\`. A client that meets a word it does not know treats it as \`unsure\`."
+      "description": "\`invoice\` — \`POST grain/costs/invoice-scan\`. \`delivery\` — \`POST inventory/note-scan\`. \`plant\` — \`POST photo-hint\`. \`document\` — \`POST documents\`. \`unsure\` — ask the person, with a button for each of \`opens\`. A client that meets a word it does not know treats it as \`unsure\`."
     },
     "opens": {
       "type": "array",
@@ -15319,6 +15445,7 @@ exports[`API contract — per-schema snapshots schema: FileKindAnswer 1`] = `
         "type": "string",
         "enum": [
           "invoice",
+          "delivery",
           "plant",
           "document"
         ]
