@@ -21,6 +21,7 @@ import {
     type DeliveryNoteRead,
 } from '@/app-layer/ai/delivery-note-reader';
 import { recordAiUsage } from '@/app-layer/ai/usage';
+import { alreadyInCosts, type PaperLine } from '@/app-layer/usecases/already-in-costs';
 import { assertCanWrite } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
 import { codedClientError } from '@/lib/errors/types';
@@ -46,6 +47,8 @@ export interface DeliveryNoteWarning {
 export interface DeliveryNoteResult {
     /** Each one a draft of «Нова доставка». */
     lines: Record<string, unknown>[];
+    /** The positions of the lines whose purchase is in «Разходи» already. */
+    inCosts: number[];
     warnings: DeliveryNoteWarning[];
 }
 
@@ -75,7 +78,7 @@ function priceOf(line: DeliveryNoteLine): Record<string, number> {
  *
  * Exported for its test: this is where packs become kilograms.
  */
-export function proposedDeliveries(read: DeliveryNoteRead): DeliveryNoteResult {
+export function proposedDeliveries(read: DeliveryNoteRead): Omit<DeliveryNoteResult, 'inCosts'> {
     const euro = read.currency !== null && isStoredAsEuro(read.currency);
     const supplier = read.supplier === null ? '' : sanitizePlainText(read.supplier).trim();
     const lines: Record<string, unknown>[] = [];
@@ -108,6 +111,17 @@ export function proposedDeliveries(read: DeliveryNoteRead): DeliveryNoteResult {
     if (unreadable > 0) warnings.push({ code: 'DELIVERY_NOTE_LINES_UNREADABLE', params: { count: unreadable } });
     if (notInEuro > 0) warnings.push({ code: 'DELIVERY_NOTE_PRICES_NOT_IN_EURO', params: { count: notInEuro } });
     return { lines, warnings };
+}
+
+/** The purchase a line would record, as `recordPurchase` makes it. */
+function purchaseOf(line: Record<string, unknown>): PaperLine {
+    const { quantity, unitCostAmount, totalCostAmount, receivedAt } = line as {
+        quantity: number;
+        unitCostAmount?: number;
+        totalCostAmount?: number;
+        receivedAt?: string;
+    };
+    return { day: receivedAt, total: totalCostAmount ?? (unitCostAmount === undefined ? undefined : unitCostAmount * quantity) };
 }
 
 const notRecognised = () =>
@@ -151,5 +165,5 @@ export async function scanDeliveryNote(ctx: RequestContext, bytes: Buffer): Prom
     if (read === null || !read.isDeliveryNote) throw notRecognised();
     const result = proposedDeliveries(read);
     if (result.lines.length === 0) throw notRecognised();
-    return result;
+    return { ...result, inCosts: await alreadyInCosts(ctx, result.lines.map(purchaseOf)) };
 }

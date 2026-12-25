@@ -21,15 +21,15 @@ export type AttachmentStep =
     /** What it was taken for, or null: the person is asked. */
     | { readonly kind: 'known'; readonly taken: AttachedForm | null }
     | { readonly kind: 'reading' }
-    | { readonly kind: 'lines'; readonly lines: readonly DailyValues<'cost'>[] }
-    | { readonly kind: 'goods'; readonly goods: readonly DailyValues<'stock_receipt'>[]; readonly warnings: readonly GoodsWarning[] }
+    | { readonly kind: 'lines'; readonly lines: readonly DailyValues<'cost'>[]; readonly warnings: readonly PaperWarning[] }
+    | { readonly kind: 'goods'; readonly goods: readonly DailyValues<'stock_receipt'>[]; readonly warnings: readonly PaperWarning[] }
     | { readonly kind: 'hint'; readonly hint: PhotoHintView }
     | { readonly kind: 'blocks'; readonly blocks: readonly { id: string; name: string }[] }
     /** The server's sentence, or null when it sent none. */
     | { readonly kind: 'failed'; readonly message: string | null };
 
 /** What the server says of the paper as a whole; the words are here. */
-export interface GoodsWarning {
+export interface PaperWarning {
     readonly code: string;
     readonly params?: Readonly<Record<string, number>>;
 }
@@ -67,12 +67,20 @@ export function linesOf(body: unknown): DailyValues<'cost'>[] {
     });
 }
 
+function warningsOf(body: unknown): PaperWarning[] {
+    const warnings = (body as { warnings?: unknown } | null)?.warnings;
+    return Array.isArray(warnings) ? (warnings as PaperWarning[]) : [];
+}
+
 /** The goods of a delivery note as «Нова доставка» takes them. */
-export function goodsOf(body: unknown): { goods: DailyValues<'stock_receipt'>[]; warnings: GoodsWarning[] } {
-    const { lines, warnings } = (body ?? {}) as { lines?: unknown; warnings?: unknown };
+export function goodsOf(body: unknown): { goods: DailyValues<'stock_receipt'>[]; warnings: PaperWarning[] } {
+    const { lines, inCosts } = (body ?? {}) as { lines?: unknown; inCosts?: unknown };
+    const recorded = new Set(Array.isArray(inCosts) ? inCosts : []);
     return {
-        goods: (Array.isArray(lines) ? lines : []).flatMap((line) => readDailyForm('stock_receipt', line) ?? []),
-        warnings: Array.isArray(warnings) ? (warnings as GoodsWarning[]) : [],
+        goods: (Array.isArray(lines) ? lines : []).flatMap(
+            (line, i) => readDailyForm('stock_receipt', recorded.has(i) ? { ...(line as object), inCosts: true } : line) ?? [],
+        ),
+        warnings: warningsOf(body),
     };
 }
 
@@ -121,7 +129,7 @@ export function useAttachment(farmSlug: string, ensure: () => Promise<boolean>) 
                 });
                 if (!res.ok) return step(id, { kind: 'failed', message: (await parseApiError(res)).message });
                 const read: unknown = await res.json();
-                step(id, form === 'invoice' ? { kind: 'lines', lines: linesOf(read) } : { kind: 'goods', ...goodsOf(read) });
+                step(id, form === 'invoice' ? { kind: 'lines', lines: linesOf(read), warnings: warningsOf(read) } : { kind: 'goods', ...goodsOf(read) });
             } catch {
                 step(id, { kind: 'failed', message: null });
             }

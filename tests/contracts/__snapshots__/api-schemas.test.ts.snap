@@ -10414,6 +10414,13 @@ exports[`API contract — per-schema snapshots schema: DeliveryNoteResult 1`] = 
         "$ref": "#/components/schemas/DeliveryNoteLine"
       }
     },
+    "inCosts": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "description": "The positions in \`lines\` whose purchase is in the costs already: the same total on the same day, as when the invoice was read first. Open the form for such a line with \`recordPurchase\` off. A hint: nothing is refused."
+    },
     "warnings": {
       "type": "array",
       "items": {
@@ -10424,6 +10431,7 @@ exports[`API contract — per-schema snapshots schema: DeliveryNoteResult 1`] = 
   },
   "required": [
     "lines",
+    "inCosts",
     "warnings"
   ]
 }"

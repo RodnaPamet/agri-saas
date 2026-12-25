@@ -21,6 +21,9 @@ jest.mock('@/app-layer/ai/budget-reservation', () => ({ withAiBudget: (...a: unk
 const ledger = jest.fn();
 jest.mock('@/app-layer/ai/usage', () => ({ recordAiUsage: (...a: unknown[]) => ledger(...a) }));
 
+const recorded = jest.fn();
+jest.mock('@/app-layer/usecases/already-in-costs', () => ({ alreadyInCosts: (...a: unknown[]) => recorded(...a) }));
+
 import type { DeliveryNoteLine, DeliveryNoteRead } from '@/app-layer/ai/delivery-note-reader';
 import { PROPOSAL_SCHEMAS } from '@/app-layer/ai/assistant/propose';
 import { DELIVERY_NOTE_MAX_LINES, proposedDeliveries, scanDeliveryNote } from '@/app-layer/usecases/delivery-note';
@@ -95,6 +98,7 @@ describe('reading one', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         available.note = true;
+        recorded.mockResolvedValue([]);
         ready.mockResolvedValue({ bytes: Buffer.from('stripped'), pages: 1 });
         budget.mockImplementation(async (_ctx: unknown, _n: unknown, run: () => unknown) => run());
         reader.mockResolvedValue({ read: note([line()]), usage });
@@ -104,6 +108,17 @@ describe('reading one', () => {
         expect((await scanDeliveryNote(owner, JPEG)).lines).toHaveLength(1);
         expect(reader).toHaveBeenCalledWith({ bytes: Buffer.from('stripped'), mimeType: 'image/jpeg' });
         expect(ledger).toHaveBeenCalledWith(owner, expect.objectContaining({ task: 'delivery-note', totalTokens: 2300 }));
+    });
+
+    it('asks for each line whether its purchase is recorded, by the whole of it', async () => {
+        reader.mockResolvedValue({ read: note([line({ lineTotal: 400 }), line({ quantity: 10, unitPrice: 0.8 }), line()]), usage });
+        recorded.mockResolvedValue([1]);
+        expect((await scanDeliveryNote(owner, JPEG)).inCosts).toEqual([1]);
+        expect(recorded).toHaveBeenCalledWith(owner, [
+            { day: '2026-12-20', total: 400 },
+            { day: '2026-12-20', total: 8 },
+            { day: '2026-12-20', total: undefined },
+        ]);
     });
 
     it.each([

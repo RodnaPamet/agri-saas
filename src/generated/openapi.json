@@ -9942,6 +9942,13 @@
               "$ref": "#/components/schemas/DeliveryNoteLine"
             }
           },
+          "inCosts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The positions in `lines` whose purchase is in the costs already: the same total on the same day, as when the invoice was read first. Open the form for such a line with `recordPurchase` off. A hint: nothing is refused."
+          },
           "warnings": {
             "type": "array",
             "items": {
@@ -9952,6 +9959,7 @@
         },
         "required": [
           "lines",
+          "inCosts",
           "warnings"
         ]
       },
@@ -53805,7 +53813,7 @@
       "post": {
         "operationId": "scanCostInvoice",
         "summary": "Read an invoice and propose cost lines",
-        "description": "Reads an invoice photo or PDF with a vision model and answers with proposed cost-sheet lines. \n\n**It creates nothing.** The farmer checks the proposal and saves it with `POST /grain/costs/batch`; a misread amount must never reach the calculator unseen.\n\nSend EXACTLY ONE of `file` (the bytes), `fileId` (a FileRecord already stored) or `documentId` (a «Документи» row — the server resolves it to that document's FileRecord, because `fileRecordId` is not on the document DTO). More than one, or none, is `INVOICE_SCAN_INPUT_AMBIGUOUS`. A `documentId` naming a purged tombstone answers `DOCUMENT_PURGED`, and an unknown one `DOCUMENT_NOT_FOUND`.\n\nAmounts come back in **EUR**, and a line in any other currency is REFUSED per line rather than relabelled — лев included, with `INVOICE_LINE_FOREIGN_CURRENCY`. An earlier version of this endpoint converted лев at the fixed peg and prefixed the original figure to `description`; both are gone, because a scan proposes lines to be SAVED and the save path refuses anything that is not already euro, so converting here offered the farmer a line the server would then refuse — or accept at a silently different figure.\n\nEvery attribution field (`plantingId`, `seasonId`, `locationId`, `parcelId`, `leaseId`, `itemId`) and `commodityCanonical` come back NULL by design — the model cannot know which planting a drum of diesel belongs to, and a guess would put a wrong attribution into the calculator.\n\n`warnings` carry a CODE and figures, never a sentence: the client writes the copy in the reader's language. `INVOICE_LINES_TRUNCATED` (the invoice has more than the batch's 25-line bound — reported, never silently dropped), `INVOICE_LINES_UNREADABLE`, `INVOICE_LINE_FOREIGN_CURRENCY` and `INVOICE_LINE_AMOUNT_UNREADABLE`.\n\nGated on the tenant AI budget and, for the `file` path, on the `upload` past-due capability; the bytes are AV-scanned before a single token is spent. An uploaded file the scanner refused is `UPLOAD_INFECTED` (400), and one it could not check on a deployment that fails closed is `UPLOAD_SCANNER_UNAVAILABLE` (400); neither is stored. For `fileId` and `documentId` the stored verdict is asked instead, with the codes the download routes use: `FILE_SCAN_REJECTED` and `FILE_SCAN_PENDING` (403). A pending verdict may never arrive for a file scanned only at upload, so offer uploading it again beside trying later.",
+        "description": "Reads an invoice photo or PDF with a vision model and answers with proposed cost-sheet lines. \n\n**It creates nothing.** The farmer checks the proposal and saves it with `POST /grain/costs/batch`; a misread amount must never reach the calculator unseen.\n\nSend EXACTLY ONE of `file` (the bytes), `fileId` (a FileRecord already stored) or `documentId` (a «Документи» row — the server resolves it to that document's FileRecord, because `fileRecordId` is not on the document DTO). More than one, or none, is `INVOICE_SCAN_INPUT_AMBIGUOUS`. A `documentId` naming a purged tombstone answers `DOCUMENT_PURGED`, and an unknown one `DOCUMENT_NOT_FOUND`.\n\nAmounts come back in **EUR**, and a line in any other currency is REFUSED per line rather than relabelled — лев included, with `INVOICE_LINE_FOREIGN_CURRENCY`. An earlier version of this endpoint converted лев at the fixed peg and prefixed the original figure to `description`; both are gone, because a scan proposes lines to be SAVED and the save path refuses anything that is not already euro, so converting here offered the farmer a line the server would then refuse — or accept at a silently different figure.\n\nEvery attribution field (`plantingId`, `seasonId`, `locationId`, `parcelId`, `leaseId`, `itemId`) and `commodityCanonical` come back NULL by design — the model cannot know which planting a drum of diesel belongs to, and a guess would put a wrong attribution into the calculator.\n\n`warnings` carry a CODE and figures, never a sentence: the client writes the copy in the reader's language. `INVOICE_LINES_TRUNCATED` (the invoice has more than the batch's 25-line bound — reported, never silently dropped), `INVOICE_LINES_UNREADABLE`, `INVOICE_LINE_FOREIGN_CURRENCY` and `INVOICE_LINE_AMOUNT_UNREADABLE`. `INVOICE_LINES_ALREADY_RECORDED`: `count` of the lines have the total and the day of an expense that is there already, as when the delivery note came first; a hint, nothing is refused.\n\nGated on the tenant AI budget and, for the `file` path, on the `upload` past-due capability; the bytes are AV-scanned before a single token is spent. An uploaded file the scanner refused is `UPLOAD_INFECTED` (400), and one it could not check on a deployment that fails closed is `UPLOAD_SCANNER_UNAVAILABLE` (400); neither is stored. For `fileId` and `documentId` the stored verdict is asked instead, with the codes the download routes use: `FILE_SCAN_REJECTED` and `FILE_SCAN_PENDING` (403). A pending verdict may never arrive for a file scanned only at upload, so offer uploading it again beside trying later.",
         "tags": [
           "Grain"
         ],

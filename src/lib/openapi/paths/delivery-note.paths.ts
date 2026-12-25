@@ -27,6 +27,11 @@ export const DeliveryNoteLineSchema = z
 export const DeliveryNoteResultSchema = z
     .object({
         lines: z.array(DeliveryNoteLineSchema),
+        inCosts: z.array(z.number().int()).openapi({
+            description:
+                'The positions in `lines` whose purchase is in the costs already: the same total on the same day, as when the '
+                + 'invoice was read first. Open the form for such a line with `recordPurchase` off. A hint: nothing is refused.',
+        }),
         warnings: z
             .array(
                 z

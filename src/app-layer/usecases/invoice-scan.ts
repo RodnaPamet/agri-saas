@@ -22,6 +22,7 @@
 import type { RequestContext } from '@/app-layer/types';
 import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { assertCanWrite } from '@/app-layer/policies/common';
+import { alreadyInCosts } from '@/app-layer/usecases/already-in-costs';
 import { withAiBudget } from '@/app-layer/ai/budget-reservation';
 import { recordAiUsage } from '@/app-layer/ai/usage';
 import { estimateCostMicros } from '@/app-layer/ai/cost';
@@ -536,6 +537,12 @@ export async function scanInvoice(
             'We read the invoice but none of its lines can be recorded as a cost.',
             { invoiceFileId, skipped },
         );
+    }
+
+    // One purchase can come as an invoice and as a delivery note (#3899).
+    const recorded = await alreadyInCosts(ctx, lines.map((line) => ({ day: line.incurredOn, total: Number(line.amount) })));
+    if (recorded.length > 0) {
+        warnings.push({ code: 'INVOICE_LINES_ALREADY_RECORDED', params: { count: recorded.length } });
     }
 
     logger.info('invoice scan proposed', {

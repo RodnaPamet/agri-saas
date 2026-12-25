@@ -74,6 +74,7 @@ it('reads a recognised invoice into expenses, with the invoice on each', async (
     expect(at.current.attachment?.step).toEqual({
         kind: 'lines',
         lines: [{ category: 'FUEL', amount: 12.5, supplier: 'Тест', invoiceFileId: 'file-1' }],
+        warnings: [],
     });
 });
 
@@ -84,12 +85,12 @@ it('reads a delivery note into goods, with what the paper is missing', async () 
     const others = global.fetch;
     global.fetch = jest.fn(async (url: string) =>
         url.endsWith('/inventory/note-scan')
-            ? answers({ lines: [goods, { productName: 'Нещо', quantity: 'много' }], warnings })
+            ? answers({ lines: [{ productName: 'Нещо', quantity: 'много' }, goods], inCosts: [1], warnings })
             : others(url),
     ) as unknown as typeof fetch;
     const at = hook();
     await act(async () => void (await at.current.take(photo(), '')));
-    expect(at.current.attachment?.step).toEqual({ kind: 'goods', goods: [goods], warnings });
+    expect(at.current.attachment?.step).toEqual({ kind: 'goods', goods: [{ ...goods, inCosts: true }], warnings });
 });
 
 it.each([
