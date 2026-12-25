@@ -38,6 +38,7 @@ import {
 import type { Role } from '@prisma/client';
 import { Button } from '@/components/ui/button';
 import { Combobox, ComboboxOption } from '@/components/ui/combobox';
+import { useUnsavedChanges } from '@/components/ui/hooks';
 import { Tooltip } from '@/components/ui/tooltip';
 import { DataTable, createColumns, useBulkDelete } from '@/components/ui/table';
 import { InlineNotice } from '@/components/ui/inline-notice';
@@ -207,6 +208,14 @@ function RoleForm({
         initial?.permissionsJson ?? getPermissionsForRole('READER'),
     );
     const [showGrid, setShowGrid] = useState(!!initial);
+    // The permissions are a new object from the first change on.
+    const [startedWith] = useState(permissions);
+    useUnsavedChanges(
+        name !== (initial?.name ?? '') ||
+            description !== (initial?.description ?? '') ||
+            baseRole !== (initial?.baseRole ?? 'READER') ||
+            permissions !== startedWith,
+    );
 
     const handleBaseRoleChange = (role: Role) => {
         setBaseRole(role);

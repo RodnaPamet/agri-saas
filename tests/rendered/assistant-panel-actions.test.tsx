@@ -6,6 +6,7 @@
  * the second it changes beside the panel.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { use, useEffect, useState } from 'react';
 
 const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
@@ -116,6 +117,16 @@ const app = () => (
         <AssistantMount {...OWNER} />
     </TooltipProvider>
 );
+/** The rest of the page: a form that says nothing of itself. */
+function InlineForm() {
+    const [price, setPrice] = useState('12');
+    return <input aria-label="Price" value={price} onChange={(event) => setPrice(event.target.value)} />;
+}
+/** Long enough after the last press not to be the second half of it. */
+const later = () => {
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockReturnValue(now + 1000);
+};
 const launcher = () => document.getElementById('assistant-launcher') as HTMLElement;
 const isOpen = () => launcher().getAttribute('aria-expanded') === 'true';
 const box = () => screen.getByRole('textbox', { name: 'Question for the assistant' });
@@ -147,7 +158,7 @@ describe.each(['mobile', 'desktop'] as const)('what an answer opens, on %s', (vi
         await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
         expect(mockPush).toHaveBeenCalledWith('/t/acme/farm-tasks?due=overdue');
         await pageIsInView();
-        const said = screen.getByText('Opened: Tasks: overdue');
+        const said = await screen.findByText('The page is open.');
         // The sheet hides the rest of the page from a screen reader, but never this.
         expect(said).toHaveAttribute('aria-live', 'polite');
         expect(said.closest('[role="dialog"], aside')).toBeNull();
@@ -170,11 +181,22 @@ describe.each(['mobile', 'desktop'] as const)('what an answer opens, on %s', (vi
             await ask({ open: overdue('now') });
             await answered();
             expect(mockPush).not.toHaveBeenCalled();
+            // Its text says that the page opens, so this says that it did not.
+            expect(screen.getByText(/may have unsaved changes/)).toHaveAttribute('role', 'status');
 
             fireEvent.change(box(), { target: { value: 'And the paid' } });
             const button = screen.getByRole('button', { name: 'Tasks: overdue' });
             fireEvent.click(button);
-            fireEvent.click(await screen.findByRole('button', { name: 'Stay here' }));
+            const stay = await screen.findByRole('button', { name: 'Stay here' });
+            expect(stay).toHaveFocus();
+            // The second half of a double press answers nothing.
+            fireEvent.click(stay);
+            fireEvent.click(screen.getByRole('button', { name: 'Open without saving' }));
+            fireEvent.keyDown(stay, { key: 'Escape' });
+            expect(mockPush).not.toHaveBeenCalled();
+            expect(screen.getByRole('button', { name: 'Stay here' })).toBeInTheDocument();
+            later();
+            fireEvent.click(screen.getByRole('button', { name: 'Stay here' }));
             await waitFor(() => expect(screen.queryByRole('button', { name: 'Stay here' })).not.toBeInTheDocument());
             expect(mockPush).not.toHaveBeenCalled();
             expect(isOpen()).toBe(true);
@@ -182,12 +204,67 @@ describe.each(['mobile', 'desktop'] as const)('what an answer opens, on %s', (vi
             expect(box()).toHaveValue('And the paid');
 
             fireEvent.click(button);
-            fireEvent.click(await screen.findByRole('button', { name: 'Open without saving' }));
+            const goOn = await screen.findByRole('button', { name: 'Open without saving' });
+            later();
+            fireEvent.click(goOn);
             expect(mockPush).toHaveBeenCalledWith('/t/acme/farm-tasks?due=overdue');
             await pageIsInView();
+            expect(screen.queryByText(/may have unsaved changes/)).not.toBeInTheDocument();
         } finally {
             release();
         }
+    });
+
+    it('does not leave text typed into a form that says nothing of itself', async () => {
+        render(
+            <>
+                <InlineForm />
+                {app()}
+            </>,
+        );
+        const price = screen.getByRole('textbox', { name: 'Price' });
+        price.focus();
+        fireEvent.change(price, { target: { value: '340' } });
+        await ask({ open: overdue('now') });
+        await answered();
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(screen.getByText(/may have unsaved changes/)).toBeInTheDocument();
+
+        // Put back as it was, there is nothing to lose.
+        fireEvent.change(price, { target: { value: '12' } });
+        await ask({ open: overdue('now') });
+        await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
+    });
+
+    it('says that the page is open when it is, and until then that it is opening', async () => {
+        let arrive = () => {};
+        const loaded = new Promise<void>((resolve) => (arrive = resolve));
+        // As the router does it: the old page stays while the new one loads.
+        function Page() {
+            const [to, setTo] = useState<Promise<void>>();
+            useEffect(() => {
+                mockPush.mockImplementation(() => setTo(loaded));
+            }, []);
+            if (to) use(to);
+            return <p>{to ? 'The tasks' : 'The diary'}</p>;
+        }
+        render(
+            <>
+                <Page />
+                {app()}
+            </>,
+        );
+        await ask({ open: overdue('now') });
+        expect(await screen.findByText('Opening…')).toHaveAttribute('role', 'status');
+        expect(screen.getByText('The diary')).toBeInTheDocument();
+        expect(screen.queryByText('The page is open.')).not.toBeInTheDocument();
+        expect(isOpen()).toBe(true);
+
+        await act(async () => arrive());
+        expect(await screen.findByText('The tasks')).toBeInTheDocument();
+        expect(screen.getByText('The page is open.')).toBeInTheDocument();
+        expect(screen.queryByText('Opening…')).not.toBeInTheDocument();
+        await pageIsInView();
     });
 
     it('does not take its own half-typed question for unsaved work, and keeps it', async () => {
@@ -216,8 +293,7 @@ describe.each(['mobile', 'desktop'] as const)('what an answer opens, on %s', (vi
         if (how === 'closed') fireEvent.click(document.getElementById('assistant-close') as HTMLElement);
         if (how === 'new conversation') fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
         if (how === 'stopped') {
-            const now = Date.now();
-            jest.spyOn(Date, 'now').mockReturnValue(now + 1000);
+            later();
             fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
         }
         await act(async () => finish());
@@ -237,6 +313,7 @@ describe.each(['mobile', 'desktop'] as const)('what an answer opens, on %s', (vi
         await ask({ open: overdue('now') }, { type: 'halt', code: 'ASSISTANT_PARTIAL_DATA', message: 'Not everything was read.' });
         await answered();
         expect(screen.getByText('Not everything was read.')).toBeInTheDocument();
+        expect(screen.getByText(/so that you can read the note first/)).toHaveAttribute('role', 'status');
         expect(mockPush).not.toHaveBeenCalled();
         expect(screen.getByRole('button', { name: 'Tasks: overdue' })).toBeInTheDocument();
     });
@@ -293,15 +370,52 @@ describe.each(['mobile', 'desktop'] as const)('what an answer opens, on %s', (vi
         expect(documents).toEqual([]);
 
         const button = screen.getByRole('button', { name: 'Diary 2026-2027' });
+        button.focus();
         fireEvent.click(button);
-        expect(button).toBeDisabled();
+        // A browser takes the focus off a `disabled` button; jsdom does not.
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).toBeEnabled();
+        expect(button).toHaveFocus();
+        fireEvent.click(button);
         expect(screen.getByText(/Preparing the document/)).toHaveAttribute('role', 'status');
         await act(async () => made(aPdf));
         await waitFor(() => expect(saved).toEqual(['diary.pdf']));
-        expect(button).toBeEnabled();
+        expect(button).toHaveAttribute('aria-disabled', 'false');
+        expect(button).toHaveFocus();
         expect(screen.queryByText(/Preparing the document/)).not.toBeInTheDocument();
         expect(isOpen()).toBe(true);
         expect(documents).toEqual([{ url: '/api/t/acme/reports/campaign-diary?campaign=2026-2027', method: 'POST' }]);
+    });
+
+    it('still knows of a document after the panel was closed: that it is coming, and that it did not', async () => {
+        let answer = (_: Response) => {};
+        documentReply = () => new Promise((resolve) => (answer = resolve));
+        render(app());
+        await ask({ document: campaign });
+        await answered();
+        const reopen = async () => {
+            fireEvent.click(document.getElementById('assistant-close') as HTMLElement);
+            await waitFor(() => expect(screen.queryByText('Here it is.')).not.toBeInTheDocument());
+            fireEvent.click(launcher());
+            return screen.findByRole('button', { name: 'Diary 2026-2027' });
+        };
+        fireEvent.click(screen.getByRole('button', { name: 'Diary 2026-2027' }));
+
+        fireEvent.click(await reopen());
+        expect(screen.getByText(/Preparing the document/)).toBeInTheDocument();
+        expect(documents).toHaveLength(1);
+
+        fireEvent.click(document.getElementById('assistant-close') as HTMLElement);
+        await waitFor(() => expect(screen.queryByText('Here it is.')).not.toBeInTheDocument());
+        await act(async () =>
+            answer(
+                await refusal(404, {
+                    error: { code: 'REGISTER_EMPTY_FOR_PERIOD', message: 'Nothing was recorded for this period.' },
+                })(),
+            ),
+        );
+        fireEvent.click(launcher());
+        expect(await screen.findByText('Nothing was recorded for this period.')).toBeInTheDocument();
     });
 
     it.each([
@@ -364,6 +478,6 @@ describe.each(['mobile', 'desktop'] as const)('what an answer opens, on %s', (vi
         const words = await screen.findByText(new RegExp(text.replace(/\./g, '\\.')));
         expect(words.closest('[role]')).toHaveAttribute('role', role);
         expect(saved).toEqual([]);
-        expect(screen.getByRole('button', { name: 'Diary 2026-2027' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Diary 2026-2027' })).toHaveAttribute('aria-disabled', 'false');
     });
 });

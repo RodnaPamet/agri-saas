@@ -49,6 +49,7 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { FormField } from '@/components/ui/form-field';
+import { useUnsavedChanges } from '@/components/ui/hooks';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -114,6 +115,7 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
     const [kind, setKind] = React.useState<ActionKind>('CONTENT_REMOVED');
     const [rationale, setRationale] = React.useState('');
     const [suspendUserId, setSuspendUserId] = React.useState('');
+    useUnsavedChanges(openId !== null && (rationale !== '' || suspendUserId !== ''));
     const [busy, setBusy] = React.useState(false);
     const [outcome, setOutcome] = React.useState<Outcome | null>(null);
     /**

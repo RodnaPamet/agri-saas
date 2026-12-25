@@ -6,9 +6,9 @@
  * itself is opened by the panel, and stays here as a button too.
  */
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { LoadingSpinner } from '@/components/ui/icons';
 import { useDownloadFanfare } from '@/components/ui/hooks';
 import { ArrowRight, Download } from '@/components/ui/icons/nucleo';
 import { InlineNotice } from '@/components/ui/inline-notice';
@@ -16,6 +16,7 @@ import { parseApiError } from '@/lib/api-client';
 import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
 
 import { SignedOutNotice } from './SignedOutNotice';
+import { downloadOf, setDownload, useDownload, type DownloadState } from './document-download';
 import { pagesOf, type OpenablePage } from './open-target';
 import type { AssistantTurn } from './store';
 import type { AssistantDocument } from './stream-client';
@@ -73,17 +74,15 @@ function requestDocument(wanted: AssistantDocument, tenantSlug: string): Promise
     }
 }
 
-type Outcome = 'signed-out' | { readonly variant: 'info' | 'error'; readonly text: string };
-
 function DocumentButton({ document: wanted, tenantSlug }: { document: AssistantDocument; tenantSlug: string }) {
     const t = useTranslations('assistant');
     const tJournal = useTranslations('journal');
     const tErrors = useTranslations('errors');
     const fanfare = useDownloadFanfare();
-    const [busy, setBusy] = useState(false);
-    const [outcome, setOutcome] = useState<Outcome | null>(null);
+    const state = useDownload(wanted);
+    const busy = state === 'working';
 
-    const refused = async (res: Response): Promise<Outcome> => {
+    const refused = async (res: Response): Promise<DownloadState> => {
         const { code, message } = await parseApiError(res);
         if (res.status === 401) return 'signed-out';
         return {
@@ -95,12 +94,12 @@ function DocumentButton({ document: wanted, tenantSlug }: { document: AssistantD
     };
 
     const download = async (): Promise<void> => {
-        setBusy(true);
-        setOutcome(null);
+        if (downloadOf(wanted) === 'working') return;
+        setDownload(wanted, 'working');
         try {
             const res = await requestDocument(wanted, tenantSlug);
             if (!res.ok) {
-                setOutcome(await refused(res));
+                setDownload(wanted, await refused(res));
                 return;
             }
             const url = URL.createObjectURL(await res.blob());
@@ -111,11 +110,10 @@ function DocumentButton({ document: wanted, tenantSlug }: { document: AssistantD
             a.click();
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
+            setDownload(wanted, undefined);
             fanfare();
         } catch {
-            setOutcome({ variant: 'error', text: t('documentOffline') });
-        } finally {
-            setBusy(false);
+            setDownload(wanted, { variant: 'error', text: t('documentOffline') });
         }
     };
 
@@ -123,8 +121,10 @@ function DocumentButton({ document: wanted, tenantSlug }: { document: AssistantD
         <>
             <Button
                 variant="secondary"
-                icon={<Download />}
-                loading={busy}
+                icon={busy ? <LoadingSpinner className="size-4" /> : <Download />}
+                // Not `disabled`, nor `loading`, which is: that would take the
+                // focus from under somebody who pressed it from the keyboard.
+                aria-disabled={busy}
                 {...WHOLE_NAME}
                 onClick={() => void download()}
             >
@@ -133,11 +133,8 @@ function DocumentButton({ document: wanted, tenantSlug }: { document: AssistantD
             <p role="status" className="text-xs text-content-muted">
                 {busy && t('documentWorking')}
             </p>
-            {outcome === 'signed-out' ? (
-                <SignedOutNotice />
-            ) : (
-                outcome && <InlineNotice variant={outcome.variant}>{outcome.text}</InlineNotice>
-            )}
+            {state === 'signed-out' && <SignedOutNotice />}
+            {typeof state === 'object' && <InlineNotice variant={state.variant}>{state.text}</InlineNotice>}
         </>
     );
 }

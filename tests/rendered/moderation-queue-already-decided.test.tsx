@@ -75,6 +75,7 @@ import {
     RestoreContentSchema,
     SuspendAccountSchema,
 } from '@/lib/schemas';
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 
 const Q = messages.moderationQueue as unknown as {
     decide: string; record: string; rationaleLabel: string;
@@ -107,6 +108,18 @@ describe('ModerationQueueClient — a notice already decided', () => {
         expect(await screen.findByText(Q.outcome.ALREADY_DECIDED)).toBeTruthy();
         expect(screen.queryByText(Q.outcome.FAILED)).toBeNull();
         await waitFor(() => expect(mutate).toHaveBeenCalled());
+    });
+
+    it('counts a reason that is being written as unsaved, until it is given up (#3903)', () => {
+        withIntl(<ModerationQueueClient tenantSlug="platform" />);
+        fireEvent.click(screen.getByRole('button', { name: Q.decide }));
+        expect(hasUnsavedChanges()).toBe(false);
+        fireEvent.change(screen.getByRole('textbox', { name: new RegExp(Q.rationaleLabel) }), {
+            target: { value: 'misleading grade' },
+        });
+        expect(hasUnsavedChanges()).toBe(true);
+        fireEvent.click(screen.getByRole('button', { name: messages.moderationQueue.cancel }));
+        expect(hasUnsavedChanges()).toBe(false);
     });
 
     it('posts the decision to the session door’s real URL', async () => {

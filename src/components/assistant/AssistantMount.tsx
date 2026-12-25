@@ -6,10 +6,11 @@
  * opens it. The panel's own code loads at the first opening, not before.
  */
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useAssistantMounted, useAssistantPanel } from './panel-state';
 import type { AssistantOwner } from './store';
+import { watchTypedFields } from './typed-fields';
 
 const AssistantPanel = dynamic(() => import('./AssistantPanel').then((m) => m.AssistantPanel), {
     ssr: false,
@@ -17,6 +18,7 @@ const AssistantPanel = dynamic(() => import('./AssistantPanel').then((m) => m.As
 
 export function AssistantMount({ userId, tenantSlug }: AssistantOwner) {
     useAssistantMounted();
+    useEffect(watchTypedFields, []);
     const { open } = useAssistantPanel();
     // Open already when this came on the page: the person is back from
     // `/account`, or changed the farm, and did not just press the button.

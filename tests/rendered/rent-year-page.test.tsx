@@ -198,6 +198,16 @@ describe('«Рента за година»', () => {
         expect(keys.at(-1)).toBe(`/arenda/rent?year=${YEAR - 1}`);
     });
 
+    it('counts a price that was typed and not saved as unsaved (#3903)', () => {
+        mount(true);
+        const price = document.getElementById('rent-year-price') as HTMLInputElement;
+        expect(hasUnsavedChanges()).toBe(false);
+        fireEvent.change(price, { target: { value: '340' } });
+        expect(hasUnsavedChanges()).toBe(true);
+        fireEvent.change(price, { target: { value: '300' } });
+        expect(hasUnsavedChanges()).toBe(false);
+    });
+
     it('never shows one year\'s figures under another, nor its price to overwrite', () => {
         pending = { [`/arenda/rent?year=${YEAR - 1}`]: ROLL };
         failing = { [`/arenda/rent?year=${YEAR - 2}`]: { data: ROLL } };

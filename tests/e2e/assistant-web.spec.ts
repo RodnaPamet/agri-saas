@@ -206,7 +206,7 @@ test.describe('with the switch on', () => {
         await expect(rows).toHaveText(['Test HARVEST']);
         // The panel stays, with the focus where it was, and says what happened.
         await expect(box(page)).toBeFocused();
-        await expect(page.getByText('Opened: Diary: harvest')).toHaveCount(1);
+        await expect(page.getByText('The page is open.')).toHaveCount(1);
         await page.reload();
         await expect(rows).toHaveText(['Test HARVEST']);
     });
@@ -226,16 +226,27 @@ test.describe('with the switch on', () => {
         const open = page.getByRole('button', { name: 'Tasks: overdue' });
         await expect(open).toBeVisible();
         await expect(page).toHaveURL(new RegExp(`${farm}/admin/farm-profile$`));
+        await expect(page.getByText(/may have unsaved changes/)).toBeVisible();
 
+        // The question takes the focus. A press too soon after the one that
+        // brought it up is not an answer, so each is made until it is one.
         await open.press('Enter');
-        await page.getByRole('button', { name: 'Stay here' }).press('Enter');
+        const stay = page.getByRole('button', { name: 'Stay here' });
+        await expect(stay).toBeFocused();
+        await expect(async () => {
+            await page.keyboard.press('Enter');
+            await expect(stay).toHaveCount(0, { timeout: 1000 });
+        }).toPass();
         await expect(open).toBeFocused();
         await expect(field).toHaveValue('412');
         await expect(page).toHaveURL(new RegExp(`${farm}/admin/farm-profile$`));
 
         await open.press('Enter');
-        await page.getByRole('button', { name: 'Open without saving' }).press('Enter');
-        await page.waitForURL(`**${farm}/farm-tasks?due=overdue`);
+        const goOn = page.getByRole('button', { name: 'Open without saving' });
+        await expect(async () => {
+            await goOn.press('Enter', { timeout: 1000 });
+            await page.waitForURL(`**${farm}/farm-tasks?due=overdue`, { timeout: 5000 });
+        }).toPass();
         await expect(page.getByText('Here it is.')).toBeVisible();
         await expect(open).toBeFocused();
     });
@@ -245,11 +256,22 @@ test.describe('with the switch on', () => {
         isolatedTenant,
     }) => {
         await answerFromHere(page, undefined, opening('/farm-tasks?due=overdue', 'Tasks: overdue'));
+        // A slow connection: until the page comes, the sheet stays and says so.
+        let arrive = () => {};
+        const loaded = new Promise<void>((resolve) => (arrive = resolve));
+        await page.route('**/farm-tasks?*', async (route) => {
+            await loaded;
+            await route.continue();
+        });
         await launcher(page).tap();
         await box(page).fill('Open the overdue tasks');
         await page.locator('#assistant-send').tap();
         await agree(page);
+        await expect(page.getByText('Opening…')).toBeVisible();
+        await expect(page.getByText('The page is open.')).toHaveCount(0);
+        arrive();
         await page.waitForURL(`**/t/${isolatedTenant.tenantSlug}/farm-tasks?due=overdue`);
+        await expect(page.getByText('The page is open.')).toHaveCount(1);
         await expect(box(page)).toHaveCount(0);
 
         // On the same page already, where only the filter could change.

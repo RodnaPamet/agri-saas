@@ -28,7 +28,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { FileContent, Lock, TableIcon } from '@/components/ui/icons/nucleo';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { useDownloadFanfare } from '@/components/ui/hooks';
+import { useDownloadFanfare, useUnsavedChanges } from '@/components/ui/hooks';
 import { Heading } from '@/components/ui/typography';
 import { apiPut } from '@/lib/api-client';
 import { hasFeature } from '@/lib/entitlements';
@@ -360,7 +360,9 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
 function ProducePrice({ year, current, onSaved }: { year: number; current: number | null; onSaved: () => void }) {
     const t = useTranslations('ag.rentYear');
     const apiUrl = useTenantApiUrl();
-    const [value, setValue] = useState(current == null ? '' : String(current));
+    const saved = current == null ? '' : String(current);
+    const [value, setValue] = useState(saved);
+    useUnsavedChanges(value !== saved);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 

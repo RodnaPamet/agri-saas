@@ -187,12 +187,13 @@ function setUrl(search: string) {
  * provider here Radix throws on render, so this mirrors production
  * rather than deleting the tooltips to suit the test.
  */
+const page = () => (
+    <TooltipProvider delayDuration={0}>
+        <LocationDetailPage />
+    </TooltipProvider>
+);
 function renderPage() {
-    render(
-        <TooltipProvider delayDuration={0}>
-            <LocationDetailPage />
-        </TooltipProvider>,
-    );
+    return render(page());
 }
 
 /** Render on the Overview tab with the parcels accordion expanded. */
@@ -337,6 +338,23 @@ describe('reaching the locator from the tab the page opens on (desktop)', () => 
         expect(screen.queryByTestId('map-canvas')).toBeNull();
         expect(screen.getByRole('list', { name: 'Parcel groups' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Драгоево · 2 parcels' })).toBeInTheDocument();
+    });
+
+    // Break: the assistant opening «пшеницата в блок Север» while the block is
+    // already open on its map, where nothing would change (#3903).
+    it('goes to the tab and the crop of a link to the block already open', () => {
+        setUrl('');
+        const { rerender } = renderPage();
+        expect(screen.getByTestId('map-canvas')).toBeInTheDocument();
+
+        setUrl('?crop=Wheat&tab=overview');
+        rerender(page());
+        fireEvent.click(screen.getByRole('button', { name: /^Parcels/ }));
+        expect(tableParcelNames()).toEqual(['Нива 1', 'Нива 2']);
+
+        // A link, not a lock.
+        fireEvent.click(screen.getByRole('tab', { name: 'Map' }));
+        expect(screen.getByTestId('map-canvas')).toBeInTheDocument();
     });
 
     // Break: leaving the satellite layer switches on screen while the

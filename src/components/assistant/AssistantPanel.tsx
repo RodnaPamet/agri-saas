@@ -10,7 +10,7 @@
  */
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 
 import type { PageContext } from '@/app-layer/schemas/assistant';
 import {
@@ -46,6 +46,7 @@ import {
     useAssistantTurns,
     type AssistantTurn,
 } from './store';
+import { hasTypedFields } from './typed-fields';
 
 /** From here on the page keeps enough room beside the panel. */
 const DOCKED_FROM_PX = 1280;
@@ -57,10 +58,12 @@ const DOCKED_FROM_PX = 1280;
 const DOCK_VARIABLE = '--assistant-dock';
 
 /**
- * «Спри» comes up where «Попитай» was. A press this soon after a question is
- * the second half of a double one, and must not stop the answer.
+ * A press this soon after the one before is the second half of a double one. It
+ * must not stop the answer («Спри» comes up where «Попитай» was), nor answer the
+ * question about unsaved work, which comes up under it.
  */
 const DOUBLE_PRESS_MS = 600;
+const doublePress = (since: number): boolean => Date.now() - since <= DOUBLE_PRESS_MS;
 
 /** Closer to the end than this, the person is following the answer. */
 const FOLLOWING_PX = 40;
@@ -98,28 +101,45 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
         if (!docked) setAssistantOpen(false);
     }, [pathname, docked]);
 
-    /** Said to a screen reader: the page changes, and the focus stays here. */
-    const [opened, setOpened] = useState('');
+    const [opening, startOpening] = useTransition();
+    /** The page opened from here, once it is on the screen. */
+    const [opened, setOpened] = useState<OpenablePage | null>(null);
+    /** Why the last answer did not open its page, though its text says it does. */
+    const [held, setHeld] = useState<'unsaved' | 'notice' | null>(null);
     const openPage = (page: OpenablePage): void => {
-        // Not left to the effect above: the same page with other filters has
-        // the same pathname.
-        if (!docked) setAssistantOpen(false);
-        setOpened(page.label);
-        router.push(page.href);
+        setHeld(null);
+        setOpened(null);
+        startOpening(() => {
+            router.push(page.href);
+            // In the page's own transition, so it comes true together with it.
+            setOpened(page);
+        });
     };
+    // Not left to the effect above: the same page with other filters has the
+    // same pathname.
+    const lastOpened = useRef(opened);
+    useEffect(() => {
+        if (lastOpened.current === opened) return;
+        lastOpened.current = opened;
+        if (opened && !docked) setAssistantOpen(false);
+    }, [opened, docked]);
 
     // An answer to «отвори …» opens it, once, as it comes. With something
     // unsaved, or a notice to read, it is a button like any other.
     useEffect(() =>
         onAnswered(owner, (answer) => {
-            if (!open || answer.notice || answer.open?.mode !== 'now' || hasUnsavedChanges()) return;
+            if (!open || answer.open?.mode !== 'now') return;
             const page = pageOfScreen(answer.open, tenantSlug);
-            if (page) openPage(page);
+            if (!page) return;
+            if (hasUnsavedChanges() || hasTypedFields()) setHeld('unsaved');
+            else if (answer.notice) setHeld('notice');
+            else openPage(page);
         }),
     );
 
     /** Pressed while something is unsaved. The question in the box is not such a thing. */
     const [leaving, setLeaving] = useState<OpenablePage | null>(null);
+    const leavingSince = useRef(0);
     const pressed = useRef<HTMLElement | null>(null);
     useEffect(() => {
         if (leaving !== null) return;
@@ -132,6 +152,7 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
             return;
         }
         pressed.current = button;
+        leavingSince.current = Date.now();
         setLeaving(page);
     };
 
@@ -151,7 +172,8 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
         try {
             if (!(await ensure()) || !askQuestion(owner, question, pageContext)) return false;
             askedAt.current = Date.now();
-            setOpened('');
+            setOpened(null);
+            setHeld(null);
             return true;
         } finally {
             setSending(false);
@@ -187,6 +209,7 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
                     label={t('newConversation')}
                     onClick={() => {
                         startNewConversation(owner);
+                        setHeld(null);
                         boxRef.current?.focus();
                     }}
                 />
@@ -214,6 +237,10 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
                       ? t('answerReady')
                       : last.answer.notice?.message}
             </p>
+            {/* Outside the answers, so it is in view wherever the button was. */}
+            <p role="status" className="shrink-0 px-default text-sm text-content-muted not-empty:pb-tight">
+                {opening ? t('opening') : held && t(`held.${held}`)}
+            </p>
             <AssistantComposer
                 boxRef={boxRef}
                 takeFocus={!cameBackOpen}
@@ -221,7 +248,7 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
                 onChange={(text) => setDraft(owner, text)}
                 onSend={() => void send()}
                 onStop={() => {
-                    if (Date.now() - askedAt.current > DOUBLE_PRESS_MS) stopAnswer(owner);
+                    if (!doublePress(askedAt.current)) stopAnswer(owner);
                 }}
                 sending={sending}
                 answering={answering}
@@ -259,18 +286,21 @@ export function AssistantPanel({ userId, tenantSlug, cameBackOpen }: AssistantPa
             {dialog}
             <ConfirmDialog
                 showModal={leaving !== null}
-                setShowModal={() => setLeaving(null)}
+                setShowModal={() => {
+                    if (!doublePress(leavingSince.current)) setLeaving(null);
+                }}
+                focusCancel
                 title={t('unsaved.title')}
                 description={t('unsaved.description')}
                 confirmLabel={t('unsaved.open')}
                 cancelLabel={t('unsaved.stay')}
                 onConfirm={() => {
-                    if (leaving) openPage(leaving);
+                    if (leaving && !doublePress(leavingSince.current)) openPage(leaving);
                 }}
             />
             {/* Outside the sheet, which closes as the page opens. */}
             <div aria-live="polite" className="sr-only">
-                {opened !== '' && t('opened', { page: opened })}
+                {opened && t('opened')}
             </div>
         </>
     );

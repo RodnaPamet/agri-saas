@@ -11,7 +11,7 @@ import { useRouter } from 'next/navigation';
 import { useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { Combobox } from '@/components/ui/combobox';
 import { Button } from '@/components/ui/button';
-import { useEnterSubmit } from '@/components/ui/hooks';
+import { useEnterSubmit, useUnsavedChanges } from '@/components/ui/hooks';
 import {
     Building2,
     ShieldCheck,
@@ -106,6 +106,9 @@ export default function OnboardingWizard() {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [localData, setLocalData] = useState<StepData>({});
+    const [unsaved, setUnsaved] = useState<readonly StepKey[]>([]);
+    useUnsavedChanges(unsaved.length > 0);
+    const markSaved = (step: StepKey) => setUnsaved(prev => prev.filter(s => s !== step));
     const [successBanner, setSuccessBanner] = useState(false);
 
     // ─── Load state ───
@@ -151,6 +154,7 @@ export default function OnboardingWizard() {
             setError(null);
             await apiFetch(apiUrl(tenantSlug, 'step'), 'POST', { step, action: 'save', data });
             setLocalData(prev => ({ ...prev, [step]: data }));
+            markSaved(step);
         } catch (e) {
             setError(e instanceof Error ? e.message : t('errSave'));
         } finally {
@@ -167,6 +171,7 @@ export default function OnboardingWizard() {
             const stepLocalData = localData[step] || {};
             if (Object.keys(stepLocalData).length > 0) {
                 await apiFetch(apiUrl(tenantSlug, 'step'), 'POST', { step, action: 'save', data: stepLocalData });
+                markSaved(step);
             }
             // Then complete
             const s = await apiFetch<OnboardingState>(apiUrl(tenantSlug, 'step'), 'POST', { step, action: 'complete' });
@@ -219,6 +224,7 @@ export default function OnboardingWizard() {
     // ─── Update local step data ───
     const updateStepData = (step: StepKey, data: StepData) => {
         setLocalData(prev => ({ ...prev, [step]: { ...(prev[step] || {}), ...data } }));
+        setUnsaved(prev => (prev.includes(step) ? prev : [...prev, step]));
     };
 
     // ─── Admin guard (must be after all hooks) ───

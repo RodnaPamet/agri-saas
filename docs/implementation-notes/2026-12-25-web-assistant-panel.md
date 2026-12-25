@@ -45,8 +45,8 @@ forms, and ignores them if the stream carries any. That is step 5.
   to the right edge adds it to its offset: the update and offline bars, the
   toasts. A new one must too, or it covers the question box.
 - **On a phone the sheet closes when the page changes**, as the menu does. A page
-  opened from an answer closes it directly, because the same page with other
-  filters has the same path.
+  opened from an answer closes it when it has come, also when the path is the
+  same and only the filters are other. Until then the panel says «Отваря се…».
 - **«Асистентът да вижда данните на стопанството» is offered in an empty
   conversation** to somebody who has only the first consent: without it the
   example question on the same screen cannot be answered.
@@ -64,11 +64,25 @@ forms, and ignores them if the stream carries any. That is step 5.
   nothing, and there is no «already opened» mark to keep.
 - **It does not open by itself** when the panel is closed, when something is
   unsaved, or when the server added a notice, which the page would hide on a
-  phone. The button is there in every case, also after it did open.
+  phone. The button is there in every case, also after it did open. The answer's
+  text says that the page opens, so for the last two reasons a line above the
+  question box says that it did not, and why.
+- **«Something is unsaved» is asked in two ways.** A form that reports itself to
+  `@/lib/unsaved/registry` is known exactly, and a press on a button asks about
+  it first. Many inline forms do not report themselves, so before a page opens by
+  itself `typed-fields.ts` also looks for a text field that is not as the person
+  found it. It cannot tell a saved field from an unsaved one, so it never leads
+  to a question, only to a button instead of a page that opens.
+- **The question about unsaved work ignores a press that comes too soon.** The
+  second half of a double press would land on it, and leave or stay unread.
 - **The focus stays where it is**: in the question box, or on the button pressed.
-  The panel stays too, so the person can go on. A live region says which page
-  opened, outside the sheet, because the sheet is closing by then.
-- **A document is made on a press**, by the route its own screen uses. The
+  The panel stays too, so the person can go on. A live region says that the page
+  is open, outside the sheet, because the sheet is closing by then. It does not
+  name it: the label is an order, «Отвори блок: Север».
+- **A crop in a block opens «Обзор»**, the only tab that filters by crop, and the
+  block's page follows the tab of a link also when it is open already.
+- **A document is made on a press**, by the route its own screen uses. How it is
+  going is kept outside the button, which leaves the page with the sheet. The
   server's sentence is shown when its code has a text; otherwise the diary's
   «Неуспешно изтегляне на дневника.»
 - **The diary's page reads several values from its address.** It handed `type`,
@@ -77,6 +91,9 @@ forms, and ignores them if the stream carries any. That is step 5.
   asks the server for the page, which hid it.
 
 ## Known limits
+
+Pressing a page button asks nothing about an inline form that does not report
+itself, as a press on any link of the app does not.
 
 On a phone, Back with the sheet open changes the page behind it, and the sheet
 then closes, as every sheet and dialog of the app does. Catching it needs a

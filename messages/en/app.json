@@ -7287,12 +7287,17 @@
         "answering": "Answering…",
         "stopped": "You stopped the answer.",
         "answerReady": "The answer is ready.",
-        "opened": "Opened: {page}",
+        "opened": "The page is open.",
+        "opening": "Opening…",
+        "held": {
+            "unsaved": "The page was not opened, because the current one may have unsaved changes. Press the button to open it.",
+            "notice": "The page was not opened, so that you can read the note first. Press the button to open it."
+        },
         "documentWorking": "Preparing the document. This can take a minute or two.",
         "documentOffline": "There is no connection. The document was not downloaded.",
         "unsaved": {
             "title": "You have unsaved changes",
-            "description": "If you open another page, you may lose what you entered here.",
+            "description": "If you open another page, you may lose what you entered on the current one. The conversation with the assistant is kept.",
             "open": "Open without saving",
             "stay": "Stay here"
         },

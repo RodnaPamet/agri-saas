@@ -52,7 +52,7 @@ import { NucleoPhoto as Photo } from '@/components/ui/icons/nucleo/photo';
 import type { FbBlock } from '@/components/ui/map/OrthoLayers';
 import { FbSelectPanel, FB_SELECTION_MAX } from '@/components/agro/FbSelectPanel';
 import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
-import { useMediaQuery, useToast } from '@/components/ui/hooks';
+import { useMediaQuery, useToast, useUnsavedChanges } from '@/components/ui/hooks';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
 import { cn } from '@/lib/cn';
@@ -220,10 +220,15 @@ function LocationDetailBody() {
     // Default to the Map tab — the field view operators reach for first. An
     // explicit `?tab=` deep-link still wins, resolved synchronously here so
     // there's no overview→map flash on load.
-    const [tab, setTab] = useState<Tab>(() => {
-        const t = searchParams.get('tab');
-        return t === 'overview' || t === 'map' || t === 'operations' ? t : 'map';
-    });
+    const linked = searchParams.get('tab');
+    const linkedTab = linked === 'overview' || linked === 'map' || linked === 'operations' ? linked : null;
+    const [tab, setTab] = useState<Tab>(linkedTab ?? 'map');
+    // And a link to this page while it is open (#3903).
+    const [lastLinkedTab, setLastLinkedTab] = useState(linkedTab);
+    if (linkedTab !== lastLinkedTab) {
+        setLastLinkedTab(linkedTab);
+        if (linkedTab) setTab(linkedTab);
+    }
     // Overview crop filter (#2): null = all crops. Chips are shown only when
     // more than one crop is present on the location.
     //
@@ -601,6 +606,8 @@ function LocationDetailBody() {
             setAdding({ ...addingHere, saving: false, failed: offParcel ? 'off-parcel' : 'other' });
         }
     };
+    // The shapes are drawn on the map and live here, not in the sheet.
+    useUnsavedChanges(Boolean(redrawGeometry ?? adding?.geometry));
     const slopeLabel = slopeAt
         ? {
               lon: slopeAt.lon,

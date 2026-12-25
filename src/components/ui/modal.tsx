@@ -699,6 +699,11 @@ export interface ConfirmModalProps {
     onConfirm: () => void | Promise<unknown>;
     /** Called when the user cancels or dismisses. Always fires on close. */
     onCancel?: () => void;
+    /**
+     * Put the focus on the secondary action as the dialog opens. Without it the
+     * focus stays on what was pressed, behind the dialog.
+     */
+    focusCancel?: boolean;
 }
 
 const toneIcon: Record<ConfirmTone, React.JSX.Element> = {
@@ -732,6 +737,7 @@ function Confirm({
     cancelLabel,
     onConfirm,
     onCancel,
+    focusCancel,
 }: ConfirmModalProps) {
     const t = useTranslations("ui.modal");
     const tc = useTranslations("common");
@@ -789,6 +795,7 @@ function Confirm({
                     variant="secondary"
                     size="sm"
                     data-modal-cancel
+                    autoFocus={focusCancel}
                     onClick={handleCancel}
                 >
                     {cancelLabel ?? tc("cancel")}

@@ -22,12 +22,14 @@ jest.mock('next-intl', () =>
 );
 afterEach(() => setTestLocale('en'));
 
+let mockSearch = '';
+afterEach(() => { mockSearch = ''; });
 // ─── next/navigation: stable params + router (Modal calls useRouter) ─
 jest.mock('next/navigation', () => ({
     useParams: () => ({ tenantSlug: 'acme', locationId: 'loc1' }),
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), back: jest.fn(), prefetch: jest.fn() }),
     // The page reads `?parcelId` / `?tab` deep-links (feat/delight-shareables).
-    useSearchParams: () => new URLSearchParams(),
+    useSearchParams: () => new URLSearchParams(mockSearch),
     // The detail page's smart back-affordance (feat/smart-nav) reads the
     // pathname to resolve its destination.
     usePathname: () => '/t/acme/locations/loc1',
@@ -93,12 +95,15 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 // `next/dynamic` resolves `import('@/components/ui/map/MapCanvas')` to
 // `m.MapCanvas`; mocking the module makes the dynamic component this stub.
 let lastSelectionHandler: ((ids: string[]) => void) | undefined;
+let drawShape: ((shape: unknown) => void) | undefined;
 jest.mock('@/components/ui/map/MapCanvas', () => ({
     MapCanvas: (props: {
         selectedIds?: string[];
         onSelectionChange?: (ids: string[]) => void;
+        onCreateGeometry?: (shape: unknown) => void;
     }) => {
         lastSelectionHandler = props.onSelectionChange;
+        drawShape = props.onCreateGeometry;
         return (
             <div data-testid="map-canvas" data-selected={(props.selectedIds ?? []).join(',')} />
         );
@@ -121,10 +126,22 @@ jest.mock('@/components/ui/map/FieldOperationPanel', () => ({ FieldOperationPane
 // The parcel sheet (#3) is now the create-operation form and mounts a
 // react-query UserCombobox; stub it — this test exercises the merge toolbar,
 // not the sheet, and provides no QueryClientProvider.
-jest.mock('@/components/ui/map/ParcelDetailSheet', () => ({ ParcelDetailSheet: () => null }));
+// Only the part that starts and cancels a drawing is left of it.
+jest.mock('@/components/ui/map/ParcelDetailSheet', () => ({
+    ParcelDetailSheet: ({ landscape }: { landscape: React.ReactNode }) => landscape,
+}));
+jest.mock('@/components/agro/LandscapeFeaturesSection', () => ({
+    LandscapeFeaturesSection: (props: { onAddStart: () => void; onAddCancel: () => void }) => (
+        <>
+            <button onClick={props.onAddStart}>Start drawing</button>
+            <button onClick={props.onAddCancel}>Cancel drawing</button>
+        </>
+    ),
+}));
 
 import { TooltipProvider } from '@/components/ui/tooltip';
 import LocationDetailPage from '@/app/t/[tenantSlug]/(app)/locations/[locationId]/page';
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 
 function openMapTab() {
     // The Map tab's icon-only controls (cadastre overlay, parcel-group
@@ -186,6 +203,19 @@ describe('Location detail — merge toolbar', () => {
         expect(url).toBe('/api/t/acme/locations/loc1/parcels/merge');
         expect(body).toEqual({ parcelIds: ['p1', 'p2'], name: 'Combined' });
         await waitFor(() => expect(mutate).toHaveBeenCalled());
+    });
+});
+
+describe('Location detail — what the assistant relies on (#3903)', () => {
+    it('counts a shape drawn on the map as unsaved, until it is given up', () => {
+        mockSearch = 'parcelId=p1';
+        openMapTab();
+        fireEvent.click(screen.getByText('Start drawing'));
+        expect(hasUnsavedChanges()).toBe(false);
+        React.act(() => drawShape?.({ type: 'Polygon', coordinates: [] }));
+        expect(hasUnsavedChanges()).toBe(true);
+        fireEvent.click(screen.getByText('Cancel drawing'));
+        expect(hasUnsavedChanges()).toBe(false);
     });
 });
 
