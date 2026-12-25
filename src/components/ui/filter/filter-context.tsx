@@ -25,12 +25,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { FilterDef } from "./filter-definitions";
 import {
   addFilterValue,
@@ -136,6 +137,16 @@ export function useFilterContext(
 
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  // The address this list opened with. While it renders for the first time the
+  // address bar can still show the page being left, whose own `status` or `q`
+  // is not ours, so then the answer comes from Next.
+  const [firstAddress] = useState(() => {
+    if (typeof window === "undefined") return "";
+    if (window.location.pathname === pathname) return window.location.search;
+    return `?${searchParams ?? ""}`;
+  });
 
   // ── Initialize state ──
   const [state, setState] = useState<FilterState>(() => {
@@ -151,14 +162,14 @@ export function useFilterContext(
       return result;
     }
     if (typeof window !== "undefined") {
-      return parseUrlToFilterState(window.location.search, filterKeys, urlConfig);
+      return parseUrlToFilterState(firstAddress, filterKeys, urlConfig);
     }
     return {};
   });
 
   const [search, setSearchRaw] = useState<string>(() => {
     if (typeof window === "undefined") return serverFilters?.q ?? "";
-    return new URLSearchParams(window.location.search).get("q") ?? "";
+    return new URLSearchParams(firstAddress).get("q") ?? "";
   });
 
   const stateRef = useRef(state);
@@ -285,20 +296,53 @@ export function useFilterContext(
     [pushToUrl],
   );
 
-  // ── Popstate sync ──
-  useEffect(() => {
-    if (!syncUrl) return;
-    const handlePopState = () => {
-      const next = parseUrlToFilterState(window.location.search, filterKeys, urlConfig);
+  // ── Address → filters ──
+  const seenAddress = useRef(firstAddress);
+
+  const readUrl = useCallback(() => {
+    seenAddress.current = window.location.search;
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("q") ?? "";
+    if (q !== searchRef.current) {
+      searchRef.current = q;
+      setSearchRaw(q);
+    }
+
+    // Compared as it is written in the address, so that our own write landing,
+    // or another part of the address changing, never replaces the filters. A
+    // value that contains the separator would come back as two values.
+    const sep = urlConfig.separator ?? ",";
+    const prefix = urlConfig.prefix ?? "";
+    const isCurrent = filterKeys.every(
+      (key) =>
+        (params.get(`${prefix}${key}`) ?? "") === (stateRef.current[key] ?? []).join(sep),
+    );
+    if (!isCurrent) {
+      const next = parseUrlToFilterState(params, filterKeys, urlConfig);
       stateRef.current = next;
       setState(next);
-      const q = new URLSearchParams(window.location.search).get("q") ?? "";
-      setSearchRaw(q);
-      searchRef.current = q;
-    };
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, [syncUrl, filterKeys, urlConfig]);
+    }
+  }, [filterKeys, urlConfig]);
+
+  // Back and Forward: the browser has already moved the address.
+  useEffect(() => {
+    if (!syncUrl) return;
+    window.addEventListener("popstate", readUrl);
+    return () => window.removeEventListener("popstate", readUrl);
+  }, [syncUrl, readUrl]);
+
+  // Any other navigation, such as a link to this list while it is open (#3903).
+  //
+  // The filters are read again only when the address CHANGES. While a write of
+  // ours is on its way the address is behind the filters but does not move, and
+  // a newer navigation replaces an older one, so an old write cannot land over
+  // a newer choice.
+  //
+  // A layout effect, because it runs in the same commit that changed the
+  // address. After a paint, a click could already have changed the filters.
+  useLayoutEffect(() => {
+    if (syncUrl && window.location.search !== seenAddress.current) readUrl();
+  }, [syncUrl, searchParams, readUrl]);
 
   // ── Derived ──
   const hasActive = useMemo(() => checkHasActive(state) || search.length > 0, [state, search]);

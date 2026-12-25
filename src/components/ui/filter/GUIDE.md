@@ -416,7 +416,7 @@ function MyEntityPageInner({ initialRows, tenantSlug }) {
 ### 3. URL sync
 
 Nothing to do — `useFilterContext` writes to the URL, `toApiSearchParams` reads state into the
-API query. Browser back/forward replays via the context's popstate handler. For non-pass-through
+API query. Back, Forward and any link to the page follow the address, also while the list is open. For non-pass-through
 API keys (e.g. a UI range token that the API consumes as `min` + `max`), add a transform:
 
 ```tsx
