@@ -187,3 +187,45 @@ export async function resolvePlace(ctx: RequestContext, words: PlaceWords): Prom
     }
     return resolveAgainst(await listParcelPlaceOptions(ctx), words);
 }
+
+export interface OneParcel {
+    readonly parcel: ResolvedParcel | null;
+    readonly unresolved: readonly Unresolved[];
+}
+
+/**
+ * The ONE parcel a field record is about (#3891). A block and a parcel said
+ * together narrow each other («парцел 3 в Север»), where `resolveAgainst` adds
+ * them up: a treatment covers both, a note is written on one. A block alone
+ * answers only when it has a single parcel; otherwise its parcels are the
+ * choice to put to the person.
+ */
+export function resolveOneAgainst(
+    options: readonly Option[],
+    words: { readonly block?: string; readonly parcel?: string },
+): OneParcel {
+    let among = options;
+    let said = words.parcel;
+    if (words.block !== undefined) {
+        const block = resolveAgainst(options, { block: words.block });
+        if (block.unresolved.length > 0) return { parcel: null, unresolved: block.unresolved };
+        const ids = new Set(block.parcels.map((p) => p.id));
+        among = options.filter((o) => ids.has(o.id));
+        said ??= words.block;
+    }
+    if (said === undefined) return { parcel: null, unresolved: [] };
+    const found = words.parcel === undefined
+        ? { parcels: among.map((o) => ({ id: o.id, label: label(o), crop: o.cropType })), unresolved: [] }
+        : resolveAgainst(among, { parcels: [words.parcel] });
+    if (found.parcels.length === 1) return { parcel: found.parcels[0] as ResolvedParcel, unresolved: [] };
+    if (found.unresolved.length > 0) return { parcel: null, unresolved: found.unresolved };
+    return { parcel: null, unresolved: [{ said, candidates: found.parcels.slice(0, 5).map((p) => p.label) }] };
+}
+
+export async function resolveOneParcel(
+    ctx: RequestContext,
+    words: { readonly block?: string; readonly parcel?: string },
+): Promise<OneParcel> {
+    if (words.block === undefined && words.parcel === undefined) return { parcel: null, unresolved: [] };
+    return resolveOneAgainst(await listParcelPlaceOptions(ctx), words);
+}

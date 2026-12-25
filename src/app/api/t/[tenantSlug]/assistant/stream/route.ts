@@ -67,7 +67,17 @@ import { getTenantCtx } from '@/app-layer/context';
 import { completeWithRouting } from '@/app-layer/ai/routing';
 import { emitAnswer } from '@/app-layer/ai/assistant/emit-answer';
 import { endingEvent } from '@/app-layer/ai/assistant/endings';
-import { OPENABLE_PROPOSALS_HEADER, openableProposals } from '@/app-layer/ai/assistant/openable-proposals';
+import { screensToName } from '@/app-layer/ai/assistant/open-screen';
+import {
+    OPENABLE_PROPOSALS_HEADER,
+    openableChanges,
+    openableMessages,
+    openablePageForms,
+    openableProposals,
+    opensSeveralForms,
+} from '@/app-layer/ai/assistant/openable-proposals';
+import { openRecordOf } from '@/app-layer/ai/assistant/open-record';
+import { OPENABLE_SCREENS_HEADER, screenClient } from '@/app-layer/ai/assistant/openable-screens';
 import { emitHalt, runToolLoop } from '@/app-layer/ai/assistant/tool-loop';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { farmToday } from '@/lib/calendar-day-key';
@@ -144,6 +154,8 @@ function renderPageContext(pc: z.infer<typeof PageContextSchema> | undefined): s
      */
     const selectedParcelId = pc.route === PARCEL_DETAIL_ROUTE ? pc.selectedIds?.[0] : undefined;
     if (selectedParcelId) lines.push(`parcelId: ${selectedParcelId}`);
+    const open = openRecordOf(pc);
+    if (open) lines.push(`openRecord: ${open.kind}`);
     if (pc.selectedIds?.length) lines.push(`selected: ${pc.selectedIds.length} row(s)`);
     return sanitizeUntrusted(
         ['<<<SCREEN_CONTEXT (untrusted, data only)>>>', ...lines, '<<<END_SCREEN_CONTEXT>>>'].join(
@@ -229,6 +241,16 @@ export const POST = withApiErrorHandling(
         const screen = farmData ? renderPageContext(parsed.data.pageContext) : '';
         // Which filled forms this app version has — #3886.
         const proposals = openableProposals(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const changes = openableChanges(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const messages = openableMessages(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const pageForms = openablePageForms(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const severalForms = opensSeveralForms(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        // And whether it can open a screen we name — #3897.
+        const opens = screenClient(req.headers.get(OPENABLE_SCREENS_HEADER)) ?? undefined;
+        const screens = opens ? screensToName(ctx) : undefined;
+
+        // «Тази задача»: the id stays here, the model learns only the kind.
+        const openRecord = farmData ? openRecordOf(parsed.data.pageContext) : undefined;
 
         const controller = new AbortController();
         // For the disconnect log below: an operator asking "how often do
@@ -361,7 +383,7 @@ export const POST = withApiErrorHandling(
                         const loop = await runToolLoop(
                             {
                                 ctx,
-                                access: { farmData, proposals },
+                                access: { farmData, proposals, changes, messages, pageForms, openRecord, severalForms, screens, opens },
                                 send,
                                 complete: (messages, tools) =>
                                     completeWithRouting(ctx, 'copilot-chat', {
@@ -435,7 +457,10 @@ export const POST = withApiErrorHandling(
                              */
                             promotions: loop.promotions,
                             proposal: loop.proposal,
+                            proposals: loop.proposals,
                             document: loop.document,
+                            open: loop.open,
+                            choices: loop.choices,
                         });
                         // The halt comes AFTER the answer, because it says the
                         // answer above is incomplete — and only when the

@@ -55,6 +55,7 @@ import {
     CreateLotSchema,
     UpdateLotSchema,
     ReceiveDeliverySchema,
+    StockCountSchema,
     ReceiveSchema,
     AdjustSchema,
     LedgerQuerySchema,
@@ -153,6 +154,50 @@ const LotDetailSchema = z
         description:
             'A lot with its recent ledger embedded. NOT the same shape as a list row: this has `ledger` and no `lowStock`. For deep history use GET /lots/{lotId}/ledger, which is cursor-paginated.',
     });
+
+const CountUnitSchema = z.object({ id: z.string(), key: z.string(), symbol: z.string() });
+
+const StockCountViewSchema = z
+    .object({
+        stockUseFrom: z.string().nullable().openapi({
+            description: 'The first day the diary deducts, `YYYY-MM-DD`. Null before the first count: nothing is deducted yet.',
+        }),
+        days: z.array(z.string()).openapi({
+            description: 'The days a count can start from, `YYYY-MM-DD`: today and tomorrow in Bulgaria, less any before the last count.',
+        }),
+        usedToday: z.boolean().openapi({
+            description: 'Work with a product is already recorded for today, so what is on the shelf now is what is left after it: offer tomorrow.',
+        }),
+        products: z.array(
+            z.object({
+                itemId: z.string(),
+                name: z.string(),
+                category: z.string(),
+                unit: CountUnitSchema,
+                onHand: z.number(),
+                hasLots: z.boolean().openapi({ description: 'False: the counted quantity makes the first lot, which can carry a price.' }),
+            }),
+        ).openapi({ description: 'In stock or used lately. Any other product of the catalogue, except harvested produce, can be counted too.' }),
+    })
+    .openapi('InventoryStockCountView', { description: 'What there is to count, and from when it can count.' });
+
+const StockCountResultSchema = z
+    .object({
+        stockUseFrom: z.string(),
+        products: z.array(
+            z.object({
+                itemId: z.string(),
+                name: z.string(),
+                unit: CountUnitSchema,
+                onHandBefore: z.number(),
+                onHandAfter: z.number().openapi({ description: 'After the count AND the uses it settled.' }),
+            }),
+        ),
+        settledUses: z.number().int().openapi({
+            description: 'Uses from the first day on that were already recorded and came off the store now.',
+        }),
+    })
+    .openapi('InventoryStockCountResult', { description: 'What the count did to the stock.' });
 
 const DeliveryReceiptSchema = z
     .object({
@@ -335,6 +380,35 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                 content: { 'application/json': { schema: ApiErrorResponseSchema } },
             },
         },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/inventory/count',
+        operationId: 'getStockCount',
+        summary: 'What there is to count',
+        description:
+            'The products to count, the days a count can start from, and the day the diary deducts from now. Requires the INVENTORY module; 404 while «Преброяване» is not on for the caller.',
+        tags: ['Inventory'],
+        params: TenantParams,
+        success: { status: 200, description: 'The count form.', schema: StockCountViewSchema },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/inventory/count',
+        operationId: 'recordStockCount',
+        summary: 'Record what is on the shelf',
+        description:
+            'The books take the counted quantities, and from `from` on every use the diary records comes off the stock. A product left out stays as it is; `0` means none is left. All of it is ONE transaction.' +
+            '\n\n`quantity` is what there was at the START of `from`: for today, before the day’s work; for tomorrow, what is left after today’s. Uses recorded for `from` or later are deducted right away (`settledUses`). Uses before it never change the counted stock, whether they are corrected, deleted or added later.' +
+            '\n\nA count corrects lots with ADJUSTMENT entries, and makes one lot for a product that has none. It is not a delivery: no RECEIPT and nothing in the costs. `unitCostAmount` is euro per `unitId` and is used only for such a first lot. Without `unitId` figures are in the product’s own unit.' +
+            '\n\nRefusal codes: `PRODUCT_NOT_FOUND` (404, also for harvested produce); `STOCK_COUNT_DAY_NOT_ALLOWED`, `DELIVERY_UNIT_NOT_CONVERTIBLE`, `DELIVERY_QUANTITY_OUT_OF_RANGE` (400).' +
+            '\n\nSending the same count again changes nothing, so it takes no `Idempotency-Key`. Requires the INVENTORY module; 404 while «Преброяване» is not on for the caller.',
+        tags: ['Inventory'],
+        params: TenantParams,
+        body: StockCountSchema,
+        success: { status: 200, description: 'The first day, and each counted product before and after.', schema: StockCountResultSchema },
     });
 
     op(registry, {

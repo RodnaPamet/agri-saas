@@ -34,6 +34,9 @@ const BaseRole = z.enum(['ADMIN', 'EDITOR', 'AUDITOR', 'READER']);
  */
 const PermissionsJson = z.record(z.string(), z.record(z.string(), z.boolean()));
 
+/** The farm's dictation switch (#3902). */
+export const UpdateVoiceSettingsSchema = z.object({ enabled: z.boolean() }).strict();
+
 export const UpdateModulesSchema = z
     .object({
         enabledModules: z

@@ -5,6 +5,7 @@ import { CreateCropSeasonSchema } from '@/app-layer/schemas/parcel-history.schem
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * POST /api/t/{slug}/agro/parcels/{parcelId}/crop-seasons
@@ -30,7 +31,7 @@ export const POST = withApiErrorHandling(
                 harvestedAt: body.harvestedAt ? new Date(body.harvestedAt) : null,
                 notes: body.notes ?? null,
                 yieldKgPerDca: body.yieldKgPerDca ?? null,
-            });
+            }, readIdempotencyKey(req));
             return jsonResponse({ id: row.id }, { status: 201 });
         },
     ),

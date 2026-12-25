@@ -10,6 +10,7 @@ import { env } from '@/env';
 import { resolveFlags } from '@/lib/feature-flags';
 import { AGE_CONFIRMATION_FLAG } from '@/lib/legal/age';
 import { aiConsentState } from '@/lib/legal/ai-consent';
+import { voiceConsentState } from '@/lib/legal/voice-consent';
 import {
     DELETION_GRACE_DAYS,
     subjectMayCancelErasure,
@@ -46,6 +47,9 @@ export const GET = withApiErrorHandling(async () => {
             aiConsentVersion: true,
             aiExtraDataConsentAt: true,
             aiExtraDataConsentVersion: true,
+            // The voice agreement (#3902), same query.
+            voiceConsentAt: true,
+            voiceConsentVersion: true,
             // P5.6b / agrent-ios — the pending-deletion state, on the query
             // this handler ALREADY runs, so the field costs no extra round
             // trip. See `deletion` in the response for why it lives here
@@ -387,6 +391,10 @@ export const GET = withApiErrorHandling(async () => {
             // with `currentVersion`; until then every AI route answers
             // 403 `AI_CONSENT_REQUIRED`, which is the actual gate.
             aiConsent: aiConsentState(user),
+            // The voice agreement (#3902). ADDITIVE, same shape and same use:
+            // `required: true` ⇒ ask before recording, then
+            // `POST /api/account/voice-consent` with `currentVersion`.
+            voiceConsent: voiceConsentState(user),
             /**
              * A pending account deletion, or `null` (P5.6b, #1597).
              *

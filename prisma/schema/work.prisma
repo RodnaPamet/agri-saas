@@ -204,3 +204,25 @@ model TaskTemplate {
 
   @@index([tenantId, createdAt])
 }
+
+/// Which `Idempotency-Key` made which record (#3896), for the creates that have
+/// no key column of their own: a second send answers with `recordId`, read
+/// again, instead of creating a second record. `digest` is what the key was
+/// first sent with, so the same key with a different body is refused.
+///
+/// `recordId` is not a foreign key: one table serves many kinds of record. It
+/// holds no copy of what was sent and names no person. Rows older than 90 days
+/// go with the farm's next create (`src/lib/db/create-once.ts`).
+model IdempotentRequest {
+  id        String   @id @default(uuid())
+  tenantId  String
+  key       String
+  digest    String
+  recordId  String
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@index([tenantId, createdAt])
+}

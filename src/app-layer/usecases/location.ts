@@ -5,6 +5,7 @@ import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/commo
 import { logEvent } from '../events/audit';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { assertActiveMembers } from '../policies/member.policies';
@@ -111,9 +112,15 @@ export async function getLocationParcelTile(
     return runInTenantContext(ctx, (db) => ParcelRepository.mvtForTile(db, ctx, locationId, z, x, y));
 }
 
-export async function createLocation(ctx: RequestContext, data: CreateLocationInput) {
+export async function createLocation(ctx: RequestContext, data: CreateLocationInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'location',
+        body: { ...data },
+        read: (db, id) => LocationRepository.getById(db, ctx, id),
+        recordId: (row) => row.id,
+    }, async (db) => {
         // Plan gate: a startup-farmer (FREE) tenant caps the number of
         // farms/fields. In the create's own transaction, so it is exact.
         await assertWithinLimit(ctx, 'location', db);

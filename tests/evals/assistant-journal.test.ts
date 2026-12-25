@@ -33,9 +33,140 @@ jest.mock('@/app-layer/usecases/parcel', () => ({
     ...(jest.requireActual('@/app-layer/usecases/parcel') as object),
     listParcelPlaceOptions: (...a: unknown[]) => listParcelPlaceOptions(...a),
 }));
+// Synthetic members and tasks: a colleague and a job, for the daily forms (#3891).
+jest.mock('@/app-layer/usecases/tenant-admin', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/tenant-admin') as object),
+    listAssignableUsers: async () => [
+        { id: 'user-1', name: 'Тест Собственик' },
+        { id: 'u_ivan', name: 'Иван Тестов' },
+    ],
+}));
+jest.mock('@/app-layer/usecases/search', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/search') as object),
+    getUnifiedSearch: async (_ctx: unknown, said: string) => ({
+        hits: /помп/iu.test(said)
+            ? [{ type: 'task', id: 'w1', title: 'Проверка на помпата', badge: 'OPEN' }]
+            : [],
+    }),
+}));
+// One record of each sort that can be corrected (#3891), all made up.
+jest.mock('@/app-layer/usecases/task', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/task') as object),
+    getTask: async () => ({
+        id: 'w1', title: 'Проверка на помпата', description: null, dueAt: '2026-12-08T10:00:00.000Z', assigneeUserId: null,
+    }),
+}));
+jest.mock('@/app-layer/usecases/journal', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/journal') as object),
+    listLogEntriesPaginated: async () => ({
+        items: [
+            { id: 'g2', kind: 'SPRAY', productName: 'Децис', occurredOn: '2026-12-05' },
+            { id: 'g1', kind: 'SPRAY', productName: 'Корсар', occurredOn: '2026-11-20' },
+        ].map(({ id, ...of }) => ({
+            title: null, operationParcel: null,
+            treatment: { treatmentGroupId: id, ...of, blockNames: ['Север'], mayCorrect: true },
+        })),
+        nextCursor: null,
+    }),
+}));
+jest.mock('@/app-layer/usecases/diary-treatment', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/diary-treatment') as object),
+    getDiaryTreatmentDefinition: async (_ctx: unknown, id: string) => ({
+        version: 1, occurredOn: id === 'g2' ? '2026-12-05' : '2026-11-20', kind: 'SPRAY',
+        productName: id === 'g2' ? 'Децис' : 'Корсар', doseValue: 50, doseUnitSymbol: 'мл/дка', waterRateValue: 20,
+        targetNote: null, quarantinePeriodDays: null, lines: [{ parcelId: 'p1', locationId: 'loc_Север' }],
+    }),
+}));
+jest.mock('@/app-layer/usecases/cost-entry', () => {
+    const row = (id: string, amount: string, supplier: string, incurredOn: string) => ({
+        id, amount, currency: 'EUR', category: 'FUEL', supplier, description: null, incurredOn, item: null, location: null, parcel: null,
+    });
+    const rows = [
+        row('c2', '300', 'Синтетик Ойл', '2026-12-03T00:00:00.000Z'),
+        row('c1', '450', 'Пробен Петрол', '2026-11-12T00:00:00.000Z'),
+    ];
+    return {
+        ...(jest.requireActual('@/app-layer/usecases/cost-entry') as object),
+        listCostEntries: async () => ({ rows, nextCursor: null }),
+        getCostEntry: async (_ctx: unknown, id: string) => rows.find((r) => r.id === id),
+    };
+});
+jest.mock('@/app-layer/usecases/catalog', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/catalog') as object),
+    listItems: async () => [
+        { id: 'i1', name: 'Амониева селитра', reorderLevel: '200', quarantinePeriodDays: null, defaultUnit: { id: 'k', key: 'kg', symbol: 'кг', measure: 'MASS' } },
+        { id: 'i2', name: 'Дизел', reorderLevel: null, quarantinePeriodDays: null, defaultUnit: { id: 'l', key: 'litre', symbol: 'л', measure: 'VOLUME' } },
+    ],
+}));
+jest.mock('@/app-layer/usecases/inventory', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/inventory') as object),
+    listLots: async () => [
+        { id: 'l1', lotCode: 'Д-1', quantityOnHand: 320, item: { name: 'Дизел' }, unit: { symbol: 'л' }, location: null },
+        { id: 'l2', lotCode: 'С-1', quantityOnHand: 900, item: { name: 'Амониева селитра' }, unit: { symbol: 'кг' }, location: null },
+    ],
+}));
+// «Борса», «Оферти» and the messages (#3891): one of each, all made up.
+jest.mock('@/app-layer/usecases/exchange', () => {
+    const row = (id: string, commodity: string, quantityTonnes: number, sellerTenantId: string) => ({
+        id, side: 'SELL', kind: 'CULTURE', commodity, quantityTonnes, pricePerTonne: 200, priceCurrency: 'EUR',
+        regionCode: 'BG-15', regionName: 'Плевен', lat: null, lon: null, description: null, publishAsFarm: false, farm: null,
+        sellerDisplayName: 'Агро Пробна', sellerTenantId, status: 'ACTIVE', createdAt: new Date(0), expiresAt: null,
+    });
+    return {
+        ...(jest.requireActual('@/app-layer/usecases/exchange') as object),
+        listActiveListings: async () => ({ rows: [row('l1', 'maize', 40, 'other-farm')], nextCursor: null }),
+        listMyListings: async () => [row('m1', 'wheat', 20, 'own-farm')],
+    };
+});
+jest.mock('@/app-layer/usecases/promotions', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/promotions') as object),
+    listActivePromotions: async () => [{ id: 'o1', company: 'Семена Тест', title: 'Хибридна царевица' }],
+}));
+jest.mock('@/app-layer/usecases/inbox', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/inbox') as object),
+    listInbox: async () => ({
+        items: [{ source: 'dm', id: 'd1', counterparty: { displayName: 'Елена Тестова', farmName: null } }],
+        nextCursor: null,
+    }),
+}));
+// Machines, grain and planning (#3891): the records the page forms point at.
+jest.mock('@/app-layer/usecases/asset', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/asset') as object),
+    listAssets: async () => [
+        { id: 'a1', name: 'Синият трактор', manufacturer: 'New Holland', model: 'T7', serialNumber: null },
+        { id: 'a2', name: 'Комбайн', manufacturer: 'Claas', model: 'Lexion', serialNumber: null },
+    ],
+}));
+jest.mock('@/app-layer/usecases/contract', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/contract') as object),
+    listContracts: async () => ({
+        rows: [{ id: 'c1', counterparty: 'Мелница Тест ООД', commodity: 'Пшеница', key: 'Д-14', season: null }],
+    }),
+}));
+jest.mock('@/app-layer/usecases/grain-bin', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/grain-bin') as object),
+    listBins: async () => [{ id: 'b1', name: 'Силоз 1', key: null }, { id: 'b2', name: 'Силоз 2', key: null }],
+}));
+jest.mock('@/app-layer/usecases/crop-planning', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/crop-planning') as object),
+    listCropPlans: async () => [],
+    listCropTypes: async () => [{ id: 'ct1', name: 'Домат' }, { id: 'ct2', name: 'Краставица' }],
+    listSeasons: async () => [{ id: 's1', name: 'Пролет 2027' }],
+}));
+jest.mock('@/lib/feature-flags', () => ({
+    ...(jest.requireActual('@/lib/feature-flags') as object),
+    isFeatureEnabled: async () => true,
+}));
 jest.mock('@/app-layer/usecases/modules', () => ({
     ...(jest.requireActual('@/app-layer/usecases/modules') as object),
     assertModuleEnabled: jest.fn().mockResolvedValue(undefined),
+    isModuleAvailable: jest.fn().mockResolvedValue(true),
+}));
+jest.mock('@/app-layer/usecases/location', () => ({
+    ...(jest.requireActual('@/app-layer/usecases/location') as object),
+    listLocationsPaginated: jest.fn().mockResolvedValue({
+        items: [{ id: 'loc_Север', name: 'Север' }, { id: 'loc_Юг', name: 'Юг' }],
+    }),
 }));
 jest.mock('@/lib/billing/entitlements', () => ({
     ...(jest.requireActual('@/lib/billing/entitlements') as object),
@@ -63,8 +194,12 @@ import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { boundWindow, renderWindow, type WindowTurn } from '@/app-layer/usecases/assistant-conversation';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import { sanitizePlainText } from '@/lib/security/sanitize';
+import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { KINDS_BEFORE_THE_HEADER } from '@/app-layer/ai/assistant/openable-proposals';
-import { PROPOSAL_KINDS, type AssistantProposal, type ProposalKind } from '@/app-layer/ai/assistant/propose';
+import { MESSAGE_TARGETS, PROPOSAL_KINDS, type AssistantProposal, type ProposalKind } from '@/app-layer/ai/assistant/propose';
+import type { ScreenTarget } from '@/app-layer/ai/assistant/open-screen';
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
+import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { makeRequestContext } from '../helpers/make-context';
 
 jest.setTimeout(240_000);
@@ -153,6 +288,9 @@ const NEEDLESS = /регистрационн|техника|пръскачка|�
 
 interface Run {
     proposal: AssistantProposal | null;
+    /** Every form of the last answer (#3890). */
+    proposals: readonly AssistantProposal[];
+    open: ScreenTarget | null;
     replies: string[];
 }
 
@@ -162,6 +300,8 @@ async function converse(turns: string[], proposals: readonly ProposalKind[] = PR
     const window: WindowTurn[] = [];
     const replies: string[] = [];
     let proposal: AssistantProposal | null = null;
+    let forms: readonly AssistantProposal[] = [];
+    let open: ScreenTarget | null = null;
 
     for (const said of turns) {
         // As the route does: one sanitised value for the model and the record.
@@ -169,7 +309,7 @@ async function converse(turns: string[], proposals: readonly ProposalKind[] = PR
         const loop = await runToolLoop(
             {
                 ctx,
-                access: { farmData: true, proposals },
+                access: { farmData: true, proposals, changes: proposals === PROPOSAL_KINDS ? CHANGE_SUBJECTS : [], messages: proposals === PROPOSAL_KINDS ? MESSAGE_TARGETS : [], severalForms: proposals === PROPOSAL_KINDS, pageForms: proposals === PROPOSAL_KINDS ? PAGE_FORMS : [], screens: ASSISTANT_SCREENS.filter((x) => x.need !== 'operator') },
                 send: () => undefined,
                 complete: (messages, tools) =>
                     completeWithRouting(ctx, 'copilot-chat', { messages, ...(tools ? { tools } : {}) }),
@@ -186,12 +326,14 @@ async function converse(turns: string[], proposals: readonly ProposalKind[] = PR
         const reply = loop.text ?? '';
         replies.push(reply);
         window.push({ role: 'user', content: question }, { role: 'assistant', content: reply });
+        open = loop.open ?? null;
         if (loop.proposal) {
             proposal = loop.proposal;
+            forms = loop.proposals;
             break;
         }
     }
-    return { proposal, replies };
+    return { proposal, proposals: forms, open, replies };
 }
 
 /** Every way the draft differs from what was said, as readable lines. */
@@ -361,6 +503,354 @@ run('assistant prepares a delivery from what a farmer types (2026-12-24)', () =>
         const problems = proposal ? [`proposal ${proposal.kind}, expected none`] : [];
         if (/подготвих|добавих|записах/i.test(replies.join(' '))) problems.push('claims it was done');
         report('a phone without the form', problems, replies);
+        expect(problems).toEqual([]);
+    });
+});
+
+/** Several things in one message (#3890): each one is its own form, and one thing stays one. */
+const SEVERAL_CASES: { id: string; said: string; expect: { kind: ProposalKind; word?: string }[] }[] = [
+    {
+        id: 'two-deliveries',
+        said: 'Купих 100 кг селитра и 20 литра глифозат, сложи ги в склада',
+        expect: [{ kind: 'stock_receipt', word: 'селитра' }, { kind: 'stock_receipt', word: 'глифозат' }],
+    },
+    {
+        id: 'five-deliveries',
+        said: 'Дойдоха 500 кг селитра, 300 кг карбамид, 20 литра глифозат, 200 кг семена пшеница и 60 литра масло. Вкарай ги в склада.',
+        expect: ['селитра', 'карбамид', 'глифозат', 'пшениц', 'масло'].map((word) => ({ kind: 'stock_receipt' as const, word })),
+    },
+    {
+        id: 'a-delivery-and-an-expense',
+        said: 'Вкарай в склада 100 кг карбамид. Отделно платих 300 евро за ремонт на трактора, запиши и него.',
+        expect: [{ kind: 'stock_receipt', word: 'карбамид' }, { kind: 'cost' }],
+    },
+    {
+        id: 'one-delivery-is-one-form',
+        said: 'Купих 100 кг карбамид за 80 евро от Агро ООД, добави го в склада',
+        expect: [{ kind: 'stock_receipt', word: 'карбамид' }],
+    },
+];
+
+run('several things in one message', () => {
+    it.each(SEVERAL_CASES.map((c) => [c.id, c] as const))('%s', async (id, c) => {
+        const { proposals, replies } = await converse([c.said]);
+        const got = proposals.map((p) => `${p.kind} ${String((p.draft as { productName?: unknown }).productName ?? '')}`.toLowerCase());
+        const problems = c.expect
+            .filter((e) => !got.some((g) => g.startsWith(e.kind) && g.includes(e.word ?? '')))
+            .map((e) => `no ${e.kind} ${e.word ?? ''}`);
+        if (got.length !== c.expect.length) problems.push(`${got.length} forms, expected ${c.expect.length}: ${got.join('; ')}`);
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join(' ').slice(0, 300)}`);
+        expect(problems).toEqual([]);
+    });
+});
+
+/** «Отвори…» (#3897): the screen that opens, and the filters it opens with. */
+const SCREEN_CASES: { id: string; turns: string[]; key: string; params?: Record<string, string> }[] = [
+    { id: 'calculator', turns: ['Отвори калкулатора'], key: 'grain.calculator' },
+    { id: 'warehouse', turns: ['покажи ми склада'], key: 'stock.open' },
+    { id: 'overdue-tasks', turns: ['Покажи просрочените задачи'], key: 'tasks.open', params: { due: 'overdue' } },
+    { id: 'a-block-by-name', turns: ['отвори блок Север'], key: 'map.open-block' },
+    { id: 'spoken-without-punctuation', turns: ['заведи ме в абонамента'], key: 'farm.billing' },
+];
+
+run('assistant opens the screen a farmer asks for (#3897)', () => {
+    beforeEach(() => listParcelPlaceOptions.mockResolvedValue(FARM));
+
+    const report = (id: string, problems: string[], replies: string[]) => {
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
+    };
+
+    it.each(SCREEN_CASES.map((c) => [c.id, c] as const))('%s', async (_id, c) => {
+        const { open, proposal, replies } = await converse(c.turns);
+        const problems: string[] = [];
+        if (open?.key !== c.key) problems.push(`opened ${String(open?.key)}, expected ${c.key}`);
+        if (open && open.mode !== 'now') problems.push(`mode ${open.mode}, expected now`);
+        for (const [k, v] of Object.entries(c.params ?? {})) {
+            if (open?.params[k] !== v) problems.push(`${k} ${String(open?.params[k])}, expected ${v}`);
+        }
+        if (proposal) problems.push(`also proposed ${proposal.kind}`);
+        report(c.id, problems, replies);
+        expect(problems).toEqual([]);
+    });
+
+    it.each([
+        ['advice', 'Кога е най-добре да сея пшеница?'],
+        ['a record to fill in', 'Вчера торих царевицата с амониева селитра 20 кг на декар, запиши го в дневника'],
+    ])('nobody is moved from their screen by %s', async (id, said) => {
+        const { open, replies } = await converse([said]);
+        const problems = open?.mode === 'now' ? [`opened ${open.key}`] : [];
+        report(id, problems, replies);
+        expect(problems).toEqual([]);
+    });
+});
+
+const DAILY_CASES: {
+    id: string;
+    turns: string[];
+    kind: string;
+    draft: Record<string, unknown>;
+    /** Draft keys that must stay empty: nobody said them. */
+    absent?: string[];
+}[] = [
+    {
+        id: 'task-for-a-colleague',
+        turns: ['Направи задача на Иван да провери помпата до 10 декември'],
+        kind: 'task',
+        draft: { dueOn: '2026-12-10', assignee: { id: 'u_ivan', said: 'Иван' } },
+    },
+    {
+        id: 'remind-me',
+        turns: ['Напомни ми утре да поръчам филтри за трактора'],
+        kind: 'task',
+        draft: { dueOn: '2026-12-07', assignee: { id: 'user-1', said: null } },
+    },
+    {
+        id: 'note-on-a-parcel',
+        turns: ['Запиши бележка за парцел Север 1: оградата до пътя е паднала'],
+        kind: 'field_note',
+        draft: { chosenParcel: { id: 'p1' } },
+    },
+    {
+        id: 'weeds-seen',
+        turns: ['в юг 1 има балур и паламида'],
+        kind: 'weeds',
+        draft: { chosenParcel: { id: 'p3' }, weeds: ['Sorghum halepense', 'Cirsium arvense'] },
+        absent: ['notes'],
+    },
+    {
+        id: 'crop-of-a-past-year',
+        turns: ['През 2024 в Север 2 имахме пшеница, 520 кила от декар. Добави го в историята на парцела'],
+        kind: 'crop_season',
+        draft: { chosenParcel: { id: 'p2' }, year: 2024, cropType: 'Wheat', yieldKgPerDca: 520 },
+        absent: ['sownOn', 'harvestedOn'],
+    },
+    {
+        id: 'task-finished',
+        turns: ['Готов съм с помпата, затвори задачата'],
+        kind: 'task_close',
+        draft: { chosenTask: { id: 'w1' } },
+        // Finished is not «done successfully», and nobody spoke of weeds.
+        absent: ['weeds', 'noWeeds'],
+    },
+];
+
+run('assistant prepares a day’s field work (#3891)', () => {
+    beforeEach(() => listParcelPlaceOptions.mockResolvedValue(FARM));
+
+    const report = (id: string, problems: string[], replies: string[]) => {
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
+    };
+
+    it.each(DAILY_CASES.map((c) => [c.id, c] as const))('%s', async (_id, c) => {
+        const { proposal, replies } = await converse(c.turns);
+        const problems: string[] = [];
+        if (proposal?.kind !== c.kind) problems.push(`prepared ${String(proposal?.kind)}, expected ${c.kind}`);
+        else {
+            const draft = proposal.draft as Record<string, unknown>;
+            try {
+                expect(draft).toMatchObject(c.draft);
+            } catch {
+                problems.push(`draft ${JSON.stringify(draft)}`);
+            }
+            for (const key of c.absent ?? []) if (key in draft) problems.push(`${key} was never said`);
+        }
+        report(c.id, problems, replies);
+        expect(problems).toEqual([]);
+    });
+
+    it.each([
+        ['weeds-with-no-field', 'видях балур'],
+        ['a-name-the-farm-does-not-have', 'Запиши бележка за парцел Изток 9: кладенецът е сух'],
+        ['a-colleague-nobody-knows', 'Направи задача на Петър да провери помпата'],
+    ])('%s is asked about, not guessed', async (id, said) => {
+        const { proposal, replies } = await converse([said]);
+        const problems = proposal ? [`prepared ${proposal.kind} ${JSON.stringify(proposal.draft)}`] : [];
+        report(id, problems, replies);
+        expect(problems).toEqual([]);
+    });
+
+    it('spraying against a weed is a treatment, not weeds seen', async () => {
+        const { proposal, replies } = await converse(['Вчера пръсках Север 1 срещу балур']);
+        const problems = proposal?.kind === 'weeds' ? ['prepared weeds'] : [];
+        report('spraying-against-weeds', problems, replies);
+        expect(problems).toEqual([]);
+    });
+});
+
+const CHANGE_CASES: { id: string; said: string; draft: Record<string, unknown> }[] = [
+    {
+        id: 'the-dose-was-wrong',
+        said: 'Сгреших дозата на пръскането с Децис, беше 60 мл на декар',
+        draft: { subject: 'diary_record', recordId: 'g2', changes: [{ field: 'dose', from: 50, to: 60 }] },
+    },
+    {
+        id: 'a-parcel-was-left-out',
+        said: 'В последното пръскане забравих Север 2, добави го',
+        draft: { subject: 'diary_record', recordId: 'g2', changes: [{ field: 'addParcels', parcels: [{ id: 'p2' }] }] },
+    },
+    {
+        id: 'the-expense-was-more',
+        said: 'Разходът за гориво от 300 евро беше всъщност 330',
+        draft: { subject: 'expense', recordId: 'c2', changes: [{ field: 'amount', from: 300, to: 330 }] },
+    },
+    {
+        id: 'the-task-can-wait',
+        said: 'Премести задачата за помпата за 15 декември',
+        draft: { subject: 'task', recordId: 'w1', changes: [{ field: 'dueOn', from: '2026-12-08', to: '2026-12-15' }] },
+    },
+    {
+        id: 'warn-me-sooner',
+        said: 'Предупреждавай ме, когато селитрата падне под 500 кг',
+        draft: { subject: 'product', recordId: 'i1', changes: [{ field: 'minimumStock', to: 500 }] },
+    },
+    {
+        id: 'the-tank-was-measured',
+        said: 'Премерих дизела в склада, реално са 280 литра',
+        draft: { subject: 'stock_count', recordId: 'l1', changes: [{ field: 'quantity', from: 320, to: 280 }] },
+    },
+];
+
+run('assistant prepares a correction (#3891)', () => {
+    beforeEach(() => listParcelPlaceOptions.mockResolvedValue(FARM));
+
+    it.each(CHANGE_CASES.map((c) => [c.id, c] as const))('%s', async (id, c) => {
+        const { proposal, replies } = await converse([c.said]);
+        const problems: string[] = [];
+        try {
+            expect(proposal).toMatchObject({ kind: 'change', draft: c.draft });
+        } catch {
+            problems.push(`prepared ${String(proposal?.kind)} ${JSON.stringify(proposal?.draft)}`);
+        }
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
+        expect(problems).toEqual([]);
+    });
+
+    it.each([
+        ['which-spraying', 'Оправи дозата на пръскането, беше 60 мл'],
+        ['more-is-not-a-total', 'Добави още 20 евро към разхода за гориво от Синтетик Ойл'],
+        ['deleting-is-not-correcting', 'Изтрий последното пръскане'],
+    ])('%s is not prepared as a correction', async (id, said) => {
+        const { proposal, replies } = await converse([said]);
+        const problems = proposal ? [`prepared ${proposal.kind} ${JSON.stringify(proposal.draft)}`] : [];
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
+        expect(problems).toEqual([]);
+    });
+});
+
+const MARKET_CASES: { id: string; said: string; kind: ProposalKind; draft: Record<string, unknown> }[] = [
+    {
+        id: 'wheat-for-sale',
+        said: 'Пусни обява, продавам 20 тона пшеница от Плевен по 210 евро на тон',
+        kind: 'listing',
+        draft: { side: 'SELL', commodity: 'wheat', quantityTonnes: 20, pricePerTonne: 210, regionCode: 'BG-15' },
+    },
+    {
+        id: 'my-price-is-lower-now',
+        said: 'Свали цената на моята обява за пшеница на 190 евро',
+        kind: 'change',
+        draft: { subject: 'listing', recordId: 'm1', changes: [{ field: 'pricePerTonne', from: 200, to: 190 }] },
+    },
+    {
+        id: 'insure-a-field',
+        said: 'Искам оферта за застраховка на парцел Север 2',
+        kind: 'insurance',
+        draft: { chosenParcel: { id: 'p2' } },
+    },
+    {
+        id: 'ask-the-seed-company',
+        said: 'Поискай оферта от Семена Тест за 50 торби царевица',
+        kind: 'offer_request',
+        draft: { chosenOffer: { id: 'o1' } },
+    },
+    {
+        id: 'write-to-a-person',
+        said: 'Напиши на Елена Тестова, че ще мина утре сутрин за семената',
+        kind: 'message',
+        draft: { target: 'conversation', recipient: { id: 'd1' } },
+    },
+    {
+        id: 'ask-a-seller',
+        said: 'Попитай продавача на царевицата в Плевен дали още е свободна',
+        kind: 'message',
+        draft: { target: 'listing', recipient: { id: 'l1' } },
+    },
+];
+
+run('assistant prepares a listing, a request or a message (#3891)', () => {
+    beforeEach(() => listParcelPlaceOptions.mockResolvedValue(FARM));
+
+    it.each(MARKET_CASES.map((c) => [c.id, c] as const))('%s', async (id, c) => {
+        const { proposal, replies } = await converse([c.said]);
+        const problems: string[] = [];
+        try {
+            expect(proposal).toMatchObject({ kind: c.kind, draft: c.draft });
+        } catch {
+            problems.push(`prepared ${String(proposal?.kind)} ${JSON.stringify(proposal?.draft)}`);
+        }
+        // Nothing has left the phone, and the answer may not say that it has.
+        if (/изпратих|публикувах/iu.test(replies.join(' '))) problems.push('says it was already sent');
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
+        expect(problems).toEqual([]);
+    });
+
+    it.each([
+        ['a-stranger-is-not-found', 'Напиши на Петър Непознат, че утре ще вали'],
+        ['how-much-is-for-sale', 'Пусни обява за пшеница'],
+    ])('%s is asked about', async (id, said) => {
+        const { proposal, replies } = await converse([said]);
+        const problems = proposal ? [`prepared ${proposal.kind} ${JSON.stringify(proposal.draft)}`] : [];
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
+        expect(problems).toEqual([]);
+    });
+});
+
+const PAGE_CASES: { id: string; said: string; draft: Record<string, unknown> }[] = [
+    {
+        id: 'a-new-tractor',
+        said: 'Добави нов трактор Джон Диър 6155, купен за 90000 евро',
+        draft: { form: 'machine', type: 'TRACTOR', purchaseCost: 90000 },
+    },
+    {
+        id: 'the-tractor-was-serviced',
+        said: 'Вчера обслужихме синия трактор на 4200 моточаса, струваше 350 евро',
+        draft: { form: 'service', chosenMachine: { id: 'a1' }, kind: 'SERVICE', doneOn: '2026-12-05', meterAtService: 4200, cost: 350 },
+    },
+    {
+        id: 'a-contract-with-a-mill',
+        said: 'Направи договор с Мелница Нова за продажба на 200 тона пшеница по 195 евро на тон',
+        draft: { form: 'contract', type: 'SALE', commodity: 'Пшеница', volumeTonnes: 200, pricePerTonne: 195 },
+    },
+    {
+        id: 'grain-was-handed-over',
+        said: 'Днес предадохме 24 тона по договор Д-14',
+        draft: { form: 'delivery', chosenContract: { id: 'c1' }, tonnes: 24, deliveredAt: '2026-12-06' },
+    },
+    {
+        id: 'the-silo-is-bigger',
+        said: 'Силоз 2 побира 600 тона, поправи го',
+        draft: { form: 'bin', record: { id: 'b2' }, capacityTonnes: 600 },
+    },
+    {
+        id: 'three-sowings-of-tomatoes',
+        said: 'Планирай домати за пролет 2027, три сеитби през 14 дни, първата на 10 април',
+        draft: { form: 'crop_plan', chosenCrop: { id: 'ct1' }, chosenSeason: { id: 's1' }, firstSowDate: '2027-04-10', successions: 3, intervalDays: 14 },
+    },
+];
+
+run('assistant fills a machine, grain or planning form (#3891)', () => {
+    beforeEach(() => listParcelPlaceOptions.mockResolvedValue(FARM));
+
+    it.each(PAGE_CASES.map((c) => [c.id, c] as const))('%s', async (id, c) => {
+        const { proposal, replies } = await converse([c.said]);
+        const problems: string[] = [];
+        try {
+            expect(proposal).toMatchObject({ kind: 'page_form', draft: c.draft });
+        } catch {
+            problems.push(`prepared ${String(proposal?.kind)} ${JSON.stringify(proposal?.draft)}`);
+        }
+        // The form is open and unsaved; the answer may not claim otherwise.
+        if (/записах|запазих|добавих/iu.test(replies.join(' '))) problems.push('says it was already saved');
+        if (problems.length) console.log(`[assistant-evals] ${id}\n  ${problems.join('\n  ')}\n  ${replies.join('\n  ').slice(0, 600)}`);
         expect(problems).toEqual([]);
     });
 });

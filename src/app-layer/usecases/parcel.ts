@@ -4,6 +4,7 @@ import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import type { PrismaTx } from '@/lib/db-context';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { ParcelRepository } from '../repositories/ParcelRepository';
@@ -80,13 +81,24 @@ async function refreshLocationBounds(db: PrismaTx, ctx: RequestContext, location
     });
 }
 
-export async function createParcel(ctx: RequestContext, locationId: string, input: CreateParcelInput) {
+export async function createParcel(
+    ctx: RequestContext,
+    locationId: string,
+    input: CreateParcelInput,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
     const name = sanitizePlainText((input.name ?? '').trim());
     if (!name) throw badRequest('Parcel name is required.');
     assertShapeWithinLimits(input.geometry);
 
-    const created = await runInTenantContext(ctx, async (db) => {
+    const created = await createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'parcel',
+        body: { locationId, ...input },
+        read: (db, id) => ParcelRepository.createdOne(db, ctx, id),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const location = await db.location.findFirst({
             where: { id: locationId, tenantId: ctx.tenantId, deletedAt: null },
             select: { id: true },

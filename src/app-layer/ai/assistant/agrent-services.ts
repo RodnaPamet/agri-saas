@@ -5,6 +5,8 @@ import { hasVisiblePromotions } from '@/app-layer/usecases/promotions';
 import { isModuleAvailable } from '@/app-layer/usecases/modules';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 
+import type { PageFormName } from '@/lib/assistant/page-forms';
+
 import { KINDS_BEFORE_THE_HEADER } from './openable-proposals';
 import type { ProposalKind } from './propose';
 
@@ -66,7 +68,12 @@ export interface AgrentService {
      * What the assistant itself can prepare here. Said only to an app that can
      * open the form, or the guide would promise what the person cannot do.
      */
-    readonly prepares?: { readonly kind: ProposalKind; readonly says: string };
+    readonly prepares?: readonly {
+        readonly kind: ProposalKind;
+        readonly form: string;
+        /** Which web form, for the kind that covers several (`page_form`). */
+        readonly page?: PageFormName;
+    }[];
 }
 
 /**
@@ -103,6 +110,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
             + 'потвърждава офертата. Agrent не е застраховател — полицата е при застрахователя.',
         where: '«Риск» → «Поискай застрахователна оферта» до парцела',
         route: '/farm-risk',
+        prepares: [{ kind: 'insurance', form: 'запитване за застраховка' }],
     },
     {
         name: 'Риск',
@@ -119,15 +127,24 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Карта',
-        what: 'Блоковете и парцелите на стопанството на карта, със сателитни индекси.',
+        what: 'Блоковете и парцелите на карта, със сателитни индекси.',
         where: '«Карта»',
         route: '/locations',
+        prepares: [
+            { kind: 'field_note', form: 'бележка за парцел' },
+            { kind: 'weeds', form: 'плевели в парцел' },
+            { kind: 'crop_season', form: 'култура и добив от минала година' },
+        ],
     },
     {
         name: 'Задачи',
-        what: 'Опашката със земеделска работа — задачи и операции, най-скоро дължимите първи.',
+        what: 'Задачите и операциите, най-скоро дължимите първи.',
         where: '«Задачи»',
         route: '/farm-tasks',
+        prepares: [
+            { kind: 'task', form: 'задача' },
+            { kind: 'task_close', form: 'завършване на задача' },
+        ],
     },
     {
         name: 'Климат',
@@ -137,7 +154,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'График',
-        what: 'Важните дати — задачи, срокове на наеми, засаждане и прибиране, прозорци за пръскане.',
+        what: 'Важните дати — задачи, наеми, засаждане, прибиране, прозорци за пръскане.',
         where: '«График»',
         route: '/calendar',
     },
@@ -147,17 +164,19 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Планиране»',
         route: '/planning',
         gate: moduleOn('PLANNING'),
+        prepares: [
+            { kind: 'page_form', page: 'crop_plan', form: 'план' },
+            { kind: 'page_form', page: 'season', form: 'сезон' },
+            { kind: 'page_form', page: 'variety', form: 'сорт' },
+        ],
     },
     {
         name: 'Склад',
-        what: 'Наличности от материали, партиди и движенията им.',
+        what: 'Наличности от материали, партиди и движенията им. «Преброяване» въвежда колко има; оттам дневникът приспада употребеното.',
         where: '«Склад»',
         route: '/inventory',
         gate: moduleOn('INVENTORY'),
-        prepares: {
-            kind: 'stock_receipt',
-            says: 'Асистентът може да подготви доставка по Ваши думи; Вие я проверявате и записвате.',
-        },
+        prepares: [{ kind: 'stock_receipt', form: 'доставка' }],
     },
     {
         name: 'Ренти',
@@ -167,16 +186,22 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Документи',
-        what: 'Качване и пазене на документите на стопанството — PDF, снимки, сканирани листове.',
+        what: 'Документите на стопанството — PDF и снимки.',
         where: '«Документи»',
         route: '/evidence',
     },
     {
         name: 'Зърно',
-        what: 'Договори за продажба и покупка, силози с наличната продукция и действителният добив по полета.',
+        what: 'Договори, силози с наличната продукция и действителният добив по полета.',
         where: '«Договори», «Силози», «Добив»',
         route: '/grain/contracts',
         gate: moduleOn('GRAIN'),
+        prepares: [
+            { kind: 'page_form', page: 'contract', form: 'договор' },
+            { kind: 'page_form', page: 'delivery', form: 'доставка' },
+            { kind: 'page_form', page: 'bin', form: 'силоз' },
+            { kind: 'page_form', page: 'yield', form: 'добив' },
+        ],
     },
     {
         name: 'Разходи',
@@ -184,10 +209,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Разходи»',
         route: '/grain/costs',
         gate: moduleOn('GRAIN'),
-        prepares: {
-            kind: 'cost',
-            says: 'Асистентът може да подготви разход по Ваши думи; Вие го проверявате и записвате.',
-        },
+        prepares: [{ kind: 'cost', form: 'разход' }],
     },
     {
         name: 'Калкулатор',
@@ -202,6 +224,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Борса»',
         route: '/exchange',
         gate: moduleOn('EXCHANGE'),
+        prepares: [{ kind: 'listing', form: 'обява' }],
     },
     {
         name: 'Тенденции',
@@ -224,14 +247,15 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Промоции',
-        what: 'Промоции и оферти от доставчици за земеделието.',
+        what: 'Промоции и оферти от доставчици.',
         where: '«Промоции»',
         route: '/offers',
         gate: () => hasVisiblePromotions(),
+        prepares: [{ kind: 'offer_request', form: 'запитване за оферта' }],
     },
     {
         name: 'Канали',
-        what: 'Канали по култури, области и материали, в които земеделци пишат помежду си.',
+        what: 'Канали по култури, области и материали, в които земеделци си пишат.',
         where: '«Канали»',
         route: '/channels',
         gate: (ctx) => isFeatureEnabled('social.channels', ctx.userId),
@@ -283,12 +307,20 @@ export async function listAgrentServices(
         }),
     );
     const openable = opts.proposals ?? KINDS_BEFORE_THE_HEADER;
+    const opensForm = (p: { kind: ProposalKind; page?: PageFormName }) =>
+        p.page ? (opts.pageForms ?? []).includes(p.page) : openable.includes(p.kind);
     return AGRENT_SERVICES.filter((_, i) => open[i]).map(({ name, what, where, route, prepares }) => ({
         name,
-        what: prepares && openable.includes(prepares.kind) ? `${what} ${prepares.says}` : what,
+        what: what + preparesSentence((prepares ?? []).filter(opensForm).map((p) => p.form)),
         where,
         ...(route ? { route } : {}),
     }));
+}
+
+function preparesSentence(forms: readonly string[]): string {
+    return forms.length === 0
+        ? ''
+        : ` Асистентът подготвя: ${forms.join(', ')}.`;
 }
 
 /** The guide's names, for the system prompt: static, so the cached prefix stays one entry. */
@@ -304,6 +336,8 @@ export interface AgrentServicesScope {
     readonly perFarm: boolean;
     /** The forms the calling app can open, as `ToolAccess.proposals`; absent ⇒ the same default. */
     readonly proposals?: readonly ProposalKind[];
+    /** The web forms it can open, as `ToolAccess.pageForms`; absent ⇒ none. */
+    readonly pageForms?: readonly PageFormName[];
 }
 
 /** What `agrent_services` answers. */

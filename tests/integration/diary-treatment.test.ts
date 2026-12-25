@@ -198,7 +198,8 @@ describeFn('recordDiaryTreatment (DB-backed)', () => {
         expect(lines.map((l) => l.completedAt?.toISOString())).toEqual([expected, expected, expected]);
     });
 
-    it('deducts no stock, though a lot was available to deduct from', async () => {
+    // The other half, a farm that HAS counted, is in `stock-count.test.ts`.
+    it('deducts no stock on a farm that has not counted, though there is a lot to deduct from', async () => {
         const tx = await globalPrisma.stockTransaction.findMany({
             where: { tenantId, type: 'CONSUMPTION' },
             select: { id: true },

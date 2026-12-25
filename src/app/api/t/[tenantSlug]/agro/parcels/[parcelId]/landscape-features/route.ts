@@ -5,6 +5,7 @@ import { CreateLandscapeFeatureSchema } from '@/app-layer/schemas/landscape-feat
 import { withValidatedBody } from '@/lib/validation/route';
 import { requestLandscapeScan } from '@/app-layer/usecases/landscape-feature-scan-request';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 import { jsonResponse } from '@/lib/api-response';
 
 /**
@@ -45,7 +46,8 @@ export const POST = withApiErrorHandling(
         ) => {
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
-            return jsonResponse(await createLandscapeFeature(ctx, params.parcelId, body.kind, body.geometry), { status: 201 });
+            const created = await createLandscapeFeature(ctx, params.parcelId, body.kind, body.geometry, readIdempotencyKey(req));
+            return jsonResponse(created, { status: 201 });
         },
     ),
 );

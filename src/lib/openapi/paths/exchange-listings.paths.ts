@@ -279,6 +279,7 @@ export function registerExchangeListingPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/exchange/listings',
         operationId: 'createExchangeListing',
+        createsOnce: true,
         summary: 'Борса — publish a listing',
         description:
             'Publishes a listing for the calling tenant. Requires the EXCHANGE module — 403 `module_disabled: EXCHANGE` otherwise. Rate-limited separately from ordinary writes.\n\n'

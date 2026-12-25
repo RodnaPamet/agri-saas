@@ -260,6 +260,7 @@ export function registerParcelHistoryPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/agro/parcels/{parcelId}/crop-seasons',
         operationId: 'createParcelCropSeason',
+        createsOnce: true,
         summary: 'Record what this parcel grew in a harvest year',
         description:
             'Back-fillable on purpose — years long before the farm started using this ' +

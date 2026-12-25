@@ -1,0 +1,104 @@
+/**
+ * The person's agreement to send their VOICE to the speech service (#3902):
+ * `/api/account/voice-consent` and the gate `assertVoiceConsent`.
+ */
+import { NextRequest } from 'next/server';
+
+type Row = Record<string, unknown> & { voiceConsentAt: Date | null; voiceConsentVersion: string | null };
+let row: Row;
+const updateMany = jest.fn(async (args: { where: { OR: unknown[] }; data: Partial<Row> }) => {
+    // Mirrors the WHERE pinned below; the database evaluates the real one.
+    const { currentVersion } = jest.requireActual('@/lib/legal/voice-consent').voiceConsentState(null);
+    if (row.voiceConsentAt === null || row.voiceConsentVersion !== currentVersion) row = { ...row, ...args.data } as Row;
+    return { count: 1 };
+});
+
+jest.mock('@/lib/prisma', () => {
+    const client = {
+        user: {
+            findUnique: jest.fn(async () => ({ ...row })),
+            updateMany: (args: never) => updateMany(args),
+            update: jest.fn(async (args: { data: Partial<Row> }) => (row = { ...row, ...args.data } as Row)),
+        },
+    };
+    return { __esModule: true, prisma: client, default: client };
+});
+jest.mock('@/app-layer/context', () => ({
+    ...jest.requireActual('@/app-layer/context'),
+    getUserCtx: jest.fn(async () => ({ requestId: 'r', userId: 'u1' })),
+}));
+
+import { DELETE, GET, POST } from '@/app/api/account/voice-consent/route';
+import { AI_CONSENT_VERSION, withdrawAiConsent } from '@/lib/legal/ai-consent';
+import { assertVoiceConsent, VOICE_CONSENT_VERSION } from '@/lib/legal/voice-consent';
+
+const URL = 'http://localhost/api/account/voice-consent';
+const ctx = { params: Promise.resolve({}) };
+const post = (body: unknown) =>
+    POST(new NextRequest(URL, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), ctx);
+const agree = () => post({ agree: true, version: VOICE_CONSENT_VERSION });
+const gate = () => assertVoiceConsent('u1').then(() => null, (e: { code: string }) => e.code);
+
+beforeEach(() => {
+    row = { voiceConsentAt: null, voiceConsentVersion: null };
+    updateMany.mockClear();
+});
+
+it('refuses until the person agrees, naming the company and the version to show', async () => {
+    await expect(assertVoiceConsent('u1')).rejects.toMatchObject({
+        status: 403,
+        code: 'VOICE_CONSENT_REQUIRED',
+        params: { provider: 'Google', currentVersion: VOICE_CONSENT_VERSION },
+    });
+
+    const res = await agree();
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({
+        consentedAt: row.voiceConsentAt!.toISOString(),
+        version: VOICE_CONSENT_VERSION,
+        currentVersion: VOICE_CONSENT_VERSION,
+        provider: 'Google',
+        required: false,
+    });
+    expect(await gate()).toBeNull();
+});
+
+it('stops at once when the person withdraws', async () => {
+    await agree();
+    expect(await (await DELETE(new NextRequest(URL, { method: 'DELETE' }), ctx)).json()).toMatchObject({ required: true, consentedAt: null });
+    expect(await gate()).toBe('VOICE_CONSENT_REQUIRED');
+});
+
+it('stops when the person withdraws from AI altogether, and does not come back with it', async () => {
+    await agree();
+    await withdrawAiConsent('u1');
+    row = { ...row, aiConsentAt: new Date(), aiConsentVersion: AI_CONSENT_VERSION };
+    expect(await gate()).toBe('VOICE_CONSENT_REQUIRED');
+});
+
+it('does not count an agreement to older words', async () => {
+    row = { voiceConsentAt: new Date(), voiceConsentVersion: '2000-01-01' };
+    expect(await gate()).toBe('VOICE_CONSENT_REQUIRED');
+    expect(await (await GET(new NextRequest(URL), ctx)).json()).toMatchObject({ required: true, consentedAt: null, version: '2000-01-01' });
+});
+
+it('keeps the first time when the person agrees twice', async () => {
+    await agree();
+    expect(updateMany.mock.calls[0][0].where).toEqual({
+        id: 'u1',
+        OR: [{ voiceConsentAt: null }, { NOT: { voiceConsentVersion: VOICE_CONSENT_VERSION } }],
+    });
+});
+
+it.each([
+    [{ agree: 'yes', version: VOICE_CONSENT_VERSION }, 'VOICE_CONSENT_NOT_GIVEN'],
+    [{}, 'VOICE_CONSENT_NOT_GIVEN'],
+    [{ agree: true, version: '2000-01-01' }, 'VOICE_CONSENT_VERSION_MISMATCH'],
+    // The text consent's version is not this one's.
+    [{ agree: true, version: AI_CONSENT_VERSION }, 'VOICE_CONSENT_VERSION_MISMATCH'],
+])('writes nothing for %j', async (body, code) => {
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe(code);
+    expect(updateMany).not.toHaveBeenCalled();
+});

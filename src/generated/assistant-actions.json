@@ -612,6 +612,21 @@
       ]
     },
     {
+      "key": "account.voice-consent",
+      "title": "Съгласие за гласа",
+      "words": [
+        "разреши да говоря",
+        "искам да говоря с Агрент",
+        "не искам да ме записваш"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "POST /api/account/voice-consent",
+        "DELETE /api/account/voice-consent"
+      ]
+    },
+    {
       "key": "diary.activity-add",
       "title": "Нов запис за работа на полето",
       "words": [
@@ -1674,6 +1689,19 @@
       "way": "COMMAND",
       "web": "/t/[tenantSlug]/admin/usage",
       "covers": []
+    },
+    {
+      "key": "farm.voice",
+      "title": "Говорене с Агрент",
+      "words": [
+        "пусни гласа за стопанството",
+        "спри гласа за всички"
+      ],
+      "way": "SCREEN",
+      "web": null,
+      "covers": [
+        "PUT /api/t/[tenantSlug]/admin/voice"
+      ]
     },
     {
       "key": "grain.bin-add",
@@ -4364,6 +4392,20 @@
       "web": "/t/[tenantSlug]/inventory",
       "covers": [
         "POST /api/t/[tenantSlug]/inventory/lots/[lotId]/adjust"
+      ]
+    },
+    {
+      "key": "stock.count",
+      "title": "Преброяване",
+      "words": [
+        "преброй склада",
+        "въведи начални наличности",
+        "какво има на рафта"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": [
+        "POST /api/t/[tenantSlug]/inventory/count"
       ]
     },
     {

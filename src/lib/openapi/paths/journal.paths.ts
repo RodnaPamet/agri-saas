@@ -398,6 +398,12 @@ const JournalListQuery = z.object({
             'The recycle bin — soft-deleted entries ONLY, never mixed with live ones. Escalates ' +
             'to an admin check and returns `{ entries }`, a third response shape.',
     }),
+    entry: z.string().max(64).optional().openapi({
+        param: { name: 'entry', in: 'query' },
+        description:
+            'One record, by the id of any of its entries: a page with the row it folds into, ' +
+            '`treatment` included, or an empty page. `GET …/journal/{id}` answers without `treatment`.',
+    }),
     crop: z.string().optional().openapi({
         param: { name: 'crop', in: 'query' },
         description:

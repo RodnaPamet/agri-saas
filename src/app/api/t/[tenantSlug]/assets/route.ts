@@ -9,6 +9,7 @@ import { normalizeQ } from '@/lib/filters/query-helpers';
 import { csvEnumField } from '@/lib/validation/query-params';
 import { AssetType, AssetStatus, Criticality } from '@prisma/client';
 import { jsonResponse } from '@/lib/api-response';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 const AssetQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(100).optional(),
@@ -65,6 +66,6 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
 export const POST = withApiErrorHandling(withValidatedBody(CreateAssetSchema, async (req, { params: paramsPromise }: { params: Promise<{ tenantSlug: string }> }, body) => {
     const params = await paramsPromise;
     const ctx = await getTenantCtx(params, req);
-    const asset = await createAsset(ctx, body);
+    const asset = await createAsset(ctx, body, readIdempotencyKey(req));
     return jsonResponse(asset, { status: 201 });
 }));

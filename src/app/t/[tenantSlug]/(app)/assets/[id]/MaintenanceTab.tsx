@@ -33,6 +33,9 @@ import { Heading } from '@/components/ui/typography';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 const KINDS = ['SERVICE', 'REPAIR', 'INSPECTION', 'BREAKDOWN'] as const;
 type Kind = (typeof KINDS)[number];
@@ -64,9 +67,19 @@ interface Props {
     assetStatus: string;
     /** Applies a status change the user accepted from the prompt. */
     onStatusChange: (status: 'ACTIVE' | 'IN_MAINTENANCE') => void | Promise<void>;
+    /** A service the assistant filled in, and how to forget it (#3891). */
+    starting?: FormStartValues;
+    onStartDone?: () => void;
 }
 
-export function MaintenanceTab({ assetId, canWrite, assetStatus, onStatusChange }: Props) {
+export function MaintenanceTab({
+    assetId,
+    canWrite,
+    assetStatus,
+    onStatusChange,
+    starting,
+    onStartDone,
+}: Props) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('assets');
     const tc = useTranslations('common');
@@ -78,6 +91,10 @@ export function MaintenanceTab({ assetId, canWrite, assetStatus, onStatusChange 
     const rows = useMemo(() => (Array.isArray(data) ? data : []), [data]);
 
     const [adding, setAdding] = useState(false);
+    const closeAdding = () => {
+        setAdding(false);
+        onStartDone?.();
+    };
     const [closing, setClosing] = useState<MaintenanceRow | null>(null);
     // Status prompt — held separately so declining leaves the record intact.
     const [prompt, setPrompt] = useState<'ACTIVE' | 'IN_MAINTENANCE' | null>(null);
@@ -185,12 +202,14 @@ export function MaintenanceTab({ assetId, canWrite, assetStatus, onStatusChange 
                 emptyState={<EmptyState title={t('maintEmpty')} />}
             />
 
-            {adding && (
+            {(adding || starting) && (
                 <AddMaintenanceModal
+                    key={starting ? 'filled' : 'empty'}
                     assetId={assetId}
-                    onClose={() => setAdding(false)}
+                    starting={starting}
+                    onClose={closeAdding}
                     onSaved={async (suggest) => {
-                        setAdding(false);
+                        closeAdding();
                         await mutate();
                         toast.success(t('maintSaved'));
                         if (suggest === 'IN_MAINTENANCE' && assetStatus === 'ACTIVE') {
@@ -233,10 +252,13 @@ export function MaintenanceTab({ assetId, canWrite, assetStatus, onStatusChange 
 
 function AddMaintenanceModal({
     assetId,
+    starting,
     onClose,
     onSaved,
 }: {
     assetId: string;
+    /** What the assistant filled in. Read once, when the modal is mounted. */
+    starting?: FormStartValues;
     onClose: () => void;
     onSaved: (suggestStatus: string | null) => void | Promise<void>;
 }) {
@@ -245,12 +267,18 @@ function AddMaintenanceModal({
     const apiUrl = useTenantApiUrl();
     const toast = useToast();
 
-    const [kind, setKind] = useState<Kind>('SERVICE');
-    const [description, setDescription] = useState('');
-    const [meter, setMeter] = useState('');
-    const [cost, setCost] = useState('');
-    const [nextDueAt, setNextDueAt] = useState<Date | null>(null);
-    const [nextDueMeter, setNextDueMeter] = useState('');
+    const [kind, setKind] = useState<Kind>(
+        KINDS.find((k) => k === startText(starting, 'kind')) ?? 'SERVICE',
+    );
+    // The day the work was done. Records are often typed days later, and the
+    // server would otherwise stamp them with the moment of typing.
+    const [doneOn, setDoneOn] = useState<Date | null>(startDay(starting, 'doneOn') ?? new Date());
+    const [description, setDescription] = useState(startText(starting, 'description') ?? '');
+    const [meter, setMeter] = useState(startText(starting, 'meterAtService') ?? '');
+    const [cost, setCost] = useState(startText(starting, 'cost') ?? '');
+    const [nextDueAt, setNextDueAt] = useState<Date | null>(startDay(starting, 'nextDueOn') ?? null);
+    const [nextDueMeter, setNextDueMeter] = useState(startText(starting, 'nextDueMeter') ?? '');
+    const writeKey = useWriteKey();
     const [submitting, setSubmitting] = useState(false);
 
     const kindOptions: ComboboxOption[] = KINDS.map((k) => ({
@@ -261,19 +289,23 @@ function AddMaintenanceModal({
     const submit = async () => {
         setSubmitting(true);
         try {
-            const res = await fetch(apiUrl(`/assets/${assetId}/maintenance`), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+            const url = apiUrl(`/assets/${assetId}/maintenance`);
+            const record = {
                     kind,
+                    openedAt: doneOn ? doneOn.toISOString() : undefined,
                     description: description.trim() || null,
                     meterAtService: meter.trim() ? Number(meter) : null,
                     cost: cost.trim() ? Number(cost) : null,
                     nextDueAt: nextDueAt ? nextDueAt.toISOString() : null,
                     nextDueMeter: nextDueMeter.trim() ? Number(nextDueMeter) : null,
-                }),
+            };
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Idempotency-Key': writeKey.keyFor(url, record) },
+                body: JSON.stringify(record),
             });
             if (!res.ok) throw new Error('save failed');
+            writeKey.done();
             const body = (await res.json()) as { suggestStatus?: string | null };
             await onSaved(body.suggestStatus ?? null);
         } catch {
@@ -287,6 +319,7 @@ function AddMaintenanceModal({
         <Modal showModal setShowModal={onClose} title={t('maintTitle')}>
             <Modal.Form onSubmit={submit}>
                 <div className="space-y-default">
+                    <FilledByAssistant shown={starting !== undefined} />
                     <FormField label={t('maintKind')}>
                         <Combobox
                             id="maint-kind"
@@ -296,6 +329,9 @@ function AddMaintenanceModal({
                             hideSearch
                             matchTriggerWidth
                         />
+                    </FormField>
+                    <FormField label={t('maintDoneOn')}>
+                        <DatePicker id="maint-done-on" value={doneOn} onChange={setDoneOn} />
                     </FormField>
                     <FormField label={t('maintDescription')}>
                         <Input

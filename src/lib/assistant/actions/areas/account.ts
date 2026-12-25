@@ -140,6 +140,14 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
         ],
     },
     {
+        key: 'account.voice-consent',
+        title: 'Съгласие за гласа',
+        words: ['разреши да говоря', 'искам да говоря с Агрент', 'не искам да ме записваш'],
+        way: 'SCREEN',
+        web: null,
+        covers: ['POST /api/account/voice-consent', 'DELETE /api/account/voice-consent'],
+    },
+    {
         key: 'account.assistant-memory-edit',
         title: 'Поправи какво помни Агрент',
         words: ['запомни го така', 'това не е вярно, поправи го'],
