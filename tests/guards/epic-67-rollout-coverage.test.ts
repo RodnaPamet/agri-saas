@@ -103,6 +103,13 @@ const SITE_CONTRACTS: ReadonlyArray<SiteContract> = [
         name: 'Own channel post delete (feed and permalink)',
         handlers: ['removePost'],
     },
+    {
+        // #3857: one's own direct message. The words, the photograph and the
+        // link card are destroyed for both people, with no restore.
+        file: 'src/app/t/[tenantSlug]/(app)/exchange/threads/dm/[conversationId]/DmConversationClient.tsx',
+        name: 'Own direct message delete',
+        handlers: ['removeMessage'],
+    },
 ];
 
 function loadFile(file: string): string {
