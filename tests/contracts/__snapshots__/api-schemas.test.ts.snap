@@ -8472,6 +8472,15 @@ exports[`API contract — per-schema snapshots schema: CreateFarmRequest 1`] = `
       "maxLength": 13,
       "description": "The farm's ЕИК, 9 or 13 digits. OMIT it for «Земеделски стопанин — физическо лице», who has none. Two refusals are specific and worth handling in the form: \`EIK_LOOKS_LIKE_EGN\` (a personal identity number was typed — say so, do not say \\"invalid\\") and \`EIK_INVALID\` (checksum). Both are decided before the value is hashed or stored, so a number that cannot exist leaves no trace.",
       "example": "831641791"
+    },
+    "urn": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 40,
+      "description": "The farm's УРН, its registration number as an agricultural producer, for a farmer who has no ЕИК. It may be sent beside \`eik\` too: each is checked by itself. Digits; spaces are ignored. The refusals are \`URN_LOOKS_LIKE_EGN\` (a personal identity number was typed: say so, do not say \\"invalid\\") and \`URN_INVALID\`, both decided before anything is created. The person receives an email asking for a document that shows the number.",
+      "example": "123456"
     }
   },
   "required": [
@@ -8513,7 +8522,7 @@ exports[`API contract — per-schema snapshots schema: CreateFarmResponse 1`] = 
         "pending_review",
         "deferred"
       ],
-      "description": "\`not_requested\` — no ЕИК was supplied. \`pending_review\` — a claim was recorded and a human will look at it; this is the value for BOTH a free and an already-taken ЕИК, by design. \`deferred\` — the farm was created but the claim could not be recorded, so the ЕИК is not yet on file and can be added from farm settings. Never treat \`pending_review\` as acceptance."
+      "description": "\`not_requested\` — neither an ЕИК nor a УРН was supplied. \`pending_review\` — a claim was recorded and a human will look at it; this is the value for BOTH a free and an already-taken number, by design. \`deferred\` — the farm was created but the claim could not be recorded, so the number is not yet on file and can be added from farm settings; with both numbers sent, neither is. Never treat \`pending_review\` as acceptance."
     }
   },
   "required": [
@@ -9804,7 +9813,7 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
         },
         "channelDigestOptIn": {
           "type": "boolean",
-          "description": "Whether the caller receives the opt-in 07:15 (Europe/Sofia) channel digest (#2941). ADDITIVE: \`true\` means they ALSO get a morning recap of their channel mentions and replies, never that per-event pushes are suppressed — batching instead is the separate per-farm \`DAILY_DIGEST\` notification preference, so a client must not draw the two as one switch. Always a boolean: the column is NOT NULL with a \`false\` default, so there is no \\"never chosen\\" state. Write it with \`setChannelDigestOptIn\`."
+          "description": "Whether the caller receives the opt-in 07:15 (Europe/Sofia) channel digest (#2941). ADDITIVE: \`true\` means they ALSO get a morning recap of their channel mentions and replies, never that per-event pushes are suppressed — batching instead is the separate per-farm \`DAILY_DIGEST\` notification preference (\`setOwnNotificationPreference\`), so a client must not draw the two as one switch. Always a boolean: the column is NOT NULL with a \`false\` default, so there is no \\"never chosen\\" state. Write it with \`setChannelDigestOptIn\`."
         },
         "epordReminder": {
           "type": "boolean",
@@ -13682,8 +13691,73 @@ exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForRevie
       ],
       "description": "The Prisma enum has a FOURTH member, \`REJECTED\`, which nothing in this product writes or reads — see the issue linked from \`farm-identity-review.ts\`. It is deliberately absent here rather than offered as a filter nothing can produce."
     },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "EIK",
+        "URN"
+      ],
+      "description": "Which number the claim is about, and so which one the reviewer supplies. \`EIK\`: look the farm up in the commercial register. \`URN\`: there is no public register, so ask the farm for a document that shows the УРН and the name, with the ЕГН covered."
+    },
+    "documentSeen": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "DFZ_DOCUMENT",
+        "REGISTRATION_CARD",
+        "OTHER_OFFICIAL_DOCUMENT",
+        null
+      ],
+      "description": "The kind of document the reviewer saw, on a VERIFIED claim of \`kind: URN\`. Null on every other claim."
+    },
     "claimedByUserId": {
       "type": "string"
+    },
+    "claimant": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "email": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "email"
+      ],
+      "description": "Who submitted the number. Null when that account no longer exists."
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ]
+      },
+      "description": "The farm’s active owners, oldest first. Often one of them is the claimant."
     },
     "createdAt": {
       "type": "string",
@@ -13710,7 +13784,11 @@ exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForRevie
     "tenantName",
     "tenantSlug",
     "status",
+    "kind",
+    "documentSeen",
     "claimedByUserId",
+    "claimant",
+    "owners",
     "createdAt",
     "verifiedAt",
     "disputedAt"
@@ -13870,6 +13948,38 @@ exports[`API contract — per-schema snapshots schema: FarmMarkerPhotoUpload 1`]
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FarmNotificationPreference 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "farmId": {
+      "type": "string"
+    },
+    "farmName": {
+      "type": "string"
+    },
+    "farmSlug": {
+      "type": "string"
+    },
+    "delivery": {
+      "type": "string",
+      "enum": [
+        "IMMEDIATE",
+        "DAILY_DIGEST",
+        "DISABLED"
+      ],
+      "description": "\`IMMEDIATE\`: a push for each task, alert, direct message, mention and reply; from 22:00 to 06:00 (Europe/Sofia) they are held and arrive at 06:00 as one push per farm, and one more for direct messages, mentions and replies together. \`DAILY_DIGEST\`: no separate pushes; one push at 07:15 with the channel mentions and replies only, so tasks, alerts and direct messages are not pushed at all. \`DISABLED\`: no pushes."
+    }
+  },
+  "required": [
+    "farmId",
+    "farmName",
+    "farmSlug",
+    "delivery"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: FarmProfile 1`] = `
 "{
   "type": "object",
@@ -13958,6 +14068,20 @@ exports[`API contract — per-schema snapshots schema: FarmProfile 1`] = `
         "DISPUTED"
       ],
       "description": "What the farmer should be told about their ЕИК:\\n\\n- \`NONE\` — no claim has been made. The number shown, if any, predates verification. With NO number shown, the farm can submit one: \`POST …/admin/farm-profile/eik\`.\\n- \`PENDING\` — claimed, waiting for a staff reviewer. Nothing is wrong; nothing is confirmed either.\\n- \`VERIFIED\` — a reviewer confirmed the number against the Търговски регистър. This is the only state in which \`eik\` is authoritative.\\n- \`DISPUTED\` — the claim collided with an existing verified claim on the same number.\\n\\n**\`DISPUTED\` is not an accusation and must not be worded as one.** It arises from a mistyped digit as readily as from anything else, so render it neutrally and actionably — \\"does not match an existing record, contact the Agrent team\\" — never as a suggestion that the farmer misrepresented themselves.\\n\\nPrecedence when a farm has several claims: VERIFIED, then PENDING, then DISPUTED. PENDING outranks DISPUTED deliberately — a farm whose first claim collided and who has since submitted another should see the one in flight, not the dead one."
+    },
+    "urnVerification": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "PENDING",
+        "VERIFIED",
+        "DISPUTED"
+      ],
+      "description": "The same four states for the farm’s УРН claim, made with \`POST …/admin/farm-profile/urn\`.\\n\\n- \`NONE\` — no claim. A \`urn\` shown beside it is only what the farm typed.\\n- \`PENDING\` — submitted. A reviewer waits for a document that shows the number. The farm can still correct it by submitting again.\\n- \`VERIFIED\` — \`urn\` is the number staff confirmed, and it can no longer be changed here.\\n- \`DISPUTED\` — could not be confirmed. Word it neutrally, as for \`eikVerification\`."
+    },
+    "farmVerified": {
+      "type": "boolean",
+      "description": "True when the ЕИК OR the УРН is \`VERIFIED\`. This is what «проверено стопанство» goes by. Say which number was confirmed from the two fields above: \`eikVerification\` stays \`NONE\` for a farm verified only by its УРН."
     }
   },
   "required": [
@@ -13974,7 +14098,9 @@ exports[`API contract — per-schema snapshots schema: FarmProfile 1`] = `
     "sizeHa",
     "grainProduced",
     "version",
-    "eikVerification"
+    "eikVerification",
+    "urnVerification",
+    "farmVerified"
   ],
   "description": "The one-per-tenant farm identity block printed on the БАБХ ДНЕВНИК. Every field is nullable because the paper form tolerates blanks — an all-null body is the normal answer for a tenant that has not filled it in, not an error. eik/urn are encrypted at rest and returned as plaintext: treat them as sensitive on screen and in logs. There is no egn: the product does not hold a national identity number. sizeHa is a number and grainProduced is an array that is [] rather than null."
 }"
@@ -30399,7 +30525,7 @@ exports[`API contract — per-schema snapshots schema: PublicFarmSearchHit 1`] =
     },
     "score": {
       "type": "number",
-      "description": "Trigram similarity, 0–1. **Zero when browsing** — a request with no \`q\` has no ranking signal, so every score is 0 rather than a meaningless small number. Do not render it as a relevance percentage; it is a sort key."
+      "description": "How well the best-matching words of the name fit the query, 0–1. **Zero when browsing** — a request with no \`q\` has no ranking signal, so every score is 0 rather than a meaningless small number. Do not render it as a relevance percentage; it is a sort key."
     }
   },
   "required": [
@@ -32065,6 +32191,39 @@ exports[`API contract — per-schema snapshots schema: RentRoll 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ReopenFarmClaimAsPlatformAdminRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    }
+  },
+  "required": [
+    "reason"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ReopenFarmClaimRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    }
+  },
+  "required": [
+    "reason"
+  ],
+  "description": "\`reason\` is required and is for the audit trail only; the farm is not shown it."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ResendVerificationRequest 1`] = `
 "{
   "type": "object",
@@ -32794,6 +32953,32 @@ exports[`API contract — per-schema snapshots schema: SetInterestsRequest 1`] =
   },
   "required": [
     "keywords"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SetNotificationPreferenceRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "farmId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "delivery": {
+      "type": "string",
+      "enum": [
+        "IMMEDIATE",
+        "DAILY_DIGEST",
+        "DISABLED"
+      ],
+      "description": "\`IMMEDIATE\`: a push for each task, alert, direct message, mention and reply; from 22:00 to 06:00 (Europe/Sofia) they are held and arrive at 06:00 as one push per farm, and one more for direct messages, mentions and replies together. \`DAILY_DIGEST\`: no separate pushes; one push at 07:15 with the channel mentions and replies only, so tasks, alerts and direct messages are not pushed at all. \`DISABLED\`: no pushes."
+    }
+  },
+  "required": [
+    "farmId",
+    "delivery"
   ]
 }"
 `;
@@ -34569,6 +34754,41 @@ exports[`API contract — per-schema snapshots schema: SubmitFarmEikResponse 1`]
         "pending_review"
       ],
       "description": "Always this. The same value \`POST /api/me/farms\` answers for a number submitted at creation."
+    }
+  },
+  "required": [
+    "identityVerification"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SubmitFarmUrnRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "urn": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    }
+  },
+  "required": [
+    "urn"
+  ],
+  "description": "\`urn\` is 4 to 20 digits, sent as a string; spaces are ignored. Send it in the body only, never in a URL: what a person types here may be their ЕГН."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SubmitFarmUrnResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "identityVerification": {
+      "type": "string",
+      "enum": [
+        "pending_review"
+      ],
+      "description": "Always this."
     }
   },
   "required": [
@@ -38249,19 +38469,63 @@ exports[`API contract — per-schema snapshots schema: VerifyEmailResponse 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: VerifyFarmClaimFromConsoleRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "eik": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "For a claim of \`kind: EIK\`: the ЕИК found in the commercial register."
+    },
+    "urn": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "For a claim of \`kind: URN\`: the УРН read from the document the farmer showed. Spaces are ignored. An ЕГН typed here is refused as \`URN_LOOKS_LIKE_EGN\` and kept nowhere."
+    },
+    "documentSeen": {
+      "type": "string",
+      "enum": [
+        "DFZ_DOCUMENT",
+        "REGISTRATION_CARD",
+        "OTHER_OFFICIAL_DOCUMENT"
+      ],
+      "description": "Required with \`urn\`. The kind of document only; there is no field for a copy of it or for any other number on it.\\n\\n- \`DFZ_DOCUMENT\`: a document from Държавен фонд „Земеделие“\\n- \`REGISTRATION_CARD\`: the registration card of an agricultural producer\\n- \`OTHER_OFFICIAL_DOCUMENT\`: another official document that shows the УРН"
+    }
+  },
+  "description": "Exactly one of \`eik\` and \`urn\`; \`documentSeen\` is required with \`urn\`. Numbers are STRINGS: a 13-digit ЕИК exceeds the safe integer range, and a leading zero would be eaten by a numeric round-trip."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`] = `
 "{
   "type": "object",
   "properties": {
     "eik": {
       "type": "string",
+      "minLength": 1,
       "maxLength": 32,
-      "description": "From the register, not from the row. Trimmed. Malformed is a 400; well-formed-but-different is a 422."
+      "description": "For a claim of \`kind: EIK\`: the ЕИК found in the commercial register."
+    },
+    "urn": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "For a claim of \`kind: URN\`: the УРН read from the document the farmer showed. Spaces are ignored. An ЕГН typed here is refused as \`URN_LOOKS_LIKE_EGN\` and kept nowhere."
+    },
+    "documentSeen": {
+      "type": "string",
+      "enum": [
+        "DFZ_DOCUMENT",
+        "REGISTRATION_CARD",
+        "OTHER_OFFICIAL_DOCUMENT"
+      ],
+      "description": "Required with \`urn\`. The kind of document only; there is no field for a copy of it or for any other number on it.\\n\\n- \`DFZ_DOCUMENT\`: a document from Държавен фонд „Земеделие“\\n- \`REGISTRATION_CARD\`: the registration card of an agricultural producer\\n- \`OTHER_OFFICIAL_DOCUMENT\`: another official document that shows the УРН"
     }
   },
-  "required": [
-    "eik"
-  ]
+  "description": "Exactly one of \`eik\` and \`urn\`; \`documentSeen\` is required with \`urn\`. Malformed is a 400; well-formed-but-different is a 422."
 }"
 `;
 

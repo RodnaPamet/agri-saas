@@ -76,11 +76,11 @@ describe('getCategoryTone', () => {
     });
 
     it('practice returns success-toned bg', () => {
-        expect(getCategoryTone('practice').bg).toBe('bg-status-success');
+        expect(getCategoryTone('practice').bg).toBe('bg-bg-success-emphasis');
     });
 
     it('risk returns danger-toned bg', () => {
-        expect(getCategoryTone('risk').bg).toBe('bg-status-danger');
+        expect(getCategoryTone('risk').bg).toBe('bg-bg-error-emphasis');
     });
 });
 

@@ -187,8 +187,10 @@ describe('an ЕГН stops the step dead', () => {
     });
 });
 
-describe('step 6 never implies the ЕИК was accepted', () => {
-    async function finishAs(identityVerification: string) {
+describe('step 6 never implies the number was accepted', () => {
+    const farmBody = () => JSON.parse(calls.find((c) => c.url.includes('/api/me/farms'))!.init!.body as string);
+
+    async function finishAs(identityVerification: string, number: { eik?: string; urn?: string } = {}) {
         routes['/api/me/farms'] = {
             ok: true,
             body: {
@@ -197,30 +199,85 @@ describe('step 6 never implies the ЕИК was accepted', () => {
             },
         };
         render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
-        fireEvent.click(screen.getByText('typeIndividual'));
+        if (number.eik === undefined) {
+            fireEvent.click(screen.getByText('typeIndividual'));
+        } else {
+            chooseCompany();
+            fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: number.eik } });
+            const next = await screen.findByRole('button', { name: number.eik ? 'eikYesMine' : 'eikSkip' });
+            await waitFor(() => expect(next).toBeEnabled());
+            fireEvent.click(next);
+        }
+        if (number.urn) fireEvent.change(screen.getByLabelText('urnLabel'), { target: { value: number.urn } });
         fireEvent.change(screen.getByLabelText('farmNameLabel'), { target: { value: 'Ферма' } });
         fireEvent.click(screen.getByText('finish'));
         await waitFor(() => expect(screen.getByText('doneTitle')).toBeInTheDocument());
     }
 
     it.each([
-        ['pending_review', 'doneIdentityPending'],
-        ['deferred', 'doneIdentityDeferred'],
-        ['not_requested', 'doneIdentityNone'],
-    ])('%s renders %s', async (given, expected) => {
-        await finishAs(given);
+        ['pending_review', { eik: '831641791' }, 'doneIdentityPending', { eik: '831641791' }],
+        ['deferred', { eik: '831641791' }, 'doneIdentityDeferred', { eik: '831641791' }],
+        ['pending_review', { urn: '012 3456' }, 'doneUrnPending', { urn: '012 3456' }],
+        ['deferred', { urn: '0123456' }, 'doneUrnDeferred', { urn: '0123456' }],
+        ['not_requested', {}, 'doneNumberNone', {}],
+        ['not_requested', { eik: '' }, 'doneIdentityNone', {}],
+        // A firm that has not its ЕИК at hand may give the УРН instead.
+        ['pending_review', { eik: '', urn: '0123456' }, 'doneUrnPending', { urn: '0123456' }],
+    ])('%s after %j renders %s', async (given, number, expected, sent) => {
+        await finishAs(given, number);
         expect(screen.getByText(expected)).toBeInTheDocument();
+        expect(farmBody()).toEqual({ name: 'Ферма', ...sent });
+    });
+
+    it('asks for a УРН only where there is no ЕИК', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        fireEvent.click(screen.getByText('typeIndividual'));
+        fireEvent.change(screen.getByLabelText('urnLabel'), { target: { value: '0123456' } });
+        // They change their mind: a number typed for the other kind is not sent.
+        fireEvent.click(screen.getByText('back'));
+        chooseCompany();
+        fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: '831641791' } });
+        await waitFor(() => expect(screen.getByRole('button', { name: 'eikYesMine' })).toBeEnabled());
+        fireEvent.click(screen.getByRole('button', { name: 'eikYesMine' }));
+        expect(screen.queryByLabelText('urnLabel')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByText('finish'));
+        await waitFor(() => expect(screen.getByText('doneTitle')).toBeInTheDocument());
+        expect(farmBody()).toEqual({ name: 'ЗК ПОБЕДА', eik: '831641791' });
+    });
+
+    it('an ЕИК typed first does not hide the УРН of somebody who turns out to have none', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: '83164' } });
+        fireEvent.click(screen.getByText('back'));
+        fireEvent.click(screen.getByText('typeIndividual'));
+        fireEvent.change(screen.getByLabelText('farmNameLabel'), { target: { value: 'Ферма' } });
+        fireEvent.change(screen.getByLabelText('urnLabel'), { target: { value: '0123456' } });
+        fireEvent.click(screen.getByText('finish'));
+        await waitFor(() => expect(screen.getByText('doneTitle')).toBeInTheDocument());
+        expect(farmBody()).toEqual({ name: 'Ферма', urn: '0123456' });
+    });
+
+    it.each(['URN_LOOKS_LIKE_EGN', 'URN_INVALID'])('%s is said in the server\'s words, on the same step', async (code) => {
+        routes['/api/me/farms'] = { ok: false, body: { error: { code, message: 'Какво да се поправи' } } };
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        fireEvent.click(screen.getByText('typeIndividual'));
+        fireEvent.change(screen.getByLabelText('farmNameLabel'), { target: { value: 'Ферма' } });
+        fireEvent.change(screen.getByLabelText('urnLabel'), { target: { value: '1' } });
+        fireEvent.click(screen.getByText('finish'));
+        expect(await screen.findByText('Какво да се поправи')).toBeInTheDocument();
+        expect(screen.getByLabelText('urnLabel')).toHaveValue('1');
     });
 
     it('the headline and the identity line are SEPARATE elements', async () => {
         // «Стопанството Ви е онлайн» is true of the farm. Merged into one
-        // sentence with a just-submitted ЕИК it would read as "your number
+        // sentence with a just-submitted number it would read as "your number
         // was accepted", which is not known and may be false.
-        await finishAs('pending_review');
+        await finishAs('pending_review', { urn: '0123456' });
         const headline = screen.getByText('doneTitle');
-        const identity = screen.getByText('doneIdentityPending');
+        const identity = screen.getByText('doneUrnPending');
         expect(headline).not.toBe(identity);
-        expect(headline.textContent).not.toContain('doneIdentityPending');
+        expect(headline.textContent).not.toContain('doneUrnPending');
     });
 });
 

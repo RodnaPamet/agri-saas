@@ -769,7 +769,7 @@ export default function MembersAdminPage() {
                                     title={t('customRole')}
                                     content={m.customRole.name}
                                 >
-                                    <span className="inline-flex items-center rounded-md px-2 py-1 text-[10px] font-medium bg-info text-content-info border border-border-info cursor-help">
+                                    <span className="inline-flex items-center rounded-md px-2 py-1 text-[10px] font-medium bg-bg-info text-content-info border border-border-info cursor-help">
                                         {m.customRole.name}
                                     </span>
                                 </Tooltip>

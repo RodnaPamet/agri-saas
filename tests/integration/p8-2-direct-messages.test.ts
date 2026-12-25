@@ -52,6 +52,7 @@ import prisma from '@/lib/prisma';
 import type { UserContext } from '@/app-layer/types';
 import {
     openConversationFromHandle,
+    ownFarmHandles,
     sendDirectMessage,
     respondToConversation,
     readConversation,
@@ -194,6 +195,11 @@ describeFn('P8.2 — direct messages (#2796)', () => {
                 select: { userId: true },
             });
             expect(members.map((m) => m.userId).sort()).toEqual([OWNER, VISITOR].sort());
+        });
+
+        it('names the reader’s own farms, so no screen offers «Пиши» to them (#3861)', async () => {
+            expect(await ownFarmHandles(OWNER)).toEqual([HANDLE]);
+            expect(await ownFarmHandles(VISITOR)).toEqual([]);
         });
 
         it('is idempotent — pressing it twice is ONE conversation', async () => {

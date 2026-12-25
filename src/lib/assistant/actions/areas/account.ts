@@ -92,11 +92,21 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
         title: 'Активирай известия',
         words: ['пусни известията на телефона', 'спри известията на това устройство'],
         way: 'COMMAND',
-        web: '/t/[tenantSlug]/field/[taskId]',
+        web: '/account/profile',
         covers: [
+            'PUT /api/account/push-device',
+            'DELETE /api/account/push-device',
             'POST /api/t/[tenantSlug]/push-subscriptions',
             'DELETE /api/t/[tenantSlug]/push-subscriptions',
         ],
+    },
+    {
+        key: 'account.push-when',
+        title: 'Кога да Ви известяваме',
+        words: ['известявай ме веднъж дневно', 'не ме известявай за това стопанство'],
+        way: 'SCREEN',
+        web: '/account/profile',
+        covers: ['PUT /api/account/notification-preferences'],
     },
     {
         key: 'account.channel-digest',

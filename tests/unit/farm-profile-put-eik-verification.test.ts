@@ -82,7 +82,7 @@ function makeCtx(): RequestContext {
 /** Seed the claim rows the deriver will read. */
 function withClaims(statuses: string[]) {
     mockDb.farmIdentityClaim = {
-        findMany: jest.fn().mockResolvedValue(statuses.map((status) => ({ status }))),
+        findMany: jest.fn().mockResolvedValue(statuses.map((status) => ({ kind: 'EIK', status }))),
     };
 }
 
@@ -152,13 +152,13 @@ describe('the PUT response carries the DERIVED verification state (#1358)', () =
         expect(findMany.mock.calls[0][0]).toMatchObject({ where: { tenantId: 'tenant-A' } });
     });
 
-    it('it selects only the status — never the ЕИК or its hash', async () => {
+    it('it selects only the kind and the status — never the ЕИК or its hash', async () => {
         // The field exists to say "verified or not" without handing the number
         // back out. Selecting the row wholesale would put `eikHash` one
         // careless spread away from a response body.
         withClaims(['VERIFIED']);
         await upsertFarmProfile(makeCtx(), { producerName: 'Иван' });
         const findMany = (mockDb.farmIdentityClaim as { findMany: jest.Mock }).findMany;
-        expect(findMany.mock.calls[0][0].select).toEqual({ status: true });
+        expect(findMany.mock.calls[0][0].select).toEqual({ kind: true, status: true });
     });
 });

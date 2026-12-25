@@ -13,7 +13,8 @@
  *   6 done      —                                «Стопанството Ви е онлайн»
  *
  * Step 4 is skipped entirely on the физическо лице path, so that branch is
- * five steps. The counter shows the steps THIS person will walk rather than a
+ * five steps. There the УРН is asked for on the name step instead, so a farmer
+ * without an ЕИК can be verified too (OD76). Both numbers are optional. The counter shows the steps THIS person will walk rather than a
  * fixed six, because "step 5 of 6" followed by the end is worse than honest
  * arithmetic.
  *
@@ -30,7 +31,8 @@
  * another farm's verified claim is invisible at creation, because the partial
  * unique index only covers VERIFIED rows, so a colliding claim lands PENDING
  * like any other. So step 6 must never say or imply the ЕИК was ACCEPTED. It
- * says it was submitted, which is the whole of what is known.
+ * says it was submitted, which is the whole of what is known. The same holds
+ * for a УРН.
  *
  * **The slug comes from the response.** It carries a uniqueness suffix and is
  * not the name transliterated verbatim, so deriving it client-side would
@@ -50,7 +52,9 @@ import { getProviders, signIn } from 'next-auth/react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { FormField } from '@/components/ui/form-field';
 import { InlineNotice } from '@/components/ui/inline-notice';
+import { Input } from '@/components/ui/input';
 import { TermsConsentCheckbox } from '@/components/auth/TermsConsentCheckbox';
 import { AgeDeclarationCheckbox } from '@/components/auth/AgeDeclarationCheckbox';
 import { Heading } from '@/components/ui/typography';
@@ -110,7 +114,7 @@ export interface FarmWizardProps {
 type Refusal = { error?: { code?: string; message?: string; params?: { tenantSlug?: unknown } } } | null;
 
 /** Refusals whose own sentence says what to do; the rest read as a failure to retry. */
-const SPOKEN_REFUSALS = ['FARM_LIMIT_REACHED', 'ACCOUNT_DELETION_PENDING'];
+const SPOKEN_REFUSALS = ['FARM_LIMIT_REACHED', 'ACCOUNT_DELETION_PENDING', 'URN_LOOKS_LIKE_EGN', 'URN_INVALID'];
 
 /** `randomUUID` is missing where the page is not served securely. */
 function newCreationKey(): string {
@@ -183,6 +187,7 @@ export function FarmWizard({
     const [kind, setKind] = useState<FarmKind | null>(null);
     const [eik, setEik] = useState('');
     const [verdict, setVerdict] = useState<EikVerdict>({ state: 'idle' });
+    const [urn, setUrn] = useState('');
     const [farmName, setFarmName] = useState('');
 
     // Step 6
@@ -216,6 +221,8 @@ export function FarmWizard({
           ? ['account', 'code', 'type', 'name', ...ending]
           : ['account', 'code', 'type', 'eik', 'name', ...ending];
     const position = walk.indexOf(step) + 1;
+    /** Which number goes with the farm: the ЕИК, or without one the УРН. */
+    const sendsEik = kind === 'company' && eik !== '';
 
     // The sitekey, so the widget renders only where screening is configured.
     useEffect(() => {
@@ -417,7 +424,7 @@ export function FarmWizard({
                     name: farmName.trim(),
                     // Omitted entirely on the физическо лице path — the
                     // contract treats absence as «Земеделски стопанин».
-                    ...(kind === 'company' && eik.trim() ? { eik: eik.trim() } : {}),
+                    ...(sendsEik ? { eik } : urn.trim() ? { urn: urn.trim() } : {}),
                 }),
             });
             let res = await create();
@@ -555,9 +562,9 @@ export function FarmWizard({
 
     /** The provisional identity line on step 6. Never implies acceptance. */
     function identityLine(): string {
-        if (identity === 'pending_review') return t('doneIdentityPending');
-        if (identity === 'deferred') return t('doneIdentityDeferred');
-        return t('doneIdentityNone');
+        if (identity === 'pending_review') return t(sendsEik ? 'doneIdentityPending' : 'doneUrnPending');
+        if (identity === 'deferred') return t(sendsEik ? 'doneIdentityDeferred' : 'doneUrnDeferred');
+        return t(kind === 'company' ? 'doneIdentityNone' : 'doneNumberNone');
     }
 
     const canSubmitEik = verdict.state === 'valid';
@@ -603,9 +610,10 @@ export function FarmWizard({
         eik: {
             title: t('eikTitle'),
             primary: {
-                label: t('eikYesMine'),
+                // The number is optional: with the field empty, this goes on.
+                label: t(eik === '' ? 'eikSkip' : 'eikYesMine'),
                 onClick: () => setStep('name'),
-                disabled: !canSubmitEik,
+                disabled: eik !== '' && !canSubmitEik,
             },
         },
         name: {
@@ -639,7 +647,7 @@ export function FarmWizard({
         <main className="mx-auto w-full max-w-md px-4 py-8">
             <Card className="p-6 space-y-default">
                 {position > 0 && (
-                    <p className="text-sm text-muted" aria-live="polite">
+                    <p className="text-sm text-content-muted" aria-live="polite">
                         {t('stepOf', { current: position, total: walk.length })}
                     </p>
                 )}
@@ -651,7 +659,7 @@ export function FarmWizard({
 
                 {step === 'account' && providersOnly && (
                     <>
-                        <p className="text-sm text-muted">{t('providerHelp')}</p>
+                        <p className="text-sm text-content-muted">{t('providerHelp')}</p>
                         <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void continueWith('google')}>
                             {t('continueWithGoogle')}
                         </Button>
@@ -666,7 +674,7 @@ export function FarmWizard({
 
                 {step === 'account' && !providersOnly && (
                     <>
-                        <p className="text-sm text-muted">{t('accountHelp')}</p>
+                        <p className="text-sm text-content-muted">{t('accountHelp')}</p>
                         <div>
                             <label htmlFor="w-name" className="input-label">{t('name')}</label>
                             <input id="w-name" className="input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t('namePlaceholder')} />
@@ -678,7 +686,7 @@ export function FarmWizard({
                         <div>
                             <label htmlFor="w-password" className="input-label">{t('password')}</label>
                             <input id="w-password" className="input" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} />
-                            <p className="text-xs text-muted mt-1">{t('passwordHelp')}</p>
+                            <p className="text-xs text-content-muted mt-1">{t('passwordHelp')}</p>
                         </div>
                         {/* Consent (P3.1), through the ONE shared control —
                             the same component `/accept-terms` renders, so the
@@ -708,7 +716,7 @@ export function FarmWizard({
 
                 {step === 'code' && (
                     <>
-                        <p className="text-sm text-muted">{t('codeHelp', { email })}</p>
+                        <p className="text-sm text-content-muted">{t('codeHelp', { email })}</p>
                         <div>
                             <label htmlFor="w-code" className="input-label">{t('codeLabel')}</label>
                             <input id="w-code" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ''))} />
@@ -724,11 +732,11 @@ export function FarmWizard({
                         <Button variant="secondary" size="sm" className="w-full" onClick={() => { setKind('company'); setStep('eik'); }}>
                             {t('typeCompany')}
                         </Button>
-                        <p className="text-xs text-muted">{t('typeCompanyHelp')}</p>
+                        <p className="text-xs text-content-muted">{t('typeCompanyHelp')}</p>
                         <Button variant="secondary" size="sm" className="w-full" onClick={() => { setKind('individual'); setStep('name'); }}>
                             {t('typeIndividual')}
                         </Button>
-                        <p className="text-xs text-muted">{t('typeIndividualHelp')}</p>
+                        <p className="text-xs text-content-muted">{t('typeIndividualHelp')}</p>
                     </>
                 )}
 
@@ -737,9 +745,10 @@ export function FarmWizard({
                         <div>
                             <label htmlFor="w-eik" className="input-label">{t('eikLabel')}</label>
                             <input id="w-eik" className="input" inputMode="numeric" maxLength={13} value={eik} onChange={(e) => setEik(e.target.value.replace(/[^0-9]/g, ''))} placeholder={t('eikPlaceholder')} />
+                            <p className="text-xs text-content-muted mt-1">{t('eikHelp')}</p>
                         </div>
                         <div aria-live="polite">
-                            {verdict.state === 'checking' && <p className="text-sm text-muted">{t('eikChecking')}</p>}
+                            {verdict.state === 'checking' && <p className="text-sm text-content-muted">{t('eikChecking')}</p>}
                             {verdict.state === 'egn' && <InlineNotice variant="error">{t('eikLooksLikeEgn')}</InlineNotice>}
                             {verdict.state === 'invalid' && <InlineNotice variant="warning">{t('eikInvalid')}</InlineNotice>}
                             {verdict.state === 'valid' && (
@@ -758,11 +767,20 @@ export function FarmWizard({
 
                 {step === 'name' && (
                     <>
-                        <div>
-                            <label htmlFor="w-farm-name" className="input-label">{t('farmNameLabel')}</label>
-                            <input id="w-farm-name" className="input" value={farmName} onChange={(e) => setFarmName(e.target.value)} />
-                            <p className="text-xs text-muted mt-1">{t('farmNameHelp')}</p>
-                        </div>
+                        <FormField label={t('farmNameLabel')} description={t('farmNameHelp')}>
+                            <Input id="w-farm-name" value={farmName} onChange={(e) => setFarmName(e.target.value)} />
+                        </FormField>
+                        {!sendsEik && (
+                            <FormField label={t('urnLabel')} description={t('urnHelp')}>
+                                <Input
+                                    inputMode="numeric"
+                                    autoComplete="off"
+                                    maxLength={40}
+                                    value={urn}
+                                    onChange={(e) => setUrn(e.target.value)}
+                                />
+                            </FormField>
+                        )}
                         <Button variant="ghost" size="sm" className="w-full" disabled={busy} onClick={() => setStep(kind === 'company' ? 'eik' : 'type')}>
                             {t('back')}
                         </Button>
@@ -771,7 +789,7 @@ export function FarmWizard({
 
                 {step === 'publish' && (
                     <>
-                        <p className="text-sm text-muted">{t('publishHelp')}</p>
+                        <p className="text-sm text-content-muted">{t('publishHelp')}</p>
                         {/* EXACTLY what becomes visible, and to whom — the
                             ruling's words. The name and the address are this
                             farm's own, computed the way the server will store
@@ -779,11 +797,11 @@ export function FarmWizard({
                             two places a farm is asked cannot drift apart. */}
                         <dl className="text-sm space-y-tight" id="w-publish-preview">
                             <div>
-                                <dt className="text-muted">{t('publishName')}</dt>
+                                <dt className="text-content-muted">{t('publishName')}</dt>
                                 <dd className="font-medium">{farmName.trim()}</dd>
                             </div>
                             <div>
-                                <dt className="text-muted">{t('publishAddress')}</dt>
+                                <dt className="text-content-muted">{t('publishAddress')}</dt>
                                 <dd className="font-medium break-all">
                                     {publishHandle ? `${origin}/f/${publishHandle}` : t('publishNoAddress')}
                                 </dd>
@@ -816,7 +834,7 @@ export function FarmWizard({
                             farm; next to a just-submitted ЕИК it would read as
                             "your number was accepted", which is not known and
                             may be false. */}
-                        <p className="text-sm text-muted">{identityLine()}</p>
+                        <p className="text-sm text-content-muted">{identityLine()}</p>
                     </>
                 )}
                 {current.primary && (

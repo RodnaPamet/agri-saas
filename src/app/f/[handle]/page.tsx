@@ -9,7 +9,9 @@ import { PublicFarmBody } from '@/components/public-profile/public-farm-body';
 import { ShareKitPanel } from '@/components/share/ShareKitPanel';
 import { PublicProfileReport } from '@/components/public-profile/PublicProfileReport';
 import { PROFILE_REPORT_REASONS } from '@/lib/public-profile/report-reasons';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
+import { cn } from '@/lib/cn';
 import { shareKit } from '@/lib/public-profile/share-links';
 
 /**
@@ -105,6 +107,8 @@ export default async function PublicFarmProfilePage({ params }: PageProps) {
     const profile = await readPublicFarmProfile(handle);
     if (!profile) notFound();
 
+    const canMessage = await isFeatureEnabled('social.direct-messages', null);
+
     const t = await getTranslations('publicFarm');
     const tShare = await getTranslations('shareKit');
     // The SAME composition the owner's editor uses (#2772), so a visitor
@@ -141,6 +145,18 @@ export default async function PublicFarmProfilePage({ params }: PageProps) {
                     morePhotos: (n: number) => t('morePhotos', { n }),
                 }}
             />
+            {/* «Пиши» (#3861): a plain link, the same for every visitor. Who is
+                looking, and whether they may write, is asked on the page it
+                opens, so this one still reads no session and adds no client
+                code. The flag is asked about nobody, like the page's own. */}
+            {canMessage ? (
+                <a
+                    href={`/social/message/${encodeURIComponent(profile.handle)}`}
+                    className={cn(buttonVariants({ variant: 'primary', size: 'sm' }), 'mt-section w-full sm:w-auto')}
+                >
+                    {t('write')}
+                </a>
+            ) : null}
             {/* The share kit (#2772). Labels are resolved HERE and passed as
                 strings, for the reason `PublicFarmBody` takes them that way:
                 this page ships no next-intl client runtime. No `onShared` —

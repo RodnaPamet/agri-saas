@@ -46,7 +46,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { Heading } from '@/components/ui/typography';
 import { apiPost } from '@/lib/api-client';
-import { formatDate } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
@@ -85,6 +85,7 @@ function duration(seconds: number | null): string | null {
 
 export function HandlingStatsClient() {
     const t = useTranslations('moderationQueue');
+    const { formatDate } = useDateFormat();
     const apiUrl = useTenantApiUrl();
 
     const stats = useTenantSWR<StatsWire>('/admin/moderation/metrics');

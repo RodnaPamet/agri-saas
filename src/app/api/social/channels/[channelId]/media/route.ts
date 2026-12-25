@@ -93,6 +93,22 @@ export const POST = withApiErrorHandling(
         // returns the first post instead of publishing a second (#3195), as the
         // text post and reply routes do.
         const idempotencyKey = boundedKey(req.headers.get('Idempotency-Key'));
+        // The JSON post's `kind` and `tenantSlug`, as form fields. `CARD` is
+        // refused here as it is there: only the platform writes one.
+        const kindField = form.get('kind');
+        const kind: 'POST' | 'QUESTION' | undefined =
+            kindField === 'POST' || kindField === 'QUESTION' ? kindField : undefined;
+        if (kindField !== null && !kind) {
+            throw codedBadRequest('INVALID_BODY', '`kind` is `POST` or `QUESTION`.');
+        }
+        const slug = form.get('tenantSlug');
+        const postAs = {
+            idempotencyKey,
+            ...(kind ? { kind } : {}),
+            // Longer than any slug names no farm, and is ignored as the direct
+            // message photo route does.
+            ...(typeof slug === 'string' && slug.length > 0 && slug.length <= 100 ? { tenantSlug: slug } : {}),
+        };
 
         if (photo instanceof File && !(voice instanceof File)) {
             // Checked BEFORE the bytes are read into memory: `file.size` is
@@ -105,7 +121,7 @@ export const POST = withApiErrorHandling(
             const posted = await postChannelPhoto(ctx, channelId, {
                 bytes: Buffer.from(await photo.arrayBuffer()),
                 body,
-                idempotencyKey,
+                ...postAs,
             });
             return jsonResponse(posted, { status: 201, headers: { 'Cache-Control': 'no-store' } });
         }
@@ -135,7 +151,7 @@ export const POST = withApiErrorHandling(
                 bytes: Buffer.from(await voice.arrayBuffer()),
                 durationMs,
                 body,
-                idempotencyKey,
+                ...postAs,
             });
             return jsonResponse(posted, { status: 201, headers: { 'Cache-Control': 'no-store' } });
         }

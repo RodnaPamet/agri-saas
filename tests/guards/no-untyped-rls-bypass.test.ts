@@ -495,7 +495,10 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // 41 -> 42 by #3901: ONE site, the dictation allowance above. The
         // locks, the two sums and the insert are one transaction, because their
         // order is what keeps two requests from passing the limit together.
-        expect(sites.length).toBeLessThanOrEqual(42);
+        // 42 -> 44 (#3860): the writes beside the read above, switching that
+        // browser on and off for the caller's farms. Both name the caller and
+        // one endpoint.
+        expect(sites.length).toBeLessThanOrEqual(44);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

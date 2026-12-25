@@ -50,5 +50,17 @@ export default async function ExchangePage({
     // the flag turns on at all.
     const publicProfileEnabled = await isFeatureEnabled('social.public-profile', ctx.userId);
 
-    return <ExchangeClient publicProfileEnabled={publicProfileEnabled} />;
+    // The farm search (#3861) reads the ANONYMOUS directory, which asks the
+    // flag about nobody. So it is asked the same way here, or a flag limited to
+    // a cohort would show that cohort a search that always fails.
+    const farmDirectoryEnabled = await isFeatureEnabled('social.public-profile', null);
+
+    return (
+        <ExchangeClient
+            publicProfileEnabled={publicProfileEnabled}
+            farmDirectoryEnabled={farmDirectoryEnabled}
+            // Every write on the publishing screen is `assertCanAdmin`.
+            canPublishFarmPage={publicProfileEnabled && ctx.permissions.canAdmin}
+        />
+    );
 }

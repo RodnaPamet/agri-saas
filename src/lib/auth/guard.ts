@@ -188,8 +188,8 @@ export const PUBLIC_PATH_PREFIXES = [
     // runs. Spelled with the trailing slash for children; the path itself is in
     // PUBLIC_PATH_EXACT below.
     '/api/admin/key-rotation/',
-    // The farm-claim review queue's CHILDREN — `/:claimId/verify` and
-    // `/:claimId/dispute` (P3.9). Same gate and same reachability argument as
+    // The farm-claim review queue's CHILDREN — `/:claimId/verify`,
+    // `/:claimId/dispute` (P3.9) and `/:claimId/reopen` (OD76). Same gate and same reachability argument as
     // the two above: `verifyPlatformApiKey` fails closed in every direction,
     // and WITHOUT this entry the Edge 401s an `x-platform-admin-key` request
     // before the handler runs, so staff verification would have been
@@ -787,6 +787,11 @@ export function isPersonPath(pathname: string): boolean {
         // uses. It is deliberately NOT added to
         // `isOperatorBlockedPersonPath` — that path shape was chosen so a
         // MECHANISATOR reaches it.
+        // `/social/message/{handle}` (#3861), the page half of `/api/social/`:
+        // without it a session still owing its second factor, or an account
+        // not let in yet, would reach a social page.
+        pathname === '/social' ||
+        pathname.startsWith('/social/') ||
         pathname === '/library' ||
         pathname.startsWith('/library/') ||
         pathname === '/api/library' ||
@@ -805,7 +810,7 @@ export function isPersonPath(pathname: string): boolean {
  * So `/account/` and `/onboarding/` stay open to them and the social graph does
  * not.
  *
- * `/social/` (the web surface) is listed although no such route exists yet, for
+ * `/social/` (the web surface) was listed before any route existed there, for
  * the same gate-before-routes reason as `isPersonPath`. Adding the page later
  * must not silently open it to a persona confined to one screen.
  */

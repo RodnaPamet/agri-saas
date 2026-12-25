@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 
+import { suppliedNumber, VerifyFarmClaimSchema } from '@/app-layer/schemas/farm-claim.schemas';
 import { verifyFarmClaim, type VerifyOutcome } from '@/app-layer/usecases/farm-identity-review';
 import { moderatorRefFor } from '@/lib/auth/platform-admin';
 import { jsonResponse } from '@/lib/api-response';
@@ -26,7 +26,7 @@ import { requirePermission } from '@/lib/security/permission-middleware';
  * it: `ctx.userId` is resolved from the session cookie, so the trail names a
  * PERSON the Edge authenticated rather than a string the caller chose.
  *
- * `Body` deliberately has NO `reviewedBy` field, so a caller cannot supply
+ * The body deliberately has NO `reviewedBy` field, so a caller cannot supply
  * one. That is the flag console's rule verbatim — "a caller-supplied name in
  * an attribution field is worse than an absent one, and this is not
  * caller-supplied."
@@ -50,7 +50,11 @@ import { requirePermission } from '@/lib/security/permission-middleware';
  * prevents. #2963 as filed called the evidence question open; it was answered
  * in P3.4 and the answer is the shape of this body.
  *
- * ## Seven outcomes, each with its own status
+ * For a claim about a УРН (OD76) the reviewer types the number off a document
+ * and says which kind of document it was. The same rule holds: the claimed
+ * number is not shown, so it cannot be copied from the screen.
+ *
+ * ## Every outcome has its own status
  *
  * The map is COPIED from the keyed route rather than re-derived, because two
  * doors onto one usecase answering different statuses for the same outcome is
@@ -59,21 +63,16 @@ import { requirePermission } from '@/lib/security/permission-middleware';
  * well have happened, and answering 200 would tell the reviewer it definitely
  * did.
  */
-const Body = z.object({
-    /**
-     * The ЕИК, as a STRING. Never a number: an ЕИК may be 9 or 13 digits, a
-     * 13-digit value exceeds the safe integer range for exact arithmetic, and
-     * a leading zero would be eaten by a numeric round-trip.
-     */
-    eik: z.string().trim().min(1).max(32),
-});
-
 const STATUS_FOR: Record<VerifyOutcome['result'], number> = {
     VERIFIED: 200,
     ALREADY_VERIFIED: 200,
     DISPUTED_COLLISION: 409,
     EIK_MISMATCH: 422,
     EIK_INVALID: 400,
+    URN_MISMATCH: 422,
+    URN_INVALID: 400,
+    URN_LOOKS_LIKE_EGN: 400,
+    WRONG_NUMBER_KIND: 422,
     ALREADY_DISPUTED: 409,
     NOT_FOUND: 404,
 };
@@ -98,14 +97,14 @@ export const POST = withApiErrorHandling(
             } catch {
                 throw codedBadRequest('INVALID_JSON', 'The request could not be read.');
             }
-            const parsed = Body.safeParse(raw);
+            const parsed = VerifyFarmClaimSchema.safeParse(raw);
             if (!parsed.success) {
-                throw codedBadRequest('INVALID_BODY', 'An ЕИК is required.');
+                throw codedBadRequest('INVALID_BODY', 'An ЕИК is required, or a УРН with the kind of document.');
             }
 
             const outcome = await verifyFarmClaim({
                 claimId,
-                eik: parsed.data.eik,
+                ...suppliedNumber(parsed.data),
                 // FROM THE SESSION. See the docblock: the keyed door takes
                 // this from the body, which lets the caller name anybody.
                 // PREFIXED through the shared helper (#3358), so the column

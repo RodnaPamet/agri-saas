@@ -124,8 +124,13 @@ export interface TimelineMessage {
      * rendered test asserts rather than assumes.
      */
     action?: { label: string; href: string } | null;
+    /** See `MessageBubbleProps.badge` and `.thread` — a channel question and its answers. */
+    badge?: MessageBubbleProps['badge'];
+    thread?: MessageBubbleProps['thread'];
     /** See `MessageBubbleProps.attachment`. */
     attachment?: MessageBubbleProps['attachment'];
+    /** See `MessageBubbleProps.linkCard`. */
+    linkCard?: MessageBubbleProps['linkCard'];
     /**
      * FALSE where the sender must not be offered to a block — a channel CARD,
      * whose author is the platform's system user. Absent ⇒ blockable, subject
@@ -280,6 +285,12 @@ export interface MessageTimelineProps {
     /** Forwarded to the windowed list; jsdom has no layout engine. */
     height?: number;
     className?: string;
+    /**
+     * A thin marker under the NEWEST message, a new element whenever that
+     * message changes: what a caller scrolls to, or watches, to know the
+     * newest one is on the screen. Omitted ⇒ not rendered.
+     */
+    newestEndRef?: React.RefCallback<HTMLElement>;
 }
 
 function asDate(value: Date | string): Date {
@@ -354,6 +365,7 @@ export const MessageTimeline = React.forwardRef<
     virtualize,
     height,
     className,
+    newestEndRef,
 }: MessageTimelineProps, ref) {
     const rows = React.useMemo(
         () => buildTimelineRows(messages, myUserId, firstUnreadId),
@@ -455,7 +467,10 @@ export const MessageTimeline = React.forwardRef<
                               ?? senderLabel?.(row.message.senderUserId)
                     }
                     action={row.message.action}
+                    badge={row.message.badge}
+                    thread={row.message.thread}
                     attachment={row.message.attachment}
+                    linkCard={row.message.linkCard}
                     reactions={row.message.reactions}
                     onRequestReactions={
                         onRequestReactions
@@ -506,6 +521,10 @@ export const MessageTimeline = React.forwardRef<
         [now, senderLabel, onRequestReactions],
     );
 
+    const newestEnd = newestEndRef
+        ? <div ref={newestEndRef} aria-hidden="true" className="h-px" />
+        : null;
+
     if (windowed) {
         return (
             <div
@@ -526,6 +545,7 @@ export const MessageTimeline = React.forwardRef<
                         // invalidates — which is the whole defect.
                         <div style={style} key={rows[index].key} data-row-key={rows[index].key}>
                             {renderRow(rows[index])}
+                            {index === rows.length - 1 ? newestEnd : null}
                         </div>
                     )}
                 />
@@ -543,9 +563,10 @@ export const MessageTimeline = React.forwardRef<
             )}
             data-timeline-mode="plain"
         >
-            {rows.map((row) => (
+            {rows.map((row, index) => (
                 <div key={row.key} data-row-key={row.key}>
                     {renderRow(row)}
+                    {index === rows.length - 1 ? newestEnd : null}
                 </div>
             ))}
         </div>

@@ -601,6 +601,11 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // in the same transaction — a tenant ctx it has no session for, since
         // the actor is a platform operator and not a member of that farm.
         'farm-identity-review.ts',
+        // OD76 (#3862) — what the farm is told about its claim. The global
+        // client reads only `User` and `Tenant` by id, for the submitter's
+        // address and language and the farm's name; neither is tenant-scoped.
+        // Everything about the farm's owners goes through `withTenantDb`.
+        'farm-claim-notices.ts',
         // Epic O-2 — org-layer usecases. Organization + OrgMembership are
         // user-scoped (org_isolation policy keyed on app.user_id), NOT
         // tenant-scoped — they're not in TENANT_SCOPED_MODELS. The
@@ -871,6 +876,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // «Изтрий» deletes the conversation (owner ruling 2026-12-22); rows
         // tombstoned before the ruling are still filtered by every reader.
         'assistant-conversations-control.ts',
+        // #3860 — `my-farms.ts`'s question again, one column wider: the
+        // caller's own choice in each of their farms. `userId` comes from the
+        // session and is in the `where`; the write binds the farm.
+        'notification-preference.ts',
     ];
 
     const usecases = readFilesInDir(path.join(SRC_ROOT, 'app-layer/usecases'));
@@ -892,6 +901,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
     // legitimately use the lower-level withTenantDb wrapper. RLS is still enforced.
     const WITH_TENANT_DB_ALLOWLIST = [
         'evidence-maintenance.ts',
+        // OD76 (#3862) — tells a farm's owners what platform staff decided about
+        // its claim. The actor is not a member of that farm, so there is no
+        // `RequestContext` for it; `withTenantDb` binds the farm the claim names.
+        'farm-claim-notices.ts',
         // Epic O-3 — cross-tenant drill-down loops over the org's tenants,
         // running each per-tenant query inside `withTenantDb(tid, ...)`.
         // RLS is preserved per-call (the CISO's auto-provisioned AUDITOR
@@ -950,6 +963,9 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // with no error and no log. That is the defect #2721 fixed and #2723
         // tracks as a class; `memory-extract.ts` states the rule.
         'assistant-conversations-control.ts',
+        // #3860 — a person-scoped caller again (`getUserCtx`), writing in ONE
+        // farm that `ownFarmOrRefuse` has just found among their own.
+        'notification-preference.ts',
     ];
 
     for (const file of usecases) {

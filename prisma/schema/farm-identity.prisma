@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════
-//  FARM IDENTITY DOMAIN — P3.4: claiming a farm by its ЕИК
+//  FARM IDENTITY DOMAIN — P3.4: claiming a farm by its ЕИК, and since
+//  OD76 (#3862) by its УРН
 // ═══════════════════════════════════════════════════════════════════
 //
 //  GAP-09 multi-file schema: new domain file. Generator + datasource
@@ -18,16 +19,24 @@
 //  VERIFIED claim, as v2 ciphertext under the tenant DEK, never from the
 //  free-edit PUT — so this table is the sole gate on that field.
 //
-//  WHY THE PLAINTEXT ЕИК IS NOT HERE. The row stores only a blind index.
+//  TWO KINDS OF NUMBER SINCE OD76 (#3862). A farmer who is a natural
+//  person has no ЕИК, so a claim may instead be about the УРН, the number
+//  a farm is registered under as an agricultural producer. `kind` says
+//  which. Everything below holds for both: `FarmProfile.urn` stays free
+//  text until a УРН claim is VERIFIED, and from then on only staff change
+//  it, as with `eik`.
+//
+//  WHY THE PLAINTEXT NUMBER IS NOT HERE. The row stores only a blind index.
 //  A claim table is the one place in the product that necessarily holds a
 //  row per farm identity somebody typed, including identities that were
 //  typed wrongly, speculatively, or by someone with no connection to the
 //  farm. Keeping the plaintext would make it the best enumeration target
 //  in the database. The index is an HMAC under `LOOKUP_HMAC_KEY` with its
-//  own HKDF info (`LookupKind = 'eik'`), so it is neither reversible
-//  without the key nor comparable against the `email` index.
+//  own HKDF info (`LookupKind = 'eik'` or `'urn'`), so it is neither
+//  reversible without the key nor comparable against the `email` index,
+//  nor an ЕИК's index against a УРН's.
 
-/// One tenant's assertion that an ЕИК is its farm.
+/// One tenant's assertion that an ЕИК, or a УРН, is its farm.
 ///
 /// ## The uniqueness rule, and why the database owns it
 ///
@@ -77,9 +86,21 @@ model FarmIdentityClaim {
   /// The claiming farm. A plain column rather than a relation, matching
   /// every other tenant-scoped model here, and the column RLS scopes by.
   tenantId        String
-  /// Blind index over the ЕИК: `hashForLookup(eik, 'eik')`. 64 hex chars.
-  /// Never the plaintext — see the file header.
+  /// Which number this claim is about. EIK by default, which is what every
+  /// row written before OD76 is, and what the previous image still writes.
+  kind            FarmIdentityNumberKind  @default(EIK)
+  /// Blind index over the number: `hashForLookup(eik, 'eik')`, or
+  /// `hashForLookup(urn, 'urn')` for a URN claim. 64 hex chars. Never the
+  /// plaintext — see the file header.
+  ///
+  /// The name predates the УРН and stays, because a rename breaks the
+  /// previous image. One column for both is also what lets the one partial
+  /// unique index hold "one VERIFIED claim per number" for both: the two
+  /// kinds are hashed under different keys, so they cannot meet in it.
   eikHash         String
+  /// URN claims only: which kind of document the reviewer was shown (OD76).
+  /// Nothing else about the document is kept: no copy, no other number.
+  documentSeen    FarmIdentityDocumentKind?
   status          FarmIdentityClaimStatus @default(PENDING)
   /// The person who made the claim, for the audit trail and so a staff
   /// reviewer can see who to contact. Not `app.user_id`-scoped: the claim
@@ -109,6 +130,22 @@ model FarmIdentityClaim {
   @@index([status, createdAt])
 }
 
+/// The number a claim is about.
+enum FarmIdentityNumberKind {
+  EIK
+  URN
+}
+
+/// What the farmer showed for a УРН. There is no register to look the number
+/// up in, so the document is what the reviewer compares with.
+enum FarmIdentityDocumentKind {
+  /// Any document from Държавен фонд „Земеделие“ that carries the УРН.
+  DFZ_DOCUMENT
+  /// The registration card of an agricultural producer.
+  REGISTRATION_CARD
+  OTHER_OFFICIAL_DOCUMENT
+}
+
 /// A claim's lifecycle. There is no `UNVERIFIED`: the absence of a claim
 /// and a claim that failed are different facts, and both must produce the
 /// same response to a caller (P3.4), which is a property of the ROUTE, not
@@ -119,8 +156,10 @@ enum FarmIdentityClaimStatus {
   /// Verified by staff. At most one per ЕИК per key generation; the only
   /// state from which `FarmProfile.eik` may be written.
   VERIFIED
-  /// Collided with an existing VERIFIED claim. Terminal without staff
-  /// action — see the model docblock on why the incumbent is not demoted.
+  /// Collided with an existing VERIFIED claim, or refused by a reviewer.
+  /// Staff can move it back to PENDING with a reason (OD76), as they can a
+  /// VERIFIED claim about a УРН, whose number then leaves the profile; nobody else can
+  /// — see the model docblock on why the incumbent is not demoted.
   DISPUTED
   /// RESERVED AND UNIMPLEMENTED (#2974, owner ruling 2026-11-10: document it
   /// rather than delete it or build it).

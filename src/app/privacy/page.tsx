@@ -82,7 +82,9 @@ export default async function PrivacyPage() {
         // declare Location (Табло's weather, rounded to ~5 km, agrent-ios#671)
         // and Sentry's crash/performance diagnostics (agrent-ios#494), and the
         // notice must say what the label says.
-        { key: 'collect', body: ['collectAccount', 'collectFarm', 'collectRequests', 'collectInsurance', 'collectUsage', 'collectPositions', 'collectWeatherPlace', 'collectDiagnostics'] },
+        // `collectFarmNumber` (OD76, #3862): a farmer verified by a УРН is asked to
+        // email a document, so the notice says what happens to that email.
+        { key: 'collect', body: ['collectAccount', 'collectFarm', 'collectFarmNumber', 'collectRequests', 'collectInsurance', 'collectUsage', 'collectPositions', 'collectWeatherPlace', 'collectDiagnostics'] },
         // `useExchange` added with #1348: the exchange now shares a name with
         // the other farm, exactly as an offer request does. The notice said so
         // for offer requests only, and a document that describes one of two

@@ -155,6 +155,15 @@ is 503 `MODERATION_EVIDENCE_UNRECORDED` and no text: retry. A notice with no
 copy answers `state: "not_captured"` and the reason; it still has to be
 answered. Photos and voice notes are not captured (#3758, part 2).
 
+## Documents about a УРН arrive in the same mailbox
+
+A farmer who submits a УРН is asked to reply with a photo of a document that
+shows the number and the name, ЕГН covered (OD76, #3862). Compare it, decide at
+`/t/{platform}/admin/farm-claims`, then **delete the email and empty the trash**.
+Nothing else removes it: no job reads this mailbox, and erasing an account does
+not reach it. The privacy notice promises the farmer that it is deleted. If the
+ЕГН is visible, delete that email at once and ask for another photo.
+
 ## The moderator credential
 
 There is **no `MODERATOR` role**, deliberately. Every role in the enum is

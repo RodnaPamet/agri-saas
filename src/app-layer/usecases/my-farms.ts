@@ -44,6 +44,8 @@
  */
 import prisma from '@/lib/prisma';
 import type { Role } from '@prisma/client';
+import type { UserContext } from '@/app-layer/types';
+import { codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { isPlatformTenant } from '@/lib/auth/platform-support';
 import { wirePermissionsFor, type Permissions } from '@/lib/tenant-context';
 
@@ -146,6 +148,22 @@ export async function listMyFarms(userId: string): Promise<MyFarm[]> {
         // and disagree with every gate that reads the var.
         isPlatform: isPlatformTenant(m.tenant.slug),
     }));
+}
+
+/**
+ * One of the caller's own farms, for a person-scoped route that names a farm.
+ *
+ * Refuses exactly as the farm's own routes do: the same not-found for a farm
+ * that does not exist and one the caller is not in, and `MFA_REQUIRED` while
+ * this session still owes the farm its second factor.
+ */
+export async function ownFarmOrRefuse(ctx: UserContext, farmId: string): Promise<MyFarm> {
+    const farm = (await listMyFarms(ctx.userId)).find((f) => f.id === farmId);
+    if (!farm) throw codedNotFound('TENANT_NOT_FOUND', 'Tenant not found');
+    if (ctx.mfaPendingTenantIds?.includes(farmId)) {
+        throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
+    }
+    return farm;
 }
 
 /**

@@ -11,8 +11,7 @@
  * and never holds an ЕПОРД password.
  */
 import { useMemo, useState } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
-import { bg as bgDays, enUS } from 'date-fns/locale';
+import { useTranslations } from 'next-intl';
 import { ArrowUpRight, Plus } from '@/components/ui/icons/nucleo';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -350,7 +349,6 @@ const HOURS: ComboboxOption[] = Array.from({ length: 25 }, (_, h) => ({
 
 function NewNoticeModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
     const t = useTranslations('journal.epord');
-    const locale = useLocale();
     const apiUrl = useTenantApiUrl();
     const writeKey = useWriteKey();
     const [day, setDay] = useState<Date | null>(() => {
@@ -465,7 +463,6 @@ function NewNoticeModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
                                 id="epord-day"
                                 value={day}
                                 onChange={(v) => setDay(v)}
-                                locale={locale === 'bg' ? bgDays : enUS}
                             />
                         </FormField>
                         <div className="grid grid-cols-2 gap-default">

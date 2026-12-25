@@ -76,6 +76,16 @@ export const MESSAGES_ACTIONS: readonly AssistantAction[] = [
         ],
     },
     {
+        // Where «Пиши» on a farm's public page leads: it opens the conversation,
+        // and the message is still written by the person on the next screen.
+        key: 'messages.farm-write',
+        title: 'Пиши на стопанство',
+        words: ['пиши на стопанство Победа', 'свържи ме с това стопанство'],
+        way: 'SCREEN',
+        web: '/social/message/[handle]',
+        covers: [],
+    },
+    {
         key: 'messages.dm-photo',
         title: 'Изпрати снимка в съобщение',
         words: ['прати снимка на Иван', 'изпрати снимка в чата'],

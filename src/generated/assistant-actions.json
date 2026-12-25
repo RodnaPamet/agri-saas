@@ -430,10 +430,25 @@
         "спри известията на това устройство"
       ],
       "way": "COMMAND",
-      "web": "/t/[tenantSlug]/field/[taskId]",
+      "web": "/account/profile",
       "covers": [
+        "PUT /api/account/push-device",
+        "DELETE /api/account/push-device",
         "POST /api/t/[tenantSlug]/push-subscriptions",
         "DELETE /api/t/[tenantSlug]/push-subscriptions"
+      ]
+    },
+    {
+      "key": "account.push-when",
+      "title": "Кога да Ви известяваме",
+      "words": [
+        "известявай ме веднъж дневно",
+        "не ме известявай за това стопанство"
+      ],
+      "way": "SCREEN",
+      "web": "/account/profile",
+      "covers": [
+        "PUT /api/account/notification-preferences"
       ]
     },
     {
@@ -1662,6 +1677,19 @@
       "web": "/t/[tenantSlug]/admin/security",
       "covers": [
         "PUT /api/t/[tenantSlug]/security/mfa/policy"
+      ]
+    },
+    {
+      "key": "farm.urn-check",
+      "title": "Изпрати УРН за проверка",
+      "words": [
+        "провери ми УРН",
+        "нямам ЕИК, потвърди стопанството"
+      ],
+      "way": "FORM",
+      "web": "/t/[tenantSlug]/admin/farm-profile",
+      "covers": [
+        "POST /api/t/[tenantSlug]/admin/farm-profile/urn"
       ]
     },
     {
@@ -2959,7 +2987,8 @@
       "words": [
         "кой купува пшеница",
         "обяви за царевица",
-        "покажи борсата"
+        "покажи борсата",
+        "намери стопанство в Плевен"
       ],
       "way": "COMMAND",
       "web": "/t/[tenantSlug]/exchange",
@@ -3340,6 +3369,17 @@
         "POST /api/social/conversations",
         "POST /api/social/conversations/[conversationId]/messages"
       ]
+    },
+    {
+      "key": "messages.farm-write",
+      "title": "Пиши на стопанство",
+      "words": [
+        "пиши на стопанство Победа",
+        "свържи ме с това стопанство"
+      ],
+      "way": "SCREEN",
+      "web": "/social/message/[handle]",
+      "covers": []
     },
     {
       "key": "messages.for-you",
@@ -3933,7 +3973,8 @@
       "web": "/t/[tenantSlug]/admin/farm-claims",
       "covers": [
         "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/verify",
-        "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/dispute"
+        "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/dispute",
+        "POST /api/t/[tenantSlug]/admin/farm-claims/[claimId]/reopen"
       ]
     },
     {

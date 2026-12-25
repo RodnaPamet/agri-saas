@@ -747,6 +747,17 @@ export const CreateFarmSchema = z
                     'The farm\'s ЕИК, 9 or 13 digits. OMIT it for «Земеделски стопанин — физическо лице», who has none. Two refusals are specific and worth handling in the form: `EIK_LOOKS_LIKE_EGN` (a personal identity number was typed — say so, do not say "invalid") and `EIK_INVALID` (checksum). Both are decided before the value is hashed or stored, so a number that cannot exist leaves no trace.',
                 example: '831641791',
             }),
+        urn: z
+            .string()
+            .trim()
+            .max(40)
+            .nullable()
+            .optional()
+            .openapi({
+                description:
+                    'The farm\'s УРН, its registration number as an agricultural producer, for a farmer who has no ЕИК. It may be sent beside `eik` too: each is checked by itself. Digits; spaces are ignored. The refusals are `URN_LOOKS_LIKE_EGN` (a personal identity number was typed: say so, do not say "invalid") and `URN_INVALID`, both decided before anything is created. The person receives an email asking for a document that shows the number.',
+                example: '123456',
+            }),
     })
     .strip()
     .openapi('CreateFarmRequest', {

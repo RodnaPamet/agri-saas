@@ -13,6 +13,7 @@ import type { ApnsEnvironment } from '@prisma/client';
  * launch, so a non-idempotent write would accumulate a row per launch.
  */
 import type { RequestContext, UserContext } from '../types';
+import { listMyFarms, ownFarmOrRefuse } from './my-farms';
 import { runInTenantContext } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 
@@ -71,14 +72,85 @@ async function claimDevice(
  */
 export async function syncWebPushDevice(ctx: UserContext, endpoint: string): Promise<{ farms: string[] }> {
     await claimDevice(ctx, { platform: 'WEB', endpoint });
+    return webPushFarms(ctx.userId, endpoint);
+}
+
+async function webPushFarms(userId: string, endpoint: string): Promise<{ farms: string[] }> {
     const rows = await runWithoutRls({ reason: 'person-push-devices' }, (db) =>
         db.pushSubscription.findMany({
-            where: { userId: ctx.userId, platform: 'WEB', endpoint },
+            where: { userId, platform: 'WEB', endpoint },
             select: { tenantId: true },
             take: 200,
         }),
     );
     return { farms: rows.map((r) => r.tenantId) };
+}
+
+/**
+ * Switch alerts on in this browser, for one of the caller's farms or for all
+ * of them, and answer with the farms it is now registered in.
+ *
+ * One row per farm, because that is what a farm's own send reads. They share
+ * one endpoint, and `sendWebPushToPerson` sends once per endpoint, so a
+ * message or a mention still arrives once.
+ *
+ * "All" is the farms the caller has NOW. Nothing records that they meant every
+ * farm, so one they join later is not registered until they press again; the
+ * profile card says which are missing. A farm this session still owes a second
+ * factor is left out, as the farm's own route would have refused it. Only a
+ * bearer gets that far: `getUserCtx` refuses a cookie that owes any farm.
+ */
+export async function registerWebPushDevice(
+    ctx: UserContext,
+    input: SavePushSubscriptionInput,
+    farmId?: string,
+): Promise<{ farms: string[] }> {
+    const farms = farmId
+        ? [await ownFarmOrRefuse(ctx, farmId)]
+        : (await listMyFarms(ctx.userId)).filter((f) => !ctx.mfaPendingTenantIds?.includes(f.id));
+    const { endpoint, p256dh, auth } = input;
+    const userAgent = input.userAgent ?? null;
+    await claimDevice(ctx, { platform: 'WEB', endpoint });
+    await runWithoutRls({ reason: 'person-push-devices' }, async (db) => {
+        // The keys belong to the browser, so rows it already has get them too.
+        await db.pushSubscription.updateMany({
+            where: { userId: ctx.userId, platform: 'WEB', endpoint },
+            data: { p256dh, auth, userAgent },
+        });
+        await db.pushSubscription.createMany({
+            data: farms.map((f) => ({
+                tenantId: f.id,
+                userId: ctx.userId,
+                endpoint,
+                p256dh,
+                auth,
+                userAgent,
+                userSessionId: ctx.userSessionId ?? null,
+            })),
+            skipDuplicates: true,
+        });
+    });
+    return webPushFarms(ctx.userId, endpoint);
+}
+
+/**
+ * Switch alerts off in this browser, for one farm or for all of them.
+ *
+ * "All" is every row, not every current farm: a row left under a farm the
+ * person has left would still receive their messages. The farm is not checked,
+ * because this can only remove the caller's own rows.
+ */
+export async function unregisterWebPushDevice(
+    ctx: UserContext,
+    endpoint: string,
+    farmId?: string,
+): Promise<{ farms: string[] }> {
+    await runWithoutRls({ reason: 'person-push-devices' }, (db) =>
+        db.pushSubscription.deleteMany({
+            where: { userId: ctx.userId, platform: 'WEB', endpoint, ...(farmId ? { tenantId: farmId } : {}) },
+        }),
+    );
+    return webPushFarms(ctx.userId, endpoint);
 }
 
 export interface SavePushSubscriptionInput {

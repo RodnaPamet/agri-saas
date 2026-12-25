@@ -6,6 +6,7 @@ import { ImageIcon, Trash, CloudUpload, NucleoPhoto } from '@/components/ui/icon
 import { EmptyState } from '@/components/ui/empty-state';
 import { apiDelete } from '@/lib/api-client';
 import { downscalePhoto } from '@/lib/image/downscale-photo';
+import { readAsDataUrl } from '@/lib/image/read-as-data-url';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
 import { PhotoTooLargeError, newOutboxId, outboxHeaders } from '@/lib/offline/outbox';
 import { OfflineSyncBar } from '@/components/offline/OfflineSyncBar';
@@ -37,47 +38,22 @@ interface JournalPhotosTabProps {
  * through the shared storage pipeline and links it via LogEntryFile.
  * Detach uses the Epic 67 undo-toast (5s delayed commit).
  */
-/**
- * Mint the local preview URL for a just-captured photo.
- *
- * `URL.createObjectURL` returns a browser-generated `blob:<origin>/<uuid>`
- * — its contents are minted by the browser, never by a caller — so this is
- * the one place a preview URL can come from, and the regex is the assertion
- * of that invariant rather than a sanitiser doing real work. Anything that
- * does not match is dropped instead of rendered, so a future refactor that
- * routes some other string here fails closed.
- */
-function mintPreviewUrl(file: File): string | null {
-    const url = URL.createObjectURL(file);
-    if (!/^blob:/.test(url)) {
-        URL.revokeObjectURL(url);
-        return null;
-    }
-    return url;
-}
-
 export function JournalPhotosTab({ entryId, photos, apiUrl, canWrite, onChanged }: JournalPhotosTabProps) {
     const { formatDateTime } = useDateFormat();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const cameraInputRef = useRef<HTMLInputElement>(null);
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    // Instant local preview of the just-captured photo — an object-URL so
-    // it renders immediately, before (and even without) any upload, which
-    // keeps the camera flow responsive offline. Revoked on replace/unmount.
+    // Local preview of the just-captured photo, read on the device: it needs
+    // no upload, which keeps the camera flow responsive offline.
     const [previewSrc, setPreviewSrc] = useState<string | null>(null);
+    const previewOf = useRef<File | null>(null);
     const triggerUndoToast = useToastWithUndo();
     const t = useTranslations('journal.photos');
     // Offline-capable photo upload: sends immediately when online, else
     // queues the downscaled BYTES in the outbox (IndexedDB) for background
     // replay on reconnect. Same seam the field panel uses.
     const { online, pending, readable, pendingPhotos, queueGrowing, foreign, durability, submitPhoto, flush } = useOfflineSync();
-
-    useEffect(() => {
-        return () => {
-            if (previewSrc) URL.revokeObjectURL(previewSrc);
-        };
-    }, [previewSrc]);
 
     // Live-refresh when queued photos finish uploading in the background (the
     // hook flushes on reconnect, outside this component's upload handler). On
@@ -181,11 +157,14 @@ export function JournalPhotosTab({ entryId, photos, apiUrl, canWrite, onChanged 
         if (!file) return;
         // Crisp tactile confirmation the shutter captured (field + gloves).
         haptic('tap');
-        // Show the thumbnail instantly (offline-safe), then upload.
-        setPreviewSrc((prev) => {
-            if (prev) URL.revokeObjectURL(prev);
-            return mintPreviewUrl(file);
-        });
+        // Show the thumbnail (offline-safe) while it uploads. Only the newest
+        // photo's: a slower read of the one before must not replace it.
+        previewOf.current = file;
+        setPreviewSrc(null);
+        void readAsDataUrl(file).then(
+            (url) => { if (previewOf.current === file) setPreviewSrc(url); },
+            () => undefined, // no thumbnail; the photo itself still uploads
+        );
         await uploadFile(file);
     };
 
@@ -281,13 +260,12 @@ export function JournalPhotosTab({ entryId, photos, apiUrl, canWrite, onChanged 
                 </div>
             )}
 
-            {/* Only ever preview a browser-minted local `blob:` object URL
-                (from URL.createObjectURL of the just-captured File) — never a
+            {/* Only ever a picture read from the just-captured File — never a
                 caller-supplied string. Defence-in-depth + clears the
                 js/xss-through-dom flow into the <img> sink. */}
-            {previewSrc?.startsWith('blob:') && (
+            {previewSrc?.startsWith('data:image/') && (
                 <div className="flex items-center gap-default rounded-lg border border-border-subtle p-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element -- local object-URL preview of a just-captured photo; next/image needs known dimensions + a remote allowlist that a transient blob URL can't satisfy. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element -- local preview of a just-captured photo, never a remote address next/image could optimise. */}
                     <img
                         src={previewSrc}
                         alt={t('justCaptured')}

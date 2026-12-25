@@ -21,6 +21,20 @@ export function isStandalone(): boolean {
 }
 
 /**
+ * An iPhone or iPad, whatever the browser. All of them are WebKit there, so all
+ * share its rule: web push exists only for the app on the home screen.
+ *
+ * An iPad calls itself a Mac; no Mac has a touch screen.
+ */
+export function isAppleMobile(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    return (
+        /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+        (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+    );
+}
+
+/**
  * iOS Safari specifically — Chrome and Firefox on iOS are excluded because
  * their Add-to-Home-Screen story differs and the Share-sheet instruction we
  * give would be wrong for them.

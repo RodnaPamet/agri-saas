@@ -1,4 +1,17 @@
 {
+    "messageFarm": {
+        "write": "Write",
+        "writeTo": "Write to {farm}",
+        "writeToFarm": "Write to the farm",
+        "explain": "This opens a conversation with the farm's owner. They will see it once you send your first message.",
+        "fromFarm": "Which farm are you writing from?",
+        "ownFarm": "This is your own farm, so you cannot write to it.",
+        "backToFarm": "To the farm's page",
+        "failed": "The conversation could not be opened.",
+        "limit": "You started many conversations in a short time. Try again in {minutes} min.",
+        "limitNoTime": "You started many conversations in a short time. Try again later.",
+        "offline": "No internet connection. Try again once you have one."
+    },
     "launchRollbackAlert": {
         "rolled_back": {
             "subject": "Agrent — the launch went back to cohort ({mode})",
@@ -454,7 +467,7 @@
             "fieldPractice": "Practice (optional)",
             "practicePlaceholder": "Link a practice…",
             "fieldFolder": "Folder",
-            "folderPlaceholder": "e.g. SOC2/2026 — clear to unfile",
+            "folderPlaceholder": "e.g. Contracts/2026 — clear to unfile",
             "fieldRetention": "Retention date",
             "retentionFieldDescription": "When this evidence's retention period ends. Clear to remove the retention policy.",
             "retentionPlaceholder": "No retention date",
@@ -498,7 +511,7 @@
             "fieldCategory": "Category",
             "folderLabel": "Folder",
             "folderOptional": "(optional)",
-            "folderPlaceholder": "e.g. SOC2/2026 or Quarterly access reviews",
+            "folderPlaceholder": "e.g. Contracts/2026 or Soil samples",
             "fieldContent": "Content",
             "contentPlaceholder": "Paste a link or narrative…",
             "cancel": "Cancel",
@@ -530,7 +543,7 @@
             "noPracticesMatch": "No practices match",
             "folderLabel": "Folder",
             "folderFieldDescription": "Optional — group this upload with related evidence.",
-            "folderPlaceholder": "e.g. SOC2/2026",
+            "folderPlaceholder": "e.g. Contracts/2026",
             "stop": "Stop",
             "cancel": "Cancel",
             "uploading": "Uploading…",
@@ -966,15 +979,29 @@
         },
         "farmProfile": {
             "eikField": {
-                "hint": "You enter it once. We check it in the commercial register, and then it is printed in the diary.",
+                "hint": "We check it in the commercial register, and then it is printed in the diary.",
                 "submit": "Submit for review",
+                "resubmit": "Submit the corrected number",
                 "submitting": "Submitting…",
                 "failed": "The ЕИК was not sent. Try again.",
                 "state": {
                     "NONE": "If something is wrong, write to the Agrent team.",
-                    "PENDING": "Submitted for review. It will appear here once we confirm it.",
+                    "PENDING": "Submitted for review. It will appear here once we confirm it. If you made a mistake, enter the right number and submit it again.",
                     "VERIFIED": "Confirmed. If something is wrong, write to the Agrent team.",
                     "DISPUTED": "It does not match an existing record. Contact the Agrent team."
+                }
+            },
+            "urnField": {
+                "hint": "Your number as a farmer, from your State Fund Agriculture documents. It is printed in the diary. To have it confirmed, submit it for review: we will ask to see a document that shows it.",
+                "submit": "Submit for review",
+                "resubmit": "Submit the corrected number",
+                "submitting": "Submitting…",
+                "failed": "The УРН was not sent. Try again.",
+                "state": {
+                    "PENDING": "Submitted for review. We are waiting for a document that shows the number and the name, with the ЕГН covered. The instructions are in the email to the person who submitted the number. If you made a mistake, correct the number and press “Submit the corrected number”: “Save” changes it in the profile only.",
+                    "CHANGED": "You have changed the number. To have the new one checked, press “Submit the corrected number”.",
+                    "VERIFIED": "Confirmed. If something is wrong, write to the Agrent team.",
+                    "DISPUTED": "We could not confirm the number you submitted. Often the reason is a wrong digit. Contact the Agrent team."
                 }
             },
             "logoHeading": "Farm logo",
@@ -993,9 +1020,12 @@
             "breadcrumbFarmProfile": "Farm profile",
             "loading": "Loading farm profile…",
             "heading": "Farm profile",
-            "encryptedNote": "Stored encrypted at rest.",
             "identityHeading": "Farm identification",
             "about": "These details are printed in the „ДНЕВНИК за проведените растителнозащитни мероприятия и торене“ (Annex 1 to БАБХ order № РД 11-3194/31.12.2021). Every field is optional — the empty ones stay as dots on the form.",
+            "numberSent": "The number has been sent.",
+            "numberTooMany": "You have sent a number several times in a short while. Try again in {minutes} min.",
+            "howToVerify": "To have the farm verified, it is enough for us to check one of the two numbers: ЕИК or УРН.",
+            "farmVerified": "Verified farm",
             "loadFailed": "Could not load the farm profile.",
             "saveFailed": "Could not save.",
             "saved": "Farm profile saved.",
@@ -1813,6 +1843,21 @@
         }
     },
     "ui": {
+        "freshness": {
+            "fresh": "Fresh",
+            "stale": "Stale",
+            "outdated": "Outdated",
+            "unknown": "No refresh recorded",
+            "today": "today",
+            "yesterday": "yesterday",
+            "daysAgo": "{count}d ago",
+            "monthsAgo": "{count}mo ago",
+            "yearsAgo": "{count}y ago",
+            "noTimestamp": "No refresh timestamp on this record",
+            "explain": "Last refreshed {age}. Green under {warn} days, amber under {stale} days, then red.",
+            "aria": "Freshness: {label}",
+            "ariaWithAge": "Freshness: {label}, {age}"
+        },
         "combobox": {
             "searchPlaceholder": "Search…",
             "placeholder": "Select…",
@@ -4337,6 +4382,16 @@
         }
     },
     "exchange": {
+        "farms": {
+            "heading": "Farms",
+            "loading": "Searching for farms…",
+            "loadError": "The farms could not be loaded.",
+            "retry": "Try again",
+            "empty": "No farms found. A farm appears here once it publishes its page.",
+            "publishLink": "Your farm's public page",
+            "showAll": "Show all ({count})",
+            "partial": "There may be more farms. Narrow the search."
+        },
         "email": {
             "intro": "Another farm expressed interest in your {side} listing for {commodity}.",
             "messageLabel": "Message:",
@@ -4364,6 +4419,7 @@
             "newOffer": "Offer",
             "fabLabel": "New offer",
             "searchPlaceholder": "Search offers…",
+            "searchPlaceholderWithFarms": "Search offers and farms…",
             "couldntLoad": "Couldn't load offers",
             "loadingOffers": "Loading offers…",
             "offerCount": "{count, plural, one {# offer} other {# offers}}",
@@ -6117,9 +6173,33 @@
             "saving": "Saving…",
             "saveName": "Save name"
         },
+        "pushAlerts": {
+            "title": "Notifications in this browser",
+            "description": "Agrent tells you even when it is closed: when you get a direct message, a mention or a reply in a channel, a task, or an alert about the field. This switch is for this browser only.",
+            "onAll": "On for all your farms",
+            "onSome": "On, but not for: {farms}",
+            "addMissing": "Add the missing farms",
+            "blocked": "This browser blocks notifications from Agrent. Allow them for this site in the browser settings, then reload the page.",
+            "unsupported": "This browser cannot receive notifications. Update it or try another one.",
+            "installFirst": "On iPhone and iPad, notifications work only from the home screen. Open Agrent in Safari, tap the Share icon, then “Add to Home Screen”, and open Agrent from there."
+        },
+        "notificationPreferences": {
+            "title": "When to notify you",
+            "description": "Choose for each farm. It covers notifications in the browser and on the phone.",
+            "choiceFor": "When to notify you about {farm}",
+            "immediate": "Immediately",
+            "immediateHelp": "As soon as you get a task, an alert about the field, a direct message, a mention or a reply in a channel. We do not disturb you from 22:00 to 06:00. What came in overnight is gathered and arrives at 06:00: one notification for each farm, and one for messages and channels.",
+            "daily": "Once a day",
+            "dailyHelp": "No separate notifications. At 07:15 you get one with the mentions and replies in your channels. Tasks, alerts and direct messages are not in it, so look for them in Agrent.",
+            "off": "Off",
+            "offHelp": "No notifications at all. Everything still waits for you in Agrent.",
+            "severalFarms": "Direct messages and channels do not belong to one farm. The quietest choice you have made applies to them.",
+            "emails": "Emails do not depend on this choice, including those about tasks, deadlines and your account, and legal notices.",
+            "saveFailed": "Your choice was not saved. Please try again."
+        },
         "channelDigest": {
             "title": "Daily channel digest",
-            "description": "One message each morning at 07:15 with what happened in your channels. It does not replace the individual notifications — those carry on as before.",
+            "description": "One message each morning at 07:15 with what happened in your channels. It does not replace the individual notifications: your choice under “When to notify you” decides about those. If that is “Off” for any of your farms, the digest does not come. If none is, and any is “Once a day”, it comes even with this switch off.",
             "label": "Send a daily digest",
             "labelAria": "Send a daily digest of channel activity each morning at 07:15",
             "saveFailed": "That setting was not saved. Please try again."
@@ -7239,6 +7319,7 @@
         "collectTitle": "What we hold",
         "collectAccount": "Account details: your name, email address and the language you chose for the interface.",
         "collectFarm": "Farm records you enter: fields and parcels, crops, field operations, journal entries, documents, photographs you attach to them, and the other operational data the application exists to keep.",
+        "collectFarmNumber": "The number we verify the farm by: the ЕИК or УРН you submit, and who submitted it. For a УРН we ask you to email us a photo or a copy of an official document with the ЕГН (personal identity number) covered. We use it only to compare the number and the name, note which kind of document we saw, and delete the email once the check is finished. We do not collect the ЕГН.",
         "collectRequests": "Offer requests: when you ask a supplier for an offer, the message you write and the promotion it refers to, together with the moment you gave consent.",
         "collectInsurance": "Insurance quote requests: the parcel (name, crop, area), its satellite risk reading at that moment, the quote we showed you, and the message you wrote.",
         "collectUsage": "How the application is used: which screens you open and which actions you take — saving a treatment, downloading a diary. It is linked to your account. We do not record what you typed, where you were, or anything about a specific field or crop, and it is never used to track you across other services or shared with an advertising network.",
@@ -7315,6 +7396,10 @@
             "title": "New message",
             "body": "You have a new message about {commodity}."
         }
+    },
+    "evidenceExpiryTask": {
+        "title": "Renew an expiring document: {title}",
+        "description": "\"{title}\" reaches the end of its retention period on {date} (days left: {days}). Upload a new version or extend the date."
     },
     "notificationEmail": {
         "taskAssigned": {
@@ -7592,6 +7677,8 @@
         "eikTitle": "The farm’s ЕИК",
         "eikLabel": "ЕИК",
         "eikPlaceholder": "9 or 13 digits",
+        "eikHelp": "Optional. The company’s number in the commercial register, where we check it.",
+        "eikSkip": "Continue without an ЕИК",
         "eikValidNamed": "Valid ЕИК — {name}. Is this yours?",
         "eikValidUnnamed": "Valid ЕИК. We could not confirm the name from the register.",
         "eikInvalid": "That is not a valid ЕИК. Check the digits.",
@@ -7601,11 +7688,16 @@
         "farmNameTitle": "The farm’s name",
         "farmNameLabel": "Name",
         "farmNameHelp": "This is what your farm will be called in Agrent.",
+        "urnLabel": "УРН",
+        "urnHelp": "Optional. Your number as a farmer, from your State Fund Agriculture documents. To confirm it we will ask to see a document that shows it.",
         "doneTitle": "Your farm is online",
         "doneOpen": "Open the farm",
         "doneIdentityPending": "Your ЕИК has been submitted for review. We will mark it confirmed once a member of staff has checked it against the commercial register.",
         "doneIdentityDeferred": "The farm was created, but the ЕИК was not recorded. You can add it in settings.",
         "doneIdentityNone": "You can add an ЕИК in settings at any time.",
+        "doneUrnPending": "Your УРН has been submitted for review. You will get an email about which document to show us; cover the ЕГН on it. We will mark the farm verified once a member of staff has compared the number.",
+        "doneUrnDeferred": "The farm was created, but the УРН was not recorded. You can add it under “Farm profile”.",
+        "doneNumberNone": "To have the farm verified, add an ЕИК or a УРН under “Farm profile” whenever it suits you.",
         "failed": "Something went wrong. Please try again.",
         "consentStale": "The terms changed while this page was open. Please reload and read the new version before continuing."
     },
@@ -7829,6 +7921,43 @@
             "failed": "That could not be changed. Please try again."
         }
     },
+    "farmClaimNotice": {
+        "urnReceived": {
+            "subject": "Checking the farm “{farm}” by its registration number (УРН)",
+            "intro": "We have received a УРН for the farm “{farm}”. To confirm it we need to see a document that shows the УРН and the name of the farmer: a document from State Fund Agriculture, a farmer’s registration card, or another official document.",
+            "howToReply": "Reply to this email and attach a photo or a scan of the document. We delete the email with it once the check is finished.",
+            "howNoContact": "Please have the document ready. The Agrent team will contact you.",
+            "coverEgn": "Cover the ЕГН before you show the document. We do not need it."
+        },
+        "VERIFIED": {
+            "EIK": {
+                "title": "The farm “{farm}” is confirmed by its ЕИК",
+                "message": "We checked the ЕИК you submitted and the farm “{farm}” is now confirmed. The number is saved in the farm profile."
+            },
+            "URN": {
+                "title": "The farm “{farm}” is confirmed by its УРН",
+                "message": "We checked the УРН you submitted and the farm “{farm}” is now confirmed. The number is saved in the farm profile."
+            }
+        },
+        "DISPUTED": {
+            "EIK": {
+                "title": "We could not confirm the ЕИК of the farm “{farm}”",
+                "message": "We could not confirm the ЕИК submitted for the farm “{farm}”. Often the reason is a wrong digit."
+            },
+            "URN": {
+                "title": "We could not confirm the УРН of the farm “{farm}”",
+                "message": "We could not confirm the УРН submitted for the farm “{farm}”. Often the reason is a wrong digit."
+            }
+        },
+        "WITHDRAWN": {
+            "URN": {
+                "title": "The УРН of the farm “{farm}” is being checked again",
+                "message": "The confirmation of the farm “{farm}” by its УРН no longer applies, and the number is not in its profile until we have checked it again. If it was wrong, enter the right one in the farm profile."
+            }
+        },
+        "nextStep": "Check the number in your documents and write to us at {address}.",
+        "nextStepNoContact": "Check the number in your documents and contact the Agrent team."
+    },
     "referralLeadAlert": {
         "subject": "Agrent — call-back requests: {total}",
         "intro": "New requests from invited farmers who would like a call: {total}.",
@@ -7964,13 +8093,53 @@
         "postDeleteFailed": "The post could not be deleted. Try again.",
         "banned": "Blocked",
         "members": "members: {count}",
+        "unread": "unread: {count}",
+        "mute": {
+            "title": "Notifications off",
+            "hintOff": "Stops notifications when somebody mentions you or replies to you in this channel.",
+            "hintOn": "You will not be notified when somebody mentions you or replies to you in this channel. Applies from the next post.",
+            "failed": "Notifications could not be changed. Try again."
+        },
+        "search": {
+            "label": "Search channels",
+            "placeholder": "Search channels…",
+            "scopeLabel": "Where to search",
+            "joined": "My channels",
+            "all": "All channels",
+            "inJoined": "In my channels, newest first",
+            "inAll": "In all channels, newest first",
+            "tooShort": "Type at least {count} letters.",
+            "loading": "Searching…",
+            "nothing": "No posts with these words.",
+            "failedTitle": "Something went wrong",
+            "failed": "The search did not work. Try again.",
+            "retry": "Try again",
+            "olderFailed": "The older posts could not be loaded. Try again."
+        },
         "loadOlder": "Show older",
         "composerPlaceholder": "Write to the channel…",
         "permalinkBreadcrumb": "Post",
         "permalinkLoadError": "The post could not be loaded.",
-        "permalinkMoreInChannel": "There are more replies than are shown here.",
         "permalinkOpenChannel": "Open the channel",
         "permalinkParentLink": "This is a reply — open the post it answers",
+        "asQuestion": "This is a question",
+        "asQuestionHint": "You will be able to mark the question as solved.",
+        "question": "Question",
+        "solved": "Solved",
+        "markSolved": "Mark as solved",
+        "reopen": "Reopen",
+        "replyCount": "{count, plural, one {# reply} other {# replies}}",
+        "reply": "Reply",
+        "replyPlaceholder": "Your reply",
+        "alsoToChannel": "Also send to the channel",
+        "alsoToChannelHint": "The reply also appears as a separate post in the channel.",
+        "noReplies": "No replies yet",
+        "moreReplies": "More replies",
+        "repliesLoadError": "The replies could not be loaded.",
+        "retry": "Try again",
+        "parentHidden": "This post was removed, and the replies to it are not shown.",
+        "closedHere": "That channel is closed.",
+        "tooManyRequests": "Too many requests. Try again in a little while.",
         "send": "Post",
         "joinToPost": "Join this channel to post in it:",
         "bannedHere": "You can no longer post in this channel.",
@@ -8073,16 +8242,37 @@
         "title": "Farm verification",
         "breadcrumbAdmin": "Administration",
         "breadcrumbCurrent": "Farm verification",
-        "howToVerify": "Look the farm up in the commercial register yourself and type the ЕИК you find there. It is not shown here: the claim is stored as a one-way hash, so typing the number is what checks it.",
+        "howToVerify": "The number is not shown here, because we do not keep it in readable form. Find it yourself and type it in: that is what checks the claim.",
         "loadError": "The queue could not be loaded.",
         "tenantGone": "(farm deleted)",
         "claimedOn": "claimed {date}",
         "slug": "Address",
         "eikLabel": "ЕИК from the register",
+        "eikHint": "Look the farm up in the commercial register and type the ЕИК recorded there.",
+        "urnLabel": "УРН from the document",
+        "urnHint": "Copy it from the document the farmer sent. Compare the name on it too, with the farm and with the person who submitted the number. Do not write down anything else from the document. Once you have decided, delete the email with it.",
+        "deleteDocument": "Delete the email with the document as soon as you no longer need it: Agrent keeps no copy.",
+        "withdrawHint": "The farm will no longer be verified by its УРН, the number will be removed from its profile, and the owners will get a message. The claim will wait for review again.",
+        "documentLabel": "Which document did you see",
+        "documentSeen": "Document seen",
+        "document": {
+            "DFZ_DOCUMENT": "A document from State Fund Agriculture",
+            "REGISTRATION_CARD": "A farmer’s registration card",
+            "OTHER_OFFICIAL_DOCUMENT": "Another official document that shows the УРН"
+        },
+        "kind": {
+            "EIK": "By ЕИК",
+            "URN": "By УРН"
+        },
+        "claimant": "Submitted by",
+        "owner": "Owner",
         "dispute": "Dispute",
         "confirmDispute": "Record dispute",
+        "reopen": "Return for review",
+        "confirmReopen": "Record the return",
+        "reopenReasonLabel": "Why this claim is being checked again",
         "reasonLabel": "Why this claim is wrong",
-        "reasonNotShown": "Kept for the audit trail and the next reviewer. The farm is not shown this.",
+        "reasonNotShown": "Kept for the audit trail and the next reviewer. The farm is not shown this. Do not write an ЕГН.",
         "filterAria": "Filter by status",
         "verify": "Verify",
         "status": {
@@ -8101,9 +8291,18 @@
             "EIK_MISMATCH": "That ЕИК does not match what this farm claimed. Check the number and try again; nothing has been changed.",
             "EIK_INVALID": "That is not a valid ЕИК — the checksum does not match. It was refused before any lookup.",
             "NOT_FOUND": "This claim no longer exists.",
-            "DISPUTED_COLLISION": "Another farm already holds a verified claim on this ЕИК. This claim is now disputed and needs a decision between the two farms — trying again will not resolve it.",
-            "DISPUTED": "Recorded as disputed. The farm is not verified and nothing was filed from this claim.",
-            "ALREADY_DISPUTED": "This claim is disputed. The dispute has to be resolved before it can be verified."
+            "DISPUTED_COLLISION": "Another farm already holds a verified claim on this number. This claim is now disputed and needs a decision between the two farms — trying again will not resolve it. If the other one is wrong and is about a УРН, find it under “Verified” and return it for review.",
+            "DISPUTED": "Recorded as disputed. This claim does not verify the farm and nothing was filed from it. The owners will get a message.",
+            "ALREADY_DISPUTED": "This claim is disputed. Return it for review before you verify it.",
+            "URN_MISMATCH": "That УРН does not match what this farm submitted. Check the number and try again; nothing has been changed.",
+            "URN_INVALID": "That is not a valid УРН. Enter the number in digits only.",
+            "URN_LOOKS_LIKE_EGN": "That looks like a personal identity number (ЕГН), not a УРН. We did not store it. Enter the УРН from the document.",
+            "WRONG_NUMBER_KIND": "This claim is about the other kind of number. Reload the page.",
+            "REOPENED": "The claim is waiting for review again. The farm can now correct the number in its profile, but it is not told about this.",
+            "WITHDRAWN": "The verification is withdrawn and the number is removed from the farm profile. The claim is waiting for review again. The owners will get a message.",
+            "REASON_LOOKS_LIKE_EGN": "The reason contains a number that looks like a personal identity number (ЕГН). We did not record it. Write it without that number.",
+            "NOT_DISPUTED": "This claim is no longer disputed. Nothing changed.",
+            "FAILED": "The decision was not recorded. Please try again."
         }
     },
     "errors": {
@@ -8368,6 +8567,8 @@
         "DUPLICATE_COMMODITY": "The commodity \"{commodity}\" appears twice in one day.",
         "EIK_INVALID": "That is not a valid ЕИК — the checksum does not match.",
         "EIK_LOOKS_LIKE_EGN": "That looks like a personal identity number (ЕГН) rather than a company number (ЕИК).",
+        "URN_INVALID": "That is not a valid УРН. Enter the number in digits only.",
+        "URN_LOOKS_LIKE_EGN": "That looks like a personal identity number (ЕГН), not a УРН. We do not store an ЕГН. Enter the УРН of the farm.",
         "ENTRA_GROUP_MAPPING_EXISTS": "A mapping for this Entra group already exists.",
         "EVIDENCE_DELETED": "That evidence has been deleted.",
         "EVIDENCE_FILE_DELETED": "That evidence file has been deleted.",
@@ -8397,10 +8598,12 @@
         "FARM_LIMIT_REACHED": "You already own the maximum number of farms ({max}). If you need another, contact us.",
         "FARM_NAME_NOT_SLUGGABLE": "That farm name cannot be turned into a web address. Try one with Latin or Cyrillic letters in it.",
         "FARM_EIK_ALREADY_SUBMITTED": "This farm has already submitted its ЕИК. If something is wrong, write to the Agrent team.",
+        "FARM_URN_ALREADY_SUBMITTED": "The УРН of this farm has already been submitted and checked. If something is wrong, write to the Agrent team.",
         "PASSWORD_ACCOUNTS_CLOSED": "You sign in with Google or Apple. We do not use passwords here.",
         "FARM_NAME_REQUIRED": "A farm name is required.",
         "FARM_NAME_TOO_LONG": "That farm name is too long — at most {max} characters.",
         "FARM_PROFILE_EGN_NOT_COLLECTED": "ЕГН is no longer collected or stored. The ДНЕВНИК prints ЕИК and УРН instead.",
+        "FARM_PROFILE_URN_NOT_EDITABLE": "The УРН of this farm is confirmed and is not changed here. If something is wrong, write to the Agrent team.",
         "FARM_PROFILE_EIK_NOT_EDITABLE": "The ЕИК is not changed on this form.",
         "FARM_SLUG_UNAVAILABLE": "A web address could not be allocated for that farm. Try a slightly different name.",
         "FERTILIZER_DOSE_REQUIRED": "A fertiliser dose and unit are required.",
@@ -8473,6 +8676,7 @@
         },
         "INVALID_LINK": "One of the linked records was not found.",
         "INVALID_LOCATION": "One of the selected locations was not found.",
+        "INVALID_NOTIFICATION_PREFERENCE": "Choose immediately, once a day, or off.",
         "INVALID_NEWS_PREFERENCES": "Those news preferences are not valid. Check the selected topics and sources.",
         "INVALID_PARCEL": "That parcel was not found.",
         "INVALID_PLANTING": "One of the selected plantings was not found.",
@@ -8743,6 +8947,15 @@
         "reportMessage": "Report this message",
         "blockSender": "Block this person",
         "deleteMessage": "Delete",
+        "conversationDeclined": "This conversation was declined. You cannot write to each other in it.",
+        "messageDeleteFailed": "The message could not be deleted. Please try again.",
+        "photoLoadFailed": "The photo could not be loaded.",
+        "addPhoto": "Add photo",
+        "removePhoto": "Remove photo",
+        "photoSending": "Sending…",
+        "photoWrongType": "Choose a JPEG, PNG or WebP photo.",
+        "photoTooLarge": "The photo is too large. Choose a photo up to {mb} MB.",
+        "photoTooMany": "You sent many photos in a short time. Please try again later.",
         "photoAttachment": "Photo",
         "voiceAttachment": "Voice note",
         "attachmentMembersOnly": "Join the channel to see this attachment.",
