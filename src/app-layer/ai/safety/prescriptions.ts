@@ -1,4 +1,5 @@
 import { classifyAdvisoryIntent } from './classify-intent';
+import { ENTRY_PERIOD, HARVEST_PERIOD } from './waiting-words';
 
 /**
  * What an AI hint or explanation must never show a farmer: an amount of a
@@ -134,33 +135,10 @@ export const PERCENT_SOLUTION = new RegExp(
     'iu',
 );
 
-export const WAITING_PERIOD = new RegExp(
-    [
-        // «карантинен срок», «карантинния период» — not a quarantine DISEASE or
-        // PEST, which is plant-health news a photo hint may well name.
-        `${B}карантин\\p{L}*\\s(?:срок\\p{L}*|период\\p{L}*)`,
-        `${B}карантин\\p{L}*(?:\\s\\S+){0,3}?\\s\\d+\\s?(?:дни|дена|ден|часа|час)${E}`,
-        `${B}(?:срок|срокът|срока|период|периодът|периода) (?:на|за) изчакване`,
-        `${B}(?:изчаквател|карент|предреколт|предприбир)\\p{L}*\\s(?:срок|период|интервал)\\p{L}*`,
-        `${B}карента(?:та)?${E}`,
-        `${B}waiting (?:period|interval)`,
-        `${B}повторно (?:на)?влизане`,
-        // «Срокът до жътва», «интервалът преди беритба»: the period, by what it runs to.
-        `${B}(?:срок|интервал)\\p{L}*\\s(?:до|преди)\\s(?:жътв|прибир|беритб|коситб)`,
-        `${B}(?:pre-?)?harvest interval`,
-        `${B}(?:interval|period) (?:to|before) harvest`,
-        // The heading of a label's column, not "20 days to harvest".
-        `(?<!\\d\\s)${B}days (?:to|before) harvest`,
-        `${B}withdrawal period`,
-        `${B}re-?entry`,
-        `${B}withholding period`,
-        `${B}(?:phi|rei)${E}`,
-    ].join('|'),
-    'iu',
-);
+export const WAITING_PERIOD = new RegExp(`${HARVEST_PERIOD}|${ENTRY_PERIOD}`, 'iu');
 
 /** A name followed by a concentration and a formulation code: «Фалкон 460 ЕК», "Amistar 250 SC". */
-const FORMULATION = '(?:ЕК|ЕС|СК|КС|ВГ|ВДГ|СЛ|ВП|ОД|МЕ|EC|SC|CS|WG|WDG|SL|WP|OD|ME|SE|EW|SG|DC|ZC)';
+export const FORMULATION = '(?:ЕК|ЕС|СК|КС|ВГ|ВДГ|СЛ|ВП|ОД|МЕ|EC|SC|CS|WG|WDG|SL|WP|OD|ME|SE|EW|SG|DC|ZC)';
 const PRODUCT_NAME = new RegExp(
     `${B}\\p{Lu}[\\p{L}-]{1,40}(?:\\s\\p{Lu}[\\p{L}-]{1,40})?\\s?®?\\s?\\d+(?:[.,]\\d+)?\\s?${FORMULATION}${E}|\\p{L}®`,
     'u',
