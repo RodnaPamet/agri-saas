@@ -70,6 +70,8 @@ The recovery test's last two checks failed on main, and both are fixed here.
   and the unconfigured path keeps its existing note.
 - The trace keeps no switch of its own. Its fields are additive; the INVENTORY module and a revert are its
   rollback, and the recovery test shows the module switch touches no ledger row.
+  **Correction, 2026-12-25:** a revert is the only rollback aimed at the trace. The INVENTORY module does turn it
+  off, and with it the farm's stock list, receipts and adjustments, so it is no way to undo the trace alone.
 - The `logEvent` fix decides by the client's shape rather than by a new parameter, so every call site keeps its
   signature and the nine that pass the global client are fixed without editing them.
 - A model outage on the live path is an error, not a refusal: `askKnowledgeBase` throws before the safety guard

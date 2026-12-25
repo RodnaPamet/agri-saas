@@ -106,6 +106,12 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
                                 if (page !== null) go(page);
                             })
                         }
+                        onGoods={(goods) =>
+                            askFirst(() => {
+                                const page = writeDailyStart(farmSlug, 'stock_receipt', goods);
+                                if (page !== null) go(page);
+                            })
+                        }
                         onBlock={(id) =>
                             askFirst(() => {
                                 leaveFile('boundaries', farmSlug, attachment.file);

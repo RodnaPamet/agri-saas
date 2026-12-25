@@ -33,6 +33,19 @@ export interface AssistantMessageInputs {
      * cannot see the farm's records and where the person can allow it.
      */
     readonly farmData: boolean;
+    /** The person cannot change this farm's records (#3945). Absent ⇒ they can. */
+    readonly mayOnlyLook?: boolean;
+}
+
+/**
+ * Said for a reader, so that they are told at once and not after answering
+ * questions (#3945). A context line, for the prefix's sake, like the one below.
+ */
+export function mayOnlyLookContext(): string {
+    return 'Context (not from the person): this person may only LOOK at this farm. They cannot add, change or '
+        + 'delete its records. When they ask for that, say so in one sentence at once, ask for no details, and '
+        + 'say that an owner or an administrator of the farm can change their role. Answer their questions '
+        + 'and open screens as for anybody.';
 }
 
 /** Where the person turns the second switch on — named for the model to repeat. */
@@ -301,6 +314,7 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
         ...(history ? [{ role: 'user' as const, content: history }] : []),
         ...(screen ? [{ role: 'user' as const, content: screen }] : []),
         ...(farmData ? [] : [{ role: 'user' as const, content: farmDataOffContext() }]),
+        ...(input.mayOnlyLook ? [{ role: 'user' as const, content: mayOnlyLookContext() }] : []),
         { role: 'user' as const, content: todayContext(today) },
         { role: 'user' as const, content: question },
     ];

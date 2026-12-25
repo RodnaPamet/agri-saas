@@ -42,6 +42,7 @@ import { registerInventoryPaths } from './inventory.paths';
 import { registerAgroPaths } from './agro.paths';
 import { registerLunarPaths } from './lunar.paths';
 import { registerKnowledgePaths } from './knowledge.paths';
+import { registerDeliveryNotePaths } from './delivery-note.paths';
 import { registerFileKindPaths } from './file-kind.paths';
 import { registerPhotoHintPaths } from './photo-hint.paths';
 import { registerVoicePaths } from './voice.paths';
@@ -147,6 +148,7 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerLunarPaths(registry);
     registerKnowledgePaths(registry);
     registerFileKindPaths(registry);
+    registerDeliveryNotePaths(registry);
     registerPhotoHintPaths(registry);
     registerVoicePaths(registry);
     registerKnowledgeArticlePaths(registry);

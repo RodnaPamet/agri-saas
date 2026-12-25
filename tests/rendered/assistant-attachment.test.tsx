@@ -77,6 +77,21 @@ it('reads a recognised invoice into expenses, with the invoice on each', async (
     });
 });
 
+it('reads a delivery note into goods, with what the paper is missing', async () => {
+    kind = async () => answers({ kind: 'delivery', opens: ['invoice', 'delivery', 'document'] });
+    const goods = { productName: 'Селитра', quantity: 500, unitLabel: 'kg', totalCostAmount: 400 };
+    const warnings = [{ code: 'DELIVERY_NOTE_LINES_UNREADABLE', params: { count: 1 } }];
+    const others = global.fetch;
+    global.fetch = jest.fn(async (url: string) =>
+        url.endsWith('/inventory/note-scan')
+            ? answers({ lines: [goods, { productName: 'Нещо', quantity: 'много' }], warnings })
+            : others(url),
+    ) as unknown as typeof fetch;
+    const at = hook();
+    await act(async () => void (await at.current.take(photo(), '')));
+    expect(at.current.attachment?.step).toEqual({ kind: 'goods', goods: [goods], warnings });
+});
+
 it.each([
     ['is not sure', async () => answers({ kind: 'unsure', opens: ['invoice', 'document'] })],
     ['refuses', async () => answers({}, 429)],

@@ -333,8 +333,10 @@ cd /opt/agrent && sudo docker compose -f docker-compose.vm.yml exec app node dis
 If TEI is down or slow, a question is answered from the keyword branch after
 at most `QUERY_EMBED_TIMEOUT_MS` (3 s, `src/app-layer/ai/rag/retrieve.ts`),
 with one WARN in the app log and one count on `ai.embedding.fallback`.
-`capabilities.embeddings.state` reads `unreachable`. Nothing else depends on
-it. Docker does NOT restart an unhealthy container, so a hung TEI stays hung
+`capabilities.embeddings.state` reads `unreachable`. Indexing does need it:
+while TEI is down the `embed-chunks` job and `seed.mjs corpus` fail, and new or
+edited articles have no vector until the hourly `embed-chunks-sweep` catches
+up. Docker does NOT restart an unhealthy container, so a hung TEI stays hung
 until somebody runs `sudo docker restart agrent-tei`. A long indexing run can
 also make it read `unreachable` for a while: it has one CPU, and a question
 waits behind the batch in progress.
@@ -359,11 +361,26 @@ clear them, in the same window as the compose change:
    `embed_chunks_sweep.reading` line counts such farms.
 
 **Rollback** to keyword-only: turn the runtime flag
-`ai.keyword-only-retrieval` on, with no cohorts
-(`deploy/env.prod.example` has the request). It takes effect within 30
-seconds. `FEATURE_FLAGS_FORCE_OFF=1` does the same, because it turns vector
+`ai.keyword-only-retrieval` on, with no cohorts. It takes effect within 30
+seconds and recreates no container.
+
+```bash
+# PLATFORM_ADMIN_API_KEY must be in your shell already. Never echo it.
+curl -s -X PUT https://app.agrent.bg/api/admin/feature-flags \
+  -H "x-platform-admin-key: $PLATFORM_ADMIN_API_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"key":"ai.keyword-only-retrieval","enabled":true}'
+```
+
+The same request with `"enabled":false` brings vector search back.
+`FEATURE_FLAGS_FORCE_OFF=1` also selects keyword-only, because it turns vector
 search off with everything else. Stored vectors can stay; nothing reads them
 without a query embedding.
+
+**Removing vectors for good** is a compose change, not an incident step. In
+`deploy/docker-compose.vm.yml` remove the seven `AI_EMBED_*` keys from the app
+and the worker. To drop the `tei` service too, also remove the `tei` entry under
+`depends_on` on both, or the file is invalid. Then run `deploy/apply.sh`.
 
 **One-off clean-up after the release of 2026-12-24.** Query embeddings are
 cached for an hour. Before that release they were kept for 30 days, keyed on a
@@ -371,6 +388,28 @@ hash of the question. The old entries are never read again and expire by
 themselves; to remove them at once, delete the keys matching
 `inflect:cache:v1:ai:emb:*` from `agrent-redis-cache`. Never flush the durable
 `agrent-redis`.
+
+**Clearing what was derived from ONE farm's articles.** The articles stay; their
+vectors and the farm's cached answers go. Use it when a farm's passages were
+embedded wrongly, or an answer must not be served again. Both come back by
+themselves: the hourly `embed-chunks-sweep` embeds the passages again (until
+then they are found by keyword), and answers are cached for an hour at most.
+A withdrawn article needs none of this: its passages go when it is archived.
+
+```bash
+FARM=…   # Tenant.id
+
+sudo docker exec -i agrent-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v farm="$1"' _ "$FARM" <<'SQL'
+UPDATE "KnowledgeChunk" SET "embedding" = NULL WHERE "tenantId" = :'farm';
+SQL
+
+# Its cached answers. The key starts with the farm, so no other farm's go.
+sudo docker exec agrent-redis-cache sh -c \
+  'redis-cli --scan --pattern "inflect:cache:v1:ai:resp:$1:*" | xargs -r redis-cli del' _ "$FARM"
+```
+
+Question vectors carry no farm: a vector depends on the question's text alone,
+holds none of a farm's data and expires within the hour.
 
 ### 1e. Container privileges and the metadata guard
 

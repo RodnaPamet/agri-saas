@@ -10329,6 +10329,131 @@ exports[`API contract — per-schema snapshots schema: DeleteConversationResult 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: DeliveryNoteLine 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "productName": {
+      "type": "string",
+      "description": "As printed. The form looks for it among the farm's products, and offers a new one."
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "SEED",
+        "PESTICIDE",
+        "FERTILIZER",
+        "AMENDMENT",
+        "FUEL",
+        "HARVESTED_PRODUCE",
+        "OTHER"
+      ]
+    },
+    "quantity": {
+      "type": "number"
+    },
+    "unitLabel": {
+      "type": "string",
+      "enum": [
+        "kg",
+        "g",
+        "t",
+        "l",
+        "ml",
+        "each"
+      ],
+      "description": "The key of the unit. Packs of a printed size are already multiplied out; of an unknown size they are \`each\`."
+    },
+    "unitCostAmount": {
+      "type": "number",
+      "description": "Euro, for one \`unitLabel\`. Never together with \`totalCostAmount\`."
+    },
+    "totalCostAmount": {
+      "type": "number",
+      "description": "Euro, for the whole line."
+    },
+    "supplier": {
+      "type": "string"
+    },
+    "receivedAt": {
+      "type": "string",
+      "format": "date",
+      "description": "The day of the document, when it could be read."
+    }
+  },
+  "required": [
+    "productName",
+    "quantity",
+    "unitLabel"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: DeliveryNoteRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary"
+    }
+  },
+  "required": [
+    "file"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: DeliveryNoteResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "lines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/DeliveryNoteLine"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/DeliveryNoteWarning"
+      },
+      "description": "A code and its figures; the client words them. A client that does not know one says that the paper should be checked."
+    }
+  },
+  "required": [
+    "lines",
+    "warnings"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: DeliveryNoteWarning 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "DELIVERY_NOTE_LINES_UNREADABLE",
+        "DELIVERY_NOTE_LINES_TRUNCATED",
+        "DELIVERY_NOTE_PRICES_NOT_IN_EURO"
+      ]
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    }
+  },
+  "required": [
+    "code"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: DetachTaskAssetResult 1`] = `
 "{
   "type": "object",
@@ -15307,11 +15432,12 @@ exports[`API contract — per-schema snapshots schema: FileKindAnswer 1`] = `
       "type": "string",
       "enum": [
         "invoice",
+        "delivery",
         "plant",
         "document",
         "unsure"
       ],
-      "description": "\`invoice\` — \`POST grain/costs/invoice-scan\`. \`plant\` — \`POST photo-hint\`. \`document\` — \`POST documents\`. \`unsure\` — ask the person, with a button for each of \`opens\`. A client that meets a word it does not know treats it as \`unsure\`."
+      "description": "\`invoice\` — \`POST grain/costs/invoice-scan\`. \`delivery\` — \`POST inventory/note-scan\`. \`plant\` — \`POST photo-hint\`. \`document\` — \`POST documents\`. \`unsure\` — ask the person, with a button for each of \`opens\`. A client that meets a word it does not know treats it as \`unsure\`."
     },
     "opens": {
       "type": "array",
@@ -15319,6 +15445,7 @@ exports[`API contract — per-schema snapshots schema: FileKindAnswer 1`] = `
         "type": "string",
         "enum": [
           "invoice",
+          "delivery",
           "plant",
           "document"
         ]
@@ -18681,6 +18808,14 @@ exports[`API contract — per-schema snapshots schema: KnowledgeAskResult 1`] = 
     "disclaimer": {
       "type": "string",
       "description": "Sent whenever \`intent\` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic or in Bulgarian typed with Latin letters, otherwise English). Show it with the answer."
+    },
+    "searchMode": {
+      "type": "string",
+      "enum": [
+        "hybrid",
+        "keyword"
+      ],
+      "description": "How the sources were searched for. \`hybrid\` is the usual search, by meaning and by words. \`keyword\` means only the words of the question were matched, because the meaning search was not available: a passage worded differently may have been missed, so say that other words may find more. Absent from an older server."
     }
   },
   "required": [
@@ -20738,7 +20873,7 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
     "type",
     "title"
   ],
-  "description": "Create a field-journal entry (LogEntry). title is sanitized as plain text; notes is sanitized as rich-text HTML (TipTap). quantities carry the farmOS measure+value+unit lines (an INPUT_APPLICATION entry records the applied amount); locationIds / equipmentIds link the entry to field blocks and equipment. occurredAt defaults to now. plantingLinks record plan-vs-actual: each links the entry to a Planting + lifecycle stage (SOW/TRANSPLANT/HARVEST), writing a LogPlanting row (the entry becomes the ACTUAL for that milestone) and advancing the Planting status. On a HARVEST entry, an optional harvest payload mints a HARVEST_IN inventory lot of the harvested item and records lot genealogy: the input lots consumed on \`harvest.parcelId\` during this harvest’s season become DERIVATION parents. The season runs from the field’s previous recorded harvest up to the end of this entry’s farm day (Europe/Sofia), so \`occurredAt\` decides which lots are linked; loads of the same item from the same field, each within 30 days of the load before it, are ONE harvest and share the season’s inputs. Without \`harvest.parcelId\` the field of \`operationParcelId\` is used, when the entry has one. With no field and no \`harvest.sourceLotIds\` nothing is linked and a trace of the lot can name no input. The payload needs a DONE entry: on a PLANNED one it is refused with 400 \`HARVEST_OUTPUT_NEEDS_DONE\` and nothing is written."
+  "description": "Create a field-journal entry (LogEntry). title is sanitized as plain text; notes is sanitized as rich-text HTML (TipTap). quantities carry the farmOS measure+value+unit lines (an INPUT_APPLICATION entry records the applied amount); locationIds / equipmentIds link the entry to field blocks and equipment. occurredAt defaults to now. plantingLinks record plan-vs-actual: each links the entry to a Planting + lifecycle stage (SOW/TRANSPLANT/HARVEST), writing a LogPlanting row (the entry becomes the ACTUAL for that milestone) and advancing the Planting status. On a HARVEST entry, an optional harvest payload mints a HARVEST_IN inventory lot of the harvested item and records lot genealogy: the input lots consumed on \`harvest.parcelId\` during this harvest’s season become DERIVATION parents. The season runs from the field’s previous recorded harvest up to the end of this entry’s farm day (Europe/Sofia), so \`occurredAt\` decides which lots are linked; loads of the same item from the same field, each within 30 days of the load before it, are ONE harvest and share the season’s inputs. Without \`harvest.parcelId\` the field of \`operationParcelId\` is used, when the entry has one. With no field and no \`harvest.sourceLotIds\` nothing is linked and a trace of the lot can name no input. The payload needs a DONE entry: on a PLANNED one it is refused with 400 \`HARVEST_OUTPUT_NEEDS_DONE\` and nothing is written. A \`harvest.itemId\` that names no product of the farm is refused with 404 \`PRODUCT_NOT_FOUND\`, and nothing is written."
 }"
 `;
 
@@ -20796,14 +20931,14 @@ exports[`API contract — per-schema snapshots schema: LogEntryDetail 1`] = `
         "lotCode",
         "withdrawnAt"
       ],
-      "description": "The stock lot this entry’s harvest made; null when it made none, in which case a DONE harvest may still be put in stock with \`harvest\` on the update. Absent from servers that predate it: do not offer that then."
+      "description": "The stock lot this entry’s harvest made; null when it made none. When it is null, or withdrawn (\`withdrawnAt\`), a DONE harvest may still be put in stock with \`harvest\` on the update. Absent from servers that predate it: do not offer that then."
     },
     "harvestParcelId": {
       "type": [
         "string",
         "null"
       ],
-      "description": "The field this harvest is known to come from, by the operation or the planting it records. Used when \`harvest.parcelId\` is absent, so offer it as the selected field. Null when neither names one field, when the entry is no harvest, and once its lot exists."
+      "description": "The field this harvest is known to come from, by the operation or the planting it records. Used when \`harvest.parcelId\` is absent, so offer it as the selected field. Null when neither names one field, when the entry is no harvest, and while its lot is in stock."
     },
     "mayEdit": {
       "type": "boolean",
@@ -21164,7 +21299,7 @@ exports[`API contract — per-schema snapshots schema: LogEntryUpdateRequest 1`]
       ]
     }
   },
-  "description": "Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape). A \`harvest\` payload puts a finished harvest in stock ONCE, exactly as it does on create, for an entry made without it (from the planting board, or as a field activity). The entry must be a HARVEST that is DONE once this edit is applied, else 400 \`HARVEST_OUTPUT_NEEDS_DONE\`; an entry that already made a lot answers 409 \`JOURNAL_HARVEST_LOT_EXISTS\`, and nothing of the edit is written. Omit it to leave stock alone. Correcting \`occurredAt\`, \`type\`, \`status\` or \`operationParcelId\` re-reads the lot genealogy of the harvests it affects: missing source lots are linked, and links that no longer belong to the season are labelled in the lot trace (they are append-only and stay)."
+  "description": "Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape). A \`harvest\` payload puts a finished harvest in stock ONCE, exactly as it does on create, for an entry made without it (from the planting board, or as a field activity). The entry must be a HARVEST that is DONE once this edit is applied, else 400 \`HARVEST_OUTPUT_NEEDS_DONE\`; an entry whose lot is in stock answers 409 \`JOURNAL_HARVEST_LOT_EXISTS\`, and nothing of the edit is written. Once that lot is withdrawn the real harvest may be sent: it gets its own lot (numbered \`-2\` when it asks for the same \`lotCode\`), and with \`recordYield\` its yield replaces the one the withdrawn harvest left. Omit it to leave stock alone. A \`type\` or \`status\` that makes the entry something other than a DONE HARVEST is refused with 409 \`JOURNAL_HARVEST_LOT_STANDS\` while its lot is in stock and the farm has INVENTORY on: withdraw the harvest on that lot first. Correcting \`occurredAt\` also moves the date of the yield record made from the entry, unless somebody changed that date. Correcting \`occurredAt\`, \`type\`, \`status\` or \`operationParcelId\` re-reads the lot genealogy of the harvests it affects: missing source lots are linked, and links that no longer belong to the season are labelled in the lot trace (they are append-only and stay)."
 }"
 `;
 
@@ -36930,7 +37065,8 @@ exports[`API contract — per-schema snapshots schema: TraceDirectionCompletenes
         "enum": [
           "DEPTH",
           "WIDTH",
-          "DERIVATION"
+          "DERIVATION",
+          "MISSING_LOT"
         ]
       }
     }
@@ -36939,7 +37075,7 @@ exports[`API contract — per-schema snapshots schema: TraceDirectionCompletenes
     "status",
     "reasons"
   ],
-  "description": "Whether one direction of the walk read every lot reachable from the root through recorded links. It says nothing about links that were never recorded: a field input is linked to a harvest only when it was taken from a stock lot and the harvest named its field. \`COMPLETE\` is a statement about LOTS and carries no reasons. \`TRUNCATED\` names each bound that cut the walk, at most once each: \`DEPTH\` — the walk stopped at its 12-level bound and at least one lot on its last level has a further parent (upstream) or child (downstream) it never visited; \`WIDTH\` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed; \`DERIVATION\` — upstream only: a harvest in this direction (or the traced lot itself) had more input lots than the 500 one harvest links, so the oldest uses were never linked. Read a reason you do not know as a cut. A last level whose neighbours were all visited already is COMPLETE, not cut. At the depth bound the links between that last level and lots already visited are not read, so \`edges\` lists exactly the links the walk read."
+  "description": "Whether one direction of the walk read every lot reachable from the root through recorded links. It says nothing about links that were never recorded: a field input is linked to a harvest only when it was taken from a stock lot and the harvest named its field. \`COMPLETE\` is a statement about LOTS and carries no reasons. \`TRUNCATED\` names each bound that cut the walk, at most once each: \`DEPTH\` — the walk stopped at its 12-level bound and at least one lot on its last level has a further parent (upstream) or child (downstream) it never visited; \`WIDTH\` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed; \`DERIVATION\` — upstream only: a harvest in this direction (or the traced lot itself) had more input lots than the 500 one harvest links, so the oldest uses were never linked; \`MISSING_LOT\` — a recorded link leads to a lot whose own record was not found, so that lot is in \`edges\` and in no list. Read a reason you do not know as a cut. A last level whose neighbours were all visited already is COMPLETE, not cut. At the depth bound the links between that last level and lots already visited are not read, so \`edges\` lists exactly the links the walk read."
 }"
 `;
 
@@ -36988,6 +37124,10 @@ exports[`API contract — per-schema snapshots schema: TraceLotNode 1`] = `
           },
           "name": {
             "type": "string"
+          },
+          "usedWithoutJournalEntry": {
+            "type": "boolean",
+            "description": "\`true\` when some of this lot was used on the field with no journal entry, because the JOURNAL module was off. Absent when every use has one, and from servers that predate it."
           }
         },
         "required": [
@@ -37064,6 +37204,23 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
           },
           "type": {
             "type": "string"
+          },
+          "linkId": {
+            "type": "string"
+          },
+          "seasonState": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As on \`TraceWitnessStep\`. Absent from servers that predate it."
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How a \`DERIVATION\` link was made; \`null\` for a \`MERGE\` or \`SPLIT\` link, absent from servers that predate it. \`FIELD\` — inferred: the lot was used on the harvested field in its season, and nobody named it. \`NAMED\` — a person named this source on the harvest. \`NOT_RECORDED\` — the link was written before this was kept, so which of the two it was is not known. Treat an absent or unknown value as \`NOT_RECORDED\`."
           }
         },
         "required": [
@@ -37092,6 +37249,53 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
     "fieldsTruncated": {
       "type": "boolean",
       "description": "\`true\` when more than 5,000 (lot, field) pairs were recorded across the traced lots, so some \`fields\` lists are short; the traced lot’s own come first. \`completeness\` is about lots and says nothing about fields. Absent from servers that predate it, which a client must read as UNKNOWN."
+    },
+    "unharvestedUses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "lotId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "harvestedSince": {
+            "type": "boolean"
+          },
+          "harvestedSameDay": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lotId",
+          "field",
+          "lastUsedAt",
+          "harvestedSince"
+        ]
+      },
+      "description": "Where the traced lot, or a lot made from it, was used on a field and the linked harvests may not hold what it went into, the traced lot’s own first. \`harvestedSince: false\` — no harvest from the field has gone into stock, or been done as field work, on or after the day of the use. It does NOT say the crop is still standing: a yield typed on the yield page, a diary entry that names no field work, and a harvest recorded while the INVENTORY module was off are not read here. \`true\` — a harvest is recorded, but none linked to this lot holds the use (it made no stock, or belongs to another season). \`harvestedSameDay: true\`, only beside \`harvestedSince: false\` — the field’s latest harvest is linked, and the lot was used there later on that same farm day, so a crop sown after that harvest is not covered. In a recall these are fields to check by hand: \`descendants\` cannot show their produce. Not asked of \`ancestors\`. Absent from servers that predate it, which a client must read as UNKNOWN, never as none."
+    },
+    "unharvestedUsesTruncated": {
+      "type": "boolean",
+      "description": "\`true\` when there were more than 500 of them."
     }
   },
   "required": [
@@ -37158,6 +37362,13 @@ exports[`API contract — per-schema snapshots schema: TraceWitnessStep 1`] = `
         "null"
       ],
       "description": "What may be said about this one \`DERIVATION\` link; \`null\` for a \`MERGE\` or \`SPLIT\` step, absent from servers that predate it. \`BOUNDED\` — an input consumed on the harvest’s field during its season (since the previous harvest there; loads of one item within 30 days of each other are one harvest). \`NO_EARLIER_HARVEST\` — no earlier harvest is recorded for that field, so the link may be from ANY season before this one. \`OUTSIDE_SEASON\` — linked before a date was corrected or a record reopened, and no longer in the season; links are append-only, so it stays and is labelled. \`CHOSEN\` — a person named this source on the harvest. \`NOT_BOUNDED\` — the harvest was recorded before the season rule, so its sources may include earlier seasons. Treat a value you do not know as unbounded."
+    },
+    "origin": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "How a \`DERIVATION\` link was made; \`null\` for a \`MERGE\` or \`SPLIT\` link, absent from servers that predate it. \`FIELD\` — inferred: the lot was used on the harvested field in its season, and nobody named it. \`NAMED\` — a person named this source on the harvest. \`NOT_RECORDED\` — the link was written before this was kept, so which of the two it was is not known. Treat an absent or unknown value as \`NOT_RECORDED\`."
     }
   },
   "required": [

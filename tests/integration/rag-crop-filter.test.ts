@@ -96,7 +96,14 @@ describeFn('retrieve — only passages about the crop', () => {
         mockEmbed.mockResolvedValue([{ vector: VECTOR }]);
         expect(await read({ cropNames: ['wheat', 'Пшеница'] })).toEqual(WHEAT);
         // The control: unfiltered, the same call returns the other crops too.
-        expect(await read({})).toEqual(expect.arrayContaining(['barley', 'untagged-global', 'own-untagged-other']));
+        expect(await read({ applicability: false })).toEqual(
+            expect.arrayContaining(['barley', 'untagged-global', 'own-untagged-other']),
+        );
+        // A QUESTION naming the crop narrows less than a caller naming it: only
+        // passages tagged for another crop go, and untagged ones stay.
+        const asked = await read({});
+        expect(asked).toEqual(expect.arrayContaining(['untagged-global', 'own-untagged-other']));
+        expect(asked).not.toContain('barley');
     });
 
     it('keyword-only: the same rule', async () => {

@@ -136,8 +136,10 @@ export function UnsyncedWorkBanner() {
                                         <span className="min-w-0 break-words font-medium">{item.label}</span>
                                         {/* The client sees a NUMBER, so it must not
                                             claim more than a number supports. A 404
-                                            means the parent record is gone and
-                                            re-entry is pointless; anything else
+                                            means something it names is gone: the
+                                            parent record, or the product or field
+                                            of a new one, which can be entered again
+                                            with another; anything else
                                             means the payload was rejected and the
                                             operator has to check the server before
                                             entering it again. Saying "try again"

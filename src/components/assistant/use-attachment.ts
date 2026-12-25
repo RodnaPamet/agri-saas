@@ -13,8 +13,8 @@ import { sendPhotoHint, type PhotoHintView } from '@/components/ag/photo-hint-di
 import { apiGet, parseApiError } from '@/lib/api-client';
 import { readDailyForm, type DailyValues } from '@/lib/assistant/daily-forms';
 
-export type AttachedForm = 'invoice' | 'plant' | 'document' | 'boundaries';
-const ANSWERED: readonly AttachedForm[] = ['invoice', 'plant', 'document'];
+export type AttachedForm = 'invoice' | 'delivery' | 'plant' | 'document' | 'boundaries';
+const ANSWERED: readonly AttachedForm[] = ['invoice', 'delivery', 'plant', 'document'];
 
 export type AttachmentStep =
     | { readonly kind: 'recognising' }
@@ -22,10 +22,17 @@ export type AttachmentStep =
     | { readonly kind: 'known'; readonly taken: AttachedForm | null }
     | { readonly kind: 'reading' }
     | { readonly kind: 'lines'; readonly lines: readonly DailyValues<'cost'>[] }
+    | { readonly kind: 'goods'; readonly goods: readonly DailyValues<'stock_receipt'>[]; readonly warnings: readonly GoodsWarning[] }
     | { readonly kind: 'hint'; readonly hint: PhotoHintView }
     | { readonly kind: 'blocks'; readonly blocks: readonly { id: string; name: string }[] }
     /** The server's sentence, or null when it sent none. */
     | { readonly kind: 'failed'; readonly message: string | null };
+
+/** What the server says of the paper as a whole; the words are here. */
+export interface GoodsWarning {
+    readonly code: string;
+    readonly params?: Readonly<Record<string, number>>;
+}
 
 export interface Attachment {
     readonly id: string;
@@ -40,8 +47,8 @@ const MAX_BYTES = 10 * 1024 * 1024;
 /** What a file can be by its type alone. */
 export function possibleForms(file: File): readonly AttachedForm[] {
     if (/\.(kml|kmz|geojson|json|zip)$/i.test(file.name)) return ['boundaries', 'document'];
-    if (/^image\/(jpeg|png|webp)$/.test(file.type)) return ['invoice', 'plant', 'document'];
-    if (file.type === 'application/pdf') return ['invoice', 'document'];
+    if (/^image\/(jpeg|png|webp)$/.test(file.type)) return ['invoice', 'delivery', 'plant', 'document'];
+    if (file.type === 'application/pdf') return ['invoice', 'delivery', 'document'];
     return ['document'];
 }
 
@@ -58,6 +65,15 @@ export function linesOf(body: unknown): DailyValues<'cost'>[] {
         const read = readDailyForm('cost', { ...said, ...(said.amount === undefined ? {} : { amount: Number(said.amount) }) });
         return read === null ? [] : [read];
     });
+}
+
+/** The goods of a delivery note as «Нова доставка» takes them. */
+export function goodsOf(body: unknown): { goods: DailyValues<'stock_receipt'>[]; warnings: GoodsWarning[] } {
+    const { lines, warnings } = (body ?? {}) as { lines?: unknown; warnings?: unknown };
+    return {
+        goods: (Array.isArray(lines) ? lines : []).flatMap((line) => readDailyForm('stock_receipt', line) ?? []),
+        warnings: Array.isArray(warnings) ? (warnings as GoodsWarning[]) : [],
+    };
 }
 
 export function useAttachment(farmSlug: string, ensure: () => Promise<boolean>) {
@@ -98,13 +114,14 @@ export function useAttachment(farmSlug: string, ensure: () => Promise<boolean>) 
             try {
                 const body = new FormData();
                 body.append('file', file);
-                const res = await fetch(`${farm}/grain/costs/invoice-scan`, {
+                const res = await fetch(`${farm}/${form === 'invoice' ? 'grain/costs/invoice-scan' : 'inventory/note-scan'}`, {
                     method: 'POST',
                     body,
                     signal: AbortSignal.timeout(120_000),
                 });
                 if (!res.ok) return step(id, { kind: 'failed', message: (await parseApiError(res)).message });
-                step(id, { kind: 'lines', lines: linesOf(await res.json()) });
+                const read: unknown = await res.json();
+                step(id, form === 'invoice' ? { kind: 'lines', lines: linesOf(read) } : { kind: 'goods', ...goodsOf(read) });
             } catch {
                 step(id, { kind: 'failed', message: null });
             }

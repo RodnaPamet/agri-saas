@@ -176,7 +176,7 @@ export function registerKnowledgePaths(registry: OpenAPIRegistry): void {
             + 'retrieval confidence as if it were answer confidence.\n\n'
             + 'Unlike the sibling article routes, which sit on the coarser usecase-layer '
             + 'read gate, this one carries the AUDITED `knowledge.view` permission check '
-            + 'and a rate limit of **10 requests per minute** per IP-and-user. Each call '
+            + 'and a rate limit of **10 requests per minute** per person. Each call '
             + 'is a model call the farm pays for, so the rate bound exists alongside the '
             + 'monthly AI budget: a monthly cap alone permits a loop spending it in a '
             + 'minute.',
@@ -248,6 +248,18 @@ export function registerKnowledgePaths(registry: OpenAPIRegistry): void {
                                 + 'otherwise English). Show it '
                                 + 'with the answer.',
                         }),
+                    searchMode: z
+                        .enum(['hybrid', 'keyword'])
+                        .optional()
+                        .openapi({
+                            description:
+                                'How the sources were searched for. `hybrid` is the usual '
+                                + 'search, by meaning and by words. `keyword` means only the '
+                                + 'words of the question were matched, because the meaning '
+                                + 'search was not available: a passage worded differently may '
+                                + 'have been missed, so say that other words may find more. '
+                                + 'Absent from an older server.',
+                        }),
                 })
                 .openapi('KnowledgeAskResult'),
         },
@@ -259,7 +271,7 @@ export function registerKnowledgePaths(registry: OpenAPIRegistry): void {
                 + 'farm\'s monthly AI budget is spent; with `reason: unverified_farm` the '
                 + 'remedy is getting the farm verified, not a higher plan, so it must not be '
                 + 'shown as an upgrade prompt.',
-            429: 'Over 10 requests per minute for this IP and user.',
+            429: 'Over 10 requests per minute for this person.',
         }),
     });
 }

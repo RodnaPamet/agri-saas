@@ -53,3 +53,7 @@ can see an embedding backend.
   the answer model adding to its sources rather than at retrieval.
 - **Fallbacks.** Each hybrid run logged one fallback to keyword-only (the 3 s query-embedding deadline) over 124
   questions on a 1-CPU scratch TEI.
+- **Correction, 2026-12-24: the cache.** The grader could read answers from the response cache, and this note does not
+  record whether the scratch Redis was emptied between runs. Some second-run answers may therefore be first-run
+  answers, which would make the spread inside an arm look smaller than it is. The grader now never reads or writes
+  that cache.

@@ -1,0 +1,100 @@
+/**
+ * A5 VM drill (scratch only). One step per process: `flag <key> on|off`,
+ * `retrieve`, `answer`, `tei`. Prints counts, booleans and seconds; never a
+ * question, an answer, a chunk or an env value.
+ */
+import { readFileSync } from 'fs';
+import { prisma } from '@/lib/prisma';
+import { invalidateFlagCache, isFeatureEnabled } from '@/lib/feature-flags';
+import { retrieve } from '@/app-layer/ai/rag/retrieve';
+import { askAdvisor } from '@/app-layer/usecases/agronomy-advisor';
+import { askKnowledgeBase } from '@/app-layer/usecases/rag';
+import { getPermissionsForRole } from '@/lib/permissions';
+import type { RequestContext } from '@/app-layer/types';
+
+const ctx: RequestContext = {
+    requestId: 'a5-drill',
+    userId: 'a5-drill-user',
+    tenantId: 'a5-drill-tenant',
+    tenantSlug: 'a5-drill',
+    role: 'ADMIN',
+    permissions: { canRead: true, canWrite: true, canAdmin: true, canAudit: true, canExport: true },
+    appPermissions: getPermissionsForRole('ADMIN'),
+};
+
+/** Five holdout questions (every 16th) plus one high-stakes question. */
+function questions(): string[] {
+    const h = JSON.parse(readFileSync('/app/.grade/holdout.json', 'utf8')) as { cases: { question: string }[] };
+    const picked = h.cases.filter((_, i) => i % 16 === 0).map((q) => q.question);
+    return [...picked, 'Каква е дозата на глифозат за декар при пшеница?'];
+}
+
+const secs = (t: number) => Math.round((Date.now() - t) / 100) / 10;
+
+async function main(): Promise<void> {
+    const [step, key, value] = process.argv.slice(2);
+    if (step === 'flag') {
+        await prisma.featureFlag.upsert({
+            where: { key },
+            create: { key, enabled: value === 'on', cohorts: [] },
+            update: { enabled: value === 'on', cohorts: [] },
+        });
+        await invalidateFlagCache();
+        console.log(JSON.stringify({ step, key, enabled: await isFeatureEnabled(key, null) }));
+        return;
+    }
+    if (step === 'setup') {
+        // The audit rows the advisor writes name the drill's tenant and user.
+        await prisma.tenant.upsert({
+            where: { id: ctx.tenantId },
+            create: { id: ctx.tenantId, name: 'A5 drill', slug: ctx.tenantSlug },
+            update: {},
+        });
+        await prisma.user.upsert({
+            where: { id: ctx.userId },
+            create: { id: ctx.userId, email: 'a5-drill@example.test' },
+            update: {},
+        });
+        console.log(JSON.stringify({ step, ready: true }));
+        return;
+    }
+    if (step === 'tei') {
+        const res = await fetch(`${new URL(process.env.AI_EMBED_BASE_URL ?? '').origin}/metrics`);
+        const text = await res.text();
+        const m = text.match(/^te_embed_count(?:\{[^}]*\})? ([0-9.e+]+)$/m) ?? text.match(/^te_request_count(?:\{[^}]*\})? ([0-9.e+]+)$/m);
+        console.log(JSON.stringify({ step, teiRequests: m ? Number(m[1]) : null }));
+        return;
+    }
+    const rows: unknown[] = [];
+    for (const q of questions()) {
+        const t = Date.now();
+        if (step === 'retrieve') {
+            const out = await retrieve(ctx, { query: q });
+            rows.push({ results: out.length, s: secs(t) });
+        } else if (step === 'answer') {
+            const routed = await isFeatureEnabled('ai.advisor-routing', ctx.userId);
+            try {
+                if (routed) {
+                    const a = await askAdvisor(ctx, q);
+                    rows.push({ path: 'advisor', refused: a.refused, sources: a.sources.length, answered: !a.refused && a.answer.length > 0, disclaimer: Boolean(a.disclaimer), s: secs(t) });
+                } else {
+                    const a = await askKnowledgeBase(ctx, q);
+                    rows.push({ path: 'knowledge-base', sources: a.sources.length, answered: a.answer.length > 0, s: secs(t) });
+                }
+            } catch (err) {
+                rows.push({ path: routed ? 'advisor' : 'knowledge-base', error: err instanceof Error ? err.name : 'error', s: secs(t) });
+            }
+        }
+    }
+    console.log(JSON.stringify({ step, rows }));
+}
+
+main()
+    .then(async () => {
+        await prisma.$disconnect();
+        process.exit(0);
+    })
+    .catch((err) => {
+        console.log(JSON.stringify({ failed: err instanceof Error ? err.name : 'error' }));
+        process.exit(1);
+    });

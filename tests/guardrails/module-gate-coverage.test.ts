@@ -27,6 +27,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { collectSourceFiles } from '../helpers/collect-files';
+
 const REPO_ROOT = path.resolve(__dirname, '../..');
 
 const MODULE_GATED_ROUTES: ReadonlyArray<{
@@ -147,6 +149,20 @@ const MODULE_GATED_ROUTES: ReadonlyArray<{
         file: 'src/app/api/t/[tenantSlug]/exchange/inquiries/[inquiryId]/route.ts',
         module: 'EXCHANGE',
     },
+    // Stock — gated behind INVENTORY, the lot trace included: a farm with the
+    // module off must not have its lots read out through a trace.
+    ...[
+        'inventory/lots/route.ts',
+        'inventory/lots/[lotId]/route.ts',
+        'inventory/lots/[lotId]/adjust/route.ts',
+        'inventory/lots/[lotId]/receive/route.ts',
+        'inventory/lots/[lotId]/ledger/route.ts',
+        'inventory/lots/[lotId]/trace/route.ts',
+        'inventory/lots/[lotId]/withdraw/route.ts',
+        'inventory/receipts/route.ts',
+        'inventory/note-scan/route.ts',
+        'inventory/count/route.ts',
+    ].map((file) => ({ file: `src/app/api/t/[tenantSlug]/${file}`, module: 'INVENTORY' })),
     // Future module-gated routes add themselves here.
 ];
 
@@ -334,6 +350,29 @@ describe('module-gate coverage guardrail — registry integrity', () => {
             }
         },
     );
+});
+
+// Every handler of an INVENTORY route gates, not only the first: a list
+// that names the file is satisfied by one call in it.
+describe('module-gate coverage guardrail — each inventory handler', () => {
+    const inventory = MODULE_GATED_ROUTES.filter((r) => r.module === 'INVENTORY');
+    test.each(inventory.map((r) => [r.file] as const))('%s gates each method it exports', (relPath) => {
+        const src = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+        const handlers = src.split(/^export const (?=GET|POST|PUT|PATCH|DELETE)/m).slice(1);
+        expect(handlers.length).toBeGreaterThan(0);
+        for (const body of handlers) expect(hasCallFor(body, 'INVENTORY')).toBe(true);
+    });
+
+    it('no route under inventory/ is missing from the list', () => {
+        const found = collectSourceFiles({
+            roots: ['src/app/api/t/[tenantSlug]/inventory'],
+            extensions: ['.ts'],
+            floor: 6,
+        })
+            .map((f) => path.relative(REPO_ROOT, f).split(path.sep).join('/'))
+            .filter((f) => path.basename(f) === 'route.ts');
+        expect(found.filter((f) => !inventory.some((r) => r.file === f))).toEqual([]);
+    });
 });
 
 // ── Test 2 — every entry points at a real file ─────────────────────────────
