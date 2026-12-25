@@ -66,7 +66,7 @@ export interface AgrentService {
      * What the assistant itself can prepare here. Said only to an app that can
      * open the form, or the guide would promise what the person cannot do.
      */
-    readonly prepares?: { readonly kind: ProposalKind; readonly says: string };
+    readonly prepares?: readonly { readonly kind: ProposalKind; readonly form: string }[];
 }
 
 /**
@@ -122,12 +122,21 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         what: 'Блоковете и парцелите на стопанството на карта, със сателитни индекси.',
         where: '«Карта»',
         route: '/locations',
+        prepares: [
+            { kind: 'field_note', form: 'бележка за парцел' },
+            { kind: 'weeds', form: 'плевели в парцел' },
+            { kind: 'crop_season', form: 'култура и добив от минала година' },
+        ],
     },
     {
         name: 'Задачи',
         what: 'Опашката със земеделска работа — задачи и операции, най-скоро дължимите първи.',
         where: '«Задачи»',
         route: '/farm-tasks',
+        prepares: [
+            { kind: 'task', form: 'задача' },
+            { kind: 'task_close', form: 'завършване на задача' },
+        ],
     },
     {
         name: 'Климат',
@@ -154,10 +163,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Склад»',
         route: '/inventory',
         gate: moduleOn('INVENTORY'),
-        prepares: {
-            kind: 'stock_receipt',
-            says: 'Асистентът може да подготви доставка по Ваши думи; Вие я проверявате и записвате.',
-        },
+        prepares: [{ kind: 'stock_receipt', form: 'доставка' }],
     },
     {
         name: 'Ренти',
@@ -184,10 +190,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Разходи»',
         route: '/grain/costs',
         gate: moduleOn('GRAIN'),
-        prepares: {
-            kind: 'cost',
-            says: 'Асистентът може да подготви разход по Ваши думи; Вие го проверявате и записвате.',
-        },
+        prepares: [{ kind: 'cost', form: 'разход' }],
     },
     {
         name: 'Калкулатор',
@@ -285,10 +288,16 @@ export async function listAgrentServices(
     const openable = opts.proposals ?? KINDS_BEFORE_THE_HEADER;
     return AGRENT_SERVICES.filter((_, i) => open[i]).map(({ name, what, where, route, prepares }) => ({
         name,
-        what: prepares && openable.includes(prepares.kind) ? `${what} ${prepares.says}` : what,
+        what: what + preparesSentence((prepares ?? []).filter((p) => openable.includes(p.kind)).map((p) => p.form)),
         where,
         ...(route ? { route } : {}),
     }));
+}
+
+function preparesSentence(forms: readonly string[]): string {
+    return forms.length === 0
+        ? ''
+        : ` Асистентът подготвя: ${forms.join(', ')}; Вие проверявате и записвате.`;
 }
 
 /** The guide's names, for the system prompt: static, so the cached prefix stays one entry. */

@@ -27,6 +27,7 @@
  */
 import { z } from 'zod';
 
+import { opensInApp, type ScreenClient } from '@/app-layer/ai/assistant/openable-screens';
 import type { AiToolDef } from '@/app-layer/ai/provider/types';
 import { isWithheld } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
@@ -161,6 +162,8 @@ export function screensToName(ctx: RequestContext): readonly AssistantScreen[] {
 const ADMINS_ONLY = 'Only an administrator of the farm can open this screen.';
 const SWITCHED_OFF = 'This screen is switched off for this person\'s role; the farm\'s administrator can change that.';
 const NOT_AVAILABLE = 'This screen is not available for this farm at the moment.';
+const WEBSITE_ONLY =
+    'This screen is not in the phone app. It opens on the website, app.agrent.bg, after signing in. Say so.';
 
 /** Null when the person may open it, otherwise the reason. */
 async function whyNot(ctx: RequestContext, screen: AssistantScreen): Promise<string | null> {
@@ -225,7 +228,7 @@ interface Found {
 }
 
 /** `place.ts`' rule: the exact name, then a name containing the words. */
-function matching(options: readonly Found[], said: string): Found[] {
+export function matching(options: readonly Found[], said: string): Found[] {
     const word = fold(said);
     if (word === '') return [];
     const names = (o: Found) => [o.name, ...(o.also ?? [])].filter((n): n is string => !!n).map(fold);
@@ -473,8 +476,9 @@ const LEFT_OUT = (left: readonly string[]) =>
 export async function openScreen(
     ctx: RequestContext,
     args: OpenScreenArgsT,
-    access: { readonly farmData: boolean },
+    access: { readonly farmData: boolean; readonly opens?: ScreenClient },
 ): Promise<OpenScreenResult> {
+    const opens = (key: string) => opensInApp(access.opens ?? 'web', key);
     const screen = screenByKey(args.screen);
     if (!screen) throw new Error('No such screen. Use one of the listed keys.');
     const reason = await whyNot(ctx, screen);
@@ -487,6 +491,7 @@ export async function openScreen(
     const filters = args.filters ?? {};
     const mode = args.suggestion === true ? 'tap' : 'now';
     if (!screen.record) {
+        if (!opens(screen.key)) return { note: WEBSITE_ONLY };
         const applied = await applyFilters(screen, filters);
         return { open: target(screen, applied, mode), note: LEFT_OUT(applied.left) };
     }
@@ -496,11 +501,15 @@ export async function openScreen(
     if (!list) throw new Error('This record has no list.');
     // The list may refuse what its record does not, so it is asked as well.
     const openList = async (note: string): Promise<OpenScreenResult> => {
+        if (!opens(list.key)) return { note: WEBSITE_ONLY };
         if ((await whyNot(ctx, list)) !== null) return { note };
         const applied = await applyFilters(list, filters);
         return { open: target(list, applied, mode), note };
     };
 
+    if (!opens(screen.key)) {
+        return openList('The app shows this list and not the record itself, so the list opens. Say so.');
+    }
     if (!access.farmData && !PUBLIC_RECORDS.has(kind)) {
         return openList(
             'The list opens, not the record: finding a record needs «Асистентът да вижда данните на '

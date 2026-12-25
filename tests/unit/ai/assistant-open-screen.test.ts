@@ -257,9 +257,30 @@ describe('the tool', () => {
     it('is offered only to an app that said it opens screens', async () => {
         expect(screenClient('web')).toBe('web');
         for (const other of [null, '', '7', 'ios', 'web2']) expect(screenClient(other)).toBeNull();
+        // A phone names the screens it has. A key from a newer app is ignored.
+        expect(screenClient('diary.open, tasks.open-one,later.page')).toEqual(
+            new Set(['diary.open', 'tasks.open-one']),
+        );
         expect(toolDefs({ farmData: true }).some((d) => d.name === 'open_screen')).toBe(false);
         expect(toolDefs(access).some((d) => d.name === 'open_screen')).toBe(true);
         expect(await run({ screen: 'diary.open' }, { farmData: true })).toMatchObject({ ok: false });
+    });
+
+    it('a screen the phone does not have is answered, never opened', async () => {
+        const phone = { ...access, opens: new Set(['diary.open', 'map.open', 'tasks.open', 'tasks.open-one']) };
+        // The model is still told that it exists, so it can say where it is.
+        expect(JSON.stringify(toolDefs(phone))).toContain('grain.contracts');
+        const contracts = await run({ screen: 'grain.contracts' }, phone);
+        expect(contracts.open).toBeUndefined();
+        expect(contracts.content).toContain('app.agrent.bg');
+        // The list is there though the record's own page is not.
+        const block = await run({ screen: 'map.open-block', name: 'Северозапад' }, phone);
+        expect(block.open).toMatchObject({ key: 'map.open' });
+        expect(block.choices).toBeUndefined();
+        // Neither is.
+        const machine = await run({ screen: 'machines.open-one', name: 'John Deere' }, phone);
+        expect(machine.open).toBeUndefined();
+        expect(machine.content).toContain('app.agrent.bg');
     });
 
     it('gives the model the label and never the address or the id', async () => {

@@ -134,19 +134,19 @@ describe('what the assistant can prepare here', () => {
         (await listAgrentServices(ctx, { perFarm: true, proposals })).find((r) => r.name === 'Склад')!.what;
 
     it('is said to an app that has the form, and not to one that does not', async () => {
-        expect(await warehouse(PROPOSAL_KINDS)).toContain('подготви доставка');
+        expect(await warehouse(PROPOSAL_KINDS)).toContain('подготвя: доставка;');
         expect(await warehouse(['treatment', 'activity', 'cost'])).not.toContain('подготви');
         // An app from before the header says nothing, and has the cost form.
         expect(await warehouse()).not.toContain('подготви');
         const costs = (await listAgrentServices(ctx)).find((r) => r.name === 'Разходи')!.what;
-        expect(costs).toContain('подготви разход');
+        expect(costs).toContain('подготвя: разход;');
     });
 
     it('through the dispatcher the calling app decides', async () => {
         const asked = JSON.stringify({ names: ['Склад'] });
         const withForm = await runTool(ctx, 'agrent_services', asked, { farmData: true, proposals: PROPOSAL_KINDS });
         const without = await runTool(ctx, 'agrent_services', asked, { farmData: true });
-        expect(withForm.content).toContain('подготви доставка');
+        expect(withForm.content).toContain('подготвя: доставка;');
         expect(without.content).not.toContain('подготви');
     });
 });
