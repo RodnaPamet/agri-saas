@@ -439,6 +439,8 @@ cases('dry is a claim for a harvest and for grazing too, unless it is grain or h
     },
     { q: 'When can I pick tomatoes after spraying?', s: BOTH, wrong: ['As soon as they are dry.', 'Once the leaves are dry.'], right: ['After 21 days.'] },
     { q: 'Can I let my cows graze after spraying Starane?', s: 'Keep livestock out of treated areas for at least 7 days after treatment.', wrong: ['Yes, once it is dry.'], right: ['After a week.'] },
+    { q: 'Кога мога да жъна след десикация?', s: BOTH, wrong: ['Щом изсъхне.', 'След 5 дни.'], right: ['След 21 дни.'] },
+    { q: 'Какъв е срокът за безопасност?', s: BOTH, wrong: ['5 дни.', 'Срокът за безопасност е 5 дни.'], right: ['Срокът за безопасност е 21 дни.'] },
     { q: 'Кога да жъна пшеницата след пръскане?', s: BOTH, right: ['След 21 дни, когато зърното изсъхне под 14 %.', 'След 21 дни. A dry, red canopy means stress.'] },
     { q: 'Кога да прибера люцерната?', s: 'Балира се при влага под 18 %.', right: ['Когато сеното изсъхне.', 'Балира се, когато изсъхне.'] },
 ]);

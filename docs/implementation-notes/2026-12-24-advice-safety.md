@@ -186,6 +186,8 @@ headline or the whole summary prescribes. The farm's own yield may stay.
 - «1.500 л» is read as a litre and a half. «1.500 мл» is 1500 ml.
 - What a per cent may be of, when it is not a strength, is a fixed list. One it does
   not foresee is taken for a strength, and refused unless a passage has the figure.
+- A strength in an answer that names no treatment («бор 1 %» in an answer about leaf
+  feeding) is not checked.
 - One table is read per passage, with its header row. A table with no outer bars is read
   only while it still has its line breaks. A table made in the article editor
   is stored cell by cell (`rag/chunk.ts`), so its numbers do not meet their headings.
