@@ -159,6 +159,7 @@ export const EXCLUDED_ROUTES: readonly ExcludedRoutes[] = [
         routes: [
             'POST /api/t/[tenantSlug]/assistant/stream',
             'POST /api/t/[tenantSlug]/assistant/transcribe',
+            'POST /api/t/[tenantSlug]/assistant/file-kind',
         ],
     },
     {
