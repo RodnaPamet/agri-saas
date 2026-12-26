@@ -18,8 +18,9 @@ function parcel(i: number): string {
         + `<Polygon><outerBoundaryIs><LinearRing><coordinates>${ring}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
 }
 
-async function timed<T>(work: () => Promise<T>): Promise<{ result: T; stall: number }> {
-    let last = performance.now();
+async function timed<T>(work: () => Promise<T>): Promise<{ result: T; stall: number; total: number }> {
+    const started = performance.now();
+    let last = started;
     let stall = 0;
     const timer = setInterval(() => {
         const now = performance.now();
@@ -28,8 +29,9 @@ async function timed<T>(work: () => Promise<T>): Promise<{ result: T; stall: num
     }, 10);
     try {
         const result = await work();
+        const total = performance.now() - started;
         await new Promise((r) => setTimeout(r, 30));
-        return { result, stall };
+        return { result, stall, total };
     } finally {
         clearInterval(timer);
     }
@@ -45,9 +47,12 @@ describe('the KML parse is bounded from outside', () => {
         // The control: the archive is tiny, so no size cap applies.
         expect(buffer.length).toBeLessThan(100 * 1024);
 
-        const { result, stall } = await timed(() => code(parseSpatialFile({ filename: 'farm.kmz', buffer })));
+        const { result, stall, total } = await timed(() => code(parseSpatialFile({ filename: 'farm.kmz', buffer })));
         expect(result).toBe('SPATIAL_FILE_TOO_COMPLEX');
-        expect(stall).toBeLessThan(1000);
+        // A share, not a number of milliseconds: a busy CI machine paused this whole
+        // process for over a second twice in a day. The child leaves about 1% of the
+        // time blocked, a parse in this process nearly all of it.
+        expect(stall).toBeLessThan(total * 0.75);
     }, 40_000);
 
     it('control: a KML near the size cap, holding 9,500 real parcels, still imports', async () => {
