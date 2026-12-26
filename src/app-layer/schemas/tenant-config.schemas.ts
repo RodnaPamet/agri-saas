@@ -9,6 +9,7 @@
  * The EXTENDED zod per `schema-openapi-zod-import`, since everything here
  * calls `.openapi()`.
  */
+import { SPEAK_MAX_CHARACTERS } from '@/lib/speech/limits';
 import { ModuleKey } from '@prisma/client';
 
 import { z } from '@/lib/openapi/zod';
@@ -34,8 +35,14 @@ const BaseRole = z.enum(['ADMIN', 'EDITOR', 'AUDITOR', 'READER']);
  */
 const PermissionsJson = z.record(z.string(), z.record(z.string(), z.boolean()));
 
-/** The farm's dictation switch (#3902). */
-export const UpdateVoiceSettingsSchema = z.object({ enabled: z.boolean() }).strict();
+/** One part of an answer to be read aloud, spelled out as it is said. */
+export const SpeakAnswerSchema = z.object({ text: z.string().trim().min(1).max(SPEAK_MAX_CHARACTERS) }).strict();
+
+/** The farm's voice switches (#3902): `enabled` is dictation, `aiVoice` the spoken answers. */
+export const UpdateVoiceSettingsSchema = z
+    .object({ enabled: z.boolean().optional(), aiVoice: z.boolean().optional() })
+    .strict()
+    .refine((s) => s.enabled !== undefined || s.aiVoice !== undefined, { message: 'Nothing to change.' });
 
 export const UpdateModulesSchema = z
     .object({

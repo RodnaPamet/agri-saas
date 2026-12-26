@@ -39,7 +39,7 @@
 import type { Readable } from 'node:stream';
 
 import type { RequestContext } from '../types';
-import { recordingStoredObjects } from '@/lib/upload/storage-quota';
+import { lockTenantStorage, recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { FileRepository } from '../repositories/FileRepository';
 import { ingestUploadedFile } from '@/lib/upload/ingest';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
@@ -335,9 +335,16 @@ export async function thumbnailsForOriginals(
  * `db` is passed rather than taken from `ctx` so this runs in the caller's
  * transaction: the check and the write that depends on it must not be two
  * separate reads with a gap between them.
+ *
+ * It takes the farm's storage lock first, held until the caller commits, so
+ * `farm-media-retention` cannot delete an image between this check and the
+ * save that uses it (#3806). The image's 30 days also start over here: one put
+ * back for a few hours between two nightly runs would otherwise keep its old
+ * date and go early.
  */
 export async function assertPublishableMediaHashes(
     db: PrismaTx,
+    tenantId: string,
     hashes: readonly string[],
 ): Promise<void> {
     if (hashes.length === 0) return;
@@ -346,6 +353,14 @@ export async function assertPublishableMediaHashes(
     // its duplicates — the cap and the ordering are its business, not this
     // function's.
     const unique = [...new Set(hashes)];
+
+    await lockTenantStorage(db, tenantId);
+    // Raw, because it is the job's own bookkeeping and not an edit to audit.
+    await db.$executeRaw`
+        UPDATE "FileRecord" SET "unusedSince" = NULL
+         WHERE "tenantId" = ${tenantId} AND "domain" = ${FARM_MEDIA_DOMAIN} AND "status" = 'STORED'
+           AND "unusedSince" IS NOT NULL
+           AND ("sha256" = ANY(${unique}) OR "derivedFromSha256" = ANY(${unique}))`;
 
     const found = await db.fileRecord.findMany({
         where: {

@@ -369,6 +369,17 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
     },
     {
         /**
+         * #3806 (owner ruling 2026-12-26): an image no farm page uses is
+         * deleted 30 days on. A DRY RUN until `farms.unused-media-deletion` is
+         * on. 04:45 UTC, before `farm-erasure-sweep` (04:50), which can be long.
+         */
+        name: 'farm-media-retention',
+        pattern: '45 4 * * *',
+        description: 'Delete public-page images unused for 30 days (dry run until switched on) (#3806)',
+        defaultPayload: {},
+    },
+    {
+        /**
          * #3676 (owner, 2026-12-21): DSA trust & safety records end six years
          * on. 04:40 UTC, after the rest of the 03:45-04:30 retention chain, so
          * it never queues them behind it on the pool. Weekly would do; daily

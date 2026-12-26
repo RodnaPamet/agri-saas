@@ -302,3 +302,16 @@ describe('deploy/Caddyfile — a PUBLIC repo records a ROLE address, never a per
         );
     });
 });
+
+describe('deploy/Caddyfile — a deploy makes people wait, not fail', () => {
+    // Watchtower replaces the one app container, so nothing listens for about
+    // 40 seconds. Without a retry window Caddy answers 502 at once; it did on
+    // every deploy until 2026-12-26.
+    it('the site waits for the app, longer than a restart takes', () => {
+        const site = read(CADDYFILE).split('\napp.agrent.bg {')[1];
+        const proxy = /\n {4}reverse_proxy agrent-app:3000 \{\n([\s\S]*?)\n {4}\}/.exec(site)?.[1] ?? '';
+        expect(proxy).toContain('header_up Host'); // the block was found
+        const seconds = /^\s*lb_try_duration (\d+)s$/m.exec(proxy)?.[1];
+        expect(Number(seconds)).toBeGreaterThanOrEqual(60);
+    });
+});

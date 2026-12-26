@@ -33148,6 +33148,20 @@
         ],
         "description": "multipart/form-data body for a parcel-boundary import."
       },
+      "SpeakAnswerRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
       "StagingSeedResult": {
         "type": "object",
         "properties": {
@@ -37642,6 +37656,10 @@
             ],
             "description": "`farm_off`: an owner or admin of the farm can turn it on. `not_configured`: this installation has no speech service. `null` when `available`."
           },
+          "speaks": {
+            "type": "boolean",
+            "description": "The farm has the AI voice on: `speakAnswer` may be called. Not about dictation, and `available` is not about this."
+          },
           "limits": {
             "type": "object",
             "properties": {
@@ -37661,6 +37679,7 @@
         "required": [
           "available",
           "reason",
+          "speaks",
           "limits"
         ]
       },
@@ -37707,11 +37726,17 @@
         "type": "object",
         "properties": {
           "enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Dictation. On unless turned off."
+          },
+          "aiVoice": {
+            "type": "boolean",
+            "description": "The assistant's answers read aloud. Off until turned on."
           }
         },
         "required": [
-          "enabled"
+          "enabled",
+          "aiVoice"
         ]
       },
       "VoiceTranscript": {
@@ -38406,6 +38431,17 @@
             "required": false,
             "description": "Inclusive upper bound on `occurredAt`.",
             "name": "occurredTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "A period as whole days on the farm's clock, `2026-11-01|2026-11-30`; either side may be empty. Takes the place of `occurredFrom` and `occurredTo`.",
+              "example": "2026-11-01|2026-11-30"
+            },
+            "required": false,
+            "description": "A period as whole days on the farm's clock, `2026-11-01|2026-11-30`; either side may be empty. Takes the place of `occurredFrom` and `occurredTo`.",
+            "name": "occurredOn",
             "in": "query"
           },
           {
@@ -89063,6 +89099,164 @@
         }
       }
     },
+    "/api/t/{tenantSlug}/assistant/speak": {
+      "post": {
+        "operationId": "speakAnswer",
+        "summary": "Read an answer of the assistant aloud",
+        "description": "Bulgarian text in, an MP3 out, in one voice. Only while `getVoiceAvailability` says `speaks`.\n\nSend what is to be SAID: units, money and dates as words. At most 2,000 characters; send a longer answer in parts, at the end of a sentence, and play the first while the next is made.\n\nThe person's agreement has to be to `currentVersion`: `required: false` with an older `version` covers dictation alone.\n\n**Nothing is kept**, neither the text nor the sound. **30 a minute**; 40,000 characters a day per person over all their farms, and 400,000 a month per farm. A failed call uses nothing up.",
+        "tags": [
+          "Assistant"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "acme"
+            },
+            "required": true,
+            "name": "tenantSlug",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeakAnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The sound.",
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SPEAK_DISABLED_FOR_FARM`: an owner or admin can turn it on. `VOICE_CONSENT_REQUIRED` and `AI_CONSENT_REQUIRED`, as for `transcribeVoice`. `SPEAK_LIMIT_REACHED`: `params.reason` is `person_day` or `farm_month`, with `params.availableAt`. `AI_BUDGET_EXCEEDED`, `AI_TIER_NOT_ALLOWED`, `API_KEY_FAMILY_NOT_ENABLED`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The feature is off (`assistant.enabled` or `assistant.voice`). Show no microphone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`SPEAK_SERVICE_FAILED`: the voice service failed or was too slow. `SPEAK_UNAVAILABLE`: there is none here.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/account/voice-consent": {
       "get": {
         "operationId": "getVoiceConsent",
@@ -89192,7 +89386,7 @@
       "post": {
         "operationId": "recordVoiceConsent",
         "summary": "Record the caller's agreement to send their voice",
-        "description": "After the person pressed Agree. The words they agree to must say that the recording goes to `provider`, that the names of the farm's blocks, parcels, products, crops and people go with it, and that Agrent keeps neither. `version` is the version of the words the client SHOWED. Idempotent: a repeat keeps the first timestamp.",
+        "description": "After the person pressed Agree. The words they agree to must say that the recording goes to `provider`, that the names of the farm's blocks, parcels, products, crops and people go with it, that where the farm has the AI voice on the text of an answer goes there too, and that Agrent keeps none of it. `version` is the version of the words the client SHOWED; the words before the AI voice (`2026-12-24`) are still taken, and cover dictation. Idempotent: a repeat keeps the first timestamp.",
         "tags": [
           "Account"
         ],
@@ -89452,8 +89646,8 @@
     "/api/t/{tenantSlug}/admin/voice": {
       "get": {
         "operationId": "getVoiceSettings",
-        "summary": "Is dictation on for this farm?",
-        "description": "False until an owner or admin turns it on.",
+        "summary": "The farm's voice switches",
+        "description": "Dictation is on, and the AI voice off, until an owner or admin changes them.",
         "tags": [
           "Admin"
         ],
@@ -89478,7 +89672,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The switch.",
+            "description": "The switches.",
             "content": {
               "application/json": {
                 "schema": {
@@ -89588,8 +89782,8 @@
       },
       "put": {
         "operationId": "setVoiceSettings",
-        "summary": "Turn dictation on or off for this farm",
-        "description": "On, the people of the farm may each agree to dictate, and the farm's names go to the speech service with a recording. Off works from the next request. Audited.",
+        "summary": "Turn dictation or the AI voice on or off for this farm",
+        "description": "Send one or both; what is not sent stays. With dictation on, the people of the farm may each agree to dictate, and the farm's names go to the speech service with a recording. With the AI voice on, the text of an answer goes there to be read aloud. Off works from the next request. Audited.",
         "tags": [
           "Admin"
         ],
@@ -89620,11 +89814,11 @@
                 "properties": {
                   "enabled": {
                     "type": "boolean"
+                  },
+                  "aiVoice": {
+                    "type": "boolean"
                   }
                 },
-                "required": [
-                  "enabled"
-                ],
                 "additionalProperties": false
               }
             }
@@ -89632,7 +89826,7 @@
         },
         "responses": {
           "200": {
-            "description": "The switch as stored.",
+            "description": "The switches as stored.",
             "content": {
               "application/json": {
                 "schema": {

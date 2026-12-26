@@ -6,6 +6,7 @@ import { getEnabledModules } from '@/app-layer/usecases/modules';
 import { photoHintReaderAvailable } from '@/app-layer/ai/photo-hint-availability';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { readPageFilters } from '@/lib/filters/page-filters';
+import { diaryPeriodField } from '@/lib/journal/period';
 import { normalizeQ } from '@/lib/filters/query-helpers';
 import { hasPermission } from '@/lib/security/permission-middleware';
 import { csvEnumField, csvIdField } from '@/lib/validation/query-params';
@@ -23,6 +24,7 @@ const Filters = z.object({
     status: csvEnumField(z.nativeEnum(LogEntryStatus)),
     occurredFrom: aDate,
     occurredTo: aDate,
+    occurredOn: diaryPeriodField,
     crop: csvIdField(),
     locationId: z.string().optional(),
 });
@@ -50,12 +52,13 @@ export default async function JournalPage({
     // server-rendering an unfiltered page and re-fetching on the client —
     // which matters on rural LTE.
     const { raw: filters, query } = readPageFilters(sp, Filters);
+    const { occurredOn, ...plain } = query;
 
     // Roadmap-6 P3 — server-render only the FIRST bounded page (not the
     // old flat take:200). The client pages forward over the cursor path.
     const firstPage = await listLogEntriesPaginated(ctx, {
         limit: JOURNAL_PAGE_SIZE,
-        filters: query,
+        filters: { ...plain, ...occurredOn },
     });
 
     // Resolved here rather than fetched by the modal: the only client-

@@ -209,7 +209,7 @@ export const FARM_ACTIONS: readonly AssistantAction[] = [
     {
         key: 'farm.voice',
         title: 'Говорене с Агрент',
-        words: ['пусни гласа за стопанството', 'спри гласа за всички'],
+        words: ['пусни гласа за стопанството', 'спри гласа за всички', 'спри диктуването', 'искам да ми отговаряш с глас'],
         way: 'SCREEN',
         web: null,
         covers: ['PUT /api/t/[tenantSlug]/admin/voice'],

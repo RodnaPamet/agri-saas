@@ -306,7 +306,10 @@ describe('Infrastructure Regression Guards', () => {
             // 52 -> 53: `embed-chunks-sweep`, hourly at :25 — embeds the
             // knowledge chunks a failed job or a model switch left without a
             // vector.
-            expect(SCHEDULED_JOBS).toHaveLength(53);
+            // 53 -> 54 by #3806: `farm-media-retention`, 04:45 UTC daily —
+            // public-page images unused for 30 days; a dry run until
+            // `farms.unused-media-deletion` is on.
+            expect(SCHEDULED_JOBS).toHaveLength(54);
         });
 
         test('scheduled job names match expected set', () => {
@@ -379,6 +382,8 @@ describe('Infrastructure Regression Guards', () => {
                 // beat hangs off a job completing.
                 // Owner, 2026-12-23 — deleted farms, 30 days on (dry run first).
                 'farm-erasure-sweep',
+                // #3806 — unused public-page images, 30 days on (dry run first).
+                'farm-media-retention',
                 'health-check',
                 // Retention for insurance quote requests: deleted 24 months
                 // after the request (owner, 2026-11-20). Scheduled because the
