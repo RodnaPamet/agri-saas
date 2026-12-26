@@ -122,7 +122,7 @@ it('offers every file of the answer, and makes one only when it is pressed (#390
     const pack = { kind: 'file' as const, label: 'Файлове за СЕУ', method: 'GET' as const, path: '/agro/exports/seu', fileType: 'zip' as const };
     answer = [{ type: 'answer', text: 'Готови са.', document: first, documents: [first, campaign('Дневник 2026–2027', '2026-2027'), pack] }, DONE];
     global.fetch = jest.fn(async () => ({
-        ok: false, status: 403, headers: new Headers(), json: async () => ({ error: { code: 'EXPORT_NOT_PERMITTED', message: 'Нямате право да сваляте.' } }),
+        ok: false, status: 400, headers: new Headers(), json: async () => ({ error: { code: 'TERMINAL_EXPORT_TOO_MANY_PARCELS', message: 'Твърде много парцели.' } }),
     })) as unknown as typeof fetch;
     show();
     await ask('дай ми файловете');
@@ -131,7 +131,7 @@ it('offers every file of the answer, and makes one only when it is pressed (#390
     expect(global.fetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Файлове за СЕУ' }));
     // The file's own route has the last word, and its reason is shown.
-    expect(await screen.findByText('Нямате право да сваляте.')).toBeInTheDocument();
+    expect(await screen.findByText('Твърде много парцели.')).toBeInTheDocument();
     expect(jest.mocked(global.fetch).mock.calls[0]?.[0]).toMatch(/\/agro\/exports\/seu$/);
 });
 
