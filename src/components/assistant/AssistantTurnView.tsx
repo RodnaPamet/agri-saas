@@ -46,6 +46,7 @@ export function AssistantTurnView({ farmSlug, turn, onOpenScreen, onOpenRoute, o
 
     return (
         <li className="space-y-tight" data-testid="assistant-turn">
+            {turn.notContinued && <InlineNotice variant="warning">{t('past.notContinued')}</InlineNotice>}
             <p className="ml-6 whitespace-pre-line break-words rounded-lg bg-bg-muted px-3 py-2 text-sm text-content-emphasis">
                 <span className="sr-only">{t('youAsked')} </span>
                 {turn.question}

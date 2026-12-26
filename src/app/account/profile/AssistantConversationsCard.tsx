@@ -15,70 +15,28 @@
  * silently.
  */
 import { useCallback, useState } from 'react';
-import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 
+import { deleteAllPastConversations, usePastConversations } from '@/components/assistant/use-past-conversations';
 import { Heading } from '@/components/ui/typography';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
-import { useToastWithUndo } from '@/components/ui/hooks';
-import { apiGet, apiDelete } from '@/lib/api-client';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-
-const ENDPOINT = '/api/account/assistant-conversations';
-
-interface PastConversation {
-    id: string;
-    startedAt: string;
-    lastTurnAt: string;
-    turns: number;
-    opening: string | null;
-}
 
 export function AssistantConversationsCard({ enabled }: { enabled: boolean }) {
     const t = useTranslations('account.assistantConversations');
     const { formatDate } = useDateFormat();
-    const triggerUndoToast = useToastWithUndo();
     const [confirmAll, setConfirmAll] = useState(false);
 
-    const { data, mutate, isLoading } = useSWR(
-        // `null` disables the fetch: a flag-off person must not even ask.
-        enabled ? ENDPOINT : null,
-        (url: string) => apiGet<{ conversations: PastConversation[] }>(url),
-    );
-
-    const items = data?.conversations ?? [];
-
-    const deleteOne = useCallback(
-        (item: PastConversation) => {
-            // Epic 67's undo toast. The DELETE is only sent when the window
-            // closes, so an undone delete is a conversation never deleted.
-            const before = items;
-            void mutate({ conversations: items.filter((c) => c.id !== item.id) }, { revalidate: false });
-            triggerUndoToast({
-                action: () => apiDelete(`${ENDPOINT}/${item.id}`),
-                undoAction: () => {
-                    void mutate({ conversations: before }, { revalidate: false });
-                },
-                onCommit: () => {
-                    void mutate();
-                },
-                onError: () => {
-                    void mutate({ conversations: before }, { revalidate: false });
-                },
-                message: t('deleted'),
-                undoMessage: t('undo'),
-            });
-        },
-        [items, mutate, t, triggerUndoToast],
-    );
+    const { items: listed, reload, remove } = usePastConversations(enabled);
+    const items = listed ?? [];
 
     const deleteAll = useCallback(async () => {
         setConfirmAll(false);
-        await apiDelete(ENDPOINT);
-        void mutate();
-    }, [mutate]);
+        await deleteAllPastConversations();
+        void reload();
+    }, [reload]);
 
     if (!enabled) return null;
 
@@ -100,7 +58,7 @@ export function AssistantConversationsCard({ enabled }: { enabled: boolean }) {
 
             <p className="text-xs text-content-muted">{t('explainer')}</p>
 
-            {isLoading ? null : items.length === 0 ? (
+            {listed === undefined ? null : items.length === 0 ? (
                 <EmptyState title={t('emptyTitle')} description={t('emptyBody')} />
             ) : (
                 <ul className="space-y-default">
@@ -127,7 +85,7 @@ export function AssistantConversationsCard({ enabled }: { enabled: boolean }) {
                                     })}
                                 </p>
                             </div>
-                            <Button variant="ghost" onClick={() => deleteOne(item)}>
+                            <Button variant="ghost" onClick={() => remove(item)}>
                                 {t('delete')}
                             </Button>
                         </li>

@@ -28206,6 +28206,9 @@ exports[`API contract — per-schema snapshots schema: PastConversation 1`] = `
         "null"
       ],
       "description": "The person’s OWN first question, so the row is recognisable. NOT a generated summary: their words need no model call, cannot drift from the exchange they label, and cannot assert something the conversation never said. \`null\` for an exchange abandoned before a question landed."
+    },
+    "farm": {
+      "$ref": "#/components/schemas/PastConversationFarm"
     }
   },
   "required": [
@@ -28213,7 +28216,8 @@ exports[`API contract — per-schema snapshots schema: PastConversation 1`] = `
     "startedAt",
     "lastTurnAt",
     "turns",
-    "opening"
+    "opening",
+    "farm"
   ]
 }"
 `;
@@ -28270,6 +28274,9 @@ exports[`API contract — per-schema snapshots schema: PastConversationDetail 1`
     },
     "truncated": {
       "type": "boolean"
+    },
+    "farm": {
+      "$ref": "#/components/schemas/PastConversationFarm"
     }
   },
   "required": [
@@ -28278,8 +28285,28 @@ exports[`API contract — per-schema snapshots schema: PastConversationDetail 1`
     "lastTurnAt",
     "turns",
     "items",
-    "truncated"
+    "truncated",
+    "farm"
   ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PastConversationFarm 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "slug": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "slug",
+    "name"
+  ],
+  "description": "The farm the exchange was had in. Only that farm’s \`assistant/stream\` continues it: the id sent to another farm’s stream starts a NEW exchange."
 }"
 `;
 

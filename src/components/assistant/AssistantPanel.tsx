@@ -14,6 +14,7 @@ import { useTranslations } from 'next-intl';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { AssistantTurnView } from '@/components/assistant/AssistantTurnView';
 import { AttachmentView } from '@/components/assistant/AttachmentView';
+import { PastConversations } from '@/components/assistant/PastConversations';
 import { useAssistant } from '@/components/assistant/use-assistant';
 import { ACCEPTED, useAttachment, type AttachedForm } from '@/components/assistant/use-attachment';
 import { useTypedOnPage } from '@/components/assistant/use-typed-on-page';
@@ -22,6 +23,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useMediaQuery } from '@/components/ui/hooks';
 import { Paperclip, PaperPlane, Xmark } from '@/components/ui/icons/nucleo';
 import { IconAction } from '@/components/ui/icon-action';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { Sheet } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { Heading } from '@/components/ui/typography';
@@ -40,10 +42,13 @@ export interface AssistantPanelProps {
     farmSlug: string;
     open: boolean;
     onClose: () => void;
+    /** Whether this person's past conversations are theirs to see (`assistant.memory`). */
+    memory?: boolean;
 }
 
-export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps) {
+export function AssistantPanel({ farmSlug, open, onClose, memory = false }: AssistantPanelProps) {
     const t = useTranslations('assistantPanel');
+    const past = useTranslations('account.assistantConversations');
     const router = useRouter();
     const pathname = usePathname();
     // Beside the page only where both have room; a tablet gets the sheet.
@@ -56,6 +61,11 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
     const [waiting, setWaiting] = useState<(() => void) | null>(null);
     const askedAt = useRef(0);
     const [opening, startOpening] = useTransition();
+    /** «Минали разговори» is up in place of the conversation. */
+    const [listing, setListing] = useState(false);
+    const listedAt = useRef(0);
+    // Opened again, it is on the conversation.
+    if (listing && !open) setListing(false);
 
     const go = useCallback(
         (address: string) => {
@@ -90,7 +100,7 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
         setWaiting(() => act);
     };
     /** Without a press, only while the person is here and nothing is lost by it. */
-    const mayMove = () => open && !wouldLose();
+    const mayMove = () => open && !listing && !wouldLose();
     // An answer comes later than the press it belongs to.
     const mayMoveNow = useRef(mayMove);
     useEffect(() => {
@@ -98,7 +108,7 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
     });
 
     // Its button stays either way.
-    const { turns, asking, ask, stop, startAgain, markOpened } = useAssistant(farmSlug, (target) => {
+    const { turns, asking, reopened, ask, stop, startAgain, reopen, forget, markOpened } = useAssistant(farmSlug, (target) => {
         const may = mayMove();
         if (may) go(addressOf(target));
         return may;
@@ -135,8 +145,19 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
         if (!(await ask(question))) setDraft((now) => (now === '' ? question : now));
     };
 
-    const conversation = (
+    const conversation = listing ? (
+        <PastConversations
+            farmSlug={farmSlug}
+            onOpen={(chosen) => {
+                reopen(chosen);
+                setListing(false);
+            }}
+            onDeleted={forget}
+        />
+    ) : (
         <Conversation
+            truncated={reopened?.truncated === true}
+            otherFarm={reopened?.otherFarm}
             draft={draft}
             setDraft={setDraft}
             asking={asking}
@@ -201,8 +222,32 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
             ))}
         </Conversation>
     );
-    const newConversation = turns.length > 0 && (
-        <Button variant="ghost" size="sm" onClick={startAgain} text={t('newConversation')} />
+    /** What leads out of the list stands where «Минали разговори» was. */
+    const leaveList = (act?: () => void) => {
+        if (listing && Date.now() - listedAt.current < DOUBLE_CLICK_MS) return;
+        act?.();
+        setListing(false);
+    };
+    const controls = (memory || turns.length > 0) && (
+        <div className="flex flex-wrap items-center gap-tight">
+            {!listing && memory && (
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                        listedAt.current = Date.now();
+                        setListing(true);
+                    }}
+                    text={past('title')}
+                />
+            )}
+            {listing && turns.length > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => leaveList()} text={t('past.back')} />
+            )}
+            {(listing || turns.length > 0) && (
+                <Button variant="ghost" size="sm" onClick={() => leaveList(startAgain)} text={t('newConversation')} />
+            )}
+        </div>
     );
 
     return (
@@ -213,7 +258,7 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
                     {/* The answers scroll and the question's field stays. */}
                     <Sheet.Body className="flex min-h-0 flex-col overflow-hidden">
                         <div data-assistant className="flex min-h-0 flex-1 flex-col gap-tight">
-                            {newConversation}
+                            {controls}
                             {open && conversation}
                         </div>
                     </Sheet.Body>
@@ -230,12 +275,12 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
                             if (event.key === 'Escape') closeDocked();
                         }}
                     >
-                        <div className="flex items-center justify-between gap-tight border-b border-border-subtle px-4 py-3">
-                            <Heading level={3} as="h2">{t('title')}</Heading>
-                            <div className="flex items-center gap-tight">
-                                {newConversation}
+                        <div className="space-y-tight border-b border-border-subtle px-4 py-3">
+                            <div className="flex items-center justify-between gap-tight">
+                                <Heading level={3} as="h2">{t('title')}</Heading>
                                 <IconAction variant="ghost" icon={<Xmark className="size-4" />} label={t('close')} onClick={closeDocked} />
                             </div>
+                            {controls}
                         </div>
                         <div className="flex min-h-0 flex-1 flex-col p-4">{conversation}</div>
                     </aside>
@@ -262,6 +307,8 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
 }
 
 function Conversation({
+    truncated,
+    otherFarm,
     draft,
     setDraft,
     asking,
@@ -274,6 +321,10 @@ function Conversation({
     attached,
     children,
 }: {
+    /** The oldest turns of a past conversation are not here. */
+    truncated: boolean;
+    /** A past conversation of another farm: read here, continued there. */
+    otherFarm: string | undefined;
     draft: string;
     setDraft: (next: string) => void;
     asking: boolean;
@@ -293,8 +344,10 @@ function Conversation({
     const list = useRef<HTMLOListElement>(null);
     const picker = useRef<HTMLInputElement>(null);
     const fieldId = useId();
+    const readOnly = useRef<HTMLDivElement>(null);
 
-    useEffect(() => field.current?.focus(), []);
+    // Again when «Нов разговор» puts the field back.
+    useEffect(() => (field.current ?? readOnly.current)?.focus(), [otherFarm]);
     // To the new question, so its answer is read from the top, and again once
     // it is whole. Not on every piece: the person may be reading above.
     useEffect(() => {
@@ -309,13 +362,16 @@ function Conversation({
                 onDrop={(event) => {
                     event.preventDefault();
                     const [file] = event.dataTransfer.files;
-                    if (file) onAttach(file);
+                    if (file && otherFarm === undefined) onAttach(file);
                 }}
             >
                 {count === 0 && !attached ? (
                     <p className="text-sm text-content-muted">{t('intro')}</p>
                 ) : (
-                    <ol ref={list} className="space-y-default pb-4">{children}</ol>
+                    <>
+                        {truncated && <p className="pb-4 text-sm text-content-muted">{t('past.earlierLeftOut')}</p>}
+                        <ol ref={list} className="space-y-default pb-4">{children}</ol>
+                    </>
                 )}
                 {attached}
             </div>
@@ -327,63 +383,69 @@ function Conversation({
                     {t('opening')}
                 </p>
             )}
-            <form
-                className="flex items-end gap-tight pt-3"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    onSend();
-                }}
-            >
-                <input
-                    ref={picker}
-                    type="file"
-                    className="hidden"
-                    accept={ACCEPTED}
-                    aria-label={t('attachment.attach')}
-                    onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        // Cleared, so the same file can be chosen again.
-                        event.target.value = '';
-                        if (file) onAttach(file);
-                    }}
-                />
-                <IconAction
-                    type="button"
-                    variant="ghost"
-                    icon={<Paperclip className="size-4" />}
-                    label={t('attachment.attach')}
-                    onClick={() => picker.current?.click()}
-                />
-                <label htmlFor={fieldId} className="sr-only">
-                    {t('question')}
-                </label>
-                <Textarea
-                    id={fieldId}
-                    ref={field}
-                    rows={2}
-                    maxLength={MAX_QUESTION}
-                    value={draft}
-                    placeholder={t('placeholder')}
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                        // Enter while a word is still being composed ends the word.
-                        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+            {otherFarm !== undefined ? (
+                <div ref={readOnly} tabIndex={-1} className="pt-3 outline-none">
+                    <InlineNotice variant="info">{t('past.otherFarm', { farm: otherFarm })}</InlineNotice>
+                </div>
+            ) : (
+                <form
+                    className="flex items-end gap-tight pt-3"
+                    onSubmit={(event) => {
                         event.preventDefault();
                         onSend();
                     }}
-                />
-                {asking ? (
-                    <Button type="button" variant="secondary" onClick={onStop} text={t('stop')} />
-                ) : (
-                    <IconAction
-                        type="submit"
-                        variant="primary"
-                        icon={<PaperPlane className="size-4" />}
-                        label={t('send')}
-                        disabled={draft.trim() === ''}
+                >
+                    <input
+                        ref={picker}
+                        type="file"
+                        className="hidden"
+                        accept={ACCEPTED}
+                        aria-label={t('attachment.attach')}
+                        onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            // Cleared, so the same file can be chosen again.
+                            event.target.value = '';
+                            if (file) onAttach(file);
+                        }}
                     />
-                )}
-            </form>
+                    <IconAction
+                        type="button"
+                        variant="ghost"
+                        icon={<Paperclip className="size-4" />}
+                        label={t('attachment.attach')}
+                        onClick={() => picker.current?.click()}
+                    />
+                    <label htmlFor={fieldId} className="sr-only">
+                        {t('question')}
+                    </label>
+                    <Textarea
+                        id={fieldId}
+                        ref={field}
+                        rows={2}
+                        maxLength={MAX_QUESTION}
+                        value={draft}
+                        placeholder={t('placeholder')}
+                        onChange={(event) => setDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                            // Enter while a word is still being composed ends the word.
+                            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+                            event.preventDefault();
+                            onSend();
+                        }}
+                    />
+                    {asking ? (
+                        <Button type="button" variant="secondary" onClick={onStop} text={t('stop')} />
+                    ) : (
+                        <IconAction
+                            type="submit"
+                            variant="primary"
+                            icon={<PaperPlane className="size-4" />}
+                            label={t('send')}
+                            disabled={draft.trim() === ''}
+                        />
+                    )}
+                </form>
+            )}
         </>
     );
 }

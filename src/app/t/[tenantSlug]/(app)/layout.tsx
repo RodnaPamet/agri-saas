@@ -58,7 +58,7 @@ export default async function AppLayout({
      * older-shaped row to `null` — "never chosen" — rather than throwing,
      * because this sits on the render path of every tenant page.
      */
-    const [userRow, pwaIntegrationOn, assistantOn] = session.user.id
+    const [userRow, pwaIntegrationOn, assistantOn, assistantMemoryOn] = session.user.id
         ? await Promise.all([
               prisma.user.findUnique({
                   where: { id: session.user.id },
@@ -75,8 +75,9 @@ export default async function AppLayout({
                   isFeatureEnabled('assistant.enabled', session.user.id),
                   isFeatureEnabled('assistant.web', session.user.id),
               ]).then((both) => both.every(Boolean)),
+              isFeatureEnabled('assistant.memory', session.user.id),
           ])
-        : [null, false, false];
+        : [null, false, false, false];
     const bottomTabOrder = parseBottomTabOrder(userRow?.bottomTabOrder);
 
     // Operator (MECHANISATOR) mode → the app shell renders NO navigation.
@@ -97,6 +98,7 @@ export default async function AppLayout({
         <AppShell
             operator={operator}
             assistant={assistantOn}
+            assistantMemory={assistantMemoryOn}
             user={{
                 name: session.user.name,
                 email: session.user.email,
