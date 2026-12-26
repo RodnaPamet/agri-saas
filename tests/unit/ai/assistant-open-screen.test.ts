@@ -14,6 +14,8 @@ const bins = jest.fn();
 const plans = jest.fn();
 const books = jest.fn();
 const channels = jest.fn();
+const items = jest.fn();
+const costs = jest.fn();
 const promotionsVisible = jest.fn();
 const moduleAvailable = jest.fn();
 const featureEnabled = jest.fn();
@@ -21,6 +23,14 @@ const platformFarm = jest.fn();
 const via = (fn: jest.Mock): Any => (...a) => fn(...a);
 
 jest.mock('@/app-layer/usecases/location', () => ({ listLocationsPaginated: via(locations) }));
+jest.mock('@/app-layer/usecases/catalog', () => ({
+    ...jest.requireActual('@/app-layer/usecases/catalog'),
+    listItems: via(items),
+}));
+jest.mock('@/app-layer/usecases/cost-entry', () => ({
+    ...jest.requireActual('@/app-layer/usecases/cost-entry'),
+    listCostEntries: via(costs),
+}));
 jest.mock('@/app-layer/usecases/journal', () => ({ listLogEntriesPaginated: via(entries) }));
 jest.mock('@/app-layer/usecases/parcel', () => ({ listParcelPlaceOptions: via(parcels) }));
 jest.mock('@/app-layer/usecases/search', () => ({ getUnifiedSearch: via(search) }));
@@ -64,6 +74,10 @@ const entry = (id: string, over: Record<string, unknown> = {}) => ({
     treatment: { occurredOn: '2026-11-12', productName: 'Карате Зеон', blockNames: ['Север'], ...over },
 });
 
+const cost = (id: string, over: Record<string, unknown> = {}) => ({
+    id, category: 'FUEL', amount: 120.5, supplier: 'Пробен ЕООД', item: { id: 'i3', name: 'Нафта Б7', category: 'FUEL' }, incurredOn: '2026-05-04T00:00:00.000Z', ...over,
+});
+
 beforeEach(() => {
     jest.clearAllMocks();
     for (const fn of [promotionsVisible, moduleAvailable, featureEnabled]) fn.mockResolvedValue(true);
@@ -78,6 +92,11 @@ beforeEach(() => {
     plans.mockResolvedValue([{ id: 'c1', name: 'Есен 2026' }]);
     books.mockResolvedValue([{ slug: 'sun-tzu', title: 'Изкуството на войната', author: 'Сун Дзъ' }]);
     channels.mockResolvedValue([{ id: 'ch1', nameBg: 'Зърно', nameEn: 'Grain' }]);
+    items.mockResolvedValue([
+        { id: 'i1', name: 'Амониева селитра', category: 'FERTILIZER' },
+        { id: 'i2', name: 'Пшеница', category: 'HARVESTED_PRODUCE' },
+    ]);
+    costs.mockResolvedValue({ rows: [cost('k1')] });
 });
 
 describe('every screen of the list', () => {
@@ -106,6 +125,8 @@ describe('every screen of the list', () => {
             machine: ['трактор', '/assets/x1'],
             article: ['ръжда', '/knowledge/x1'],
             diary_entry: ['карате', '/journal/e2'],
+            product: ['селитра', '/inventory?itemId=i1'],
+            expense: ['нафта', '/grain/costs?costId=k1'],
         };
         const records = ASSISTANT_SCREENS.filter((screen) => screen.record);
         expect(new Set(records.map((screen) => screen.record?.kind))).toEqual(new Set(Object.keys(said)));
@@ -118,6 +139,44 @@ describe('every screen of the list', () => {
             const { open } = await go({ screen: screen.key, name });
             expect({ kind, web: open?.web, mode: open?.mode }).toEqual({ kind, web, mode: 'now' });
         }
+    });
+});
+
+describe('a product and an expense (#3927)', () => {
+    it('grain is no product of the store', async () => {
+        const { open, note } = await go({ screen: 'stock.open-one', name: 'пшеница' });
+        expect(open?.key).toBe('stock.open');
+        expect(note).toMatch(/not found/);
+    });
+
+    it('an expense is found by its product, its supplier, its kind and its days', async () => {
+        costs.mockResolvedValue({ rows: [cost('k1'), cost('k2', { item: null, supplier: 'Друг ЕООД', category: 'SEED' })] });
+        const opened = async (args: Record<string, unknown>) => (await go({ screen: 'grain.cost-open', ...args })).open?.web;
+        expect(await opened({ name: 'нафта' })).toBe('/grain/costs?costId=k1');
+        expect(await opened({ name: 'друг' })).toBe('/grain/costs?costId=k2');
+        expect(await opened({ name: 'семена' })).toBe('/grain/costs?costId=k2');
+        costs.mockResolvedValue({ rows: [cost('k1')] });
+        expect(await opened({ filters: { costCategory: 'FUEL', from: '2026-05-01', to: '2026-05-31' } })).toBe('/grain/costs?costId=k1');
+        expect(costs).toHaveBeenLastCalledWith(admin, expect.objectContaining({ categories: ['FUEL'] }), { take: 200 });
+    });
+
+    it('several are choices, each with its own address', async () => {
+        costs.mockResolvedValue({ rows: [cost('k1'), cost('k2', { amount: 80 })] });
+        const { open, choices } = await go({ screen: 'grain.cost-open', name: 'нафта' });
+        expect(open).toBeUndefined();
+        expect(choices?.map((choice) => [choice.web, choice.label])).toEqual([
+            ['/grain/costs?costId=k1', expect.stringContaining('Пробен ЕООД, 120,50 €, 04.05.2026')],
+            ['/grain/costs?costId=k2', expect.stringContaining('80,00 €')],
+        ]);
+    });
+
+    it('somebody who may only look gets the list: an expense opens as a form', async () => {
+        const reader = makeRequestContext('READER', { userId: 'u3', tenantId: 't1' });
+        const { open, note } = await go({ screen: 'grain.cost-open', name: 'нафта' }, reader);
+        expect(open?.web).toBe('/grain/costs');
+        expect(note).toMatch(/not change/);
+        expect(costs).not.toHaveBeenCalled();
+        expect((await go({ screen: 'stock.open-one', name: 'селитра' }, reader)).open?.web).toBe('/inventory?itemId=i1');
     });
 });
 

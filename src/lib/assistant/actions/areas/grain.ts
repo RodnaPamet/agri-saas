@@ -115,6 +115,14 @@ export const GRAIN_ACTIONS: readonly AssistantAction[] = [
         covers: [],
     },
     {
+        key: 'grain.cost-open',
+        title: 'Отвори разход',
+        words: ['покажи разхода за горива от май', 'отвори разхода към този доставчик'],
+        way: 'COMMAND',
+        web: '/t/[tenantSlug]/grain/costs',
+        covers: [],
+    },
+    {
         key: 'grain.payroll',
         title: 'Заплати',
         words: ['колко давам за заплати', 'разходи за хора'],

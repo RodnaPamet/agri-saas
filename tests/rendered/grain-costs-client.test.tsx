@@ -62,6 +62,7 @@ import { NextIntlClientProvider } from 'next-intl';
 
 import { restoreViewport, setViewport } from './viewport';
 
+let mockSearch = new URLSearchParams();
 jest.mock('next/navigation', () => ({
     useRouter: () => ({
         push: jest.fn(),
@@ -72,7 +73,7 @@ jest.mock('next/navigation', () => ({
         prefetch: jest.fn(),
     }),
     usePathname: () => '/t/acme/grain/costs',
-    useSearchParams: () => new URLSearchParams(),
+    useSearchParams: () => mockSearch,
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
 
@@ -634,5 +635,40 @@ describe('deleting a cost entry (agrent-ios#481)', () => {
         // Rejects, so `onError` runs and the snapshot is restored. Without this
         // test, tolerating the 404 and tolerating everything are the same pass.
         await expect(lastUndoToast!.action()).rejects.toThrow('Server exploded.');
+    });
+});
+
+describe('one expense from its address (#3927)', () => {
+    afterEach(() => {
+        mockSearch = new URLSearchParams();
+    });
+    const answers = () => {
+        const asked: string[] = [];
+        global.fetch = jest.fn(async (url: string) => {
+            asked.push(String(url));
+            const one = String(url).endsWith('/grain/costs/ce-7');
+            return {
+                ok: true, status: 200, headers: new Headers(),
+                json: async () => (one ? costRow({ id: 'ce-7', supplier: 'Synthetic Supplier' }) : { rows: [], totalCount: 0, truncated: false, items: [] }),
+            } as Response;
+        }) as unknown as typeof fetch;
+        return asked;
+    };
+
+    it('opens its form filled', async () => {
+        mockSearch = new URLSearchParams('costId=ce-7');
+        const asked = answers();
+        renderPage([]);
+        expect(await screen.findByDisplayValue('Synthetic Supplier')).toBeInTheDocument();
+        // Once by the page, and once by the form, which reads its own record.
+        expect(asked.filter((url) => url.endsWith('/ce-7'))).toHaveLength(2);
+    });
+
+    it('opens nothing for somebody who may only look', async () => {
+        mockSearch = new URLSearchParams('costId=ce-7');
+        const asked = answers();
+        renderPage([], false);
+        await Promise.resolve();
+        expect(asked.filter((url) => url.endsWith('/ce-7'))).toHaveLength(0);
     });
 });

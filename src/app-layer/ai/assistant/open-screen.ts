@@ -36,6 +36,8 @@ import { listCropPlans } from '@/app-layer/usecases/crop-planning';
 import { listBins } from '@/app-layer/usecases/grain-bin';
 import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 import { listBooks } from '@/app-layer/usecases/library';
+import { listItems } from '@/app-layer/usecases/catalog';
+import { listCostEntries } from '@/app-layer/usecases/cost-entry';
 import { listLocationsPaginated } from '@/app-layer/usecases/location';
 import { isModuleAvailable } from '@/app-layer/usecases/modules';
 import { listParcelPlaceOptions } from '@/app-layer/usecases/parcel';
@@ -69,6 +71,9 @@ const MAX_CHOICES = 5;
 const MAX_LABEL_CHARS = 120;
 /** How many diary entries are looked through for a name. */
 const DIARY_LOOKBACK = 100;
+/** The newest expenses the words are looked for in. */
+const COST_LOOKBACK = 200;
+const SUM = new Intl.NumberFormat('bg-BG', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: true });
 
 const RECORD_STATUSES = ['PLANNED', 'DONE'] as const;
 const TASK_STATUSES = [
@@ -326,10 +331,41 @@ async function diaryEntries(
     return found;
 }
 
+/**
+ * An expense has no name: it is found by its supplier, its product, its kind
+ * and its days, and shown by the same. Never by its description: that is
+ * private text, encrypted at rest, which the list leaves out and the model is
+ * not given (`COST_LIST_SELECT`).
+ */
+async function expenses(ctx: RequestContext, said: string | undefined, filters: Filters): Promise<Found[]> {
+    const { rows } = await listCostEntries(
+        ctx,
+        {
+            ...(filters.costCategory ? { categories: [filters.costCategory] } : {}),
+            ...(filters.from ? { incurredFrom: farmDayRange(filters.from).start } : {}),
+            ...(filters.to ? { incurredTo: new Date(farmDayRange(filters.to).end.getTime() - 1) } : {}),
+        },
+        { take: COST_LOOKBACK },
+    );
+    const word = said === undefined ? '' : fold(said);
+    const found: Found[] = [];
+    // Newest first, as the list returns them.
+    for (const row of rows) {
+        const kind = (await enumLabel('costCategory', row.category, LABEL_LOCALE)) ?? '';
+        if (word !== '' && ![row.supplier, row.item?.name, kind].some((w) => !!w && fold(w).includes(word))) continue;
+        found.push({
+            id: row.id,
+            name: [row.supplier || row.item?.name || kind, `${SUM.format(row.amount)} €`, bgDay(new Date(row.incurredOn).toISOString().slice(0, 10))].join(', '),
+        });
+    }
+    return found;
+}
+
 async function find(ctx: RequestContext, kind: ScreenRecord, args: OpenScreenArgsT): Promise<Found[]> {
     if (kind === 'diary_entry') {
         return diaryEntries(ctx, args.name, args.latest === true, args.filters ?? {});
     }
+    if (kind === 'expense') return expenses(ctx, args.name, args.filters ?? {});
     const said = args.name;
     if (said === undefined) return [];
     const person = { requestId: ctx.requestId, userId: ctx.userId, email: '' };
@@ -362,6 +398,11 @@ async function find(ctx: RequestContext, kind: ScreenRecord, args: OpenScreenArg
         case 'book': {
             const books = await listBooks(person);
             return matching(books.map((b) => ({ id: b.slug, name: b.title, also: [b.author] })), said);
+        }
+        case 'product': {
+            const items = await listItems(ctx);
+            // Grain has its own pages; here it is what the farm buys and uses.
+            return matching(items.filter((i) => i.category !== 'HARVESTED_PRODUCE').map((i) => ({ id: i.id, name: i.name })), said);
         }
         case 'channel': {
             const channels = await listChannels(person);
@@ -464,7 +505,9 @@ function target(
     if (template === null) throw new Error('This screen has no page.');
     const insideFarm = template === FARM_PAGES || template.startsWith(`${FARM_PAGES}/`);
     const page = insideFarm ? template.slice(FARM_PAGES.length) || '/' : template;
-    const path = record ? page.replace(/\[[A-Za-z]+\]/, encodeURIComponent(record.id)) : page;
+    const inQuery = record ? screen.record?.query : undefined;
+    const path = record && !inQuery ? page.replace(/\[[A-Za-z]+\]/, encodeURIComponent(record.id)) : page;
+    if (record && inQuery) applied.query.set(inQuery, record.id);
     const query = applied.query.toString();
     const words = [record?.name, ...applied.words].filter((w): w is string => !!w).join(', ');
     const title = screenTitle(screen);
@@ -530,7 +573,12 @@ export async function openScreen(
             + 'стопанството», which is off. Say so.',
         );
     }
-    const asked = kind === 'diary_entry'
+    if (screen.record.writers && !ctx.permissions.canWrite) {
+        return openList('This person may look and not change, so the list opens. Say so.');
+    }
+    // These two are found by their filters too, and then their page has none to set.
+    const byFilters = kind === 'diary_entry' || kind === 'expense';
+    const asked = byFilters
         ? args.name !== undefined || args.latest === true || Object.keys(filters).length > 0
         : args.name !== undefined;
     if (!asked) return openList('The person did not say which one, so the list opens.');
@@ -539,14 +587,17 @@ export async function openScreen(
     if (found.length === 0) {
         return openList('Nothing with that name was found, so the list opens instead. Say that it was not found.');
     }
-    // The diary's filters were used to find the entry; its page has none to set.
-    const applied = await applyFilters(screen, kind === 'diary_entry' ? {} : filters);
+    const applied = () => applyFilters(screen, byFilters ? {} : filters);
     const [only] = found;
     if (found.length === 1 && only) {
-        return { open: target(screen, applied, mode, only), note: LEFT_OUT(applied.left) };
+        const filtered = await applied();
+        return { open: target(screen, filtered, mode, only), note: LEFT_OUT(filtered.left) };
     }
     return {
-        choices: found.slice(0, MAX_CHOICES).map((record) => target(screen, applied, 'tap', record)),
+        // Each with its own: the record goes into the query.
+        choices: await Promise.all(
+            found.slice(0, MAX_CHOICES).map(async (record) => target(screen, await applied(), 'tap', record)),
+        ),
         note:
             `${found.length} records match, and the app shows ${Math.min(found.length, MAX_CHOICES)} of them `
             + 'as buttons under the answer. Ask which one; do not list them.',
@@ -563,7 +614,7 @@ export function openScreenDef(screens: readonly AssistantScreen[]): AiToolDef {
             + 'something («отвори…», «покажи ми…», «заведи ме…»), and with suggestion: true when a '
             + 'screen would help and they did not ask for it, which shows a button instead of moving '
             + 'them. It writes nothing. Pass a key from the list, never a path. `name` is the '
-            + "person's own words for ONE record (a block, a parcel, a task, a machine, a book) and "
+            + "person's own words for ONE record (a block, a parcel, a task, a machine, a product, an expense) and "
             + 'goes with a screen that opens one; the server finds it, so do not look it up first. '
             + 'Use filters only for what they said. The screens, key: title. '
             + screens.map((screen) => `${screen.key}: ${screenTitle(screen)}`).join('; '),

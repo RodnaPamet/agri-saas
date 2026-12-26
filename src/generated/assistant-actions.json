@@ -1896,6 +1896,17 @@
       ]
     },
     {
+      "key": "grain.cost-open",
+      "title": "Отвори разход",
+      "words": [
+        "покажи разхода за горива от май",
+        "отвори разхода към този доставчик"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/grain/costs",
+      "covers": []
+    },
+    {
       "key": "grain.costs",
       "title": "Разходи",
       "words": [
@@ -4487,6 +4498,18 @@
         "какво има в склада",
         "колко торове имам",
         "свършва ли препаратът"
+      ],
+      "way": "COMMAND",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": []
+    },
+    {
+      "key": "stock.open-one",
+      "title": "Отвори продукт",
+      "words": [
+        "колко селитра имам в склада",
+        "покажи партидите на продукта",
+        "отвори амониевата селитра"
       ],
       "way": "COMMAND",
       "web": "/t/[tenantSlug]/inventory",

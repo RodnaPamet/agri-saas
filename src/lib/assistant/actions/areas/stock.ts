@@ -51,6 +51,14 @@ export const STOCK_ACTIONS: readonly AssistantAction[] = [
         covers: ['POST /api/t/[tenantSlug]/inventory/note-scan'],
     },
     {
+        key: 'stock.open-one',
+        title: 'Отвори продукт',
+        words: ['колко селитра имам в склада', 'покажи партидите на продукта', 'отвори амониевата селитра'],
+        way: 'COMMAND',
+        web: '/t/[tenantSlug]/inventory',
+        covers: [],
+    },
+    {
         key: 'stock.table',
         title: 'Внасяне от таблица',
         words: ['имам таблица на Excel', 'внеси склада от файл', 'качи разходите от таблица', 'данните за парцелите са в Excel'],

@@ -197,10 +197,14 @@ export function InventoryClient({
     const costsAvailable = availableModules?.includes('GRAIN') ?? true;
     // FLAG 5 — lot list: first page via SWR (so delivery / movement
     // `mutate()` reseeds it), deeper pages via the local cursor accumulator.
-    const { data: lotPage, mutate, isLoading } = useTenantSWR<CursorPage<Lot>>('/inventory/lots?limit=50');
+    // `?itemId`: one product's lots, as when the assistant opens it (#3927).
+    const searchParams = useSearchParams();
+    const onlyItemId = searchParams.get('itemId');
+    const lotsPath = `/inventory/lots?limit=50${onlyItemId ? `&itemId=${encodeURIComponent(onlyItemId)}` : ''}`;
+    const { data: lotPage, mutate, isLoading } = useTenantSWR<CursorPage<Lot>>(lotsPath);
     const buildLotPageUrl = useCallback(
-        (cursor: string) => buildUrl(`/inventory/lots?limit=50&cursor=${encodeURIComponent(cursor)}`),
-        [buildUrl],
+        (cursor: string) => buildUrl(`${lotsPath}&cursor=${encodeURIComponent(cursor)}`),
+        [buildUrl, lotsPath],
     );
     const {
         rows: lotRows,
@@ -289,8 +293,7 @@ export function InventoryClient({
     const [activeLotId, setActiveLotId] = useState<string | null>(null);
     const [showTrace, setShowTrace] = useState(false);
     // Deep-link entry (QR codes on lots): `?lotId` opens that lot's detail
-    // modal. Read once on mount.
-    const searchParams = useSearchParams();
+    // modal.
     const handledLotParam = useRef<string | null>(null);
     useEffect(() => {
         // #2036 — depends on `searchParams` rather than on mount, so a SECOND
@@ -871,6 +874,12 @@ export function InventoryClient({
                         {t('usesDeductFrom', { date: formatDate(stockCount.stockUseFrom) })}
                     </p>
                 ) : null}
+                {onlyItemId && (
+                    <p className="mt-default text-sm" data-testid="inventory-one-product">
+                        {t('onlyProduct', { name: items?.find((i) => i.id === onlyItemId)?.name ?? '…' })}{' '}
+                        <Link className="underline" href={`/t/${tenantSlug}/inventory`}>{t('allProducts')}</Link>
+                    </p>
+                )}
             </ListPageShell.Header>
             <ListPageShell.Body>
                 <DataTable

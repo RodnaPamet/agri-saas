@@ -4987,6 +4987,7 @@
             "truncatedNotice": "Showing the {shown} most recent of {total} harvest records — narrow the filters or search to see the rest."
         },
         "costs": {
+            "costNotFound": "The expense was not found. It may have been deleted.",
             "title": "Costs",
             "description": "Every cost the farm has entered — labour, rent, inputs, services — with its invoice and what it was for.",
             "loadFailed": "Could not load cost entries.",
@@ -5243,6 +5244,8 @@
         }
     },
     "inventory": {
+        "onlyProduct": "Only the lots of “{name}”.",
+        "allProducts": "All products",
         "breadcrumbDashboard": "Dashboard",
         "breadcrumbInventory": "Inventory",
         "title": "Inventory",
