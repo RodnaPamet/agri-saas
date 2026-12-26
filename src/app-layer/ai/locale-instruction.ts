@@ -24,7 +24,8 @@ import { type Locale } from '@/lib/i18n/locales';
  * names and codes are explicitly kept verbatim so we don't get "ха" for "ha"
  * or a transliterated brand.
  *
- * Locale is resolved from `getLocale()` (next-intl) in request scope, or from
+ * Locale is resolved by `resolveRequestLocale()` in request scope (never
+ * `getLocale()`, which reads a cookie the phone does not send), or from
  * the owning user's persisted `User.uiLanguage` in background jobs — narrow
  * untrusted values with `isLocale()` before calling.
  */
