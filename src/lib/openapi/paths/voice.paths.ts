@@ -5,7 +5,7 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
-import { UpdateVoiceSettingsSchema } from '@/app-layer/schemas/tenant-config.schemas';
+import { SpeakAnswerSchema, UpdateVoiceSettingsSchema } from '@/app-layer/schemas/tenant-config.schemas';
 import { codedErrorResponses, op } from './helpers';
 
 const TenantParams = z.object({
@@ -26,7 +26,12 @@ export const VoiceConsentStateSchema = z
     })
     .openapi('VoiceConsentState');
 
-const VoiceSettingsSchema = z.object({ enabled: z.boolean() }).openapi('VoiceSettings');
+const VoiceSettingsSchema = z
+    .object({
+        enabled: z.boolean().openapi({ description: 'Dictation. On unless turned off.' }),
+        aiVoice: z.boolean().openapi({ description: 'The assistant\'s answers read aloud. Off until turned on.' }),
+    })
+    .openapi('VoiceSettings');
 
 const FLAG_404 = 'The feature is off (`assistant.enabled` or `assistant.voice`). Show no microphone.';
 const MANAGE_403 = '`admin.manage` is required.';
@@ -52,6 +57,11 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
                         description:
                             '`farm_off`: an owner or admin of the farm can turn it on. `not_configured`: this '
                             + 'installation has no speech service. `null` when `available`.',
+                    }),
+                    speaks: z.boolean().openapi({
+                        description:
+                            'The farm has the AI voice on: `speakAnswer` may be called. Not about dictation, and '
+                            + '`available` is not about this.',
                     }),
                     limits: z.object({ maxSeconds: z.number().int(), maxBytes: z.number().int() }),
                 })
@@ -117,6 +127,36 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
     });
 
     op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/assistant/speak',
+        operationId: 'speakAnswer',
+        summary: 'Read an answer of the assistant aloud',
+        description:
+            'Bulgarian text in, an MP3 out, in one voice. Only while `getVoiceAvailability` says `speaks`.\n\n'
+            + 'Send what is to be SAID: units, money and dates as words. At most 2,000 characters; send a longer '
+            + 'answer in parts, at the end of a sentence, and play the first while the next is made.\n\n'
+            + '**Nothing is kept**, neither the text nor the sound. **30 a minute**; 40,000 characters a day per '
+            + 'person over all their farms, and 400,000 a month per farm. A failed call uses nothing up.',
+        tags: ['Assistant'],
+        params: TenantParams,
+        body: SpeakAnswerSchema.openapi('SpeakAnswerRequest'),
+        success: {
+            status: 200,
+            description: 'The sound.',
+            content: { 'audio/mpeg': z.string().openapi({ format: 'binary' }) },
+        },
+        extraResponses: codedErrorResponses({
+            403:
+                '`SPEAK_DISABLED_FOR_FARM`: an owner or admin can turn it on. `VOICE_CONSENT_REQUIRED` and '
+                + '`AI_CONSENT_REQUIRED`, as for `transcribeVoice`. `SPEAK_LIMIT_REACHED`: `params.reason` is '
+                + '`person_day` or `farm_month`, with `params.availableAt`. `AI_BUDGET_EXCEEDED`, '
+                + '`AI_TIER_NOT_ALLOWED`, `API_KEY_FAMILY_NOT_ENABLED`.',
+            404: FLAG_404,
+            503: '`SPEAK_SERVICE_FAILED`: the voice service failed or was too slow. `SPEAK_UNAVAILABLE`: there is none here.',
+        }),
+    });
+
+    op(registry, {
         method: 'get',
         path: '/api/account/voice-consent',
         operationId: 'getVoiceConsent',
@@ -136,7 +176,8 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
         description:
             'After the person pressed Agree. The words they agree to must say that the recording goes to '
             + '`provider`, that the names of the farm\'s blocks, parcels, products, crops and people go with it, '
-            + 'and that Agrent keeps neither. `version` is the version of the words the client SHOWED. '
+            + 'that where the farm has the AI voice on the text of an answer goes there too, and that '
+            + 'Agrent keeps none of it. `version` is the version of the words the client SHOWED. '
             + 'Idempotent: a repeat keeps the first timestamp.',
         tags: ['Account'],
         body: z.object({ agree: z.literal(true), version: z.string() }).openapi('RecordVoiceConsentRequest'),
@@ -164,11 +205,11 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
         method: 'get',
         path: '/api/t/{tenantSlug}/admin/voice',
         operationId: 'getVoiceSettings',
-        summary: 'Is dictation on for this farm?',
-        description: 'False until an owner or admin turns it on.',
+        summary: 'The farm\'s voice switches',
+        description: 'Dictation is on, and the AI voice off, until an owner or admin changes them.',
         tags: ['Admin'],
         params: TenantParams,
-        success: { status: 200, description: 'The switch.', schema: VoiceSettingsSchema },
+        success: { status: 200, description: 'The switches.', schema: VoiceSettingsSchema },
         extraResponses: codedErrorResponses({ 403: MANAGE_403 }),
     });
 
@@ -176,14 +217,15 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
         method: 'put',
         path: '/api/t/{tenantSlug}/admin/voice',
         operationId: 'setVoiceSettings',
-        summary: 'Turn dictation on or off for this farm',
+        summary: 'Turn dictation or the AI voice on or off for this farm',
         description:
-            'On, the people of the farm may each agree to dictate, and the farm\'s names go to the speech '
-            + 'service with a recording. Off works from the next request. Audited.',
+            'Send one or both; what is not sent stays. With dictation on, the people of the farm may each agree to dictate, and the farm\'s names go to the speech '
+            + 'service with a recording. With the AI voice on, the text of an answer goes there to be '
+            + 'read aloud. Off works from the next request. Audited.',
         tags: ['Admin'],
         params: TenantParams,
         body: UpdateVoiceSettingsSchema,
-        success: { status: 200, description: 'The switch as stored.', schema: VoiceSettingsSchema },
+        success: { status: 200, description: 'The switches as stored.', schema: VoiceSettingsSchema },
         extraResponses: codedErrorResponses({ 403: MANAGE_403 }),
     });
 }

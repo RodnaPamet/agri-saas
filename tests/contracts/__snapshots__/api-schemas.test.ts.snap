@@ -35026,6 +35026,23 @@ exports[`API contract — per-schema snapshots schema: SpatialImportUpload 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SpeakAnswerRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    }
+  },
+  "required": [
+    "text"
+  ],
+  "additionalProperties": false
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: StagingSeedResult 1`] = `
 "{
   "type": "object",
@@ -39782,6 +39799,10 @@ exports[`API contract — per-schema snapshots schema: VoiceAvailability 1`] = `
       ],
       "description": "\`farm_off\`: an owner or admin of the farm can turn it on. \`not_configured\`: this installation has no speech service. \`null\` when \`available\`."
     },
+    "speaks": {
+      "type": "boolean",
+      "description": "The farm has the AI voice on: \`speakAnswer\` may be called. Not about dictation, and \`available\` is not about this."
+    },
     "limits": {
       "type": "object",
       "properties": {
@@ -39801,6 +39822,7 @@ exports[`API contract — per-schema snapshots schema: VoiceAvailability 1`] = `
   "required": [
     "available",
     "reason",
+    "speaks",
     "limits"
   ]
 }"
@@ -39853,11 +39875,17 @@ exports[`API contract — per-schema snapshots schema: VoiceSettings 1`] = `
   "type": "object",
   "properties": {
     "enabled": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "Dictation. On unless turned off."
+    },
+    "aiVoice": {
+      "type": "boolean",
+      "description": "The assistant's answers read aloud. Off until turned on."
     }
   },
   "required": [
-    "enabled"
+    "enabled",
+    "aiVoice"
   ]
 }"
 `;

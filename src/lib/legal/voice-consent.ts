@@ -7,9 +7,11 @@
  * not ask everybody about both. Dictation needs both, because the text it
  * returns goes to the assistant next.
  *
- * The text a client shows must say three things: the recording goes to Google
+ * The text a client shows must say these things: the recording goes to Google
  * and is processed in the EU; the names of the farm's parcels, products and
- * people go with it so they are heard right; neither is kept by us.
+ * people go with it so they are heard right; neither is kept by us. Since version
+ * 2026-12-26 a fourth: where the farm has the AI voice on, the text of an answer
+ * goes to the same company to be read aloud.
  *
  * Withdrawing the AI agreement clears this one too (`withdrawAiConsent`), so
  * agreeing to AI again later never switches the microphone back on by itself.
@@ -18,7 +20,7 @@ import { prisma } from '@/lib/prisma';
 import { codedForbidden } from '@/lib/errors/types';
 
 /** Bumped when the company, what is sent or what is done with it changes. */
-export const VOICE_CONSENT_VERSION = '2026-12-24';
+export const VOICE_CONSENT_VERSION = '2026-12-26';
 
 export const VOICE_PROVIDER_NAME = 'Google';
 

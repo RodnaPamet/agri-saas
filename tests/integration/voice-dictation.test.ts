@@ -14,16 +14,22 @@ import { PrismaClient } from '@prisma/client';
 const mockTranscribe = jest.fn();
 jest.mock('@/lib/speech/google-speech', () => ({ googleSpeech: { transcribe: (i: unknown) => mockTranscribe(i) } }));
 jest.mock('@/lib/speech/config', () => ({ speechConfigured: () => true }));
+const mockSpeak = jest.fn();
+jest.mock('@/lib/speech/google-voice', () => ({ speakText: (...a: unknown[]) => mockSpeak(...a) }));
 
 import { voiceHints } from '@/app-layer/usecases/voice-hints';
 import {
     releaseVoiceSeconds,
+    reserveSpeech,
     reserveVoiceSeconds,
     settleVoiceSeconds,
+    SPEAK_FARM_MONTH_CHARACTERS,
+    SPEAK_PERSON_DAY_CHARACTERS,
     VOICE_FARM_MONTH_SECONDS,
     VOICE_PERSON_DAY_SECONDS,
 } from '@/app-layer/usecases/voice-allowance';
-import { isVoiceEnabled, setVoiceEnabled } from '@/app-layer/usecases/voice-settings';
+import { setVoiceSettings, voiceSettings } from '@/app-layer/usecases/voice-settings';
+import { speakAnswer } from '@/app-layer/usecases/voice-speech';
 import { transcribeVoice } from '@/app-layer/usecases/voice-transcription';
 import { SpeechError } from '@/lib/speech/types';
 import {
@@ -184,22 +190,55 @@ describeFn('dictation, on the database', () => {
         });
     });
 
-    describe('the farm switch', () => {
-        it('is off until turned on, and leaves the modules as they were', async () => {
-            expect(await isVoiceEnabled(as(BOYAN, FARM_B))).toBe(false);
-            await setVoiceEnabled(as(BOYAN, FARM_B), true);
-            expect(await isVoiceEnabled(as(BOYAN, FARM_B))).toBe(true);
+    describe('an answer read aloud', () => {
+        const speak = (text = 'Имате двеста килограма в Блок Тайна.') => speakAnswer(as(ANA), text, new AbortController().signal);
+
+        it('keeps what it cost, and nothing of what was said', async () => {
+            mockSpeak.mockResolvedValue(Buffer.from('MP3'));
+            await expect(speak()).resolves.toEqual(Buffer.from('MP3'));
+            const stored = await rows();
+            // $30 for a million characters.
+            expect(stored).toMatchObject([{ task: 'voice-speak', costMicros: 36 * 30, billedSeconds: null, totalTokens: 0 }]);
+            expect(JSON.stringify(stored)).not.toContain('Тайна');
+        });
+
+        it('a failure uses nothing up', async () => {
+            mockSpeak.mockRejectedValue(new SpeechError('service', 500));
+            expect(await refusal(speak())).toMatchObject({ status: 503, code: 'SPEAK_SERVICE_FAILED' });
+            expect(await rows()).toEqual([]);
+        });
+
+        it('has an allowance of its own, for the person and for the farm', async () => {
+            await reserveSpeech(as(ANA), SPEAK_PERSON_DAY_CHARACTERS - 10, NOON);
+            expect(await refusal(reserveSpeech(as(ANA), 11, NOON))).toMatchObject({
+                status: 403, code: 'SPEAK_LIMIT_REACHED', params: { reason: 'person_day', availableAt: '2026-07-15T21:00:00.000Z' },
+            });
+            expect(await refusal(reserveSpeech(as(ANA), 10, NOON))).toBeNull();
+            // Dictation is counted apart, both ways.
+            expect(await refusal(reserveVoiceSeconds(as(ANA), NOON))).toBeNull();
+            await db.aiUsageEvent.updateMany({
+                where: { tenantId: FARM_A, task: 'voice-speak' }, data: { userId: 'somebody-else', costMicros: (SPEAK_FARM_MONTH_CHARACTERS * 30) / 2 },
+            });
+            expect(await refusal(reserveSpeech(as(ANA), 1, NOON))).toMatchObject({ params: { reason: 'farm_month' } });
+        });
+    });
+
+    describe('the farm switches', () => {
+        it('dictation is on and the AI voice off, until somebody changes one of them', async () => {
+            expect(await voiceSettings(as(BOYAN, FARM_B))).toEqual({ enabled: true, aiVoice: false });
+            expect(await setVoiceSettings(as(BOYAN, FARM_B), { aiVoice: true })).toEqual({ enabled: true, aiVoice: true });
             // No row means "every module on", so creating one must not mean "none".
             const row = await db.tenantModuleSettings.findUnique({ where: { tenantId: FARM_B } });
             expect(row!.enabledModules).toEqual([...ALL_MODULES]);
-            expect(await isVoiceEnabled(as(ANA))).toBe(false);
-            await setVoiceEnabled(as(BOYAN, FARM_B), false);
-            expect(await isVoiceEnabled(as(BOYAN, FARM_B))).toBe(false);
+            // Another farm is as it was, and the other switch too.
+            expect(await voiceSettings(as(ANA))).toEqual({ enabled: true, aiVoice: false });
+            await setVoiceSettings(as(BOYAN, FARM_B), { enabled: false });
+            expect(await voiceSettings(as(BOYAN, FARM_B))).toEqual({ enabled: false, aiVoice: true });
         });
 
         it('is not for somebody who does not run the farm', async () => {
             const editor = makeRequestContext('EDITOR', { userId: ANA, tenantId: FARM_A });
-            expect(await refusal(setVoiceEnabled(editor, true))).toMatchObject({ status: 403 });
+            expect(await refusal(setVoiceSettings(editor, { aiVoice: true }))).toMatchObject({ status: 403 });
         });
     });
 

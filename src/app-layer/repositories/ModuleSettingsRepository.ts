@@ -43,12 +43,16 @@ export class ModuleSettingsRepository {
         });
     }
 
-    /** Dictation on or off (#3902). ALL modules on the create branch, for the reason above. */
-    static async setVoiceEnabled(db: PrismaTx, ctx: RequestContext, voiceEnabled: boolean) {
+    /** Dictation and the AI voice (#3902). ALL modules on the create branch, for the reason above. */
+    static async setVoice(
+        db: PrismaTx,
+        ctx: RequestContext,
+        change: { voiceEnabled?: boolean; aiVoiceEnabled?: boolean },
+    ) {
         return db.tenantModuleSettings.upsert({
             where: { tenantId: ctx.tenantId },
-            create: { tenantId: ctx.tenantId, enabledModules: [...ALL_MODULES], voiceEnabled },
-            update: { voiceEnabled },
+            create: { tenantId: ctx.tenantId, enabledModules: [...ALL_MODULES], ...change },
+            update: change,
         });
     }
 }
