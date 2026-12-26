@@ -78,8 +78,8 @@ import {
     STAFF_FORMS,
     VALUE_FIELDS,
 } from './page-form-draft';
-import { resolvePerson } from './people';
-import { cropOf, fold, resolveOneParcel } from './place';
+import { PERSON_NOTE, resolvePerson } from './people';
+import { cropOf, fold, parcelsCalled, resolveOneParcel } from './place';
 import { cropName, type PrepareResult, theOne } from './prepare-result';
 import { proposeDraft } from './propose';
 
@@ -241,8 +241,16 @@ async function cropCalled(ctx: RequestContext, said: string): Promise<Looked> {
     );
 }
 
+/** The blocks of the parcels these words could mean. */
+async function blocksOfParcels(ctx: RequestContext, said: string): Promise<{ id: string; name: string }[]> {
+    const parcels = parcelsCalled(await listParcelPlaceOptions(ctx), said);
+    return [...new Map(parcels.map((p) => [p.locationId, p.locationName]))].map(([id, name]) => ({ id, name }));
+}
+
 async function blockCalled(ctx: RequestContext, said: string): Promise<Looked> {
-    const blocks = await blocksCalled(ctx, said);
+    let blocks: readonly { readonly id: string; readonly name: string }[] = await blocksCalled(ctx, said);
+    // «От Юг 1 излязоха 62 тона»: a parcel's name, and the form takes its block (#3904).
+    if (blocks.length === 0) blocks = await blocksOfParcels(ctx, said);
     const one = theOne(
         blocks.map((b) => ({ id: b.id, label: b.name })),
         said,
@@ -314,16 +322,13 @@ async function landOwnerCalled(ctx: RequestContext, said: string): Promise<Looke
 
 /** One of the farm's people. The model hears back only the words it was given. */
 async function memberCalled(ctx: RequestContext, said: string): Promise<Looked> {
-    const id = await resolvePerson(ctx, said);
-    if (id === null) {
+    const person = await resolvePerson(ctx, said);
+    if (person.id === null) {
         return {
-            refusal: {
-                prepared: false,
-                note: 'Nobody in the farm, or more than one person, fits that name. Ask for the whole name, or have the person choose on the page «Членове и роли».',
-            },
+            refusal: { prepared: false, note: `${PERSON_NOTE[person.why]} Or have the person choose on the page «Членове и роли».` },
         };
     }
-    return { record: { id, label: said } };
+    return { record: { id: person.id, label: said } };
 }
 
 const DocumentRow = z.object({ id: z.string(), title: z.string() });
@@ -552,7 +557,7 @@ const WORDS: Readonly<Record<PageFormName, string>> = {
     block: 'block = a new block of land, without its map: name',
     farm_details: 'farm_details = what the farm\'s documents print, one form for the whole farm: farmName, address, municipality, settlement, agricultureDirectorateCity, registrationPlace, registrationEkatte, odbhCity, areaDca, crops',
     product: 'product = a new product for the store, before any delivery of it: name, category, unit, warnBelow, quarantineDays, activeIngredient, registrationNumber',
-    member_invite: 'member_invite = an invitation to join the farm, which the person sends: email, role',
+    member_invite: 'member_invite = an invitation to somebody who is NOT in the farm yet, which the person sends: email, role. To change the role of a member, open farm.members with open_screen instead',
     member_certificates: 'member_certificates = the certificates of somebody already in the farm: member, applicatorCertificate, agronomist, agronomistCertificate',
     evidence: 'evidence = a document already saved in «Доказателства»: correct, title, contents (its description), folder, keepUntil',
     article: 'article = an article for the farm\'s own library: title, topic, summary, contents',

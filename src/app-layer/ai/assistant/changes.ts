@@ -47,7 +47,7 @@ import { CalendarDay } from './draft-fields';
 import { listingLabel } from './market-drafts';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
 import { matching } from './open-screen';
-import { resolvePerson } from './people';
+import { PERSON_NOTE, resolvePerson } from './people';
 import { fold, resolveAgainst, type Unresolved } from './place';
 import { ACTIVITY_KIND_VALUES, COST_CATEGORY_VALUES, TREATMENT_KIND_VALUES } from './propose';
 
@@ -435,10 +435,12 @@ export function proposeChangeDef(subjects: readonly ChangeSubject[]): AiToolDef 
         name: 'propose_change',
         description:
             'PREPARE a correction to ONE record that is already there, for the person to confirm in its '
-            + 'own edit form. Writes NOTHING. Use it for «сгреших», «поправи», «промени»: never '
+            + 'own edit form. Writes NOTHING. Use it for «сгреших», «сбърках», «поправи», «промени»: never '
             + 'propose a new record to mend an old one. `name`, `day`, `work` and `amountNow` say which '
             + 'record it is, as it stands NOW; `set` holds only what the person said is to change, as the '
-            + 'NEW value and never as a difference: with «още 20» ask for the total. While the result has '
+            + 'NEW value and never as a difference: with «още 20» ask for the total. Call it at once with '
+            + 'what was said, even if that is only a day or a product: it finds the record and says when '
+            + 'more is needed. While the result has '
             + '`prepared: false`, ask for what is `missing` or `unresolved`, offering the `candidates`, '
             + 'then call again. Deleting is not a correction: open the record with `open_screen`. Never '
             + 'send an id; never invent a value. What each record can be corrected in: '
@@ -557,7 +559,7 @@ export async function prepareChange(
     const record = await subject.read(ctx, only.id);
 
     const left: string[] = [];
-    const unresolved: (Unresolved & { what?: string })[] = [];
+    const unresolved: (Unresolved & { what?: string; note?: string })[] = [];
     const changes: FieldChange[] = [];
     for (const field of PLAIN) {
         const to = set[field];
@@ -578,11 +580,12 @@ export async function prepareChange(
     if (set.assigneeName !== undefined || set.forMe) {
         if (record.now.assignee === undefined) left.push('assigneeName');
         else {
-            const id = set.forMe ? ctx.userId : await resolvePerson(ctx, set.assigneeName as string);
+            const person = set.forMe ? { id: ctx.userId } : await resolvePerson(ctx, set.assigneeName as string);
             // Without the names it might have been: see `people.ts`.
-            if (id === null) unresolved.push({ said: set.assigneeName as string, candidates: [], what: 'person' });
-            else if (id !== record.now.assignee) {
-                changes.push({ field: 'assignee', to: id, ...(set.forMe ? {} : { said: set.assigneeName }) });
+            if (person.id === null) {
+                unresolved.push({ said: set.assigneeName as string, candidates: [], what: 'person', note: PERSON_NOTE[person.why] });
+            } else if (person.id !== record.now.assignee) {
+                changes.push({ field: 'assignee', to: person.id, ...(set.forMe ? {} : { said: set.assigneeName }) });
             }
         }
     }

@@ -21,9 +21,9 @@ import type { RequestContext } from '@/app-layer/types';
 import { normalizeCommodity } from '@/lib/market/commodity-vocabulary';
 
 export interface PlaceWords {
-    /** A block («Север»): every parcel in it. */
+    /** A block («Север»): every parcel in it. A parcel's name said for a block is that parcel (#3904). */
     readonly block?: string;
-    /** Parcel names or cadastral numbers, one parcel each. */
+    /** Parcel names or cadastral numbers, one parcel each. Of the block, when one is said and has them. */
     readonly parcels?: readonly string[];
     /** A crop («пшеница»): every parcel growing it. */
     readonly crop?: string;
@@ -109,12 +109,33 @@ export function cropOf(said: string): string | null {
     return null;
 }
 
+/**
+ * The parcels one word means: by cadastral number, name or nickname (#3169),
+ * then by one word of the name («2» is «Север 2»), then by a part of it.
+ */
+export function parcelsCalled(among: readonly Option[], raw: string): readonly Option[] {
+    const said = fold(raw);
+    if (said === '') return [];
+    const names = (o: Option) => [fold(o.name), ...(o.displayName ? [fold(o.displayName)] : [])];
+    const tiers: readonly ((o: Option) => boolean)[] = [
+        (o) => (!!o.cadastralId && compact(o.cadastralId) === compact(said)) || names(o).includes(said),
+        (o) => names(o).some((name) => name.split(' ').includes(said)),
+        (o) => names(o).some((name) => name.includes(said)),
+    ];
+    for (const fits of tiers) {
+        const hits = among.filter(fits);
+        if (hits.length > 0) return hits;
+    }
+    return [];
+}
+
 /** Resolve the words against one read of the farm's parcels. */
 export function resolveAgainst(options: readonly Option[], words: PlaceWords): PlaceResolution {
     const chosen = new Map<string, ResolvedParcel>();
     const unresolved: Unresolved[] = [];
     const take = (o: Option) => chosen.set(o.id, { id: o.id, label: label(o), crop: o.cropType });
 
+    let inBlock: readonly Option[] = [];
     if (words.block !== undefined) {
         const said = fold(words.block);
         const blocks = new Map<string, string>();
@@ -123,23 +144,25 @@ export function resolveAgainst(options: readonly Option[], words: PlaceWords): P
         if (hits.length === 0) hits = [...blocks].filter(([, name]) => said !== '' && fold(name).includes(said));
         if (hits.length === 1) {
             const [id] = hits[0] as [string, string];
-            options.filter((o) => o.locationId === id).forEach(take);
-        } else {
+            inBlock = options.filter((o) => o.locationId === id);
+        } else if (hits.length > 1) {
             unresolved.push({ said: words.block, candidates: hits.slice(0, 5).map(([, n]) => n) });
+        } else {
+            // «Юг 1» is a parcel, and a farmer does not say which of the two it is.
+            const parcels = parcelsCalled(options, words.block);
+            if (parcels.length === 1) take(parcels[0] as Option);
+            else unresolved.push({ said: words.block, candidates: parcels.slice(0, 5).map(label) });
         }
     }
 
-    for (const raw of words.parcels ?? []) {
-        const said = fold(raw);
-        // The nickname (#3169) answers as well as the field number and the
-        // cadastral number — it is the name the farmer actually uses.
-        const nick = (o: Option) => (o.displayName ? fold(o.displayName) : null);
-        let hits = options.filter(
-            (o) => (o.cadastralId && compact(o.cadastralId) === compact(said)) || fold(o.name) === said || nick(o) === said,
-        );
-        if (hits.length === 0 && said !== '') {
-            hits = options.filter((o) => fold(o.name).includes(said) || (nick(o)?.includes(said) ?? false));
-        }
+    // «Парцел 2 в Север» is one parcel, never the whole block and that parcel.
+    // A block with none of the parcels said is a place of its own beside them.
+    const within = (words.parcels ?? []).map((raw) => parcelsCalled(inBlock, raw));
+    if (within.every((hits) => hits.length === 0)) inBlock.forEach(take);
+
+    for (const [i, raw] of (words.parcels ?? []).entries()) {
+        const here = within[i] ?? [];
+        const hits = here.length > 0 ? here : parcelsCalled(options, raw);
         if (hits.length === 1) take(hits[0] as Option);
         else unresolved.push({ said: raw, candidates: hits.slice(0, 5).map(label) });
     }

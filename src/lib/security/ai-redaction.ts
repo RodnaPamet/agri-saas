@@ -63,7 +63,16 @@ const PHONE_RE = /(?:\+?\d[\d\s().-]{6,}\d)/g;
 // again, or invented one. A date is not personal data here: it is the day a
 // field was sprayed, which the record exists to carry. So dates are set aside
 // before phones are looked for, and put back after.
-const DATE_RE = /\b(?:\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|\d{4}-\d{1,2}-\d{1,2})\b/g;
+//
+// With its time as well: a record's «2026-12-10T09:00:00.000Z» has a letter
+// where the word would end, so every date a tool read was still masked (#3904).
+// Never inside a phone: «0888.12.34.56» holds «12.34.56».
+const DATE_RE = /(?<!(?<!\d)(?:0\d{2,3}|359)[ ./-])\b(?:\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|(?:19|20)\d{2}-\d{1,2}-\d{1,2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?)\b(?!\.\d)/g;
+
+// An amount or a quantity: «18420.55». PHONE_RE takes eight characters of
+// digits and dots for a phone. At most two decimals, because a coordinate has
+// more and stays hidden, and nothing beside it that a grouped phone would have.
+const AMOUNT_RE = /(?<![\d.+(-]|\d\s)(?!359\.)(?:0|[1-9]\d{0,8})\.\d{1,2}(?![\d.)-]|\s\d)/g;
 
 // Coordinate pair — "lat, long" with decimals, e.g. "12.9716, 77.5946".
 // Both components decimal so plain integer pairs are not caught.
@@ -104,13 +113,14 @@ class Redactor {
         // digit runs a phone matcher could grab); emails last.
         out = out.replace(COORD_RE, (m) => this.placeholder('COORD', m));
         out = out.replace(EMAIL_RE, (m) => this.placeholder('EMAIL', m));
-        // Dates out of the phone matcher's reach, then back (see DATE_RE). The
+        // Dates and amounts out of the phone matcher's reach, then back (see DATE_RE). The
         // stand-in is private-use characters, which no detector here matches,
         // so a phone next to a date is still found on its own.
-        const dates: string[] = [];
-        out = out.replace(DATE_RE, (m) => `\uE000${dates.push(m) - 1}\uE001`);
+        const kept: string[] = [];
+        const setAside = (m: string) => `\uE000${kept.push(m) - 1}\uE001`;
+        out = out.replace(DATE_RE, setAside).replace(AMOUNT_RE, setAside);
         out = out.replace(PHONE_RE, (m) => this.placeholder('PHONE', m.trim()));
-        out = out.replace(/\uE000(\d+)\uE001/g, (_, i: string) => dates[Number(i)] ?? '');
+        out = out.replace(/\uE000(\d+)\uE001/g, (_, i: string) => kept[Number(i)] ?? '');
         return out;
     }
 }

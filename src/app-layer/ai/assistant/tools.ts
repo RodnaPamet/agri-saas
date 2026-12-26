@@ -108,7 +108,8 @@ import {
     RentFormToolArgs,
     StaffFormToolArgs,
 } from './page-form-draft';
-import { resolvePerson } from './people';
+import { dayKeyInTz, FARM_TIME_ZONE, farmDayRange } from '@/lib/calendar-day-key';
+import { PERSON_NOTE, resolvePerson } from './people';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
 import { openTaskById, resolveOpenTask } from './task-words';
@@ -303,7 +304,8 @@ interface TaskRow {
     /** The farmer's word, never `ACTIVITY`. `null` when unresolvable. */
     status: string | null;
     priority: unknown;
-    dueDate: unknown;
+    /** The farm's day, `YYYY-MM-DD`. */
+    dueOn: string | null;
 }
 
 interface JournalRow {
@@ -313,7 +315,11 @@ interface JournalRow {
     title: unknown;
     type: string | null;
     status: string | null;
-    occurredAt: unknown;
+    /** The farm's day, `YYYY-MM-DD`. */
+    occurredOn: string;
+    /** What was used and where: «какво пръсках вчера» is a question about these. */
+    product: string | null;
+    blocks: readonly string[];
 }
 
 /*
@@ -343,10 +349,11 @@ interface LunarDayRow {
 interface CostRow {
     id: unknown;
     category: string | null;
-    amountCents: unknown;
-    currency: unknown;
-    incurredOn: unknown;
-    note: string | undefined;
+    /** In `currency`, never in cents. */
+    amount: number;
+    currency: string;
+    incurredOn: string;
+    product: string | null;
 }
 
 interface AssistantTool {
@@ -810,6 +817,22 @@ const addDaysToDayKey = (key: string, days: number): string => {
     return `${t.getUTCFullYear()}-${mm}-${dd}`;
 };
 
+/** What the diary's page carries that a tool reads; its own type says `unknown`. */
+const JournalItem = z.object({
+    id: z.string(),
+    treatmentGroupId: z.string().nullish(),
+    title: z.string().nullish(),
+    type: z.string(),
+    status: z.string(),
+    treatment: z.object({ occurredOn: z.string(), productName: z.string().nullable(), blockNames: z.array(z.string()) }),
+});
+
+/** The farm's day an instant is in. */
+const farmDay = (at: Date | string): string => dayKeyInTz(new Date(at), FARM_TIME_ZONE);
+
+/** «2026-12-08» out of «2026-12-08T00:00:00Z»; anything else is refused by `farmDayRange`. */
+const dayOnly = (v: string): string => v.slice(0, 10);
+
 const parseDay = (v: string | undefined): Date | undefined => {
     if (v === undefined) return undefined;
     const d = new Date(v);
@@ -1092,9 +1115,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             // farm with exactly 20 tasks that its answer was incomplete every
             // time: a claim the data does not support, firing constantly on
             // small farms, which is most of them.
-            const probed = (await listTasks(ctx, a, { take: 21 })) as Array<
-                Record<string, unknown>
-            >;
+            // No cast: one hid that a task has `dueAt` and no `dueDate`, so the
+            // model was never told when anything was due (#3904).
+            const probed = await listTasks(ctx, a, { take: 21 });
             const rows = probed.slice(0, 20);
             // A projection, and the omissions are the decision — see the
             // header on `description`/`resolution`.
@@ -1118,13 +1141,13 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 // one of them, which the model would then summarise with
                 // complete confidence.
                 rows: await Promise.all(
-                    (rows as Array<Record<string, unknown>>).map(
+                    rows.map(
                         async (r): Promise<TaskRow> => ({
                             id: r.id,
                             title: r.title,
-                            status: await enumLabel('taskStatus', r.status as string, locale),
+                            status: await enumLabel('taskStatus', r.status, locale),
                             priority: r.priority,
-                            dueDate: r.dueDate,
+                            dueOn: r.dueAt ? farmDay(r.dueAt) : null,
                         }),
                     ),
                 ),
@@ -1225,7 +1248,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                         description: 'Narrow to these entry kinds.',
                     },
                     status: { type: 'array', items: { type: 'string', enum: ['PLANNED', 'DONE'] } },
-                    occurredFrom: { type: 'string', description: 'ISO date, inclusive.' },
+                    occurredFrom: { type: 'string', description: 'YYYY-MM-DD, inclusive. For one day send it in both.' },
                     occurredTo: { type: 'string', description: 'ISO date, inclusive.' },
                 },
                 additionalProperties: false,
@@ -1246,8 +1269,11 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 filters: {
                     ...(a.type ? { type: a.type as never } : {}),
                     ...(a.status ? { status: a.status as never } : {}),
-                    ...(a.occurredFrom ? { occurredFrom: a.occurredFrom } : {}),
-                    ...(a.occurredTo ? { occurredTo: a.occurredTo } : {}),
+                    ...(a.occurredFrom ? { occurredFrom: farmDayRange(dayOnly(a.occurredFrom)).start.toISOString() } : {}),
+                    // To the END of that day: «вчера» is one day, from and to alike.
+                    ...(a.occurredTo
+                        ? { occurredTo: new Date(farmDayRange(dayOnly(a.occurredTo)).end.getTime() - 1).toISOString() }
+                        : {}),
                 },
             });
             // `.items`, and NO CAST — the cast is what broke this.
@@ -1266,7 +1292,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             // `as { rows?: unknown[] }`, which defeated exactly that check —
             // the cast is the defect, not the field name. A shape this tool
             // does not own should be read, not asserted.
-            const rows = page.items;
+            const rows = z.array(JournalItem).parse(page.items);
             // `notes` omitted: sanitised rich-text HTML, by far the largest
             // field, and a list-level question does not need it. A later
             // single-entry tool can fetch one deliberately — the same line the
@@ -1287,14 +1313,16 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             const locale = resolveRequestLocale();
             return {
                 rows: await Promise.all(
-                    (rows as Array<Record<string, unknown>>).map(
+                    rows.map(
                         async (r): Promise<JournalRow> => ({
                             id: r.id,
                             treatmentGroupId: r.treatmentGroupId,
                             title: r.title,
-                            type: await enumLabel('logType', r.type as string, locale),
-                            status: await enumLabel('logStatus', r.status as string, locale),
-                            occurredAt: r.occurredAt,
+                            type: await enumLabel('logType', r.type, locale),
+                            status: await enumLabel('logStatus', r.status, locale),
+                            occurredOn: r.treatment.occurredOn,
+                            product: r.treatment.productName,
+                            blocks: r.treatment.blockNames,
                         }),
                     ),
                 ),
@@ -1368,14 +1396,15 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             const locale = resolveRequestLocale();
             return {
                 rows: await Promise.all(
-                    (rows as Array<Record<string, unknown>>).map(
+                    rows.map(
                         async (r): Promise<CostRow> => ({
                             id: r.id,
-                            category: await enumLabel('costCategory', r.category as string, locale),
-                            amountCents: r.amountCents ?? r.amount,
+                            category: await enumLabel('costCategory', r.category, locale),
+                            amount: r.amount,
                             currency: r.currency,
-                            incurredOn: r.incurredOn ?? r.incurredAt,
-                            note: typeof r.note === 'string' ? r.note.slice(0, 120) : undefined,
+                            // A calendar day, stored at UTC midnight.
+                            incurredOn: new Date(r.incurredOn).toISOString().slice(0, 10),
+                            product: r.item?.name ?? null,
                         }),
                     ),
                 ),
@@ -1391,7 +1420,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             name: 'list_exchange_listings',
             description:
                 'Борса — ACTIVE listings across every farm on the platform, both offers to sell '
-                + 'and wanted-to-buy. Use it for what is on the market, at what price, and where. '
+                + 'and wanted-to-buy. Use it for what is on the market, at what price, and where. «Тази '
+                + 'обява» with none open means one of these: read them, and ask which only if several fit. '
                 + 'Returns at most 20.',
             parameters: {
                 type: 'object',
@@ -1511,7 +1541,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             description:
                 "The farm's блокове — its fields, and its grain bins and stores. Use it to find "
                 + 'out what land or storage the farm has, and to get a block id for '
-                + 'analyze_block_risk. Returns at most 20.',
+                + 'analyze_block_risk. Do NOT use it to check a name the person said: a parcel is not in it, '
+                + 'and every form and open_screen find blocks and parcels by their names themselves. '
+                + 'Returns at most 20.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -1570,6 +1602,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 // about land has no use for.
             })),
                 hasMore: page.pageInfo?.hasNextPage === true,
+                // Read right where the mistake is made: it looked for a parcel here,
+                // did not find it, and asked the person instead of trying the form.
+                note: 'Blocks only. A name that is not here may be a parcel: give it as it was said to the form or to open_screen, which find it.',
             };
         },
         link: { template: '/locations/[locationId]', idField: 'id', labelField: 'name' },
@@ -1813,7 +1848,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'never offer a different lunar or "fertile signs" tradition beside it. '
                 + 'It is FOLK TRADITION and NOT agronomic advice: pass on `traditionNotice` '
                 + 'whenever you use this, in the same answer, because the screen shows it beside '
-                + 'every one of these recommendations. Give the recommendation text VERBATIM — do '
+                + 'every one of these recommendations. Use it only when the question is about the Moon, '
+                + 'the lunar calendar or folk tradition, never for what is planned or for the weather. '
+                + 'Give the recommendation text VERBATIM — do '
                 + 'not reword it, and do not turn it into a sowing date, a rate or a depth.',
             parameters: {
                 type: 'object',
@@ -1940,7 +1977,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         def: {
             name: 'price_trends',
             description:
-                'Борса price series for ONE commodity. Each series is a different source, region '
+                'Борса price series for ONE commodity. For a crop that is not in the list say that Agrent has '
+                + 'no price series for it. Each series is a different source, region '
                 + 'and delivery stage and they are NOT comparable — never average them. Always say '
                 + 'how old a price is: `staleDays` is how long ago that series last reported, and '
                 + 'a series silent for months looks exactly as current as one reporting this week.',
@@ -2240,8 +2278,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'confirm — owner, 2026-12-24. Writes NOTHING: when the product and the quantity are '
                 + 'known it returns a draft the app opens as a filled «Нова доставка», which the person '
                 + 'checks and saves. Use it whenever the person asks to add a product or a quantity to '
-                + 'the stock, says they bought, received or loaded goods, or tells you what they have '
-                + 'in store. A payment with no goods or no quantity is propose_cost_entry. While the '
+                + 'the stock, says they bought, received or loaded goods («купих», «взех», «докараха»), or '
+                + 'tells you what they have in store. Call it at once with what was said; do not ask whether '
+                + 'to record it. A payment with no goods or no quantity is propose_cost_entry. While the '
                 + 'result has `prepared: false` it lists `missing` items — ask for exactly those, in one '
                 + 'short question, then call again with everything. The price, the supplier and the day '
                 + 'are optional: pass them when said and do not ask for them. Bags, packs and cans are '
@@ -2261,11 +2300,15 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                             + 'на почвата, FUEL горива, HARVESTED_PRODUCE продукция, OTHER друго. Leave '
                             + 'it out unless the product or the person makes it clear.',
                     },
-                    quantity: { type: 'number', description: 'How much came in, a positive number.' },
+                    quantity: {
+                        type: 'number',
+                        description: 'The number as it was said, in the unit it was said in: «два тона» is 2, «тон и половина» 1.5.',
+                    },
                     unitLabel: {
                         type: 'string',
                         enum: [...STOCK_UNIT_KEYS],
-                        description: 'The unit of the quantity: kg кг, g г, t тон, l литър, ml мл, each брой.',
+                        description:
+                            'The unit the person said, never converted. kg кг, g г, t тон, l литър, ml мл, each брой.',
                     },
                     totalCostAmount: {
                         type: 'number',
@@ -2311,8 +2354,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'or propose_activity. While the result has `prepared: false` it lists `missing` and '
                 + '`unresolved` items: ask for exactly those, in one short question, then call again '
                 + 'with everything. The day, the field and the person are optional: pass them when said '
-                + 'and do not ask for them. An `unresolved` person did not match one member of the '
-                + 'farm: ask for the full name, or call again without the person. Never send an id; '
+                + 'and do not ask for them. An `unresolved` person has a `note`: ask as it says, or call '
+                + 'again without the person. Never send an id; '
                 + 'never invent a value the person did not say.',
             parameters: {
                 type: 'object',
@@ -2349,13 +2392,13 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             } & Record<string, unknown>;
             const place = await resolvePlace(ctx, { block: blockName, parcels: parcelNumbers, crop });
             const person = forMe
-                ? ctx.userId
+                ? { id: ctx.userId }
                 : assigneeName === undefined ? null : await resolvePerson(ctx, assigneeName);
             // Without the names it might have been: see `people.ts`.
             const unresolved = [
                 ...place.unresolved,
-                ...(assigneeName !== undefined && person === null
-                    ? [{ said: assigneeName, candidates: [], what: 'person' }]
+                ...(person !== null && person.id === null
+                    ? [{ said: assigneeName as string, candidates: [], what: 'person', note: PERSON_NOTE[person.why] }]
                     : []),
             ];
             const missing = missingTaskItems(fields);
@@ -2372,7 +2415,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 ...(place.parcels.length > 0
                     ? { chosenParcels: place.parcels.map(({ id, label }) => ({ id, label })) }
                     : {}),
-                ...(person ? { assignee: { id: person, said: forMe ? null : (assigneeName ?? null) } } : {}),
+                ...(person?.id ? { assignee: { id: person.id, said: forMe ? null : (assigneeName ?? null) } } : {}),
             });
             if (!outcome.ok) throw new Error(outcome.message);
             return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };

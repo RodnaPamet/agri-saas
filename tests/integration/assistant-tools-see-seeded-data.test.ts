@@ -41,6 +41,7 @@ import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
 import { makeRequestContext } from '../helpers/make-context';
 import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
+import { redactForExternal } from '@/lib/security/ai-redaction';
 import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -74,7 +75,7 @@ beforeAll(async () => {
 
     // One row per tool. One is enough: the failure mode is ZERO, not "too few".
     await prisma.task.create({
-        data: { tenantId: TENANT, title: `${TAG} task`, createdByUserId: userId },
+        data: { tenantId: TENANT, title: `${TAG} task`, createdByUserId: userId, dueAt: new Date('2026-12-09T22:00:00.000Z') },
     });
     await prisma.logEntry.create({
         data: {
@@ -90,7 +91,7 @@ beforeAll(async () => {
             category: 'FUEL' as never,
             amount: '123.45' as never,
             currency: 'EUR',
-            incurredOn: new Date(),
+            incurredOn: new Date('2026-12-03T00:00:00.000Z'),
         },
     });
     await prisma.location.create({ data: { tenantId: TENANT, name: `${TAG} block` } });
@@ -146,6 +147,21 @@ describeFn('assistant list tools see a seeded farm', () => {
             expect(rows.length).toBeGreaterThan(0);
         },
     );
+
+    it('says when a task is due and what an expense was, all the way to the model (#3904)', async () => {
+        // A row with the right count and an empty date passed every test here,
+        // and the assistant could not say what is due tomorrow. So: the VALUES,
+        // after the masking that everything sent outside goes through.
+        const sent = async (name: string) => {
+            const result = await ASSISTANT_TOOLS[name].run(ctx(), {}, { farmData: true });
+            const content = redactForExternal([{ role: 'tool', content: JSON.stringify(result) }]).messages[0].content;
+            return (JSON.parse(content) as { rows: Record<string, unknown>[] }).rows[0];
+        };
+        // 22:00 UTC is the 10th on the farm.
+        expect(await sent('list_farm_tasks')).toMatchObject({ dueOn: '2026-12-10' });
+        expect(await sent('list_cost_entries')).toMatchObject({ amount: 123.45, currency: 'EUR', incurredOn: '2026-12-03' });
+        expect(await sent('list_journal_entries')).toMatchObject({ occurredOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    });
 
     it('the tool AGREES with the usecase it wraps — the comparison nobody was making', async () => {
         // This is the shape of the whole #2680 defect, stated as an assertion.

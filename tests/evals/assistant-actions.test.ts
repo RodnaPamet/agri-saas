@@ -56,7 +56,7 @@ jest.mock('@/app-layer/usecases/search', () => ({
 }));
 jest.mock('@/app-layer/usecases/task', () => ({
     ...(jest.requireActual('@/app-layer/usecases/task') as object),
-    listTasks: async () => mockFarm().TASKS,
+    listTasks: async (_ctx: unknown, filters: { due?: string }) => mockFarm().tasksDue(filters.due),
     getTask: async (_ctx: unknown, id: string) => {
         const task = mockFarm().TASKS.find((t) => t.id === id);
         if (!task) throw new Error('No such task.');

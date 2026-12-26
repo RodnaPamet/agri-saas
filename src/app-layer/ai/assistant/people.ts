@@ -3,8 +3,8 @@
  *
  * Resolved on the server and never answered back: the consent the farm agreed
  * to names its diary, tasks, expenses, blocks and stores, and does not name
- * colleagues. So an unmatched word returns only that it did not match one
- * member, without the names it might have been, and the draft carries the
+ * colleagues. So an unmatched word returns only whether nobody or more than one
+ * member has it, without the names it might have been, and the draft carries the
  * member's id beside the word that was said. The form has its own list of
  * members and shows the full name from it, where the person checks it.
  */
@@ -19,20 +19,31 @@ function nameWords(name: string): string[] {
         .filter(Boolean);
 }
 
-/** The one member whose name has every word that was said, or null. */
+/** The one member, or why there is not one. */
+export type FoundPerson = { readonly id: string } | { readonly id: null; readonly why: 'nobody' | 'several' };
+
+/** The one member whose name has every word that was said. */
 export function matchPerson(
     members: readonly { readonly id: string; readonly name: string | null }[],
     said: string,
-): string | null {
+): FoundPerson {
     const words = nameWords(said);
-    if (words.length === 0) return null;
+    if (words.length === 0) return { id: null, why: 'nobody' };
     const hits = members.filter((m) => {
         const has = new Set(nameWords(m.name ?? ''));
         return words.every((w) => has.has(w));
     });
-    return hits.length === 1 ? (hits[0]?.id ?? null) : null;
+    const [one, another] = hits;
+    if (one === undefined) return { id: null, why: 'nobody' };
+    return another === undefined ? { id: one.id } : { id: null, why: 'several' };
 }
 
-export async function resolvePerson(ctx: RequestContext, said: string): Promise<string | null> {
+/** What the model is told: why, and never who. */
+export const PERSON_NOTE = {
+    nobody: 'Nobody on the farm has that name. Ask for the full name.',
+    several: 'More than one person on the farm has that name. Ask which of them, by family name.',
+} as const;
+
+export async function resolvePerson(ctx: RequestContext, said: string): Promise<FoundPerson> {
     return matchPerson(await listAssignableUsers(ctx), said);
 }

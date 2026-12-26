@@ -262,7 +262,7 @@ describe('what is asked about instead of guessed', () => {
         ['a lease with only the block', 'rent', { form: 'lease', lessor: 'Елена Тестова', blockName: 'Юг' }, /which parcel in that block/],
         ['a product without its kind', 'product', { form: 'product', name: 'Нещо' }, /what kind of product/],
         ['an invitation without an address', 'farm', { form: 'member_invite', role: 'READER' }, /the email address/],
-        ['a member whose name fits two', 'farm', { form: 'member_certificates', member: 'Георги', applicatorCertificate: '1' }, /more than one person/],
+        ['a member whose name fits two', 'farm', { form: 'member_certificates', member: 'Георги', applicatorCertificate: '1' }, /More than one person/],
         ['two documents that fit', 'document', { form: 'evidence', correct: 'фактура', folder: 'Семена' }, /whole title/],
         ['a new document, which starts with its file', 'document', { form: 'evidence', title: 'Договор' }, /starts with its file/],
         ['the farm\'s details with nothing said', 'farm', { form: 'farm_details' }, /what to write/],
