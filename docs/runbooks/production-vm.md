@@ -76,10 +76,14 @@ deploy "did not take".
 | **App / worker CODE** (any merge to `main`) | `Publish image to GHCR` builds and pushes `:latest`; **Watchtower** on the VM polls it and recreates `agrent-app` + `agrent-worker` | publish 7–21 min, then ≤ 5 min for the Watchtower poll |
 | **Compose STRUCTURE** (a new service, a resource limit, an env key) | **you**, with `deploy/apply.sh` | ~2 min |
 
-**A deploy restarts the one app container, which takes about 40 seconds.**
-Since 2026-12-26 Caddy holds a request for up to 60 seconds while the app is
-away (`lb_try_duration` in the `app.agrent.bg` block), so people wait instead of
-seeing a 502. A restart longer than that still shows one.
+**A deploy restarts the one app container.** Nothing listens for about 45
+seconds, and the first answers are slow for about 20 more, because the worker
+starts at the same time on the same two cores. Since 2026-12-26 Caddy holds a
+request for up to 60 seconds while the app is away (`lb_try_duration` in the
+`app.agrent.bg` block), so people wait instead of seeing a 502. Measured on the
+deploy of 2026-12-26 16:10 UTC: no 502 for anybody, and the longest wait was 70
+seconds. `/api/readyz` can answer one 503 in those first seconds, when its own
+2-second checks time out.
 
 Watchtower runs `--label-enable --cleanup --interval 300`. Only `app`
 and `worker` carry `com.centurylinklabs.watchtower.enable=true`, so it
