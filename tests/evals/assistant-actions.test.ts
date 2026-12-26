@@ -221,6 +221,7 @@ import {
     type Baseline, type Line, type Seen, type SeenCall,
 } from './assistant-actions.score';
 import { SCRIPT } from './assistant-actions.script';
+import { FORM_SENTENCES, wrongChoice } from './assistant-forms.sentences';
 
 jest.setTimeout(240_000);
 
@@ -390,6 +391,26 @@ describe('assistant action evals: execution status', () => {
             console.warn(`[assistant-action-evals] SKIPPED: AGRENT_EVAL_ANTHROPIC_KEY is not set, none of the ${ACTION_CASES.length} cases ran.`);
         }
         expect(RUN.length).toBeGreaterThan(0);
+    });
+});
+
+/** One sentence for each form: only the choice is judged, never the values. */
+(EVAL_KEY ? describe : describe.skip)('one sentence for every form (#3891)', () => {
+    const wrong: string[] = [];
+    let asked = 0;
+
+    it.each(FORM_SENTENCES.map((s) => [s.action, s] as const))('form %s', async (_action, s) => {
+        const seen = await ask({ id: s.action, group: 'fill', said: s.said, then: '', expect: [] }, live);
+        asked += 1;
+        const why = wrongChoice(s, seen.calls);
+        if (why === null) return;
+        wrong.push(`${s.action}: ${why}`);
+        console.log(`form ${s.action}\n  «${s.said}»\n  ${why}\n  calls: ${seen.calls.map((k) => `${k.name}(${JSON.stringify(k.args)})`).join(' ; ')}`
+            + `\n  reply: ${seen.reply.replace(/\s+/g, ' ').slice(0, 300)}`);
+    });
+
+    afterAll(() => {
+        console.log(`[forms] ${asked - wrong.length} of ${asked} right\n  ${wrong.join('\n  ')}`);
     });
 });
 
