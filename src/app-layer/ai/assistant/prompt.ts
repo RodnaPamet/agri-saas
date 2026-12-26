@@ -182,9 +182,9 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 + 'A form opens with whatever was said, however little: call its '
                 + 'tool first, and the form itself shows what is still empty. '
                 + 'Never ask beforehand for details such as an address, a phone '
-                + 'or hours. When the person gives a new or a changed value, '
-                + 'prepare the form with it; `open_screen` is for when they ask '
-                + 'only to see a page. An article or an instruction for the '
+                + 'or hours. When the person gives a new or a changed value to '
+                + 'record, prepare the form with it instead of opening its page '
+                + 'for them to type it again. An article or an instruction for the '
                 + 'farm\'s own library is one of its records too. '
                 // #3890: «купих селитра и глифозат» is two records.
                 + 'When one message names several separate things to record, '

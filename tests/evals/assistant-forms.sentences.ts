@@ -63,7 +63,7 @@ export const FORM_SENTENCES: readonly FormSentence[] = [
     { action: 'planning.season-add', said: 'Добави сезон 2027/2028 от 1 септември до 31 август', tool: 'propose_planning_form', form: 'season' },
     { action: 'planning.season-edit', said: 'Сезон 2026/2027 свършва на 15 август, поправи го', tool: 'propose_planning_form', form: 'season', corrects: true },
     { action: 'planning.plan-add', said: 'Направи план за царевица на 120 декара за сезон 2026/2027', tool: 'propose_planning_form', form: 'crop_plan' },
-    { action: 'planning.plan-edit', said: 'В плана за царевицата площта става 150 декара, поправи го', tool: 'propose_planning_form', form: 'crop_plan', corrects: true },
+    { action: 'planning.plan-edit', said: 'В плана за царевицата първата сеитба става на 20 април, поправи го', tool: 'propose_planning_form', form: 'crop_plan', corrects: true },
     { action: 'planning.crop-add', said: 'Добави сорт пшеница Енола за планирането', tool: 'propose_planning_form', form: 'variety' },
     { action: 'rent.lease-add', said: 'Взех под аренда Юг 1 от Проба Пробева за 5 години', tool: 'propose_rent_form', form: 'lease' },
     { action: 'rent.lease-edit', said: 'Договорът за аренда на Юг 1 е до 2031 година, поправи го', tool: 'propose_rent_form', form: 'lease', corrects: true },
