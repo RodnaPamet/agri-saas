@@ -17,6 +17,7 @@ const mockVoiceConsent = jest.fn();
 const mockTier = jest.fn();
 const mockBudget = jest.fn();
 const mockFarmSwitch = jest.fn();
+let mockAiVoice = false;
 const mockHints = jest.fn();
 const mockReserve = jest.fn();
 const mockSettle = jest.fn();
@@ -35,7 +36,9 @@ jest.mock('@/lib/legal/ai-consent', () => ({ assertAiConsent: (u: string) => moc
 jest.mock('@/lib/legal/voice-consent', () => ({ assertVoiceConsent: (u: string) => mockVoiceConsent(u) }));
 jest.mock('@/lib/billing/entitlements', () => ({ assertAiTierAllowed: (...a: unknown[]) => mockTier(...a) }));
 jest.mock('@/app-layer/ai/budget', () => ({ assertAiBudget: (...a: unknown[]) => mockBudget(...a) }));
-jest.mock('@/app-layer/usecases/voice-settings', () => ({ isVoiceEnabled: () => mockFarmSwitch() }));
+jest.mock('@/app-layer/usecases/voice-settings', () => ({
+    voiceSettings: async () => ({ enabled: await mockFarmSwitch(), aiVoice: mockAiVoice }),
+}));
 jest.mock('@/app-layer/usecases/voice-hints', () => ({ voiceHints: (...a: unknown[]) => mockHints(...a) }));
 jest.mock('@/app-layer/usecases/voice-allowance', () => ({
     reserveVoiceSeconds: (...a: unknown[]) => mockReserve(...a),
@@ -345,14 +348,18 @@ describe('before the microphone is offered', () => {
     const limits = { maxSeconds: 60, maxBytes: 1024 * 1024 };
 
     it('says it is there', async () => {
-        expect(await ask()).toEqual({ available: true, reason: null, limits });
+        expect(await ask()).toEqual({ available: true, reason: null, speaks: false, limits });
+        // The two switches are apart: a farm may listen, speak, or both.
+        mockAiVoice = true;
+        expect(await ask()).toEqual({ available: true, reason: null, speaks: true, limits });
+        mockAiVoice = false;
     });
     it('says the farm has it off', async () => {
         mockFarmSwitch.mockResolvedValue(false);
-        expect(await ask()).toEqual({ available: false, reason: 'farm_off', limits });
+        expect(await ask()).toEqual({ available: false, reason: 'farm_off', speaks: false, limits });
     });
     it('says this installation has none', async () => {
         delete process.env.SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY;
-        expect(await ask()).toEqual({ available: false, reason: 'not_configured', limits });
+        expect(await ask()).toEqual({ available: false, reason: 'not_configured', speaks: false, limits });
     });
 });

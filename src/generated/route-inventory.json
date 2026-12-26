@@ -1671,6 +1671,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/assistant/speak",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/assistant/stream",
       "status": "live",
       "documented": true

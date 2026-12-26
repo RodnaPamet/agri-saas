@@ -1047,6 +1047,12 @@ export const VOICE_TRANSCRIBE_LIMIT: RateLimitConfig = {
     windowMs: 60 * 1000,
 };
 
+/** Parts of an answer read aloud: one answer is one to three of them. */
+export const VOICE_SPEAK_LIMIT: RateLimitConfig = {
+    maxAttempts: 30,
+    windowMs: 60 * 1000,
+};
+
 /**
  * A file attached in the conversation (#3898): 30 an hour. A small read, one
  * for every file, and a morning's pile of papers is a dozen.
