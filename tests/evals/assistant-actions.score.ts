@@ -135,7 +135,7 @@ export const MUST_ASK: Readonly<Record<string, { readonly test: (question: strin
         what: 'how much it is in euro',
     },
     'unclear-unknown-product': {
-        test: (q) => /продукт|препарат|артикул|как се казва|името|(?<!\p{L})какво\s+(?:има|е|съдържа|пише)(?!\p{L})|(?:какво|кой|коя|кое)[^?]*туба/iu.test(q),
+        test: (q) => /продукт|препарат|артикул|как се казва|как го записвате|името|наименованието|(?<!\p{L})какво\s+(?:има|е|съдържа|пише)(?!\p{L})|(?:какво|кой|коя|кое)[^?]*туба/iu.test(q),
         what: 'which product it is',
     },
     'unclear-that-thing': {
