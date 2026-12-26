@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { AnswerText } from '@/components/assistant/AnswerText';
-import { downloadOffered } from '@/components/assistant/download-document';
+import { downloadOffered, type OfferedDocument } from '@/components/assistant/download-document';
 import { RefusalNotice, type Refused } from '@/components/assistant/RefusalNotice';
 import type { AssistantTurn } from '@/components/assistant/turns';
 import type { AssistantAnswerEvent } from '@/app-layer/ai/assistant/stream-events';
@@ -91,7 +91,7 @@ export function AssistantTurnView({ farmSlug, turn, onOpenScreen, onOpenRoute, o
                     ))}
                 </div>
             )}
-            {answer?.document && <OfferedDocument farmSlug={farmSlug} offered={answer.document} />}
+            {answer?.documents?.map((offered, i) => <Download key={i} farmSlug={farmSlug} offered={offered} />)}
             {(answer?.links ?? []).length > 0 && (
                 <ul className="space-y-1">
                     {(answer?.links ?? []).map((link) => (
@@ -124,13 +124,7 @@ export function AssistantTurnView({ farmSlug, turn, onOpenScreen, onOpenRoute, o
     );
 }
 
-function OfferedDocument({
-    farmSlug,
-    offered,
-}: {
-    farmSlug: string;
-    offered: NonNullable<AssistantAnswerEvent['document']>;
-}) {
+function Download({ farmSlug, offered }: { farmSlug: string; offered: OfferedDocument }) {
     const t = useTranslations('assistantPanel');
     const [busy, setBusy] = useState(false);
     const [refusal, setRefusal] = useState<{ refused: Refused | null } | null>(null);

@@ -116,6 +116,25 @@ it('sends nothing, and keeps what was written, when the person does not agree', 
     expect(screen.getByLabelText(W.question)).toHaveValue('Въпрос');
 });
 
+it('offers every file of the answer, and makes one only when it is pressed (#3900)', async () => {
+    const campaign = (label: string, of: string) => ({ kind: 'farm-campaign' as const, label, campaign: of });
+    const first = campaign('Дневник 2025–2026', '2025-2026');
+    const pack = { kind: 'file' as const, label: 'Файлове за СЕУ', method: 'GET' as const, path: '/agro/exports/seu', fileType: 'zip' as const };
+    answer = [{ type: 'answer', text: 'Готови са.', document: first, documents: [first, campaign('Дневник 2026–2027', '2026-2027'), pack] }, DONE];
+    global.fetch = jest.fn(async () => ({
+        ok: false, status: 400, headers: new Headers(), json: async () => ({ error: { code: 'TERMINAL_EXPORT_TOO_MANY_PARCELS', message: 'Твърде много парцели.' } }),
+    })) as unknown as typeof fetch;
+    show();
+    await ask('дай ми файловете');
+    expect(await screen.findByRole('button', { name: 'Дневник 2025–2026' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Дневник 2026–2027' })).toBeInTheDocument();
+    expect(global.fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Файлове за СЕУ' }));
+    // The file's own route has the last word, and its reason is shown.
+    expect(await screen.findByText('Твърде много парцели.')).toBeInTheDocument();
+    expect(jest.mocked(global.fetch).mock.calls[0]?.[0]).toMatch(/\/agro\/exports\/seu$/);
+});
+
 it('opens the page it was asked for', async () => {
     answer = [{ type: 'answer', text: 'Отварям.', open: target('now') }, DONE];
     show();

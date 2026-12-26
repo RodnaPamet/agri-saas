@@ -16,7 +16,7 @@ import { PAGE_FORMS } from '@/lib/assistant/page-forms';
  * The forms that the phone alone has are not named, so the server never says
  * it prepared one here.
  */
-const OPENS = ['several', ...DAILY_FORMS, ...PAGE_FORMS.map((form) => `page_form.${form}`)].join(',');
+const OPENS = ['several', 'files', ...DAILY_FORMS, ...PAGE_FORMS.map((form) => `page_form.${form}`)].join(',');
 
 export interface AssistantQuestion {
     readonly question: string;

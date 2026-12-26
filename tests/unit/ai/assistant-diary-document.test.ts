@@ -23,7 +23,7 @@ jest.mock('@/app-layer/usecases/modules', () => ({
     assertModuleEnabled: (...a: unknown[]) => assertModuleEnabled(...a),
 }));
 
-import { buildDiaryOffer, OfferDiaryDocumentArgs } from '@/app-layer/ai/assistant/documents';
+import { buildDiaryOffer, buildDiaryOffers, OfferDiaryDocumentArgs } from '@/app-layer/ai/assistant/documents';
 import { emitAnswer } from '@/app-layer/ai/assistant/emit-answer';
 import { ASSISTANT_TOOLS, runTool } from '@/app-layer/ai/assistant/tools';
 /** The second AI switch on: these suites test what the tools do once allowed. */
@@ -98,6 +98,17 @@ describe('buildDiaryOffer', () => {
             .rejects.toThrow(/No recorded treatment/);
     });
 
+    it('«за 2026» is both campaigns of that year, once the second has begun', async () => {
+        const labels = async (year: number, now = NOW) =>
+            (await buildDiaryOffers(ctx, { document: 'farm-campaign', year }, now)).map((offer) => offer.label);
+        expect(await labels(2026)).toEqual(['Дневник на стопанството 2025–2026', 'Дневник на стопанството 2026–2027']);
+        expect(await labels(2026, new Date('2026-06-01T10:00:00Z'))).toEqual(['Дневник на стопанството 2025–2026']);
+        await expect(labels(2028)).rejects.toThrow(/no campaign/);
+        getLocation.mockResolvedValue({ id: 'loc_1', name: 'Север' });
+        expect(await buildDiaryOffers(ctx, { document: 'block-register', locationId: 'loc_1', year: 2026 }, NOW))
+            .toEqual([expect.objectContaining({ from: '2026-01-01', to: '2026-12-31' })]);
+    });
+
     it('the args refuse an unknown document and an unknown field', () => {
         expect(OfferDiaryDocumentArgs.safeParse({ document: 'everything' }).success).toBe(false);
         expect(OfferDiaryDocumentArgs.safeParse({ document: 'farm-campaign', save: true }).success).toBe(false);
@@ -111,13 +122,13 @@ describe('through runTool', () => {
             JSON.stringify({ document: 'block-register', locationId: 'loc_1', from: '2026-03-01', to: '2026-06-30' }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(true);
         expect(assertModuleEnabled).toHaveBeenCalledWith(ctx, 'JOURNAL');
-        expect(out.document).toEqual({
+        expect(out.documents).toEqual([{
             kind: 'block-register',
             label: 'ДНЕВНИК за блок «Север», 01.03.2026 – 30.06.2026',
             locationId: 'loc_1',
             from: '2026-03-01',
             to: '2026-06-30',
-        });
+        }]);
         expect(out.proposal).toBeNull();
     });
 
@@ -126,7 +137,7 @@ describe('through runTool', () => {
         const out = await runTool(ctx, 'offer_diary_document',
             JSON.stringify({ document: 'block-register', locationId: 'loc_other' }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(false);
-        expect(out.document).toBeUndefined();
+        expect(out.documents).toBeUndefined();
     });
 
     it('a journal module switched off is a failed tool, before any read', async () => {
@@ -138,7 +149,7 @@ describe('through runTool', () => {
 
     it('only the offer tool can put a document on an outcome (control)', () => {
         const offering = Object.entries(ASSISTANT_TOOLS).filter(([, t]) => t.offersDocument).map(([n]) => n);
-        expect(offering).toEqual(['offer_diary_document']);
+        expect(offering).toEqual(['offer_diary_document', 'offer_file']);
     });
 });
 
@@ -152,7 +163,7 @@ describe('on the answer event', () => {
     it('the offer rides the answer, and is absent when there is none', async () => {
         const offer = { kind: 'farm-campaign' as const, label: 'Дневник на стопанството 2026–2027', campaign: '2026-2027' };
         const a = collect();
-        await emitAnswer(a.send, 'Ето дневника.', { tenantId: 't1', document: offer });
+        await emitAnswer(a.send, 'Ето дневника.', { tenantId: 't1', documents: [offer] });
         expect(parse(a.sent[0] as string)).toMatchObject({ type: 'answer', document: offer });
         const b = collect();
         await emitAnswer(b.send, 'Няма какво да предложа.', { tenantId: 't1' });
@@ -165,7 +176,7 @@ describe('on the answer event', () => {
         const { sent, send } = collect();
         const out = await emitAnswer(send, 'Ето дневника.', {
             tenantId: 't1',
-            document: { kind: 'block-register', label: `ДНЕВНИК за блок «${key}»`, locationId: 'l', from: '2026-01-01', to: '2026-02-01' },
+            documents: [{ kind: 'block-register', label: `ДНЕВНИК за блок «${key}»`, locationId: 'l', from: '2026-01-01', to: '2026-02-01' }],
         });
         expect(out.sent).toBe(false);
         expect(sent.join('')).not.toContain(key);

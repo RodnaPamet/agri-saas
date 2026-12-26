@@ -93,6 +93,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'exchange#listMyListings',
     'exchange-messaging#listExchangeThreads',
     'farm-activity-correction#getFarmActivityDefinition',
+    'farm-documents#listFarmDocuments',
     'grain-bin#listBins',
     'grain-net-worth#getGrainNetWorth',
     'inbox#listInbox',

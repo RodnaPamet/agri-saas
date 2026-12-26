@@ -212,6 +212,24 @@ export type AssistantStreamEvent =
                 }
               | { readonly kind: 'treatment'; readonly label: string; readonly treatmentGroupId: string };
           /**
+           * EVERY download of the answer, in order (#3900), only for an app that
+           * names `files` in `X-Agrent-Proposals`. `document` above is still
+           * sent and repeats the last ДНЕВНИК among them. A `file` is any other:
+           * call `path` under `/api/t/{tenantSlug}` with `method` and no body,
+           * as the person, when they tap. Its route asks for its own rights and
+           * answers with its own refusal.
+           */
+          readonly documents?: readonly (
+              | NonNullable<AssistantAnswerEvent['document']>
+              | {
+                    readonly kind: 'file';
+                    readonly label: string;
+                    readonly method: 'GET' | 'POST';
+                    readonly path: string;
+                    readonly fileType: 'pdf' | 'zip' | 'csv' | 'other';
+                }
+          )[];
+          /**
            * The screen to open — #3897. Server-BUILT: the model names a screen
            * of the action list, never an address. `mode: 'now'` opens it as
            * the answer arrives, `tap` is a button with `label`. Sent only to an

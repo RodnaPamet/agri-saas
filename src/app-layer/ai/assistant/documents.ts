@@ -51,6 +51,8 @@ export const OfferDiaryDocumentArgs = z
     .object({
         document: z.enum(DIARY_DOCUMENT_KINDS),
         campaign: Campaign.optional(),
+        /** «За 2026»: a calendar year has two campaigns in it. */
+        year: z.number().int().min(2000).max(2100).optional(),
         locationId: z.string().min(1).max(64).optional(),
         from: Day.optional(),
         to: Day.optional(),
@@ -152,4 +154,25 @@ export async function buildDiaryOffer(
             };
         }
     }
+}
+
+/**
+ * The offers for what was asked. «Дневника за 2026» can be the campaign that
+ * ended in 2026 or the one that began in it, so both are offered once the
+ * second has begun, and the person takes theirs. A block's register is drawn
+ * for any period, so there the year is the year.
+ */
+export async function buildDiaryOffers(
+    ctx: RequestContext,
+    { year, ...args }: OfferDiaryDocumentArgsT,
+    now: Date = new Date(),
+): Promise<DiaryDocumentOffer[]> {
+    if (year === undefined || args.document === 'treatment') return [await buildDiaryOffer(ctx, args, now)];
+    if (args.document === 'block-register') {
+        return [await buildDiaryOffer(ctx, { from: `${year}-01-01`, to: `${year}-12-31`, ...args }, now)];
+    }
+    const begun = campaignWindow(currentCampaignLabel(now)).startYear;
+    const campaigns = [year - 1, year].filter((start) => start <= begun);
+    if (campaigns.length === 0) throw new Error('That year has no campaign yet.');
+    return Promise.all(campaigns.map((start) => buildDiaryOffer(ctx, { ...args, campaign: `${start}-${start + 1}` }, now)));
 }

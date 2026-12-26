@@ -112,7 +112,8 @@ import { resolvePerson } from './people';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
 import { openTaskById, resolveOpenTask } from './task-words';
-import { buildDiaryOffer, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, type DiaryDocumentOffer } from './documents';
+import { buildDiaryOffers, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, type DiaryDocumentOffer } from './documents';
+import { buildFileOffers, FileOfferSchema, OFFERED_FILES, OfferFileArgs, type FileOffer } from './files';
 import { linksFromPages, linksFromRows, type AssistantLink, type LinkShape } from './links';
 import { answerAgrentServices } from './agrent-services';
 import {
@@ -227,12 +228,12 @@ export interface ToolOutcome {
      */
     readonly proposal: AssistantProposal | null;
     /**
-     * A ДНЕВНИК document the person may download — agri-saas#3158. Built by
-     * `documents.ts` from what the tool READ, re-validated in `runTool`, and
-     * absent unless the tool offers documents. Nothing is generated until the
-     * person taps.
+     * What the person may download — agri-saas#3158, #3900. Built by
+     * `documents.ts` and `files.ts` from what the tool READ, re-validated in
+     * `runTool`, and absent unless the tool offers documents. Nothing is
+     * generated until the person taps.
      */
-    readonly document?: DiaryDocumentOffer;
+    readonly documents?: readonly DocumentOffer[];
     /**
      * The screen to open, and the places to choose between when several match
      * (#3897). Built by `open-screen.ts` from the action list and the farm's
@@ -401,11 +402,13 @@ interface AssistantTool {
     readonly buildsPromotionBlock?: boolean;
     /** A PROPOSE tool: its result becomes a draft on the answer. */
     /**
-     * An OFFER tool (#3158): its result's `document` becomes a download on
-     * the answer. A flag on the registry, like `buildsPromotionBlock`, so the
+     * An OFFER tool (#3158): its result's `documents` become downloads on
+     * the answer, and the model reads back only what it says of them. A flag on the registry, like `buildsPromotionBlock`, so the
      * lifting lives once in `runTool`.
      */
     readonly offersDocument?: boolean;
+    /** It offers a `file`, which only an app that says so has a button for (`offersFiles`). */
+    readonly offersFiles?: boolean;
     /**
      * The tool that opens a screen (#3897): its result's `open` and `choices`
      * go on the answer, and the model reads back only their labels. Offered
@@ -2741,12 +2744,15 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'one); block-register = the БАБХ ДНЕВНИК for ONE block over a period (locationId from '
                 + 'list_blocks; from/to default to the campaign); treatment = one recorded treatment '
                 + '(treatmentGroupId from list_journal_entries). Never invent an id. To RECORD work, use '
-                + 'propose_treatment or propose_activity instead — this tool only offers what is recorded.',
+                + 'propose_treatment or propose_activity instead — this tool only offers what is recorded. '
+                + 'Asked for a calendar year («за 2026»), pass `year` and not `campaign`: both campaigns of '
+                + 'that year are offered, and you say which is which.',
             parameters: {
                 type: 'object',
                 properties: {
                     document: { type: 'string', enum: ['farm-campaign', 'block-register', 'treatment'] },
                     campaign: { type: 'string', description: 'YYYY-YYYY, e.g. 2025-2026. Omit for the current campaign.' },
+                    year: { type: 'integer', description: 'A calendar year, when that is what was asked for.' },
                     locationId: { type: 'string', description: 'A block id from list_blocks. Never invent one.' },
                     from: { type: 'string', description: 'First day, YYYY-MM-DD (block-register only).' },
                     to: { type: 'string', description: 'Last day, YYYY-MM-DD (block-register only).' },
@@ -2763,8 +2769,43 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         args: OfferDiaryDocumentArgs,
         offersDocument: true,
         run: async (ctx, args) => {
-            const document = await buildDiaryOffer(ctx, OfferDiaryDocumentArgs.parse(args));
-            return { offered: true, document };
+            const documents = await buildDiaryOffers(ctx, OfferDiaryDocumentArgs.parse(args));
+            return { offered: documents.map((offer) => offer.label), documents };
+        },
+    },
+    offer_file: {
+        // It is for the person at the app: a key has nobody to tap.
+        keyScopes: 'person',
+        farmData: true,
+        def: {
+            name: 'offer_file',
+            description:
+                'OFFER a file of the farm for download, other than the ДНЕВНИК (`offer_diary_document`). Makes and writes NOTHING: '
+                + 'the app shows a button and the file is made when the person taps it. '
+                + 'seu_pack = the field boundaries for СЕУ (ДФЗ); gps_pack = the same for a tractor\'s GPS terminal: the whole farm, or '
+                + 'one block with locationId from list_blocks. rent_statement = the PDF statement of the rent owed to the land owners for a '
+                + 'year; rent_table = the same as a table for Excel. lease_report = a PDF of the land contracts. year_on_farm = '
+                + '«Годината на стопанството», a PDF of the last season. saved_document = a file kept in «Документи», found by '
+                + 'words of its name. For the archive of the person\'s own account or of the whole farm use open_screen. '
+                + 'Say in one sentence what is ready; never describe what is in it.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    file: { type: 'string', enum: [...OFFERED_FILES] },
+                    locationId: { type: 'string', description: 'A block id from list_blocks (seu_pack, gps_pack). Never invent one.' },
+                    year: { type: 'integer', description: 'The year of the rent. Omit for this year.' },
+                    name: { type: 'string', description: 'Words of the document\'s name, as the person said them (saved_document).' },
+                },
+                required: ['file'],
+                additionalProperties: false,
+            },
+        },
+        args: OfferFileArgs,
+        offersDocument: true,
+        offersFiles: true,
+        run: async (ctx, args) => {
+            const { offers, said } = await buildFileOffers(ctx, OfferFileArgs.parse(args));
+            return { offered: said, documents: offers };
         },
     },
     open_screen: {
@@ -2790,6 +2831,10 @@ function assertKeyMayUseTool(ctx: RequestContext, keyScopes: AssistantTool['keyS
     for (const family of keyScopes) enforceApiKeyScope(ctx, family, 'read');
 }
 
+/** Any download an answer can carry. */
+export const DocumentOfferSchema = z.union([DiaryDocumentOfferSchema, FileOfferSchema]);
+export type DocumentOffer = DiaryDocumentOffer | FileOffer;
+
 /** What this request may use: the person's consent, and what their app can open. */
 export interface ToolAccess {
     /** The second AI switch: farm records and past conversations (`assertAiConsent`'s grant). */
@@ -2810,6 +2855,8 @@ export interface ToolAccess {
     readonly openRecord?: OpenRecord;
     /** Whether the app shows every prepared form of an answer (`opensSeveralForms`). */
     readonly severalForms?: boolean;
+    /** Whether the app offers any file, and several of them (`offersFiles`). */
+    readonly files?: boolean;
     /**
      * The screens to offer (`screensToName`), when the calling app said it can
      * open them. Absent ⇒ `open_screen` is not offered at all.
@@ -2833,6 +2880,7 @@ function pageFormsOffered(tool: AssistantTool, access: ToolAccess): readonly Pag
 function isOffered(tool: AssistantTool, access: ToolAccess): boolean {
     if (tool.farmData && !access.farmData) return false;
     if (tool.opensScreen) return (access.screens?.length ?? 0) > 0;
+    if (tool.offersFiles) return access.files === true;
     if (tool.proposes === 'change') return (access.changes?.length ?? 0) > 0;
     if (tool.proposes === 'message') return (access.messages?.length ?? 0) > 0;
     if (tool.proposes === 'page_form') return pageFormsOffered(tool, access).length > 0;
@@ -2950,16 +2998,15 @@ export async function runTool(
         // The download offer, re-validated against the event's own schema
         // rather than trusted from `result` — one definition of what an offer
         // may carry, as for drafts.
-        const offered = tool.offersDocument
-            ? DiaryDocumentOfferSchema.safeParse((result as { document?: unknown } | null)?.document)
-            : null;
-        const document = offered?.success ? offered.data : undefined;
+        const documents = tool.offersDocument
+            ? z.array(DocumentOfferSchema).parse((result as { documents?: unknown }).documents)
+            : [];
         // The same for a screen: only a target of the event's own shape leaves.
         const opened = tool.opensScreen ? (result as OpenScreenResult) : null;
         const open = opened?.open ? ScreenTargetSchema.parse(opened.open) : undefined;
         const choices = opened?.choices?.map((choice) => ScreenTargetSchema.parse(choice));
         const extras = {
-            ...(document ? { document } : {}),
+            ...(documents.length > 0 ? { documents } : {}),
             ...(open ? { open } : {}),
             ...(choices && choices.length > 0 ? { choices } : {}),
             ...(tool.strangersText ? { strangersText: true } : {}),
@@ -3004,7 +3051,13 @@ export async function runTool(
         // screenshot, 2026-11-20: the answer read «Разходи (/grain/costs)»).
         // `links` above was built from the full result; the model's copy
         // drops each row's `route`, so there is no path for it to repeat.
-        const forModel = opened ? openScreenForModel(opened) : tool.pageLinks ? withoutRoutes(result) : result;
+        const forModel = opened
+            ? openScreenForModel(opened)
+            : tool.pageLinks
+              ? withoutRoutes(result)
+              : tool.offersDocument
+                ? { offered: (result as { offered?: unknown }).offered }
+                : result;
         const full = JSON.stringify(forModel);
         if (full.length <= TOOL_RESULT_MAX_CHARS) {
             return {
