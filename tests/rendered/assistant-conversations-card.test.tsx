@@ -27,11 +27,12 @@ jest.mock('@/lib/api-client', () => ({
     apiDelete: (...a: unknown[]) => apiDelete(...a),
 }));
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { SWRConfig } from 'swr';
 
 import { setViewport, restoreViewport } from './viewport';
+import { conversations, setDeleting } from '@/components/assistant/kept-conversations';
 import { AssistantConversationsCard } from '@/app/account/profile/AssistantConversationsCard';
 // EN: `tests/rendered/setup.ts` mocks next-intl to resolve English whatever
 // the provider is handed. The Bulgarian copy's parity is the i18n gate's job.
@@ -55,6 +56,8 @@ beforeEach(() => {
     apiGet.mockReset();
     apiDelete.mockReset();
     apiGet.mockResolvedValue({ conversations: [] });
+    conversations.clear();
+    setDeleting('c1', false);
 });
 
 afterEach(restoreViewport);
@@ -124,6 +127,24 @@ describe('with conversations', () => {
         // The toast owns the 5s window, so nothing is sent on the click.
         expect(apiDelete).not.toHaveBeenCalled();
     });
+
+    it('takes it out of the assistant’s panel too', async () => {
+        // The panel is not on this page: it reads what it kept when the person
+        // goes back to the farm.
+        conversations.set('acme', { turns: [], id: 'c1' });
+        conversations.set('other', { turns: [], id: 'c2' });
+        apiDelete.mockResolvedValue({ ok: true });
+        mount(true);
+        const [first] = await screen.findAllByRole('button', { name: COPY.delete });
+        jest.useFakeTimers();
+        try {
+            fireEvent.click(first);
+            await act(async () => jest.advanceTimersByTime(5000));
+        } finally {
+            jest.useRealTimers();
+        }
+        expect([...conversations.keys()]).toEqual(['other']);
+    });
 });
 
 describe('delete-all on BOTH devices — the confirm switches implementation', () => {
@@ -155,5 +176,11 @@ describe('delete-all on BOTH devices — the confirm switches implementation', (
         // the assistant knows — two controls, two scopes, and the copy is the
         // only thing that distinguishes them.
         expect(COPY.deleteAllConfirmBody).toMatch(/remembered points are kept/i);
+
+        conversations.set('acme', { turns: [], id: 'c1' });
+        apiDelete.mockResolvedValue({ ok: true });
+        fireEvent.click(screen.getByRole('button', { name: COPY.deleteAllConfirm }));
+        await waitFor(() => expect(conversations.size).toBe(0));
+        expect(apiDelete).toHaveBeenCalledWith('/api/account/assistant-conversations');
     });
 });

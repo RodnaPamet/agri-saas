@@ -34,7 +34,7 @@ jest.mock('@/components/assistant/ask', () => ({
 }));
 
 import { AssistantPanel } from '@/components/assistant/AssistantPanel';
-import { conversations } from '@/components/assistant/use-assistant';
+import { conversations } from '@/components/assistant/kept-conversations';
 import { Modal } from '@/components/ui/modal';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ApiClientError } from '@/lib/api-client';
