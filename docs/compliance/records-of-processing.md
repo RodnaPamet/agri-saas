@@ -137,7 +137,7 @@ them) or for ever.
 | Registry models | `PersonProfile` (`FarmBrand` / `PublicFarmProfile` are tenant / projection data) |
 | Basis | Art 6(1)(a) consent (farm); setting a name publishes it (person) — **lawyer** |
 | Recipients | the public at `/f/{handle}`; search engines only if `indexable` |
-| Retention | until unpublished or deleted; person profile deleted on erasure |
+| Retention | until unpublished or deleted; person profile deleted on erasure. A logo or photo no page uses any more, and the small copy made from it: 30 days from when it stopped being used (`FARM_MEDIA_UNUSED_DAYS`, owner ruling 2026-12-26), then deleted with its bytes by the daily job `farm-media-retention` (#3806). **Not deleting yet:** the job only counts until the owner turns on `farms.unused-media-deletion`. Kept while the page is in a report not yet decided or removed by a moderator |
 | Transfers | public web |
 
 ### P6 — Referrals and referral leads
