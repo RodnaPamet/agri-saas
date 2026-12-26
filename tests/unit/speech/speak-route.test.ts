@@ -53,6 +53,7 @@ it('answers the sound, which nobody may store', async () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.text()).toBe('MP3');
     expect(mockSpeak.mock.calls[0][1]).toBe('Имате двеста килограма.');
+    expect(mockVoiceConsent).toHaveBeenCalledWith('u1', 'ai_voice');
 });
 
 it.each([

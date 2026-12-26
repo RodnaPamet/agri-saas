@@ -17,6 +17,7 @@ import { jsonResponse } from '@/lib/api-response';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import {
+    isVoiceConsentVersion,
     readVoiceConsent,
     recordVoiceConsent,
     VOICE_CONSENT_VERSION,
@@ -39,18 +40,18 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
     if (body?.agree !== true) {
         throw codedBadRequest('VOICE_CONSENT_NOT_GIVEN', 'agree must be true.');
     }
-    if (body.version !== VOICE_CONSENT_VERSION) {
+    if (!isVoiceConsentVersion(body.version)) {
         throw codedBadRequest(
             'VOICE_CONSENT_VERSION_MISMATCH',
             'The consent text shown is not the current one.',
             { currentVersion: VOICE_CONSENT_VERSION },
         );
     }
-    const state = await recordVoiceConsent(ctx.userId);
+    const state = await recordVoiceConsent(ctx.userId, body.version);
     logger.info('voice-consent.recorded', {
         component: 'voice-consent',
         userId: ctx.userId,
-        version: VOICE_CONSENT_VERSION,
+        version: body.version,
     });
     return jsonResponse(state, { headers: NO_STORE });
 });

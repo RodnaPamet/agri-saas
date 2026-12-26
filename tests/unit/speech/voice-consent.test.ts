@@ -8,8 +8,8 @@ type Row = Record<string, unknown> & { voiceConsentAt: Date | null; voiceConsent
 let row: Row;
 const updateMany = jest.fn(async (args: { where: { OR: unknown[] }; data: Partial<Row> }) => {
     // Mirrors the WHERE pinned below; the database evaluates the real one.
-    const { currentVersion } = jest.requireActual('@/lib/legal/voice-consent').voiceConsentState(null);
-    if (row.voiceConsentAt === null || row.voiceConsentVersion !== currentVersion) row = { ...row, ...args.data } as Row;
+    const kept = (args.where.OR[1] as { NOT: { voiceConsentVersion: { in: string[] } } }).NOT.voiceConsentVersion.in;
+    if (row.voiceConsentAt === null || !kept.includes(row.voiceConsentVersion ?? '')) row = { ...row, ...args.data } as Row;
     return { count: 1 };
 });
 
@@ -82,11 +82,25 @@ it('does not count an agreement to older words', async () => {
     expect(await (await GET(new NextRequest(URL), ctx)).json()).toMatchObject({ required: true, consentedAt: null, version: '2000-01-01' });
 });
 
+it('the words before the AI voice cover dictation, and not the voice', async () => {
+    const voice = () => assertVoiceConsent('u1', 'ai_voice').then(() => null, (e: { code: string }) => e.code);
+    const old = await post({ agree: true, version: '2026-12-24' });
+    // A phone with those words is not asked again.
+    expect(await old.json()).toMatchObject({ required: false, version: '2026-12-24', currentVersion: VOICE_CONSENT_VERSION });
+    expect([await gate(), await voice()]).toEqual([null, 'VOICE_CONSENT_REQUIRED']);
+
+    await agree();
+    expect([await gate(), await voice()]).toEqual([null, null]);
+    // A second phone, with the old words, takes nothing away.
+    await post({ agree: true, version: '2026-12-24' });
+    expect([row.voiceConsentVersion, await voice()]).toEqual([VOICE_CONSENT_VERSION, null]);
+});
+
 it('keeps the first time when the person agrees twice', async () => {
     await agree();
     expect(updateMany.mock.calls[0][0].where).toEqual({
         id: 'u1',
-        OR: [{ voiceConsentAt: null }, { NOT: { voiceConsentVersion: VOICE_CONSENT_VERSION } }],
+        OR: [{ voiceConsentAt: null }, { NOT: { voiceConsentVersion: { in: [VOICE_CONSENT_VERSION, VOICE_CONSENT_VERSION] } } }],
     });
 });
 

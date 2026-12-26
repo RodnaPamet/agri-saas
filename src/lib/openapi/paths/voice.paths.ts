@@ -135,6 +135,8 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
             'Bulgarian text in, an MP3 out, in one voice. Only while `getVoiceAvailability` says `speaks`.\n\n'
             + 'Send what is to be SAID: units, money and dates as words. At most 2,000 characters; send a longer '
             + 'answer in parts, at the end of a sentence, and play the first while the next is made.\n\n'
+            + 'The person\'s agreement has to be to `currentVersion`: `required: false` with an older `version` '
+            + 'covers dictation alone.\n\n'
             + '**Nothing is kept**, neither the text nor the sound. **30 a minute**; 40,000 characters a day per '
             + 'person over all their farms, and 400,000 a month per farm. A failed call uses nothing up.',
         tags: ['Assistant'],
@@ -177,7 +179,8 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
             'After the person pressed Agree. The words they agree to must say that the recording goes to '
             + '`provider`, that the names of the farm\'s blocks, parcels, products, crops and people go with it, '
             + 'that where the farm has the AI voice on the text of an answer goes there too, and that '
-            + 'Agrent keeps none of it. `version` is the version of the words the client SHOWED. '
+            + 'Agrent keeps none of it. `version` is the version of the words the client SHOWED; '
+            + 'the words before the AI voice (`2026-12-24`) are still taken, and cover dictation. '
             + 'Idempotent: a repeat keeps the first timestamp.',
         tags: ['Account'],
         body: z.object({ agree: z.literal(true), version: z.string() }).openapi('RecordVoiceConsentRequest'),

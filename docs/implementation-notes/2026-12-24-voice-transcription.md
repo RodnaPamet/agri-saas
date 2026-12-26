@@ -13,7 +13,8 @@ of the flag for everybody; the farm's own switch and each person's agreement sta
 **Later that day (owner):** dictation is on by default and open to every farm; a farm
 can turn it off. The answers are read by Google's Chirp 3 HD voice «Sulafat» and no
 longer by the phone's own, behind a second switch of the farm, `aiVoiceEnabled`, off
-until turned on (`POST /assistant/speak`). The consent text moved to 2026-12-26.
+until turned on (`POST /assistant/speak`). The consent text moved to
+2026-12-27; an agreement to 2026-12-24 still covers dictation.
 
 ## Design
 

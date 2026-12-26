@@ -46,7 +46,8 @@ export const POST = withApiErrorHandling(
             throw codedForbidden('SPEAK_DISABLED_FOR_FARM', 'Spoken answers are turned off for this farm.');
         }
         await assertAiConsent(ctx.userId);
-        await assertVoiceConsent(ctx.userId);
+        // The words of today only: the ones before said nothing of the answers.
+        await assertVoiceConsent(ctx.userId, 'ai_voice');
         await assertAiTierAllowed(ctx, 'standard');
         await assertAiBudget(ctx);
 
