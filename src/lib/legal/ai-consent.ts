@@ -43,6 +43,10 @@
  * form.
  * Version 2026-12-21 said «Само това, което изпращате», which was not true of
  * the assistant; that is why the version moved and everybody is asked again.
+ * Version 2026-12-26 (#3977) adds the stock with its prices, and names what was
+ * already sent and not named: an attached file, a delivery note, the names of
+ * the records the assistant opens or fills. The phone's build with these words
+ * went out first (agrent-ios#944): one without them is told to update.
  *
  * ── out of scope, deliberately ──
  *
@@ -62,7 +66,7 @@ import { codedForbidden } from '@/lib/errors/types';
  * changes — the provider, what is sent, or what the provider may do with it.
  * Both switches are recorded against it.
  */
-export const AI_CONSENT_VERSION = '2026-12-22';
+export const AI_CONSENT_VERSION = '2026-12-26';
 
 /** The provider named on the consent screen and in the privacy notice. */
 export const AI_PROVIDER_NAME = 'Anthropic';

@@ -113,9 +113,13 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
         ],
         says: 'Подготвих два разхода.',
     },
+    'autocorrect-product': {
+        steps: [['propose_stock_receipt', { productName: 'белите', quantity: 100, unitLabel: 'kg' }]],
+        says: 'Белуре ли имате предвид? 100 кг.',
+    },
     'two-question-and-open': {
-        steps: [['open_screen', { screen: 'grain.costs' }]],
-        says: 'Количеството се вижда в «Наличности». Отворих «Разходи».',
+        steps: [['list_stock', { name: 'карбамид' }], ['open_screen', { screen: 'grain.costs' }]],
+        says: '200 кг карбамид. Отварям «Разходи».',
     },
 
     'unclear-two-ivans': {
