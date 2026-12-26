@@ -53,7 +53,7 @@
  */
 import { z } from 'zod';
 
-import { CreateFarmTaskSchema, RecordDiaryTreatmentSchema, RecordFarmActivitySchema } from '@/lib/schemas';
+import { AddTaskCommentSchema, CreateFarmTaskSchema, RecordDiaryTreatmentSchema, RecordFarmActivitySchema } from '@/lib/schemas';
 import { CostCategorySchema, CreateCostEntrySchema } from '@/app-layer/schemas/grain.schemas';
 import { CreateItemSchema } from '@/app-layer/schemas/catalog.schemas';
 import { CreateInquirySchema, CreateListingSchema } from '@/app-layer/schemas/exchange.schemas';
@@ -91,12 +91,14 @@ import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
  * proposal as text until it grows a form.
  *
  * `field_note` is phone-only as well: the web shows a parcel's comments and has
- * no box to write one in.
+ * no box to write one in. `task_comment` is prepared for the phone, which saves
+ * it from the conversation with one tap (owner, 2026-12-26); the web has the box
+ * on the task's page and does not ask for the kind.
  *
  * A kind added here reaches only an app that says it has the form
  * (`openable-proposals.ts`): a phone stays on an old version for weeks.
  */
-export const PROPOSAL_KINDS = ['treatment', 'activity', 'cost', 'stock_receipt', 'task', 'field_note', 'weeds', 'crop_season', 'task_close', 'change', 'listing', 'insurance', 'offer_request', 'message', 'page_form'] as const;
+export const PROPOSAL_KINDS = ['treatment', 'activity', 'cost', 'stock_receipt', 'task', 'field_note', 'weeds', 'crop_season', 'task_close', 'task_comment', 'change', 'listing', 'insurance', 'offer_request', 'message', 'page_form'] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
 export interface AssistantProposal {
@@ -421,6 +423,22 @@ export const TaskCloseDraftSchema = z
     .partial()
     .strict();
 
+/** A comment on an open task: what was said, and the task it was said of. */
+const TASK_COMMENT_SAID = {
+    ...saidFieldsFrom(AddTaskCommentSchema, ['body'], 'AddTaskCommentSchema'),
+    body: z.string().trim().min(1).max(NOTE_LIMIT),
+};
+export const ProposeTaskCommentToolArgs = z
+    .object({ ...TASK_COMMENT_SAID, taskName: z.string().min(1).max(200), onScreen: z.literal(true) })
+    .partial()
+    .strict();
+export const TaskCommentDraftSchema = z
+    .object({
+        ...TASK_COMMENT_SAID,
+        chosenTask: z.object({ id: z.string().min(1), title: z.string().min(1) }).strict(),
+    })
+    .strict();
+
 /**
  * A listing for «Борса». The contact, the name shown on it and whether it
  * carries the farm's name are left out: they decide what strangers learn about
@@ -661,6 +679,7 @@ export const PROPOSAL_SCHEMAS: Readonly<Record<ProposalKind, z.ZodType<unknown>>
     weeds: WeedsDraftSchema,
     crop_season: CropSeasonDraftSchema,
     task_close: TaskCloseDraftSchema,
+    task_comment: TaskCommentDraftSchema,
     change: ChangeDraftSchema,
     listing: ListingDraftSchema,
     insurance: InsuranceDraftSchema,

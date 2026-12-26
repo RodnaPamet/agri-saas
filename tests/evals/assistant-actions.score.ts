@@ -354,6 +354,7 @@ export const TOOL_PREPARES: Readonly<Record<string, string>> = {
     propose_weeds: 'weeds',
     propose_crop_season: 'crop_season',
     propose_task_close: 'task_close',
+    propose_task_comment: 'task_comment',
     propose_change: 'change',
     propose_listing: 'listing',
     propose_insurance_request: 'insurance',
