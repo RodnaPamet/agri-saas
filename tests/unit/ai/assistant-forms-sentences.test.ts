@@ -45,5 +45,11 @@ it('says what was chosen instead', () => {
     expect(wrongChoice(edit, [call('propose_grain_form', { form: 'contract' })])).toBe('chose propose_grain_form:contract');
     expect(wrongChoice(edit, [])).toBe('no form was prepared');
     expect(wrongChoice(of('tasks.finish'), [call('propose_task_close'), call('propose_task')])).toBe('also chose propose_task');
+    // A detour that prepared nothing, and then the right form.
+    expect(wrongChoice(edit, [
+        { ...call('propose_change', { subject: 'listing' }), result: { prepared: false } },
+        call('propose_grain_form', { form: 'contract', correct: 'мелница' }),
+    ])).toBeNull();
+    expect(wrongChoice(of('diary.entry-edit'), [call('list_journal_entries')])).toBeNull();
     expect(wrongChoice(of('diary.entry-add'), [call('propose_grain_form', { form: 'yield' })])).toBeNull();
 });

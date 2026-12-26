@@ -516,6 +516,17 @@ export type ChangeResult =
         readonly note?: string;
     };
 
+/**
+ * Said when nothing of this kind fits. Asked about «цената в договора», the
+ * model looked among the listings, found none and gave up (#3891), while the
+ * contract has a form that finds it.
+ */
+const MEANT_ANOTHER_FORM =
+    'There is no such record of this kind. A grain contract, silo or yield record is corrected by '
+    + '`propose_grain_form`, a season or plan by `propose_planning_form`, a lease or land owner by '
+    + '`propose_rent_form`, a machine by `propose_machine_form`, a document by `propose_document_form`, '
+    + 'a note in the diary by `propose_diary_form`, each with `correct`. If the person means one of those, call that tool now with the same words. Otherwise ask.';
+
 const refused = (note: string): ChangeResult => ({ prepared: false, note });
 
 /**
@@ -560,6 +571,7 @@ export async function prepareChange(
             prepared: false,
             missing: ['which record'],
             unresolved: [{ said, candidates: found.slice(0, MAX_CHOICES).map((c) => c.label) }],
+            ...(only ? {} : { note: MEANT_ANOTHER_FORM }),
         };
     }
     const record = await subject.read(ctx, only.id);

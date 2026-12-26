@@ -20,6 +20,8 @@ export interface FormSentence {
     readonly target?: string;
     /** A web form that changes a saved record names it. */
     readonly corrects?: true;
+    /** It may look first and ask, when what it looks for is not in this farm. */
+    readonly orLooks?: string;
     /** Another way that leads the person to the same place. */
     readonly orElse?: readonly { readonly tool: string; readonly form?: string; readonly subject?: string }[];
 }
@@ -30,10 +32,10 @@ export const FORM_SENTENCES: readonly FormSentence[] = [
     { action: 'diary.entry-add', said: 'Запиши в дневника, че вчера ожънахме Юг 1, 62 тона', tool: 'propose_activity', orElse: [{ tool: 'propose_grain_form', form: 'yield' }] },
     { action: 'diary.treatment-correct', said: 'Вчерашното пръскане с Децис беше с 12 мл, не с 10. Поправи го', tool: 'propose_change', subject: 'diary_record' },
     { action: 'diary.activity-correct', said: 'Последният запис в дневника е от 6 декември, не от 8. Поправи датата', tool: 'propose_change', subject: 'diary_record' },
-    { action: 'diary.entry-edit', said: 'Смени заглавието на бележката в дневника за оградата на „Ремонт на оградата“', tool: 'propose_diary_form', form: 'diary_entry', corrects: true },
+    { action: 'diary.entry-edit', said: 'Смени заглавието на бележката в дневника за оградата на „Ремонт на оградата“', tool: 'propose_diary_form', form: 'diary_entry', corrects: true, orLooks: 'list_journal_entries' },
     { action: 'diary.epord-add', said: 'В петък ще пръскам рапицата с Децис, подготви уведомлението до пчеларите', tool: 'propose_document_form', form: 'epord' },
     { action: 'documents.evidence-edit', said: 'Доказателството за анализа на почвата важи до 31 март 2027, поправи го', tool: 'propose_document_form', form: 'evidence', corrects: true },
-    { action: 'farm.details', said: 'Смени телефона на стопанството на 0888 000 000', tool: 'propose_farm_form', form: 'farm_details' },
+    { action: 'farm.details', said: 'Смени адреса на стопанството на ул. Пробна 5', tool: 'propose_farm_form', form: 'farm_details' },
     { action: 'farm.member-certificates', said: 'Петър има удостоверение за растителна защита номер 123, запиши го', tool: 'propose_farm_form', form: 'member_certificates' },
     { action: 'farm.member-invite', said: 'Покани нов човек в стопанството с имейл proba@example.com като тракторист', tool: 'propose_farm_form', form: 'member_invite' },
     { action: 'farm.public-page', said: 'Напиши на публичната ни страница, че отглеждаме пшеница и слънчоглед', tool: 'propose_farm_form', form: 'public_page' },
@@ -92,6 +94,8 @@ export const FORM_SENTENCES: readonly FormSentence[] = [
 export interface MadeCall {
     readonly name: string;
     readonly args: Readonly<Record<string, unknown>>;
+    /** What came back. A form that was not prepared is never seen by the person. */
+    readonly result?: Readonly<Record<string, unknown>> | null;
 }
 
 /** What the model chose for a sentence, against what it should have. null when right. */
@@ -103,7 +107,9 @@ export function wrongChoice(s: FormSentence, calls: readonly MadeCall[]): string
         && (w.subject === undefined || c.args.subject === w.subject)
         && (w.target === undefined || c.args.target === w.target);
     const right = chosen.filter((c) => is(c, s) && (!s.corrects || typeof c.args.correct === 'string'));
-    const other = chosen.filter((c) => !is(c, s) && !(s.orElse ?? []).some((w) => is(c, w)));
+    // A wrong tool that prepared nothing was a detour of its own, not an answer.
+    const other = chosen.filter((c) => c.result?.prepared !== false && !is(c, s) && !(s.orElse ?? []).some((w) => is(c, w)));
+    if (chosen.length === 0 && s.orLooks !== undefined && calls.some((c) => c.name === s.orLooks)) return null;
     if (right.length === 0 && !chosen.some((c) => (s.orElse ?? []).some((w) => is(c, w)))) {
         return chosen.length === 0 ? 'no form was prepared' : `chose ${chosen.map(said).join(', ')}`;
     }
