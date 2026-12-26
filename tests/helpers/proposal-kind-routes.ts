@@ -20,6 +20,7 @@ export const PROPOSAL_KIND_ROUTE: Record<string, string> = {
     weeds: 'agro/parcels/[parcelId]/weed-observations',
     crop_season: 'agro/parcels/[parcelId]/crop-seasons',
     task_close: 'tasks/[taskId]/status',
+    task_comment: 'tasks/[taskId]/comments',
     // A correction is saved where its record lives, one route per subject.
     'change.task': 'tasks/[taskId]',
     'change.diary_record': 'journal/treatments/[treatmentGroupId]/definition',
@@ -95,6 +96,7 @@ export const UNGATED_KINDS: Readonly<Record<string, string>> = {
     weeds: 'POST …/weed-observations: a parcel and its weeds are part of every farm.',
     'change.task': 'PATCH /tasks/[taskId]: a task is part of every farm, corrected or not.',
     task_close: 'POST …/status: closing a task is part of every farm, as making one is.',
+    task_comment: 'POST …/comments: writing on a task is part of every farm, as making one is.',
     crop_season: 'POST …/crop-seasons: a parcel and its history are part of every farm.',
     insurance: 'POST /insurance/leads: a parcel can be insured on every farm, whatever its modules.',
     offer_request: 'POST /offers/leads: the catalogue of offers is the same for every farm.',

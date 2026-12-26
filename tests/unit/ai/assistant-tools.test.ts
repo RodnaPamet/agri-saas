@@ -146,6 +146,7 @@ const PROPOSE_ARGS: Record<string, string> = {
     propose_stock_receipt: JSON.stringify({ productName: 'селитра', quantity: 100 }),
     propose_task: JSON.stringify({ title: 'Проверка на помпата', farmTaskType: 'OTHER' }),
     propose_task_close: JSON.stringify({ taskName: 'помпата' }),
+    propose_task_comment: JSON.stringify({ taskName: 'помпата', body: 'Чакаме част' }),
     propose_field_note: JSON.stringify({ body: 'Има вода' }),
     propose_weeds: JSON.stringify({ weeds: ['Балур'] }),
     propose_change: JSON.stringify({ subject: 'task', name: 'помпата', set: { dueOn: '2026-12-28' } }),

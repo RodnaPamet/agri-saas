@@ -153,6 +153,7 @@ import {
     ProposeMessageToolArgs,
     ProposeOfferRequestToolArgs,
     ProposeTaskCloseToolArgs,
+    ProposeTaskCommentToolArgs,
     ProposeTaskToolArgs,
     ProposeWeedsToolArgs,
     STOCK_CATEGORY_VALUES,
@@ -875,6 +876,17 @@ const ONE_PARCEL_PROPERTIES = {
 };
 
 type ParcelRecordWords = { blockName?: string; parcelNumber?: string } & Record<string, unknown>;
+
+/** The open task that was meant: the one on the screen, or by a word of its title. */
+async function saidTask(
+    ctx: RequestContext,
+    { taskName, onScreen }: { taskName?: string; onScreen?: true },
+    access: ToolAccess,
+) {
+    const shown = access.openRecord?.kind === 'task' ? access.openRecord.id : undefined;
+    if (onScreen && shown !== undefined) return openTaskById(ctx, shown);
+    return taskName === undefined ? { task: null, unresolved: [] } : resolveOpenTask(ctx, taskName);
+}
 
 /** A record posted under one parcel: its words resolved, then drafted or asked about. */
 async function prepareParcelRecord(
@@ -2621,12 +2633,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 completed?: boolean;
                 comment?: string;
             };
-            const shown = access.openRecord?.kind === 'task' ? access.openRecord.id : undefined;
-            const { task, unresolved } = onScreen && shown !== undefined
-                ? await openTaskById(ctx, shown)
-                : taskName === undefined
-                    ? { task: null, unresolved: [] }
-                    : await resolveOpenTask(ctx, taskName);
+            const { task, unresolved } = await saidTask(ctx, { taskName, onScreen }, access);
             if (!task) return { prepared: false, missing: ['which open task'], unresolved, understood: said };
             // Weeds and «no weeds» together answer nothing, so the form asks.
             const named = weeds && !noWeeds ? [...new Set(await Promise.all(weeds.map(weedValue)))] : null;
@@ -2640,6 +2647,46 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
         },
         proposes: 'task_close',
+    },
+    propose_task_comment: {
+        keyScopes: ['tasks'],
+        farmData: true,
+        def: {
+            name: 'propose_task_comment',
+            description:
+                'PREPARE a comment on ONE open task for the person to confirm. Writes NOTHING. Use it '
+                + 'when they want something written on a task («добави към задачата за помпата, че '
+                + 'чакаме част»). A finished task is propose_task_close; something about a field and no '
+                + 'task is propose_field_note. While the result has `prepared: false`, ask what is '
+                + '`missing`, offering the `candidates`, then call again. Never send an id; never add '
+                + 'to what they said.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    taskName: { type: 'string', description: 'A word or two from the title of the task, as said: «помпата».' },
+                    onScreen: ON_SCREEN_ARG,
+                    body: { type: 'string', description: 'The comment, in the person\'s own words.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: ProposeTaskCommentToolArgs,
+        run: async (ctx, args, access) => {
+            const { body, ...which } = ProposeTaskCommentToolArgs.parse(args) as {
+                body?: string;
+                taskName?: string;
+                onScreen?: true;
+            };
+            const { task, unresolved } = await saidTask(ctx, which, access);
+            const missing = [...(task ? [] : ['which open task']), ...(body ? [] : ['what to write'])];
+            if (!task || !body) {
+                return { prepared: false, missing, unresolved, understood: { ...(body ? { body } : {}), ...(task ? { task: task.title } : {}) } };
+            }
+            const outcome = proposeDraft('task_comment', { body, chosenTask: task });
+            if (!outcome.ok) throw new Error(outcome.message);
+            return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
+        },
+        proposes: 'task_comment',
     },
     propose_change: {
         keyScopes: ['tasks', 'journal', 'grain', 'inventory', 'exchange'],
