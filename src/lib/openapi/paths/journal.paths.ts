@@ -412,6 +412,13 @@ const JournalListQuery = z.object({
         param: { name: 'occurredTo', in: 'query' },
         description: 'Inclusive upper bound on `occurredAt`.',
     }),
+    occurredOn: z.string().optional().openapi({
+        param: { name: 'occurredOn', in: 'query' },
+        description:
+            'A period as whole days on the farm\'s clock, `2026-11-01|2026-11-30`; either side may be '
+            + 'empty. Takes the place of `occurredFrom` and `occurredTo`.',
+        example: '2026-11-01|2026-11-30',
+    }),
     deleted: z.enum(['true', 'false']).optional().openapi({
         param: { name: 'deleted', in: 'query' },
         description:

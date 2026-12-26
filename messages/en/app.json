@@ -6819,7 +6819,8 @@
         "filter": {
             "type": "Type",
             "status": "Status",
-            "crop": "Culture"
+            "crop": "Culture",
+            "date": "Date"
         },
         "measure": {
             "COUNT": "Count",

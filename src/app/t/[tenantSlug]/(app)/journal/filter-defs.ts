@@ -1,7 +1,7 @@
 /**
  * Field-journal list-page filter configuration.
  *
- * Keys align with `JournalQuerySchema`: type, status. Values MUST match
+ * Keys align with `JournalQuerySchema`: type, status, crop, occurredOn. Values MUST match
  * the Prisma enums (LogEntryType, LogEntryStatus) — the UI selection is
  * passed straight through to Prisma.
  */
@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/filter/filter-definitions';
 import type { FilterType } from '@/components/ui/filter';
 import type { useTranslations } from 'next-intl';
-import { CircleDot, Layers, Sprout } from 'lucide-react';
+import { CalendarDays, CircleDot, Layers, Sprout } from 'lucide-react';
 import { CROP_PICKER_VALUES } from '@/lib/grain/crop-picker';
 import type { CropPickerValue } from '@/lib/grain/crop-picker';
 
@@ -80,7 +80,6 @@ export const LOG_ENTRY_STATUS_LABELS = {
 const STATIC_DEFS = {
     type: {
         label: 'Type',
-        description: 'Field-event category.',
         group: 'Attributes',
         icon: Layers,
         options: optionsFromEnum(LOG_ENTRY_TYPE_LABELS),
@@ -89,7 +88,6 @@ const STATIC_DEFS = {
     },
     status: {
         label: 'Status',
-        description: 'Planned vs done.',
         group: 'Attributes',
         icon: CircleDot,
         options: optionsFromEnum(LOG_ENTRY_STATUS_LABELS),
@@ -99,11 +97,20 @@ const STATIC_DEFS = {
     // Culture (crop) — dnevnik #10. Matches the operation line's parcel crop.
     crop: {
         label: 'Culture',
-        description: 'Crop of the treated parcel.',
         group: 'Attributes',
         icon: Sprout,
         options: optionsFromEnum(CROP_FILTER_LABELS),
         multiple: true,
+        resetBehavior: 'clearable',
+    },
+    // The period, in the shape of the expenses' date facet (#3897).
+    occurredOn: {
+        // The words come from the catalogue below.
+        label: 'occurredOn',
+        group: 'Attributes',
+        icon: CalendarDays,
+        options: null,
+        type: 'dateRange',
         resetBehavior: 'clearable',
     },
 } satisfies Record<string, FilterDefInput>;
@@ -132,6 +139,8 @@ export function buildJournalFilters(
                 return { ...f, label: t('filter.status'), options: localize(f.options, 'status') };
             case 'crop':
                 return { ...f, label: t('filter.crop'), options: localize(f.options, 'crop') };
+            case 'occurredOn':
+                return { ...f, label: t('filter.date') };
             default:
                 return f;
         }

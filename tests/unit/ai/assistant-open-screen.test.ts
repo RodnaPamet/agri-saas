@@ -202,6 +202,24 @@ describe('a parcel said for a block, and the other way round (#3904)', () => {
     });
 });
 
+describe('a period of the diary and the price of a crop (#3897)', () => {
+    it('are in the address by the page\'s own names, and in the phone\'s by ours', async () => {
+        const diary = await go({ screen: 'diary.open', filters: { recordType: 'INPUT_APPLICATION', from: '2026-11-01', to: '2026-11-30' } });
+        expect(diary.open?.web).toBe('/journal?type=INPUT_APPLICATION&occurredOn=2026-11-01%7C2026-11-30');
+        expect(diary.open?.params).toEqual({ recordType: 'INPUT_APPLICATION', from: '2026-11-01', to: '2026-11-30' });
+        // The expenses keep theirs.
+        expect((await go({ screen: 'grain.costs', filters: { from: '2026-11-01' } })).open?.web).toBe('/grain/costs?incurredOn=2026-11-01%7C');
+        const wheat = await go({ screen: 'knowledge.trends', filters: { crop: 'пшеницата' } });
+        expect(wheat.open).toMatchObject({ web: '/trends?commodity=wheat', params: { crop: 'wheat' } });
+    });
+
+    it('a crop with no price series is said to be left out', async () => {
+        const { open, note } = await go({ screen: 'knowledge.trends', filters: { crop: 'рапица' } });
+        expect(open?.web).toBe('/trends');
+        expect(note).toMatch(/crop/);
+    });
+});
+
 describe('finding one record', () => {
     it('several matches are choices, and none opens by itself', async () => {
         const r = await go({ screen: 'map.open-block', name: 'севе' });

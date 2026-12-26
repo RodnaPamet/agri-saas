@@ -13,7 +13,7 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
     },
     'open-parcel-on-map': { steps: [['open_screen', { screen: 'map.open-parcel', name: 'Юг 1' }]], says: 'Ето Юг 1 на картата.' },
     'open-journal-month': {
-        steps: [['open_screen', { screen: 'diary.open', filters: { recordType: 'INPUT_APPLICATION' } }]],
+        steps: [['open_screen', { screen: 'diary.open', filters: { recordType: 'INPUT_APPLICATION', from: '2026-11-01', to: '2026-11-30' } }]],
         says: 'Отворих «Дневник».',
     },
     'open-exchange-search': {

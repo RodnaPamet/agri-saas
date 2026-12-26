@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { csvEnumField, csvIdField } from '@/lib/validation/query-params';
 import { LogEntryType, LogEntryStatus } from '@prisma/client';
 import { normalizeQ } from '@/lib/filters/query-helpers';
+import { diaryPeriodField } from '@/lib/journal/period';
 import { jsonResponse } from '@/lib/api-response';
 import { jsonWithETag } from '@/lib/http/etag';
 
@@ -21,6 +22,7 @@ const JournalQuerySchema = z.object({
     q: z.string().optional().transform(normalizeQ),
     occurredFrom: z.string().optional(),
     occurredTo: z.string().optional(),
+    occurredOn: diaryPeriodField,
     // dnevnik filters (#10)
     crop: csvIdField(),
     locationId: z.string().optional(),
@@ -43,6 +45,7 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
         q: query.q,
         occurredFrom: query.occurredFrom,
         occurredTo: query.occurredTo,
+        ...query.occurredOn,
         crop: query.crop,
         locationId: query.locationId,
         cropPlanId: query.cropPlanId,

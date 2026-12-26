@@ -112,7 +112,7 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     {
         key: 'diary.open',
         module: 'JOURNAL',
-        filters: ['recordType', 'recordStatus', 'crop'],
+        filters: ['recordType', 'recordStatus', 'crop', 'from', 'to'],
     },
     {
         key: 'diary.open-one',
@@ -184,7 +184,7 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     { key: 'knowledge.library', need: 'library' },
     { key: 'knowledge.library-book', need: 'library', record: { kind: 'book', list: 'knowledge.library' } },
     { key: 'knowledge.news' },
-    { key: 'knowledge.trends' },
+    { key: 'knowledge.trends', filters: ['crop'] },
     { key: 'knowledge.soil' },
     { key: 'knowledge.satellite' },
 

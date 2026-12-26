@@ -38,6 +38,7 @@ import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 import { listBooks } from '@/app-layer/usecases/library';
 import { listItems } from '@/app-layer/usecases/catalog';
 import { listCostEntries } from '@/app-layer/usecases/cost-entry';
+import { TREND_CHARTABLE } from '@/app-layer/schemas/trends.schemas';
 import { listLocationsPaginated } from '@/app-layer/usecases/location';
 import { isModuleAvailable } from '@/app-layer/usecases/modules';
 import { listParcelPlaceOptions } from '@/app-layer/usecases/parcel';
@@ -461,13 +462,16 @@ async function applyFilters(screen: AssistantScreen, filters: Filters): Promise<
         const slug = cropOf(crop);
         // The market filters by the canonical slug, the farm's own lists by
         // the crop picker's value, which has fewer crops.
-        const value = slug === null ? '' : screen.key === 'market.exchange' ? slug : cropPickerValueFor(slug);
+        const bySlug = screen.key === 'market.exchange' || screen.key === 'knowledge.trends';
+        // «Тенденции» draws only what has a price series; another crop is said to be left out.
+        const drawn = screen.key !== 'knowledge.trends' || (TREND_CHARTABLE as readonly string[]).includes(slug ?? '');
+        const value = slug === null || !drawn ? '' : bySlug ? slug : cropPickerValueFor(slug);
         // A block opens on its map, and only its overview filters by crop.
         const block = screen.key === 'map.open-block';
         if (slug === null || value === '' || (block && tab && tab !== 'overview')) left.push('crop');
         else {
             params.crop = slug;
-            query.set(screen.key === 'market.exchange' ? 'commodity' : 'crop', value);
+            query.set(bySlug ? 'commodity' : 'crop', value);
             if (block) query.set('tab', 'overview');
             words.push(await translateFor(LABEL_LOCALE, `trends.commodities.${slug}`));
         }
@@ -491,7 +495,7 @@ async function applyFilters(screen: AssistantScreen, filters: Filters): Promise<
     if (to) params.to = to;
     if (from) words.push(`от ${bgDay(from)}`);
     if (to) words.push(`до ${bgDay(to)}`);
-    if (from || to) query.set('incurredOn', `${from ?? ''}|${to ?? ''}`);
+    if (from || to) query.set(screen.key.startsWith('diary.') ? 'occurredOn' : 'incurredOn', `${from ?? ''}|${to ?? ''}`);
     return { params, query, words, left };
 }
 
