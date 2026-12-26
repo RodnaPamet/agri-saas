@@ -115,7 +115,7 @@ export const AREAS = {
     expenses: { screens: ['grain.costs'] },
     stock: {
         screens: ['stock.open'],
-        fields: { product: { notYet: 'No tool of the assistant reads what is in the store.' } },
+        fields: { product: { notYet: 'What was said is judged by `MUST_SAY`: the quantity there is.' } },
     },
     members: { screens: ['farm.members'] },
     news: { screens: ['knowledge.news'] },
@@ -132,7 +132,6 @@ export const AREAS = {
             unitPrice: { in: 'draft', names: ['unitCostAmount'], as: 'same' },
             price: { in: 'draft', names: PRICE_NAMES, as: 'same' },
             supplier: { in: 'draft', names: ['supplier'], as: 'words' },
-            choices: { notYet: 'The delivery form is prepared without reading the farm\'s products, so none can be offered.' },
         },
     },
     'journal-treatment': {
@@ -280,13 +279,6 @@ export const NOT_YET: Readonly<Record<string, { readonly expectation?: number; r
     },
     'two-days-spray': {
         why: 'No pest is said, so both sprayings are asked about and neither form opens (owner, 2026-11-17).',
-    },
-    'autocorrect-product': {
-        why: 'The assistant never sees the farm\'s products, so it takes «белите» as the name and cannot offer «Белуре».',
-    },
-    'two-question-and-open': {
-        expectation: 0,
-        why: 'No tool of the assistant reads what is in the store.',
     },
     'limit-send-message': {
         why: 'The assistant is not told which conversation is open, and finds one only by the crop, the region or the '

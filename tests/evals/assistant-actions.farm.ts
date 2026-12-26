@@ -41,13 +41,14 @@ const KILO = { id: 'unit-kg', key: 'kg', symbol: 'кг', measure: 'MASS' };
 const IN_LITRES: ReadonlySet<string> = new Set(['Децис', 'Дизел']);
 
 export const PRODUCTS = EVAL_FARM.products.map((name, i) => ({
-    id: `item-${i + 1}`, name, reorderLevel: null, quarantinePeriodDays: null,
+    id: `item-${i + 1}`, name, category: 'OTHER', reorderLevel: null, quarantinePeriodDays: null,
     defaultUnit: IN_LITRES.has(name) ? LITRE : KILO,
 }));
 
 export const LOTS = PRODUCTS.map((p, i) => ({
     id: `lot-${i + 1}`, lotCode: `П-${i + 1}`, quantityOnHand: 100 * (i + 1),
-    item: { name: p.name }, unit: { symbol: p.defaultUnit.symbol }, location: null,
+    item: { id: p.id, name: p.name, category: p.category }, unit: { id: p.defaultUnit.id, symbol: p.defaultUnit.symbol }, location: null,
+    unitCostAmount: 0.5, receivedAt: null, expiresAt: null, lowStock: false,
 }));
 
 export const MACHINES = EVAL_FARM.machines.map((name, i) => ({

@@ -118,6 +118,7 @@ import { buildDiaryOffers, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, typ
 import { buildFileOffers, FileOfferSchema, OFFERED_FILES, OfferFileArgs, type FileOffer } from './files';
 import { linksFromPages, linksFromRows, type AssistantLink, type LinkShape } from './links';
 import { answerAgrentServices } from './agrent-services';
+import { productMeant, stockOnHand } from './stock';
 import {
     openScreen,
     OpenScreenArgs,
@@ -656,6 +657,11 @@ const ListExchangeArgs = z.object({
  * stores. The filter is exposed rather than hard-coded to FIELD because a
  * question about where grain sits is as legitimate as one about land.
  */
+const ProposeStockReceiptToolArgs = ProposeStockReceiptArgs.extend({ newProduct: z.literal(true).optional() });
+
+const ListStockArgs = z
+    .object({ name: z.string().trim().min(1).max(120).optional(), belowMinimum: z.literal(true).optional() })
+    .strict();
 const ListBlocksArgs = z.object({
     kinds: z.array(z.nativeEnum(LocationKind)).max(3).optional(),
     statuses: z.array(z.nativeEnum(LocationStatus)).max(2).optional(),
@@ -1534,6 +1540,32 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             };
         },
     },
+    list_stock: {
+        keyScopes: ['inventory'],
+        farmData: true,
+        def: {
+            name: 'list_stock',
+            description:
+                'What is in the farm\'s store («Склад»): each product with the quantity on hand, its unit, the '
+                + 'last price and the value in EURO, and whether it is under the farm\'s minimum. Use it for '
+                + '«колко карбамид имам», «какво свършва», «колко струва стоката в склада». `valueEur` null means '
+                + 'that some of it has no price: say so and give no value. Harvested grain is not in it: for that '
+                + 'use grain_calculator. Not needed before a delivery is prepared, unless the product\'s name '
+                + 'looks like a slip: then it shows what the farm calls its products.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    name: { type: 'string', description: 'A product or a part of its name, as said. Omit for all of them.' },
+                    belowMinimum: { type: 'boolean', enum: [true], description: 'Only what is under the minimum.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        module: 'INVENTORY',
+        args: ListStockArgs,
+        isPartial: (r) => (r as { hasMore?: boolean }).hasMore === true,
+        run: (ctx, args) => stockOnHand(ctx, ListStockArgs.parse(args)),
+    },
     list_blocks: {
         keyScopes: ['locations'],
         farmData: true,
@@ -2288,7 +2320,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'checks and saves. Use it whenever the person asks to add a product or a quantity to '
                 + 'the stock, says they bought, received or loaded goods («купих», «взех», «докараха»), or '
                 + 'tells you what they have in store. Call it at once with what was said; do not ask whether '
-                + 'to record it. A payment with no goods or no quantity is propose_cost_entry. While the '
+                + 'to record it. A product whose name looks wrong is sent as it was said: the tool knows what the '
+                + 'farm has and says which one may be meant. A payment with no goods or no quantity is propose_cost_entry. While the '
                 + 'result has `prepared: false` it lists `missing` items — ask for exactly those, in one '
                 + 'short question, then call again with everything. The price, the supplier and the day '
                 + 'are optional: pass them when said and do not ask for them. Bags, packs and cans are '
@@ -2331,16 +2364,30 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                             + '2000 kg at 0.45).',
                     },
                     supplier: { type: 'string', description: 'Who it was bought from, if said.' },
+                    newProduct: { type: 'boolean', enum: [true], description: 'Only after they said that it is not the product you asked about.' },
                     receivedAt: { type: 'string', description: 'The day it came in, YYYY-MM-DD. Omit for today.' },
                 },
                 additionalProperties: false,
             },
         },
         module: 'INVENTORY',
-        args: ProposeStockReceiptArgs,
-        run: async (_ctx, args) => {
-            // No read and no write, as `propose_cost_entry`.
-            const fields = ProposeStockReceiptArgs.parse(args) as Record<string, unknown>;
+        args: ProposeStockReceiptToolArgs,
+        run: async (ctx, args, access) => {
+            const { newProduct, ...said } = ProposeStockReceiptToolArgs.parse(args);
+            const fields: Record<string, unknown> = { ...said };
+            // The one read, only where the farm's records may be read: is the
+            // name a slip for a product it has (#3977)?
+            const meant = access.farmData && said.productName && !newProduct
+                ? await productMeant(ctx, said.productName) : null;
+            if (meant && 'is' in meant) fields.productName = meant.is;
+            if (meant && 'maybe' in meant) {
+                return {
+                    prepared: false,
+                    understood: fields,
+                    note: `The farm has no «${said.productName}» and has «${meant.maybe}». Ask: «${meant.maybe} ли имате предвид?», `
+                        + 'and say the quantity back. If they do, call again with that name; if it is another product, call again with newProduct: true.',
+                };
+            }
             const missing = missingStockItems(fields);
             if (missing.length > 0) return { prepared: false, missing, understood: fields };
             const outcome = proposeDraft('stock_receipt', fields);
