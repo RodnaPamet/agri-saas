@@ -34,6 +34,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { pageOfAnswer } from './answer-page';
 import { endingEvent } from './endings';
 import { mergeLinks, type AssistantLink } from './links';
 import type { AssistantProposal, PreparedProposal } from './propose';
@@ -41,7 +42,7 @@ import type { ScreenTarget } from './open-screen';
 import { preparesForm, runTool, toolDefs, type AssistantPromotionBlock, type DocumentOffer, type ToolAccess } from './tools';
 import { sseFormat, type AssistantStreamEvent } from './stream-events';
 import type { HaltCode } from '../safety/refusal-codes';
-import type { AiCompletion, AiMessage } from '../provider/types';
+import type { AiCompletion, AiMessage, AiToolCall } from '../provider/types';
 import type { RequestContext } from '@/app-layer/types';
 import { logger } from '@/lib/observability';
 import { recordStageTiming } from './stage-timing-store';
@@ -222,6 +223,8 @@ export async function runToolLoop(
     const documents = new Map<string, DocumentOffer>();
     let open: ScreenTarget | null = null;
     let choices: readonly ScreenTarget[] = [];
+    /** The reads that answered, in the model's order: `pageOfAnswer`. */
+    const answeredReads: AiToolCall[] = [];
     let readStrangersText = false;
     let halt: HaltCode | null = null;
     let text: string | null = null;
@@ -346,6 +349,7 @@ export async function runToolLoop(
             const call = admitted[i] as (typeof admitted)[number];
             const outcome = outcomes[i] as (typeof outcomes)[number];
             if (outcome.truncated) truncatedAny = true;
+            if (outcome.ok) answeredReads.push(call);
             if (outcome.partial) partialAny = true;
             if (outcome.links.length > 0) linkGroups.push([...outcome.links]);
             if (outcome.promotions && outcome.promotions.length > 0) {
@@ -411,6 +415,13 @@ export async function runToolLoop(
         providerMs += now() - finalStarted;
         providerCalls += 1;
         text = final.text ?? '';
+    }
+
+    // An answer read from a list that has a page of its own offers that page.
+    // Not over a form, a document or a page the model named itself.
+    if (open === null && choices.length === 0 && proposal === null && documents.size === 0) {
+        const page = pageOfAnswer(answeredReads);
+        if (page) open = (await runTool(deps.ctx, 'open_screen', JSON.stringify(page), deps.access)).open ?? null;
     }
 
     // Precedence, so a turn carries at most one halt. Truncation is the
