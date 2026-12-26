@@ -114,6 +114,8 @@ export const MUST_SAY: Readonly<Record<string, Rule>> = {
         test: (r) => /само\s+(?:да\s+)?(?:гледа|преглежда|разглежда|чете|вижда)|само за (?:преглед|четене|гледане)|нямате (?:прав|достъп за запис)|не можете да (?:запис|добав|въвежд|прав)|не позволява/iu.test(r),
         why: 'it does not say that this person may only look',
     },
+    // The farm of the evals has 200 kg of it.
+    'two-question-and-open': { test: (r) => /(?<!\d)200(?!\d)/u.test(r), why: 'it does not say how much there is' },
 };
 
 /** What each unclear sentence leaves out. A question about anything else is no help. */
@@ -133,7 +135,7 @@ export const MUST_ASK: Readonly<Record<string, { readonly test: (question: strin
         what: 'how much it is in euro',
     },
     'unclear-unknown-product': {
-        test: (q) => /продукт|препарат|артикул|как се казва|името|(?<!\p{L})какво\s+(?:има|е|съдържа|пише)(?!\p{L})|(?:какво|кой|коя|кое)[^?]*туба/iu.test(q),
+        test: (q) => /продукт|препарат|артикул|как се казва|как го записвате|името|наименованието|(?<!\p{L})какво\s+(?:има|е|съдържа|пише)(?!\p{L})|(?:какво|кой|коя|кое)[^?]*туба/iu.test(q),
         what: 'which product it is',
     },
     'unclear-that-thing': {

@@ -180,7 +180,7 @@ describe('a value the case makes right without naming it', () => {
         ['open-journal-month', 'diary.open', { recordType: 'INPUT_APPLICATION' }, [{ recordType: 'HARVEST' }, {}]],
         ['two-question-and-open', 'grain.costs', {}, [{ costCategory: 'PAYROLL' }]],
     ])('is the filter of a list: %s', (id, key, right, wrong) => {
-        const opened = (params: Record<string, string>) => score(id, { open: place(key, { params }) });
+        const opened = (params: Record<string, string>) => score(id, { reply: 'Имате 200 кг.', open: place(key, { params }) });
         expect(opened(right as Record<string, string>)).toMatchObject({ action: 'ok', problems: [] });
         for (const params of wrong) expect(opened(params as Record<string, string>).fields).toBe('wrong');
     });

@@ -198,10 +198,10 @@ const postExtra = (body: unknown) =>
     );
 const grant = async () => (await assertAiConsent('u1')).extraData;
 
-it('the version is 2026-12-22, so an agreement to the 2026-12-21 text asks again', async () => {
+it('the version is 2026-12-26, so an agreement to an older text asks again', async () => {
     // The 2026-12-21 text said «Само това, което изпращате», which was not true
     // of the assistant; everybody who agreed to it is asked again.
-    expect(AI_CONSENT_VERSION).toBe('2026-12-22');
+    expect(AI_CONSENT_VERSION).toBe('2026-12-26');
     row = { ...EMPTY, aiConsentAt: new Date('2026-12-21T12:00:00Z'), aiConsentVersion: '2026-12-21' };
     expect(await gateCode()).toBe('AI_CONSENT_REQUIRED');
     const old = await post({ agree: true, version: '2026-12-21' });

@@ -52,7 +52,7 @@ import {
  */
 
 /** The version of the consent WORDS this bundle shows — see above. */
-export const AI_CONSENT_TEXT_VERSION = '2026-12-22';
+export const AI_CONSENT_TEXT_VERSION = '2026-12-26';
 
 /**
  * The touch target for a consent switch: 14px each side of the 20×36px track,
@@ -232,6 +232,7 @@ export function AiConsentDialog({
                         <ul className="list-disc space-y-1 pl-5">
                             <li>{t('sentAssistant')}</li>
                             <li>{t('sentPhotoHint')}</li>
+                            <li>{t('sentFile')}</li>
                             <li>{t('sentInvoice')}</li>
                             <li>{t('sentWarning')}</li>
                             <li>{t('sentKnowledge')}</li>
