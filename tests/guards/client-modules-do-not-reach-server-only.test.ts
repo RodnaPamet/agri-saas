@@ -34,13 +34,11 @@
  *
  * ## `import type` is ERASED, so it is not a reach
  *
- * That same chain is the live proof: `FieldBriefingCard` does
- * `import type { FieldBriefingPayload } from '@/app-layer/usecases/satellite-briefing'`,
- * and that usecase imports `getLocale` from `next-intl/server`. The type import
- * emits no require, so it is correct code — and a guard that flagged it would
- * have been switched off on its first run. The exclusion is asserted below
- * against that real chain rather than only against a synthetic case, so it
- * stays proved rather than assumed.
+ * `import type` emits no require, so it is correct code, and a guard that
+ * flagged it would have been switched off on its first run. `FieldBriefingCard`
+ * was the live proof until 2026-12-26, when `satellite-briefing` stopped
+ * importing `next-intl/server`; nothing else in the repo has the shape, so the
+ * exclusion is proved on a crafted pair below.
  *
  * ## The live population is CLEAN, which is why the proof is a crafted offender
  *
@@ -249,22 +247,23 @@ describe("a 'use client' module does not reach a server-only module (#3070)", ()
         }
     });
 
-    it('control: a type-only import is not a reach — proved on the real chain', () => {
-        const card = path.join(
-            SRC,
-            'app/t/[tenantSlug]/(app)/dashboard/FieldBriefingCard.tsx',
-        );
-        // If this file moves, the exclusion loses its live proof — fail rather
-        // than silently fall back to the synthetic case.
-        expect(fs.existsSync(card)).toBe(true);
-        const src = code(card);
-        expect(USE_CLIENT.test(src)).toBe(true);
-        // It really does name a module that is server-only…
-        expect(src).toMatch(/import type \{[^}]*\} from '@\/app-layer\/usecases\/satellite-briefing'/);
-        const briefing = path.join(SRC, 'app-layer/usecases/satellite-briefing.ts');
-        expect(SERVER_ONLY_IMPORT.test(code(briefing))).toBe(true);
-        // …and is still clean, because the import is erased.
-        expect(reachesServerOnly(card)).toBeNull();
+    it('control: a type-only import is not a reach, and the same import of a value is', () => {
+        const dir = fs.mkdtempSync(path.join(SRC, '.client-boundary-type-'));
+        try {
+            fs.writeFileSync(
+                path.join(dir, 'server-leaf.ts'),
+                "import { getLocale } from 'next-intl/server';\nexport interface T { a: 1 }\nexport const x = getLocale;\n",
+            );
+            const typed = path.join(dir, 'typed.tsx');
+            fs.writeFileSync(typed, "'use client';\nimport type { T } from './server-leaf';\nexport const A: T = { a: 1 };\n");
+            const valued = path.join(dir, 'valued.tsx');
+            fs.writeFileSync(valued, "'use client';\nimport { x } from './server-leaf';\nexport const A = x;\n");
+
+            expect(reachesServerOnly(typed)).toBeNull();
+            expect(reachesServerOnly(valued)).not.toBeNull();
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     it("control: the login page is a client module and the footer's mount is a server layout", () => {
