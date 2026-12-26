@@ -359,6 +359,7 @@ function data(over: Partial<CalculatorData> = {}): CalculatorData {
         // off the page entirely.
         unallocatedToCrop: { amount: 0, areaHa: 0, parcelIds: [], currencies: [] },
         imputedLandCharge: { perHa: null, areaHa: 0, totalAmount: null, refusalCode: null },
+        support: { currency: 'EUR', amount: 0, crops: [] },
         truncated: false,
         ...over,
     };

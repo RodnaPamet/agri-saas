@@ -376,13 +376,14 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             'The whole calculator payload, identical to what the web page renders — both call ' +
             '`buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. ' +
             'Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, ' +
-            '`cashOut`, `stockUse`, `unallocatedToCrop`, `imputedLandCharge`, `truncated`. ' +
+            '`cashOut`, `stockUse`, `unallocatedToCrop`, `imputedLandCharge`, `support`, `truncated`. ' +
             'Every field is a number, string, boolean or array thereof — no Decimal, no Date. ' +
             '`unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never ' +
             'be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, ' +
             'so summing only the rows reports a cost that shrank. ' +
             '`stockUse` is what was used from the store, already inside the crop costs; `cashOut` is what was ' +
             'paid. The same bag appears in both, so the two are never added. ' +
+            '`support` is what the published support rates come to on each crop’s land; an estimate, in none of the net worths. ' +
             'Carries a weak ETag and honours `If-None-Match` with a 304. ' +
             'Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.',
         tags: ['Grain'],

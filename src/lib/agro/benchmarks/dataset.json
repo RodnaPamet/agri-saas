@@ -220,6 +220,8 @@
       "campaign": 2025,
       "currency": "EUR",
       "perHaStotinki": 12072,
+      "firstHa": 30,
+      "holdingMaxHa": 600,
       "cite": {
         "source": "mzh-dpopdu-2025-final",
         "page": 1
