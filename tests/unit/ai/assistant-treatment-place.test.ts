@@ -164,6 +164,23 @@ describe('propose_treatment asks until the record is complete', () => {
         expect(assertModuleEnabled).toHaveBeenCalledWith(ctx, 'JOURNAL');
     });
 
+    it('a spray whose pest was not said is still prepared, and the answer is told so', async () => {
+        const said = {
+            kind: 'SPRAY', productName: 'Децис', doseValue: 0.05, doseUnit: 'л/дка',
+            occurredOn: '2026-11-16', crop: 'пшеница',
+        };
+        const out = await runTool(ctx, 'propose_treatment', JSON.stringify(said), FULL_TOOL_ACCESS);
+        expect(out.proposal?.draft).not.toHaveProperty('targetNote');
+        expect(JSON.parse(out.content)).toMatchObject({
+            prepared: true, leftEmpty: ['target (the pest, disease or weed)'],
+        });
+
+        const named = await runTool(
+            ctx, 'propose_treatment', JSON.stringify({ ...said, targetNote: 'въшки' }), FULL_TOOL_ACCESS,
+        );
+        expect(JSON.parse(named.content)).not.toHaveProperty('leftEmpty');
+    });
+
     it('a field spanning two crops is asked about — one record is one crop', async () => {
         const out = await runTool(ctx, 'propose_treatment', JSON.stringify({
             kind: 'SPRAY', productName: 'Децис', doseValue: 0.05, doseUnit: 'л/дка',
