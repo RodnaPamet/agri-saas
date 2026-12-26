@@ -21,7 +21,10 @@ import type { RequestContext } from '@/app-layer/types';
 import { normalizeCommodity } from '@/lib/market/commodity-vocabulary';
 
 export interface PlaceWords {
-    /** A block («Север»): every parcel in it. A parcel's name said for a block is that parcel (#3904). */
+    /**
+     * A block («Север»): every parcel in it. A parcel's name said for a block is
+     * that parcel (#3904), and a village («Дерманци») every parcel in its land.
+     */
     readonly block?: string;
     /** Parcel names or cadastral numbers, one parcel each. Of the block, when one is said and has them. */
     readonly parcels?: readonly string[];
@@ -129,6 +132,16 @@ export function parcelsCalled(among: readonly Option[], raw: string): readonly O
     return [];
 }
 
+/** «Дерманци» of «Дерманци (20688)», as the diary prints the землище. */
+export const landName = (district: string | null | undefined): string | null =>
+    district?.replace(/\s*\(\d{5}\)\s*$/, '').trim() || null;
+
+/** The parcels in a village's land. The whole name only: «Ново» is not «Ново село». */
+function parcelsOfLand(options: readonly Option[], raw: string): readonly Option[] {
+    const said = fold(raw).replace(/^(землище|землището|село|с\.|гр\.|град)\s*(на\s+)?/u, '');
+    return said === '' ? [] : options.filter((o) => fold(landName(o.landDistrict) ?? '') === said);
+}
+
 /** Resolve the words against one read of the farm's parcels. */
 export function resolveAgainst(options: readonly Option[], words: PlaceWords): PlaceResolution {
     const chosen = new Map<string, ResolvedParcel>();
@@ -150,7 +163,9 @@ export function resolveAgainst(options: readonly Option[], words: PlaceWords): P
         } else {
             // «Юг 1» is a parcel, and a farmer does not say which of the two it is.
             const parcels = parcelsCalled(options, words.block);
+            const inLand = parcels.length === 0 ? parcelsOfLand(options, words.block) : [];
             if (parcels.length === 1) take(parcels[0] as Option);
+            else if (inLand.length > 0) inLand.forEach(take);
             else unresolved.push({ said: words.block, candidates: parcels.slice(0, 5).map(label) });
         }
     }

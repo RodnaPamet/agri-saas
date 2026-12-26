@@ -429,6 +429,7 @@ export async function listParcelPlaceOptions(ctx: RequestContext) {
                 displayName: true,
                 cadastralId: true,
                 cropType: true,
+                landDistrict: true,
                 location: { select: { id: true, name: true } },
             },
             // Total order, `listTenantParcelOptions`' reason (#1742).
@@ -441,6 +442,7 @@ export async function listParcelPlaceOptions(ctx: RequestContext) {
             displayName: p.displayName,
             cadastralId: p.cadastralId,
             cropType: p.cropType,
+            landDistrict: p.landDistrict,
             locationId: p.location.id,
             locationName: p.location.name,
         }));

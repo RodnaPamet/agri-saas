@@ -869,7 +869,7 @@ const ONE_PARCEL_RULE =
     + 'then call again with everything. Never send an id; never invent a value the person did not say.';
 
 const ONE_PARCEL_PROPERTIES = {
-    blockName: { type: 'string', description: 'The block as the person named it, «Север».' },
+    blockName: { type: 'string', description: 'The block, or the village whose land it is, as the person named it: «Север», «Дерманци».' },
     parcelNumber: { type: 'string', description: 'The parcel\'s name or cadastral number, «Парцел 3».' },
 };
 
@@ -2165,7 +2165,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                         description: 'Quarantine in DAYS, 0-365 — a number, not text.',
                     },
                     applicationTechnique: { type: 'string', description: 'The rig used.' },
-                    blockName: { type: 'string', description: 'The block as the person named it, «Север».' },
+                    blockName: { type: 'string', description: 'The block, or the village whose land it is, as the person named it: «Север», «Дерманци».' },
                     parcelNumbers: {
                         type: 'array',
                         items: { type: 'string' },
@@ -2423,7 +2423,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     },
                     description: { type: 'string', description: 'Anything else that was said about the work.' },
                     dueOn: { type: 'string', description: 'The day it is due, YYYY-MM-DD. Omit when no day was said.' },
-                    blockName: { type: 'string', description: 'The block as the person named it, «Север».' },
+                    blockName: { type: 'string', description: 'The block, or the village whose land it is, as the person named it: «Север», «Дерманци».' },
                     parcelNumbers: {
                         type: 'array',
                         items: { type: 'string' },

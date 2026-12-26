@@ -8551,8 +8551,8 @@
         "ASSISTANT_QUESTION_INVALID": "The question was empty, too long, or not text. Try shortening it.",
         "ASSISTANT_REQUEST_REJECTED": "The model refused the request, so there is no answer and nothing was created. This is a fault on our side, not something you did — please report it.",
         "ASSISTANT_SPEND_CEILING": {
-            "default": "The answer above is incomplete because this farm has reached its monthly limit for Agrent.",
-            "unverified_farm": "I stopped here because this farm has reached its monthly limit for Agrent, so an answer above may be incomplete. A verified farm gets a larger monthly limit."
+            "default": "This farm has used its monthly limit for Agrent, so I stopped here. If there is an answer above, it is incomplete. The limit starts again on the 1st.",
+            "unverified_farm": "This farm has used its monthly limit for Agrent, so I stopped here. If there is an answer above, it is incomplete. The limit starts again on the 1st. A verified farm gets a larger one."
         },
         "ASSISTANT_TIME_BUDGET": "The answer above is incomplete — it was taking too long, so I stopped rather than leave you waiting.",
         "ASSISTANT_TOOL_BUDGET": "The answer above is real but incomplete — I reached the limit on how much I may look up for one question.",

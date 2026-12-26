@@ -141,8 +141,19 @@ describe('assertAiBudget: a farm that is not verified', () => {
     };
     const farm = { ...ctx, tenantSlug: 'some-farm' };
 
-    it('gets 100,000 tokens a month where a platform farm is configured', async () => {
+    it('gets what a verified farm gets, unless the operator sets less (owner, 2026-12-26)', async () => {
         selfHosted();
+        mockGetUsed.mockResolvedValue(100_857);
+        expect((await assertAiBudget(farm)).limit).toBe(1_000_000);
+        mockGetUsed.mockResolvedValue(1_000_000);
+        const refused = await assertAiBudget(farm).catch((e) => e);
+        expect(refused.code).toBe('AI_BUDGET_EXCEEDED');
+        // Verifying would give it nothing more, so nobody is told that it would.
+        expect(refused.params).not.toHaveProperty('reason');
+    });
+
+    it('is held to a smaller allowance the operator set', async () => {
+        selfHosted({ AI_UNVERIFIED_MONTHLY_TOKEN_CAP: 100_000 });
         mockGetUsed.mockResolvedValue(99_999);
         expect(await assertAiBudget(farm)).toMatchObject({ used: 99_999, limit: 100_000, remaining: 1 });
 
@@ -187,7 +198,7 @@ describe('assertAiBudget: a farm that is not verified', () => {
     });
 
     it('knows the platform farm by its id when a job has no slug', async () => {
-        selfHosted();
+        selfHosted({ AI_UNVERIFIED_MONTHLY_TOKEN_CAP: 100_000 });
         mockGetUsed.mockResolvedValue(0);
         const job = { ...ctx, tenantSlug: undefined };
         mockFindTenant.mockResolvedValueOnce({ slug: 'platform' });
@@ -204,7 +215,7 @@ describe('assertAiBudget: a farm that is not verified', () => {
         mockGetLimit.mockReturnValue(null);
         mockIsFarmVerified.mockResolvedValue(false);
         mockGetUsed.mockResolvedValue(1);
-        expect((await assertAiBudget(farm)).limit).toBe(100_000);
+        expect((await assertAiBudget(farm)).limit).toBe(1_000_000);
     });
 
     it('never raises a plan that allows less, nor promises it more', async () => {

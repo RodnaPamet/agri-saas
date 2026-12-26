@@ -651,7 +651,7 @@ export const env = createEnv({
         //                               that is not verified, where a platform
         //                               farm is configured to verify it (and
         //                               always in SaaS mode). Unset means the
-        //                               default in `ai/budget.ts` (100,000).
+        //                               default in `ai/budget.ts` (1,000,000).
         AI_UNVERIFIED_MONTHLY_TOKEN_CAP: z.coerce.number().int().positive().optional(),
         //   AI_DEPLOYMENT_TOKENS_MONTHLY — ceiling on what ALL farms use
         //                               together in a UTC month. Unset means

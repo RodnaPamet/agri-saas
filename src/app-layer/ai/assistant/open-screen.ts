@@ -61,7 +61,7 @@ import { cropPickerValueFor } from '@/lib/grain/crop-picker';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { LOG_ENTRY_TYPE_VALUES } from '@/lib/schemas';
 
-import { cropOf, fold } from './place';
+import { cropOf, fold, landName } from './place';
 import { COST_CATEGORY_VALUES } from './propose';
 
 /** The titles are Bulgarian, so the words beside them are too. */
@@ -378,7 +378,7 @@ async function find(ctx: RequestContext, kind: ScreenRecord, args: OpenScreenArg
                 options.map((p) => ({
                     id: p.id,
                     name: `${p.displayName ?? p.name} (${p.locationName})`,
-                    also: [p.name, p.displayName, p.cadastralId],
+                    also: [p.name, p.displayName, p.cadastralId, landName(p.landDistrict)],
                 })),
                 said,
             );
