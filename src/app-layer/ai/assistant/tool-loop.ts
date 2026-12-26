@@ -65,6 +65,15 @@ const NOT_RUN =
     'Not done: too many calls for one message. Say plainly which part was not done '
     + 'and ask the person to send it again.';
 
+/**
+ * What the model is told when it wrote words beside its calls (#3904). Only the
+ * text of the last round reaches the person, so an answer written here was lost
+ * and what came after it («Там се вижда и…») began in the middle.
+ */
+const WORDS_NOT_SHOWN =
+    ' What you wrote beside this call was NOT shown to the person. Write the whole answer now, '
+    + 'as if nothing was said yet.';
+
 /** What the model is told when an app that shows ONE form got a second. */
 const ONLY_THE_LAST_IS_SHOWN =
     ' This app shows only the LAST form prepared in an answer. Tell the person which one '
@@ -364,6 +373,7 @@ export async function runToolLoop(
                 ok: outcome.ok,
                 truncated: outcome.truncated,
             });
+            if (i === admitted.length - 1 && (completion.text ?? '').trim() !== '') content += WORDS_NOT_SHOWN;
             messages.push({
                 role: 'tool',
                 content,

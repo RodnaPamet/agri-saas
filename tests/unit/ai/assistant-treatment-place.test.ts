@@ -48,6 +48,36 @@ describe('resolveAgainst', () => {
         expect(resolveAgainst(farm as never, { block: 'Север' }).parcels.map((p) => p.id)).toEqual(['p1', 'p2']);
     });
 
+    describe('a parcel said for a block, and a parcel OF a block (#3904)', () => {
+        const at = (id: string, name: string, block: string) => ({ ...FARM[0], id, name, displayName: null, cadastralId: null, locationId: block, locationName: block });
+        const NAMED = [
+            at('s1', 'Север 1', 'Север'), at('s2', 'Север 2', 'Север'), at('s12', 'Север 12', 'Север'), at('sg', 'Голямата', 'Север'),
+            at('y1', 'Юг 1', 'Юг'), at('yg', 'Голямата', 'Юг'),
+        ];
+        const ids = (words: object) => resolveAgainst(NAMED as never, words).parcels.map((p) => p.id);
+
+        it('takes the one parcel, and not its block', () => {
+            expect(ids({ block: 'Юг 1' })).toEqual(['y1']);
+            expect(ids({ block: 'Юг' })).toEqual(['y1', 'yg']);
+        });
+
+        it('asks which, by the block, when two parcels have the name', () => {
+            expect(resolveAgainst(NAMED as never, { block: 'Голямата' })).toEqual({
+                parcels: [], unresolved: [{ said: 'Голямата', candidates: ['Север · Голямата', 'Юг · Голямата'] }],
+            });
+        });
+
+        it('«парцел 2 в Север» is that parcel alone, never the whole block', () => {
+            expect(ids({ block: 'Север', parcels: ['2'] })).toEqual(['s2']);
+            expect(ids({ block: 'Север', parcels: ['Север 2', '1'] })).toEqual(['s2', 's1']);
+            expect(ids({ block: 'Юг', parcels: ['Голямата'] })).toEqual(['yg']);
+        });
+
+        it('a block beside parcels of another block stays a place of its own', () => {
+            expect(ids({ block: 'Юг', parcels: ['Север 2'] })).toEqual(['y1', 'yg', 's2']);
+        });
+    });
+
     it('a cadastral number, with or without spaces, is one parcel', () => {
         expect(resolveAgainst(FARM as never, { parcels: ['имот 12345. 67.89'] }).parcels.map((p) => p.id)).toEqual(['p1']);
         expect(resolveAgainst(FARM as never, { parcels: ['Парцел 3'] }).parcels.map((p) => p.id)).toEqual(['p3']);

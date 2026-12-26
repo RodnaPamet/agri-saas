@@ -583,26 +583,35 @@ export async function openScreen(
         : args.name !== undefined;
     if (!asked) return openList('The person did not say which one, so the list opens.');
 
-    const found = await find(ctx, kind, args);
+    let found = await find(ctx, kind, args);
+    let shown = screen;
+    const other = screenByKey(OTHER_PLACE[kind] ?? '');
+    if (found.length === 0 && other?.record && opens(other.key) && (await whyNot(ctx, other)) === null) {
+        found = await find(ctx, other.record.kind, args);
+        shown = other;
+    }
     if (found.length === 0) {
         return openList('Nothing with that name was found, so the list opens instead. Say that it was not found.');
     }
-    const applied = () => applyFilters(screen, byFilters ? {} : filters);
+    const applied = () => applyFilters(shown, byFilters ? {} : filters);
     const [only] = found;
     if (found.length === 1 && only) {
         const filtered = await applied();
-        return { open: target(screen, filtered, mode, only), note: LEFT_OUT(filtered.left) };
+        return { open: target(shown, filtered, mode, only), note: LEFT_OUT(filtered.left) };
     }
     return {
         // Each with its own: the record goes into the query.
         choices: await Promise.all(
-            found.slice(0, MAX_CHOICES).map(async (record) => target(screen, await applied(), 'tap', record)),
+            found.slice(0, MAX_CHOICES).map(async (record) => target(shown, await applied(), 'tap', record)),
         ),
         note:
             `${found.length} records match, and the app shows ${Math.min(found.length, MAX_CHOICES)} of them `
             + 'as buttons under the answer. Ask which one; do not list them.',
     };
 }
+
+/** A farmer says «Юг 1» and «Север» alike: what is not one of them may be the other (#3904). */
+const OTHER_PLACE: Partial<Record<ScreenRecord, string>> = { block: 'map.open-parcel', parcel: 'map.open-block' };
 
 /** The JSON schema of the arguments, with the screens this person has. */
 export function openScreenDef(screens: readonly AssistantScreen[]): AiToolDef {
@@ -611,9 +620,14 @@ export function openScreenDef(screens: readonly AssistantScreen[]): AiToolDef {
         name: 'open_screen',
         description:
             'OPEN a screen of the app for the person. Use it when they ask to open, show or go to '
-            + 'something («отвори…», «покажи ми…», «заведи ме…»), and with suggestion: true when a '
-            + 'screen would help and they did not ask for it, which shows a button instead of moving '
-            + 'them. It writes nothing. Pass a key from the list, never a path. `name` is the '
+            + 'something («отвори…», «покажи ми…», «дай да видя…», «заведи ме…»), or ask a question that '
+            + 'one of the lists or charts below answers whole: what is planned for a day (tasks.open), who '
+            + 'sells or buys a crop (market.exchange, with side and crop, WITHOUT reading the listings '
+            + 'first), how a price moves (knowledge.trends), what was done over a period (diary.open, with '
+            + 'recordType; diary.open-one is for ONE entry). Send suggestion: true only when a screen would '
+            + 'help and none of this is so: it shows a button instead of moving them. One answer opens one '
+            + 'screen, so never open one that was not asked for. To change what a member of the farm may '
+            + 'do, open farm.members. It writes nothing. Pass a key from the list, never a path. `name` is the '
             + "person's own words for ONE record (a block, a parcel, a task, a machine, a product, an expense) and "
             + 'goes with a screen that opens one; the server finds it, so do not look it up first. '
             + 'Use filters only for what they said. The screens, key: title. '
@@ -627,7 +641,7 @@ export function openScreenDef(screens: readonly AssistantScreen[]): AiToolDef {
                     type: 'boolean',
                     description: 'diary.open-one only: the newest entry that matches («последното пръскане»).',
                 },
-                suggestion: { type: 'boolean', description: 'true when the person did not ask to open it.' },
+                suggestion: { type: 'boolean', description: 'true only when neither the words nor the question ask for this screen.' },
                 filters: {
                     type: 'object',
                     description: 'What the screen shows first. One it does not have is reported back.',

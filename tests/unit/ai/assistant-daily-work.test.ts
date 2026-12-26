@@ -270,12 +270,13 @@ describe('the words behind them', () => {
     });
 
     it('a member by any part of the name, in either alphabet', () => {
-        expect(matchPerson(TEAM, 'Иван')).toBe('u2');
-        expect(matchPerson(TEAM, 'ivan testov')).toBe('u2');
-        expect(matchPerson(TEAM, 'Мария Пробна')).toBe('u4');
+        expect(matchPerson(TEAM, 'Иван')).toEqual({ id: 'u2' });
+        expect(matchPerson(TEAM, 'ivan testov')).toEqual({ id: 'u2' });
+        expect(matchPerson(TEAM, 'Мария Пробна')).toEqual({ id: 'u4' });
         // Part of a word is another name: «Ива» is not Иван.
-        for (const said of ['Ива', 'Мария', '', ' . ']) expect(matchPerson(TEAM, said)).toBeNull();
-        expect(matchPerson([{ id: 'u9', name: null }], 'Иван')).toBeNull();
+        for (const said of ['Ива', '', ' . ']) expect(matchPerson(TEAM, said)).toEqual({ id: null, why: 'nobody' });
+        expect(matchPerson(TEAM, 'Мария')).toEqual({ id: null, why: 'several' });
+        expect(matchPerson([{ id: 'u9', name: null }], 'Иван')).toEqual({ id: null, why: 'nobody' });
     });
 
     it('every weed and crop of the two lists is found by its Bulgarian name', async () => {

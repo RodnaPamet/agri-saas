@@ -108,7 +108,7 @@ import {
     RentFormToolArgs,
     StaffFormToolArgs,
 } from './page-form-draft';
-import { resolvePerson } from './people';
+import { PERSON_NOTE, resolvePerson } from './people';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
 import { openTaskById, resolveOpenTask } from './task-words';
@@ -1813,7 +1813,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'never offer a different lunar or "fertile signs" tradition beside it. '
                 + 'It is FOLK TRADITION and NOT agronomic advice: pass on `traditionNotice` '
                 + 'whenever you use this, in the same answer, because the screen shows it beside '
-                + 'every one of these recommendations. Give the recommendation text VERBATIM — do '
+                + 'every one of these recommendations. Use it only when the question is about the Moon, '
+                + 'the lunar calendar or folk tradition, never for what is planned or for the weather. '
+                + 'Give the recommendation text VERBATIM — do '
                 + 'not reword it, and do not turn it into a sowing date, a rate or a depth.',
             parameters: {
                 type: 'object',
@@ -2265,7 +2267,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     unitLabel: {
                         type: 'string',
                         enum: [...STOCK_UNIT_KEYS],
-                        description: 'The unit of the quantity: kg кг, g г, t тон, l литър, ml мл, each брой.',
+                        description:
+                            'The unit the person said, not converted: «два тона» is 2 and t. kg кг, g г, t тон, '
+                            + 'l литър, ml мл, each брой.',
                     },
                     totalCostAmount: {
                         type: 'number',
@@ -2311,8 +2315,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'or propose_activity. While the result has `prepared: false` it lists `missing` and '
                 + '`unresolved` items: ask for exactly those, in one short question, then call again '
                 + 'with everything. The day, the field and the person are optional: pass them when said '
-                + 'and do not ask for them. An `unresolved` person did not match one member of the '
-                + 'farm: ask for the full name, or call again without the person. Never send an id; '
+                + 'and do not ask for them. An `unresolved` person has a `note`: ask as it says, or call '
+                + 'again without the person. Never send an id; '
                 + 'never invent a value the person did not say.',
             parameters: {
                 type: 'object',
@@ -2349,13 +2353,13 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             } & Record<string, unknown>;
             const place = await resolvePlace(ctx, { block: blockName, parcels: parcelNumbers, crop });
             const person = forMe
-                ? ctx.userId
+                ? { id: ctx.userId }
                 : assigneeName === undefined ? null : await resolvePerson(ctx, assigneeName);
             // Without the names it might have been: see `people.ts`.
             const unresolved = [
                 ...place.unresolved,
-                ...(assigneeName !== undefined && person === null
-                    ? [{ said: assigneeName, candidates: [], what: 'person' }]
+                ...(person !== null && person.id === null
+                    ? [{ said: assigneeName as string, candidates: [], what: 'person', note: PERSON_NOTE[person.why] }]
                     : []),
             ];
             const missing = missingTaskItems(fields);
@@ -2372,7 +2376,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 ...(place.parcels.length > 0
                     ? { chosenParcels: place.parcels.map(({ id, label }) => ({ id, label })) }
                     : {}),
-                ...(person ? { assignee: { id: person, said: forMe ? null : (assigneeName ?? null) } } : {}),
+                ...(person?.id ? { assignee: { id: person.id, said: forMe ? null : (assigneeName ?? null) } } : {}),
             });
             if (!outcome.ok) throw new Error(outcome.message);
             return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };

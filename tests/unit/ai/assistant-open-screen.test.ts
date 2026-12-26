@@ -180,6 +180,28 @@ describe('a product and an expense (#3927)', () => {
     });
 });
 
+describe('a parcel said for a block, and the other way round (#3904)', () => {
+    it('opens what has the name', async () => {
+        locations.mockResolvedValue({ items: [] });
+        expect((await go({ screen: 'map.open-block', name: 'край реката' })).open).toMatchObject({ key: 'map.open-parcel', web: '/parcels/p1' });
+        locations.mockResolvedValue({ items: [{ id: 'loc1', name: 'Север' }] });
+        parcels.mockResolvedValue([]);
+        expect((await go({ screen: 'map.open-parcel', name: 'север' })).open).toMatchObject({ key: 'map.open-block', web: '/locations/loc1' });
+    });
+
+    it('two parcels with the name are choices, and a name of neither opens the list', async () => {
+        locations.mockResolvedValue({ items: [] });
+        parcels.mockResolvedValue([
+            { id: 'p1', name: 'Голямата', displayName: null, cadastralId: null, locationName: 'Север' },
+            { id: 'p2', name: 'Голямата', displayName: null, cadastralId: null, locationName: 'Юг' },
+        ]);
+        const { open, choices } = await go({ screen: 'map.open-block', name: 'Голямата' });
+        expect(open).toBeUndefined();
+        expect(choices?.map((c) => c.web)).toEqual(['/parcels/p1', '/parcels/p2']);
+        expect((await go({ screen: 'map.open-block', name: 'няма такава' })).note).toMatch(/not found/);
+    });
+});
+
 describe('finding one record', () => {
     it('several matches are choices, and none opens by itself', async () => {
         const r = await go({ screen: 'map.open-block', name: 'севе' });

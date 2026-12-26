@@ -132,6 +132,22 @@ describe('the assistant tool loop (#2578)', () => {
         expect(r).toMatchObject({ text: 'Имате една задача.', halt: null, toolCallsMade: 1 });
     });
 
+    it('words written beside a call are lost to the person, so the model is told to write the whole answer (#3904)', async () => {
+        const last = (messages: unknown) => (messages as { role: string; content: string }[]).filter((m) => m.role === 'tool').map((m) => m.content);
+        const spoke = jest.fn()
+            .mockResolvedValueOnce({ text: 'Цената е 445 евро.', toolCalls: [call('list_farm_tasks'), { ...call('list_farm_tasks'), id: 'c-2' }] })
+            .mockResolvedValueOnce({ text: 'Готово.' });
+        await runToolLoop({ ctx, access: { farmData: true }, complete: spoke, send: harness().send }, []);
+        // Once, on the last result of the round.
+        expect(last(spoke.mock.calls[1][0]).map((c) => c.includes('NOT shown to the person'))).toEqual([false, true]);
+
+        const silent = jest.fn()
+            .mockResolvedValueOnce({ text: ' ', toolCalls: [call('list_farm_tasks')] })
+            .mockResolvedValueOnce({ text: 'Готово.' });
+        await runToolLoop({ ctx, access: { farmData: true }, complete: silent, send: harness().send }, []);
+        expect(last(silent.mock.calls[1][0]).join()).not.toContain('NOT shown');
+    });
+
     it('the CAP halts with TOOL_BUDGET — and still makes a final tool-less call', async () => {
         const h = harness();
         // Always asks for a tool, so only the cap can stop it.

@@ -153,6 +153,12 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 + 'explain how to get there. Say that something opens only '
                 + 'when the tool says so, and if it gives choices, ask '
                 + 'which one. '
+                // #3904: it asked which record «вчерашното с Децис» was, and
+                // for the price of a delivery that needs none.
+                + 'Look before you ask: when a tool can find what the person '
+                + 'means, call it with their own words first, and ask only '
+                + 'for what it then says is missing. Never ask for a price, '
+                + 'a supplier or a reason that nothing requires. '
                 // #3890: «купих селитра и глифозат» is two records.
                 + 'When one message names several separate things to record, '
                 + 'prepare each with its own tool call, all in the same step, '
@@ -190,7 +196,9 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 + 'sowing window, a spraying date, a rate, a depth or a '
                 + 'growth stage unless a tool gave it to you. If you do '
                 + 'not have it, say so and say where it would come from '
-                + 'rather than producing a plausible range. '
+                + 'rather than producing a plausible range. The dose of a '
+                + 'plant protection product is on its label and in the '
+                + 'register of БАБХ (never of ДФЗ). '
                 // The lunar calendar is SERVED, and an invented tradition
                 // beside it gives two answers about one day with nothing
                 // telling the farmer which is the product's.
