@@ -10,6 +10,7 @@
  * calls `.openapi()`.
  */
 import { SPEAK_MAX_CHARACTERS } from '@/lib/speech/limits';
+import { AI_VOICE_NAMES } from '@/lib/speech/voices';
 import { ModuleKey } from '@prisma/client';
 
 import { z } from '@/lib/openapi/zod';
@@ -38,11 +39,11 @@ const PermissionsJson = z.record(z.string(), z.record(z.string(), z.boolean()));
 /** One part of an answer to be read aloud, spelled out as it is said. */
 export const SpeakAnswerSchema = z.object({ text: z.string().trim().min(1).max(SPEAK_MAX_CHARACTERS) }).strict();
 
-/** The farm's voice switches (#3902): `enabled` is dictation, `aiVoice` the spoken answers. */
+/** The farm's voice switches (#3902): `enabled` is dictation, `aiVoice` the spoken answers, `voice` whose voice. */
 export const UpdateVoiceSettingsSchema = z
-    .object({ enabled: z.boolean().optional(), aiVoice: z.boolean().optional() })
+    .object({ enabled: z.boolean().optional(), aiVoice: z.boolean().optional(), voice: z.enum(AI_VOICE_NAMES).optional() })
     .strict()
-    .refine((s) => s.enabled !== undefined || s.aiVoice !== undefined, { message: 'Nothing to change.' });
+    .refine((s) => Object.values(s).some((v) => v !== undefined), { message: 'Nothing to change.' });
 
 export const UpdateModulesSchema = z
     .object({

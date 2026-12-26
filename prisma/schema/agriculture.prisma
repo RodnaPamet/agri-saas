@@ -1367,6 +1367,8 @@ model TenantModuleSettings {
   /// Whether the assistant's answers may be read aloud by the AI voice, which
   /// sends their text to the speech service. Off until turned on.
   aiVoiceEnabled     Boolean     @default(false)
+  /// Which voice reads them: a name of `AI_VOICES` (`@/lib/speech/voices`).
+  aiVoiceName        String      @default("sulafat")
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
 

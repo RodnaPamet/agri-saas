@@ -191,7 +191,7 @@ describeFn('dictation, on the database', () => {
     });
 
     describe('an answer read aloud', () => {
-        const speak = (text = 'Имате двеста килограма в Блок Тайна.') => speakAnswer(as(ANA), text, new AbortController().signal);
+        const speak = (text = 'Имате двеста килограма в Блок Тайна.') => speakAnswer(as(ANA), text, 'kore', new AbortController().signal);
 
         it('keeps what it cost, and nothing of what was said', async () => {
             mockSpeak.mockResolvedValue(Buffer.from('MP3'));
@@ -225,15 +225,16 @@ describeFn('dictation, on the database', () => {
 
     describe('the farm switches', () => {
         it('dictation is on and the AI voice off, until somebody changes one of them', async () => {
-            expect(await voiceSettings(as(BOYAN, FARM_B))).toEqual({ enabled: true, aiVoice: false });
-            expect(await setVoiceSettings(as(BOYAN, FARM_B), { aiVoice: true })).toEqual({ enabled: true, aiVoice: true });
+            expect(await voiceSettings(as(BOYAN, FARM_B))).toEqual({ enabled: true, aiVoice: false, voice: 'sulafat' });
+            expect(await setVoiceSettings(as(BOYAN, FARM_B), { aiVoice: true })).toEqual({ enabled: true, aiVoice: true, voice: 'sulafat' });
             // No row means "every module on", so creating one must not mean "none".
             const row = await db.tenantModuleSettings.findUnique({ where: { tenantId: FARM_B } });
             expect(row!.enabledModules).toEqual([...ALL_MODULES]);
             // Another farm is as it was, and the other switch too.
-            expect(await voiceSettings(as(ANA))).toEqual({ enabled: true, aiVoice: false });
+            expect(await voiceSettings(as(ANA))).toEqual({ enabled: true, aiVoice: false, voice: 'sulafat' });
+            await setVoiceSettings(as(BOYAN, FARM_B), { voice: 'charon' });
             await setVoiceSettings(as(BOYAN, FARM_B), { enabled: false });
-            expect(await voiceSettings(as(BOYAN, FARM_B))).toEqual({ enabled: false, aiVoice: true });
+            expect(await voiceSettings(as(BOYAN, FARM_B))).toEqual({ enabled: false, aiVoice: true, voice: 'charon' });
         });
 
         it('is not for somebody who does not run the farm', async () => {

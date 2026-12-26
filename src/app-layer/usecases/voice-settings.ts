@@ -4,7 +4,7 @@
  * - Dictation is ON unless an owner or an admin turns it off. Each person still
  *   agrees before their first recording.
  * - The AI voice, which reads the assistant's answers aloud, is OFF until one of
- *   them turns it on.
+ *   them turns it on, in one of three voices.
  *
  * Both send something of the farm to the speech service, which is the farm's to
  * stop and not only the person's who is speaking. Kept on
@@ -16,17 +16,21 @@ import { logEvent } from '@/app-layer/events/audit';
 import { assertCanAdmin, assertCanRead } from '@/app-layer/policies/common';
 import { ModuleSettingsRepository } from '@/app-layer/repositories/ModuleSettingsRepository';
 import { runInTenantContext } from '@/lib/db-context';
+import { aiVoiceNamed, type AiVoiceName } from '@/lib/speech/voices';
 
 export interface VoiceSettings {
     /** Dictation. */
     enabled: boolean;
     /** The answers read aloud. */
     aiVoice: boolean;
+    /** In which voice. Kept while they are off. */
+    voice: AiVoiceName;
 }
 
-const of = (row: { voiceEnabled: boolean; aiVoiceEnabled: boolean } | null): VoiceSettings => ({
+const of = (row: { voiceEnabled: boolean; aiVoiceEnabled: boolean; aiVoiceName: string } | null): VoiceSettings => ({
     enabled: row?.voiceEnabled ?? true,
     aiVoice: row?.aiVoiceEnabled ?? false,
+    voice: aiVoiceNamed(row?.aiVoiceName),
 });
 
 export async function voiceSettings(ctx: RequestContext): Promise<VoiceSettings> {
@@ -40,10 +44,12 @@ export async function setVoiceSettings(ctx: RequestContext, change: Partial<Voic
     const after = {
         ...(change.enabled === undefined ? {} : { voiceEnabled: change.enabled }),
         ...(change.aiVoice === undefined ? {} : { aiVoiceEnabled: change.aiVoice }),
+        ...(change.voice === undefined ? {} : { aiVoiceName: change.voice }),
     };
     const said = [
         change.enabled === undefined ? null : `Dictation turned ${change.enabled ? 'on' : 'off'}`,
         change.aiVoice === undefined ? null : `AI voice turned ${change.aiVoice ? 'on' : 'off'}`,
+        change.voice === undefined ? null : `AI voice set to ${change.voice}`,
     ].filter(Boolean).join('; ');
     return runInTenantContext(ctx, async (db) => {
         const row = await ModuleSettingsRepository.setVoice(db, ctx, after);

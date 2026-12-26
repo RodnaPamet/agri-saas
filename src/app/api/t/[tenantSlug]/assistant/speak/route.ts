@@ -42,7 +42,8 @@ export const POST = withApiErrorHandling(
         }
         assertCanRead(ctx);
         if (!speechConfigured()) throw speakUnavailable();
-        if (!(await voiceSettings(ctx)).aiVoice) {
+        const farm = await voiceSettings(ctx);
+        if (!farm.aiVoice) {
             throw codedForbidden('SPEAK_DISABLED_FOR_FARM', 'Spoken answers are turned off for this farm.');
         }
         await assertAiConsent(ctx.userId);
@@ -52,7 +53,7 @@ export const POST = withApiErrorHandling(
         await assertAiBudget(ctx);
 
         const { text } = SpeakAnswerSchema.parse(await req.json());
-        const sound = await speakAnswer(ctx, text, req.signal);
+        const sound = await speakAnswer(ctx, text, farm.voice, req.signal);
         return new NextResponse(new Uint8Array(sound), {
             headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' },
         });

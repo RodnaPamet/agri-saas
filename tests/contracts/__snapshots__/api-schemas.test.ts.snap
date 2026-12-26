@@ -40004,11 +40004,21 @@ exports[`API contract — per-schema snapshots schema: VoiceSettings 1`] = `
     "aiVoice": {
       "type": "boolean",
       "description": "The assistant's answers read aloud. Off until turned on."
+    },
+    "voice": {
+      "type": "string",
+      "enum": [
+        "sulafat",
+        "kore",
+        "charon"
+      ],
+      "description": "Whose voice reads them: \`sulafat\` and \`kore\` are women's, \`charon\` is a man's."
     }
   },
   "required": [
     "enabled",
-    "aiVoice"
+    "aiVoice",
+    "voice"
   ]
 }"
 `;
