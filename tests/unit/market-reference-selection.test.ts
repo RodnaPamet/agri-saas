@@ -31,7 +31,8 @@ jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
 }));
 
-import { getFeedReferences, getMarketReferences, isPerTonneUnit } from '@/app-layer/usecases/trends';
+import { getFeedReferences, getMarketReferences } from '@/app-layer/usecases/trends';
+import { isPerTonneUnit } from '@/lib/market/price-choice';
 import { MZH_CURRENCY, MZH_UNIT } from '@/app-layer/jobs/mzh-prices-pull';
 import { ZARNOBORSA_UNIT } from '@/app-layer/jobs/zarnoborsa-ingest';
 
@@ -441,9 +442,9 @@ describe('what is NOT a reference', () => {
 /**
  * The superuser override SUPPRESSES the feed (#1587 contract §4).
  *
- * Owner ruling 2026-10-10: a typed price always wins, for every farm and every
- * surface, until it is cleared. This is where "every surface" becomes true for
- * the calculator and net worth, which read `getMarketReferences`.
+ * Owner ruling 2026-12-26: a typed price comes before every feed except a
+ * ZarnoBorsa price at most a week old, for every farm and every surface, until
+ * it is cleared. (From 2026-10-10 until then it always won.)
  *
  * Applied as a post-pass rather than by admitting `'platform'` into the ranking
  * above, and these cases pin that the post-pass does not disturb it: the
@@ -615,18 +616,21 @@ describe('#3081 — ZarnoBorsa LEADS the benchmark set', () => {
         });
     });
 
-    it('a TYPED platform price still beats it (#1587 §4, owner ruling (c))', () => {
-        feedRows(
-            [series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa' })],
-            [series({ id: 'ov', stage: null, price: 205, source: 'platform' })],
-        );
-        return getMarketReferences(['wheat']).then((refs) => {
-            // The override SUPPRESSES rather than outranks — a stronger
-            // relationship than winning a comparison, which is why the typed
-            // price is not in `sourceRank` at all.
-            expect(refs.get('wheat')?.source).toBe('platform');
-            expect(refs.get('wheat')?.pricePerTonne).toBe(205);
-        });
+    it('comes before a TYPED price while it is at most a week old (owner, 2026-12-26)', async () => {
+        const typed = [series({ id: 'ov', stage: null, price: 205, source: 'platform', date: '2026-12-25' })];
+        const on = async (date: string) => {
+            feedRows(
+                [
+                    series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date }),
+                    series({ id: 'mzh', stage: 'PURCHASE', price: 188, source: 'mzh', date: '2026-12-24' }),
+                ],
+                typed,
+            );
+            return (await getMarketReferences(['wheat'], d('2026-12-26'))).get('wheat')?.source;
+        };
+        expect(await on('2026-12-19')).toBe('zarnoborsa');
+        // Older: the typed price stands by itself, ahead of a current МЗХ.
+        expect(await on('2026-12-18')).toBe('platform');
     });
 
     it('asks the database for the ZarnoBorsa source too', () => {

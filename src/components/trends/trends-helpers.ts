@@ -12,6 +12,7 @@
  * @module components/trends/trends-helpers
  */
 import { normalizeCommodity } from '@/lib/market/commodity-vocabulary';
+import { choosePriceSeries, isNationalAverage } from '@/lib/market/price-choice';
 import { TrendCommodity } from '@/app-layer/schemas/trends.schemas';
 import type {
     TrendPricesResponse,
@@ -485,19 +486,19 @@ const REGION_PREFERENCE = ['BG', 'EU'] as const;
  * narrow to one line, or diesel would lose either its with-tax or its
  * without-tax series, which are different numbers and both wanted.
  */
-export function selectPrimaryGroup(groups: ChartGroup[]): ChartGroup | null {
+export function selectPrimaryGroup(groups: ChartGroup[], generatedAt: string): ChartGroup | null {
     if (groups.length === 0) return null;
-    // A TYPED price wins, alone (owner ruling #1587): a live `platform` series
-    // with points is the answer, and nothing else is drawn beside it. Two
-    // shapes needed this. Typed diesel is EUR/l and the Oil Bulletin is
-    // EUR/1000l — different groups — so the region rule below picked the
-    // bulletin and the typed price lost. Typed MAP is EUR/t in the same group
-    // as the hand-entered `manual` line it replaces, so it was drawn BESIDE
-    // it. `getMarketReferences` already lets the override suppress the feed;
-    // this keeps Trends saying the same thing. iOS does the same (lead()).
-    for (const g of groups) {
-        const typed = g.series.filter((s) => s.source === SOURCE_PLATFORM && s.points.length > 0);
-        if (typed.length > 0) return { ...g, series: typed };
+    // The chosen price is drawn alone, whatever its group: typed diesel is
+    // EUR/l beside a bulletin in EUR/1000l, and one Bulgarian group holds
+    // ZarnoBorsa, МЗХ and a dozen EC markets. ZarnoBorsa's port price stays
+    // beside its farm price as a second line.
+    const chosen = choosePriceSeries(groups.flatMap((g) => g.series), generatedAt);
+    if (chosen) {
+        const group = groups.find((g) => g.series.includes(chosen))!;
+        const port = group.series.filter(
+            (s) => chosen.source === SOURCE_ZARNOBORSA && s.source === SOURCE_ZARNOBORSA && s.stage === 'FOB',
+        );
+        return { ...group, series: [chosen, ...port] };
     }
     // A region can hold more than one group — EC in EUR/t and the own-listings
     // median in BGN/t are BOTH region BG. Picking "the first BG group" would
@@ -515,20 +516,6 @@ export function selectPrimaryGroup(groups: ChartGroup[]): ChartGroup | null {
     const lead = primarySeries(candidates.flatMap((g) => g.series));
     if (!lead) return null;
     return candidates.find((g) => g.series.includes(lead)) ?? candidates[0];
-}
-
-/**
- * How EC names its country-wide series, loosely matched.
- *
- * The text is EC's and they have already renamed it once — the market moved
- * out of `stageName` (`'Burgas - DEPPROD'` → `'Departure from farm…'` plus a
- * separate `marketName`) some time before 2026-08-10, which changed our series
- * key and orphaned ten Bulgarian wheat series mid-chart. Matching a literal
- * would break on the next rename; matching a substring, case- and
- * whitespace-insensitively, survives one.
- */
-function isNationalAverage(s: TrendSeries): boolean {
-    return (s.stage ?? '').trim().toLowerCase().includes('national average');
 }
 
 /**
@@ -553,7 +540,7 @@ function isNationalAverage(s: TrendSeries): boolean {
 export function chartSeriesFor(group: ChartGroup): TrendSeries[] {
     if (group.series.length <= 1) return group.series;
     if (!group.series.every((s) => s.source === SOURCE_EC)) return group.series;
-    const national = group.series.find(isNationalAverage);
+    const national = group.series.find((s) => isNationalAverage(s.stage));
     if (national) return [national];
     // No national average — EC restructures, and it just did. One live line
     // beats a dozen overlapping ones, and among series measuring the same
@@ -573,10 +560,11 @@ export function chartSeriesFor(group: ChartGroup): TrendSeries[] {
  * EC stage preference applies first because it encodes a material distinction
  * — ex-farm and delivered-to-port are separated by haulage — and only then the
  * most-recent rule, which is all a non-EC group (oil bulletin, World Bank,
- * hand-typed) has to go on.
+ * hand-typed) has to go on. Both only where no price was chosen.
  */
-export function leadSeriesOf(group: ChartGroup): TrendSeries {
+export function leadSeriesOf(group: ChartGroup, generatedAt: string): TrendSeries {
     return (
+        choosePriceSeries(group.series, generatedAt) ??
         findEcSeries(group.series, group.region) ??
         primarySeries(group.series) ??
         group.series[0]

@@ -94,6 +94,7 @@ type Row = {
     entryCurrency: string;
     typed: { value: number; currency: string; unit: string; date: string } | null;
     api: { value: number; currency: string; unit: string; date: string; source: string } | null;
+    inUse: 'typed' | 'api' | null;
     apiFeed: string;
 };
 
@@ -104,6 +105,7 @@ function row(over: Partial<Row> = {}): Row {
         entryCurrency: 'EUR',
         typed: null,
         api: null,
+        inUse: null,
         apiFeed: 'ec-agrifood',
         ...over,
     };
@@ -137,6 +139,14 @@ describe('the form does not re-assert yesterday', () => {
         expect(screen.getByRole('textbox')).toHaveValue('');
         // Shown as context, not as a value — the description names the key.
         expect(screen.getByText('liveTyped')).toBeInTheDocument();
+    });
+
+    it('says when a typed price is waiting behind a current ZarnoBorsa one', () => {
+        const typed = { value: 205, currency: 'EUR', unit: 'EUR/t', date: '2026-12-25' };
+        const api = { value: 190.1, currency: 'EUR', unit: 'EUR/t', date: '2026-12-24', source: 'zarnoborsa' };
+        mount([row({ typed, api, inUse: 'api' }), row({ commodity: 'barley', typed, api, inUse: 'typed' })]);
+        expect(screen.getAllByText('typedWaits')).toHaveLength(1);
+        expect(screen.getAllByText('liveTyped')).toHaveLength(1);
     });
 
     it('sends nothing until something is typed, and the button is disabled', () => {

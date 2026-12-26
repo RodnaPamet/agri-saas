@@ -156,7 +156,7 @@ describe('getPriceTrends', () => {
         expect(res).toEqual(cached);
         // v3 keys carry the READER'S LOCALE — the payload's labels are localised
         // at read time, so one cached body cannot serve both languages.
-        expect(mockRedis.get).toHaveBeenCalledWith('trends:prices:v3:bg:barley:all');
+        expect(mockRedis.get).toHaveBeenCalledWith('trends:prices:v4:bg:barley:all');
         expect(mockFindMany).not.toHaveBeenCalled();
         expect(mockRedis.set).not.toHaveBeenCalled();
     });
@@ -170,7 +170,7 @@ describe('getPriceTrends', () => {
         expect(mockFindMany).toHaveBeenCalledTimes(1);
         expect(mockRedis.set).toHaveBeenCalledTimes(1);
         const [key, , exFlag, ttl] = mockRedis.set.mock.calls[0];
-        expect(key).toBe('trends:prices:v3:bg:sunflower:1y');
+        expect(key).toBe('trends:prices:v4:bg:sunflower:1y');
         expect(exFlag).toBe('EX');
         expect(ttl).toBe(21600); // 6h
     });
@@ -307,10 +307,10 @@ describe('invalidatePriceTrendsCache', () => {
             // data for the rest of the 6h TTL — a cache-key change whose
             // failure lands in the INVALIDATOR, far from the line that
             // changed.
-            expect(keys).toContain('trends:prices:v3:bg:wheat:1m');
-            expect(keys).toContain('trends:prices:v3:en:wheat:1m');
-            expect(keys).toContain('trends:prices:v3:bg:maize:all');
-            expect(keys).toContain('trends:prices:v3:en:maize:all');
+            expect(keys).toContain('trends:prices:v4:bg:wheat:1m');
+            expect(keys).toContain('trends:prices:v4:en:wheat:1m');
+            expect(keys).toContain('trends:prices:v4:bg:maize:all');
+            expect(keys).toContain('trends:prices:v4:en:maize:all');
         });
     });
 

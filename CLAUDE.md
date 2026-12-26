@@ -4955,6 +4955,20 @@ yet.
 governs what a surface is CALLED; this guard governs whether anything offers
 it.
 
+### One price for a crop, on every screen
+
+Owner ruling 2026-12-26, replacing #1587's "a typed price always wins":
+**ZarnoBorsa's Bulgarian EXW while it is at most 7 days old, then the price
+typed on Админ → Цени until it is cleared, then the best feed** (a current one
+before an old one, then ZarnoBorsa, МЗХ, EC). The rule is
+`src/lib/market/price-choice.ts` and nowhere else on the web: the calculator,
+contracts and net worth reach it through `getMarketReferences`, and
+«Тенденции», the dashboard card and the assistant's `price_trends` through
+`choosePriceSeries`. Three of those had a rule of their own and quoted the EC
+average beside a calculator using МЗХ. `tests/unit/market/price-choice.test.ts`
+runs both entry points over the same data and requires one answer. The phone
+mirrors it in `Array.lead(asOf:)`; change both in step.
+
 ### WHO DECIDED is never a value the caller chose
 
 Five platform review paths record an attribution — `reviewedBy` — and that
