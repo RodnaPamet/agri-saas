@@ -30513,6 +30513,18 @@ exports[`API contract — per-schema snapshots schema: PriceOverrideRow 1`] = `
       ],
       "description": "The feed’s current price, so the form can show what the override is replacing. A hand-entered \`manual\` price is NOT reported here: it is a typed price too, and presenting it as the API’s would say the override is replacing a feed when it is replacing somebody’s typing."
     },
+    "inUse": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "typed",
+        "api",
+        null
+      ],
+      "description": "Which of the two farms are shown now. \`api\` beside a typed price means ZarnoBorsa has a price from the last 7 days, which comes before a typed one; the typed price takes over by itself once ZarnoBorsa is older than that. Null when there is neither."
+    },
     "apiFeed": {
       "type": "string",
       "enum": [
@@ -30530,6 +30542,7 @@ exports[`API contract — per-schema snapshots schema: PriceOverrideRow 1`] = `
     "entryCurrency",
     "typed",
     "api",
+    "inUse",
     "apiFeed"
   ]
 }"
@@ -38952,7 +38965,7 @@ exports[`API contract — per-schema snapshots schema: TrendPricesResponse 1`] =
     "generatedAt",
     "series"
   ],
-  "description": "Market price series for one commodity, grouped by source and region. Staleness is generatedAt minus a series’ lastObservedAt and must be computed against generatedAt rather than the device clock — the payload is cached for 6h and a rural device may be hours off."
+  "description": "Market price series for one commodity, grouped by source and region. To show ONE price, take ZarnoBorsa’s Bulgarian EXW while it is at most 7 days old, then the typed \`platform\` series, then the best Bulgarian per-tonne feed: a current one before an old one (7 days for ZarnoBorsa, 21 for \`mzh\` and \`ec-agrifood\`), then \`zarnoborsa\`, \`mzh\`, \`ec-agrifood\`. The calculator uses the same rule. Staleness is generatedAt minus a series’ lastObservedAt and must be computed against generatedAt rather than the device clock — the payload is cached for 6h and a rural device may be hours off."
 }"
 `;
 

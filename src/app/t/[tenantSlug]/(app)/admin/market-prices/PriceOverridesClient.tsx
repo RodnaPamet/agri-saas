@@ -92,6 +92,7 @@ interface OverrideRow {
     entryCurrency: string;
     typed: { value: number; currency: string; unit: string; date: string } | null;
     api: { value: number; currency: string; unit: string; date: string; source: string } | null;
+    inUse: 'typed' | 'api' | null;
     apiFeed: string;
 }
 
@@ -309,7 +310,17 @@ export function PriceOverridesClient() {
                                 <FormField
                                     label={`${labelFor(row.commodity)} · ${row.entryUnit}`}
                                     description={
-                                        row.typed
+                                        row.typed && row.api && row.inUse === 'api'
+                                            ? t('typedWaits', {
+                                                  value: row.typed.value,
+                                                  unit: row.typed.unit,
+                                                  date: formatDate(row.typed.date),
+                                                  apiValue: row.api.value,
+                                                  apiUnit: row.api.unit,
+                                                  apiDate: formatDate(row.api.date),
+                                                  source: tSources(sourceLabelKey(row.api.source)),
+                                              })
+                                            : row.typed
                                             ? t('liveTyped', {
                                                   value: row.typed.value,
                                                   unit: row.typed.unit,

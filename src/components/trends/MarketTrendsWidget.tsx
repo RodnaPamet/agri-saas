@@ -32,9 +32,9 @@ import { Card } from '@/components/ui/card';
 import { Heading } from '@/components/ui/typography';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MiniAreaChart } from '@/components/ui/mini-area-chart';
+import { choosePriceSeries } from '@/lib/market/price-choice';
 import {
     type TrendPricesResponse,
-    findEcSeries,
     findListingsSeries,
     findReferenceSeries,
     latestPoint,
@@ -91,11 +91,11 @@ export function MarketTrendsWidget() {
         CACHE_KEYS.trends.prices(commodity, WIDGET_RANGE),
     );
 
-    // Headline series: prefer official BG, then own-listings, then reference.
+    // The price every other screen shows; then our listings, then the reference.
     const headline = useMemo(() => {
         if (!data) return null;
         const s =
-            findEcSeries(data.series, 'BG') ??
+            choosePriceSeries(data.series, data.generatedAt) ??
             findListingsSeries(data.series) ??
             findReferenceSeries(data.series);
         if (!s) return null;

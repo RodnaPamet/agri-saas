@@ -475,7 +475,7 @@ describe('v1.2 §5(c) — the form read', () => {
 
         const wheat = (await readOverrideForm(ctx)).find((r) => r.commodity === 'wheat')!;
 
-        expect(getFeedReferences).toHaveBeenCalledWith([...OVERRIDE_COMMODITIES]);
+        expect(getFeedReferences).toHaveBeenCalledWith([...OVERRIDE_COMMODITIES], expect.any(Date));
         expect(wheat.api).toEqual({
             value: 188,
             currency: 'EUR',
@@ -484,6 +484,31 @@ describe('v1.2 §5(c) — the form read', () => {
             date: '2026-12-02',
             source: 'mzh',
         });
+    });
+
+    it('says which price farms see: a current ZarnoBorsa before the typed one', async () => {
+        const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+        const typed = (commodity: string) =>
+            feed({ source: 'platform', commodity, region: 'BG', date: daysAgo(1), price: '205' });
+        series.findMany.mockResolvedValue([typed('wheat'), typed('maize'), typed('barley')]);
+        const reference = (commodity: string, source: string, observedAt: string) =>
+            [commodity, { commodity, pricePerTonne: 190, currency: 'EUR', observedAt, source, stage: 'EXW' }] as const;
+        getFeedReferences.mockResolvedValue(
+            new Map([
+                reference('wheat', 'zarnoborsa', daysAgo(3)),
+                reference('maize', 'zarnoborsa', daysAgo(20)),
+                reference('barley', 'mzh', daysAgo(3)),
+                reference('rapeseed', 'mzh', daysAgo(3)),
+            ]),
+        );
+
+        const rows = await readOverrideForm(ctx);
+        const inUse = (c: string) => rows.find((r) => r.commodity === c)!.inUse;
+        expect(inUse('wheat')).toBe('api');
+        expect(inUse('maize')).toBe('typed');
+        expect(inUse('barley')).toBe('typed');
+        expect(inUse('rapeseed')).toBe('api');
+        expect(inUse('map')).toBeNull();
     });
 
     it('prefers Bulgaria, then the EU, for what is not priced per tonne in euro', async () => {

@@ -2,10 +2,10 @@
  * A superuser's daily price override (#1587), built to the contract recorded on
  * that issue — v1 / v1.1 / v1.2 plus the 12:26 clarification.
  *
- * Owner ruling 2026-10-10: a typed price ALWAYS wins over the API, on every
- * surface and for every farm, until a superuser clears it. A manual override,
- * not a stale-only fallback — chosen over "API unless missing or stale" and over
- * "newest wins".
+ * Owner ruling 2026-12-26: ZarnoBorsa first, the typed price second, on every
+ * surface and for every farm, until a superuser clears it. ZarnoBorsa stands
+ * aside once its newest price is over a week old; no other feed is ever put
+ * before a typed price. (From 2026-10-10 until then a typed price always won.)
  *
  * ## Why a module of its own, beside `market-manual-prices.ts`
  *
@@ -60,6 +60,7 @@ import { getFeedReferences, invalidatePriceTrendsCache } from '@/app-layer/useca
 import { logEvent } from '../events/audit';
 import { codedBadRequest, internal } from '@/lib/errors/types';
 import { commodityMeta, type CommodityFeed } from '@/lib/market/commodity-vocabulary';
+import { beatsTypedPrice } from '@/lib/market/price-choice';
 import {
     OVERRIDE_COMMODITIES,
     OVERRIDE_ENTRY,
@@ -117,6 +118,8 @@ export interface OverrideFormRow {
     entryCurrency: string;
     typed: { value: number; currency: string; unit: string; date: string } | null;
     api: { value: number; currency: string; unit: string; date: string; source: string } | null;
+    /** Which of the two farms are shown now. Null when there is neither. */
+    inUse: 'typed' | 'api' | null;
     apiFeed: CommodityFeed;
 }
 
@@ -508,7 +511,8 @@ export async function readOverrideForm(ctx: RequestContext): Promise<OverrideFor
     // What farms get when nothing is typed, by the rule the calculator uses.
     // Read BEFORE the transaction opens: it goes through the global client, and
     // a second connection inside an open one is the pool deadlock of #1191.
-    const references = await getFeedReferences([...OVERRIDE_COMMODITIES]);
+    const now = new Date();
+    const references = await getFeedReferences([...OVERRIDE_COMMODITIES], now);
 
     return runInTenantContext(ctx, async (db) => {
         // One query for every series of every overridable commodity, then
@@ -552,6 +556,10 @@ export async function readOverrideForm(ctx: RequestContext): Promise<OverrideFor
             const apiSeries = reference ? undefined : pickFeedSeries(mine);
             const apiPoint = apiSeries?.points[0];
 
+            const feedStands =
+                reference != null &&
+                beatsTypedPrice({ source: reference.source, observedAt: new Date(reference.observedAt) }, now);
+
             return {
                 commodity,
                 entryUnit: entry.unit,
@@ -583,6 +591,7 @@ export async function readOverrideForm(ctx: RequestContext): Promise<OverrideFor
                               source: apiSeries.source,
                           }
                         : null,
+                inUse: typedPoint && !feedStands ? 'typed' : reference || apiPoint ? 'api' : null,
                 // The DECLARED feed, from the vocabulary — a different claim
                 // from `api`. `apiFeed: 'none'` means no feed exists for this
                 // commodity EVER, so a typed price is the only source and

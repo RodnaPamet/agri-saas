@@ -56,6 +56,7 @@ import {
     HISTORY_MIN_DAYS,
 } from '@/app-layer/usecases/parcel-risk';
 import { getPriceTrends } from '@/app-layer/usecases/trends';
+import { choosePriceSeries } from '@/lib/market/price-choice';
 import { getGrainNetWorth } from '@/app-layer/usecases/grain-net-worth';
 import { assertCanRead, isWithheld } from '@/app-layer/policies/common';
 import { enforceApiKeyScope } from '@/lib/auth/api-key-auth';
@@ -140,6 +141,7 @@ import {
     ProposeActivityArgs,
     ProposeTreatmentToolArgs,
     missingStockItems,
+    emptyTreatmentItems,
     missingTreatmentItems,
     ProposeStockReceiptArgs,
     missingParcelRecordItems,
@@ -868,7 +870,7 @@ const ONE_PARCEL_RULE =
     + 'then call again with everything. Never send an id; never invent a value the person did not say.';
 
 const ONE_PARCEL_PROPERTIES = {
-    blockName: { type: 'string', description: 'The block as the person named it, «Север».' },
+    blockName: { type: 'string', description: 'The block, or the village whose land it is, as the person named it: «Север», «Дерманци».' },
     parcelNumber: { type: 'string', description: 'The parcel\'s name or cadastral number, «Парцел 3».' },
 };
 
@@ -2013,7 +2015,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'no price series for it. Each series is a different source, region '
                 + 'and delivery stage and they are NOT comparable — never average them. Always say '
                 + 'how old a price is: `staleDays` is how long ago that series last reported, and '
-                + 'a series silent for months looks exactly as current as one reporting this week.',
+                + 'a series silent for months looks exactly as current as one reporting this week. '
+                + 'Asked what a crop is worth, give the series with `shownInAgrent: true`: it is the '
+                + 'price every screen of Agrent shows and the calculator uses. Name its source.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -2067,11 +2071,15 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             // not send.
             const payload = await getPriceTrends(a.commodity, a.range ?? '3m', resolveRequestLocale());
             const generated = new Date(payload.generatedAt).getTime();
+            // First, because only 8 series are kept and they come sorted by
+            // source: a dozen EC markets used to push out ZarnoBorsa and МЗХ.
+            const shown = choosePriceSeries(payload.series, payload.generatedAt);
+            const ordered = shown ? [shown, ...payload.series.filter((sx) => sx !== shown)] : payload.series;
             return {
                 commodity: payload.commodity,
                 range: payload.range,
                 generatedAt: payload.generatedAt,
-                series: payload.series.slice(0, 8).map((sx) => {
+                series: ordered.slice(0, 8).map((sx) => {
                     const points = sx.points ?? [];
                     const latest = points[points.length - 1];
                     // Staleness against `generatedAt`, never a wall clock: the
@@ -2092,6 +2100,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                             )
                             : null;
                     return {
+                        shownInAgrent: sx === shown,
                         source: sx.source,
                         region: sx.region,
                         stage: sx.stage ?? null,
@@ -2131,7 +2140,10 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 // number and the unit of «3,5 гр», none of which the record
                 // needs, and lost the request on the way.
                 + 'Ask ONLY for what `missing` lists, never for the rig, a registration number, the '
-                + 'phenophase or the quarantine: those are optional in the form. Keep the product '
+                + 'phenophase or the quarantine: those are optional in the form. What a spray was '
+                + 'against goes in targetNote when it was said; when it was not, do NOT ask: the form '
+                + 'opens with it empty, the result lists it in `leftEmpty`, and you ask the person in '
+                + 'your one sentence to fill it in before saving. Keep the product '
                 + 'name exactly as the person wrote it, even if it looks misspelt.',
             parameters: {
                 type: 'object',
@@ -2157,7 +2169,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                         description: 'Quarantine in DAYS, 0-365 — a number, not text.',
                     },
                     applicationTechnique: { type: 'string', description: 'The rig used.' },
-                    blockName: { type: 'string', description: 'The block as the person named it, «Север».' },
+                    blockName: { type: 'string', description: 'The block, or the village whose land it is, as the person named it: «Север», «Дерманци».' },
                     parcelNumbers: {
                         type: 'array',
                         items: { type: 'string' },
@@ -2209,7 +2221,13 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             }
             const outcome = proposeDraft('treatment', draft);
             if (!outcome.ok) throw new Error(outcome.message);
-            return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
+            const leftEmpty = emptyTreatmentItems(draft);
+            return {
+                prepared: true,
+                kind: outcome.proposal?.kind,
+                draft: outcome.proposal?.draft,
+                ...(leftEmpty.length > 0 ? { leftEmpty } : {}),
+            };
         },
         proposes: 'treatment',
     },
@@ -2415,7 +2433,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     },
                     description: { type: 'string', description: 'Anything else that was said about the work.' },
                     dueOn: { type: 'string', description: 'The day it is due, YYYY-MM-DD. Omit when no day was said.' },
-                    blockName: { type: 'string', description: 'The block as the person named it, «Север».' },
+                    blockName: { type: 'string', description: 'The block, or the village whose land it is, as the person named it: «Север», «Дерманци».' },
                     parcelNumbers: {
                         type: 'array',
                         items: { type: 'string' },

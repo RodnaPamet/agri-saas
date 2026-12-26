@@ -333,7 +333,8 @@ export function PricesTab() {
     // The tab used to draw EVERY group, and the pull fetches EC prices for BG,
     // RO, EL and EU — all EUR/t since Bulgaria's euro adoption — so wheat drew
     // four cards distinguished only by a region chip.
-    const chartGroup = useMemo(() => selectPrimaryGroup(groups), [groups]);
+    const generatedAt = data?.generatedAt ?? '';
+    const chartGroup = useMemo(() => selectPrimaryGroup(groups, generatedAt), [groups, generatedAt]);
     // One card was not one line. EC publishes per market and the pull drops
     // marketName, so a single BG/EUR/t group held twelve series in production
     // — ten of them dead ends left behind by an EC stage rename.
@@ -343,9 +344,9 @@ export function PricesTab() {
     const headline = useMemo(
         () =>
             chartGroup && drawn.length > 0
-                ? leadSeriesOf({ ...chartGroup, series: drawn })
+                ? leadSeriesOf({ ...chartGroup, series: drawn }, generatedAt)
                 : null,
-        [chartGroup, drawn],
+        [chartGroup, drawn, generatedAt],
     );
     const headlineLatest = headline ? latestPoint(headline) : null;
     const headlineDelta = headline ? weekOverWeekDelta(headline) : null;

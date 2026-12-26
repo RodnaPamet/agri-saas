@@ -505,7 +505,7 @@ describe('firstInterestedCommodity', () => {
  * Bulgaria's euro adoption. So wheat drew four near-identical cards, three of
  * them about countries a Bulgarian operator is not paid in.
  */
-describe('a typed (platform) price wins in Trends (owner ruling #1587)', () => {
+describe('a typed (platform) price in Trends comes before every feed but a current ZarnoBorsa', () => {
     function typed(
         source: string,
         unit: string,
@@ -536,11 +536,11 @@ describe('a typed (platform) price wins in Trends (owner ruling #1587)', () => {
         const bulletinNoTax = typed(SOURCE_OIL_BULLETIN, 'EUR/1000l', [['2026-03-16', 1490]], 'without-tax');
         const typedDiesel = typed(SOURCE_PLATFORM, 'EUR/l', [['2026-03-01', 1.79]]);
         for (const order of [[bulletin, bulletinNoTax, typedDiesel], [typedDiesel, bulletinNoTax, bulletin]]) {
-            const chosen = selectPrimaryGroup(groupSeriesByRegionUnit(order));
+            const chosen = selectPrimaryGroup(groupSeriesByRegionUnit(order), GENERATED_AT);
             expect(chosen?.unit).toBe('EUR/l');
             expect(chosen?.series.map((x) => x.source)).toEqual([SOURCE_PLATFORM]);
             // The tile quotes the typed price too — it reads the same group.
-            expect(leadSeriesOf({ ...chosen!, series: chartSeriesFor(chosen!) }).source).toBe(SOURCE_PLATFORM);
+            expect(leadSeriesOf({ ...chosen!, series: chartSeriesFor(chosen!) }, GENERATED_AT).source).toBe(SOURCE_PLATFORM);
         }
     });
 
@@ -549,7 +549,7 @@ describe('a typed (platform) price wins in Trends (owner ruling #1587)', () => {
         const override = typed(SOURCE_PLATFORM, 'EUR/t', [['2026-03-10', 720]]);
         const groups = groupSeriesByRegionUnit([manual, override]);
         expect(groups).toHaveLength(1); // the same (BG, EUR, EUR/t) group
-        const chosen = selectPrimaryGroup(groups);
+        const chosen = selectPrimaryGroup(groups, GENERATED_AT);
         expect(chosen?.series.map((x) => x.source)).toEqual([SOURCE_PLATFORM]);
         expect(chartSeriesFor(chosen!).map((x) => x.source)).toEqual([SOURCE_PLATFORM]);
     });
@@ -557,7 +557,7 @@ describe('a typed (platform) price wins in Trends (owner ruling #1587)', () => {
     it('a platform series with NO points does not win — the feed is drawn as before', () => {
         const bulletin = typed(SOURCE_OIL_BULLETIN, 'EUR/1000l', [['2026-03-16', 1820]]);
         const empty = typed(SOURCE_PLATFORM, 'EUR/l', []);
-        expect(selectPrimaryGroup(groupSeriesByRegionUnit([bulletin, empty]))?.unit).toBe('EUR/1000l');
+        expect(selectPrimaryGroup(groupSeriesByRegionUnit([bulletin, empty]), GENERATED_AT)?.unit).toBe('EUR/1000l');
     });
 
     it('is labelled as the team\'s typing and aged like it, never as "Other source"', () => {
@@ -601,7 +601,7 @@ describe('selectPrimaryGroup', () => {
             ecSeries('BG', [['2026-01-01', 512]]),
             ecSeries('EL', [['2026-01-01', 400]]),
         ]);
-        expect(selectPrimaryGroup(groups)?.region).toBe('BG');
+        expect(selectPrimaryGroup(groups, GENERATED_AT)?.region).toBe('BG');
     });
 
     it('falls back to the EU average when Bulgaria has no data', () => {
@@ -610,7 +610,7 @@ describe('selectPrimaryGroup', () => {
             ecSeries('EU', [['2026-01-01', 205]]),
             ecSeries('EL', [['2026-01-01', 400]]),
         ]);
-        expect(selectPrimaryGroup(groups)?.region).toBe('EU');
+        expect(selectPrimaryGroup(groups, GENERATED_AT)?.region).toBe('EU');
     });
 
     it('falls back to the most recently observed group when neither exists', () => {
@@ -623,11 +623,11 @@ describe('selectPrimaryGroup', () => {
             ]),
             otherSeries(SOURCE_MANUAL, 'XX', 'BGN/t', 'BGN', [['2025-06-01', 900]]),
         ]);
-        expect(selectPrimaryGroup(groups)?.region).toBe('GLOBAL');
+        expect(selectPrimaryGroup(groups, GENERATED_AT)?.region).toBe('GLOBAL');
     });
 
     it('returns null when there is nothing to draw', () => {
-        expect(selectPrimaryGroup([])).toBeNull();
+        expect(selectPrimaryGroup([], GENERATED_AT)).toBeNull();
     });
 
     it('never leads with our own noticeboard when a real quote exists', () => {
@@ -640,15 +640,15 @@ describe('selectPrimaryGroup', () => {
         const listings = otherSeries(SOURCE_LISTINGS, 'BG', 'BGN/t', 'BGN', [
             ['2026-01-10', 400],
         ]);
-        expect(selectPrimaryGroup(groupSeriesByRegionUnit([ec, listings]))?.unit).toBe('EUR/t');
-        expect(selectPrimaryGroup(groupSeriesByRegionUnit([listings, ec]))?.unit).toBe('EUR/t');
+        expect(selectPrimaryGroup(groupSeriesByRegionUnit([ec, listings]), GENERATED_AT)?.unit).toBe('EUR/t');
+        expect(selectPrimaryGroup(groupSeriesByRegionUnit([listings, ec]), GENERATED_AT)?.unit).toBe('EUR/t');
     });
 
     it('still draws the noticeboard when it is the only thing there is', () => {
         const groups = groupSeriesByRegionUnit([
             otherSeries(SOURCE_LISTINGS, 'BG', 'BGN/t', 'BGN', [['2026-01-10', 400]]),
         ]);
-        expect(selectPrimaryGroup(groups)?.unit).toBe('BGN/t');
+        expect(selectPrimaryGroup(groups, GENERATED_AT)?.unit).toBe('BGN/t');
     });
 
     it('keeps both diesel tax stages on the one chart it picks', () => {
@@ -665,7 +665,7 @@ describe('selectPrimaryGroup', () => {
             },
             otherSeries(SOURCE_OIL_BULLETIN, 'RO', 'EUR/1000l', 'EUR', [['2026-01-05', 1750]]),
         ]);
-        const chosen = selectPrimaryGroup(groups);
+        const chosen = selectPrimaryGroup(groups, GENERATED_AT);
         expect(chosen?.region).toBe('BG');
         expect(chosen?.series).toHaveLength(2);
     });
@@ -766,12 +766,32 @@ describe('chartSeriesFor', () => {
  * above a populated line.
  */
 describe('leadSeriesOf', () => {
-    it('applies the EC stage preference inside the chosen group', () => {
+    it('applies the EC stage preference where no Bulgarian price was chosen', () => {
         const groups = groupSeriesByRegionUnit([
-            ecSeries('BG', [['2026-01-01', 200]], 'DEPPORT'),
-            ecSeries('BG', [['2026-01-01', 180]], 'FGATE'),
+            ecSeries('EU', [['2026-01-01', 200]], 'DEPPORT'),
+            ecSeries('EU', [['2026-01-01', 180]], 'FGATE'),
         ]);
-        expect(leadSeriesOf(groups[0]).stage).toBe('FGATE');
+        expect(leadSeriesOf(groups[0], GENERATED_AT).stage).toBe('FGATE');
+    });
+
+    it('quotes and draws ZarnoBorsa EXW with its FOB beside it, out of a dozen EC markets', () => {
+        const zb = (stage: string, date: string, price: number): TrendSeries => ({
+            ...ecSeries('BG', [[date, price]], stage),
+            source: 'zarnoborsa',
+        });
+        const exw = zb('EXW', '2026-03-17', 190);
+        const fob = zb('FOB', '2026-03-19', 246);
+        const group = selectPrimaryGroup(
+            groupSeriesByRegionUnit([
+                ecSeries('BG', [['2026-03-18', 183]], 'National Average - Not Specified'),
+                ecSeries('BG', [['2026-03-18', 199]], 'Varna'),
+                fob,
+                exw,
+            ]),
+            GENERATED_AT,
+        )!;
+        expect(chartSeriesFor(group)).toEqual([exw, fob]);
+        expect(leadSeriesOf(group, GENERATED_AT)).toBe(exw);
     });
 
     it('takes the most recently observed series when the group is not EC', () => {
@@ -793,6 +813,6 @@ describe('leadSeriesOf', () => {
             points: [{ date: '2026-01-05', price: 1490 }],
         };
         const groups = groupSeriesByRegionUnit([stale, fresh]);
-        expect(leadSeriesOf(groups[0]).stage).toBe('without-tax');
+        expect(leadSeriesOf(groups[0], GENERATED_AT).stage).toBe('without-tax');
     });
 });

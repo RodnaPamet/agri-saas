@@ -3,7 +3,7 @@
  *
  * ## The defect, and why the population matters more than the report
  *
- * `getPriceTrends` serves `trends:prices:v3:<locale>:<commodity>:<range>` from
+ * `getPriceTrends` serves `trends:prices:v4:<locale>:<commodity>:<range>` from
  * Redis for SIX HOURS. A writer that does not invalidate is invisible until
  * each key expires.
  *

@@ -230,7 +230,7 @@ export const ENDING_FALLBACK_EN: Record<string, string> = {
     ASSISTANT_TOOL_BUDGET:
         'The answer above is real but incomplete — I reached the limit on how much I may look up for one question.',
     ASSISTANT_SPEND_CEILING:
-        'The answer above is incomplete because this farm has reached its monthly limit for the assistant.',
+        'This farm has used its monthly limit for the assistant, so I stopped here. If there is an answer above, it is incomplete. The limit starts again on the 1st.',
     ASSISTANT_BUDGET_IN_USE:
         'Other questions from this farm are still being answered, so I stopped here and nothing was created. Try again in a moment.',
     ASSISTANT_PAUSED:

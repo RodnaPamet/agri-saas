@@ -73,6 +73,18 @@ describe('resolveAgainst', () => {
             expect(ids({ block: 'Юг', parcels: ['Голямата'] })).toEqual(['yg']);
         });
 
+        it('a village is every parcel in its land, by its whole name only', () => {
+            const LAND = NAMED.map((o) => ({ ...o, landDistrict: o.id.startsWith('s') ? 'Дерманци (20688)' : null }));
+            const of = (words: object) => resolveAgainst(LAND as never, words);
+            for (const block of ['Дерманци', 'дерманци', 'землище Дерманци', 'с. Дерманци']) {
+                expect(of({ block }).parcels.map((p) => p.id)).toEqual(['s1', 's2', 's12', 'sg']);
+            }
+            // With one of its parcels said, and a part of the name.
+            expect(of({ block: 'Дерман' })).toEqual({ parcels: [], unresolved: [{ said: 'Дерман', candidates: [] }] });
+            // A block or a parcel of the same name comes first.
+            expect(of({ block: 'Юг 1' }).parcels.map((p) => p.id)).toEqual(['y1']);
+        });
+
         it('a block beside parcels of another block stays a place of its own', () => {
             expect(ids({ block: 'Юг', parcels: ['Север 2'] })).toEqual(['y1', 'yg', 's2']);
         });
@@ -162,6 +174,23 @@ describe('propose_treatment asks until the record is complete', () => {
             },
         });
         expect(assertModuleEnabled).toHaveBeenCalledWith(ctx, 'JOURNAL');
+    });
+
+    it('a spray whose pest was not said is still prepared, and the answer is told so', async () => {
+        const said = {
+            kind: 'SPRAY', productName: 'Децис', doseValue: 0.05, doseUnit: 'л/дка',
+            occurredOn: '2026-11-16', crop: 'пшеница',
+        };
+        const out = await runTool(ctx, 'propose_treatment', JSON.stringify(said), FULL_TOOL_ACCESS);
+        expect(out.proposal?.draft).not.toHaveProperty('targetNote');
+        expect(JSON.parse(out.content)).toMatchObject({
+            prepared: true, leftEmpty: ['target (the pest, disease or weed)'],
+        });
+
+        const named = await runTool(
+            ctx, 'propose_treatment', JSON.stringify({ ...said, targetNote: 'въшки' }), FULL_TOOL_ACCESS,
+        );
+        expect(JSON.parse(named.content)).not.toHaveProperty('leftEmpty');
     });
 
     it('a field spanning two crops is asked about — one record is one crop', async () => {

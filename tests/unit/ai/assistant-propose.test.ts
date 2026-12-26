@@ -23,6 +23,7 @@ import {
     DRAFT_PATH_STAND_INS,
     DRAFT_STAND_INS,
     missingCostItems,
+    emptyTreatmentItems,
     missingTreatmentItems,
     ProposeTreatmentToolArgs,
     proposeDraft,
@@ -284,10 +285,18 @@ describe('a complete treatment, and what is still missing (#3162)', () => {
     });
 
     it('each register item, removed, is named as missing', () => {
-        for (const key of ['occurredOn', 'productName', 'doseValue', 'doseUnitLabel', 'targetNote', 'chosenParcels', 'kind'] as const) {
+        for (const key of ['occurredOn', 'productName', 'doseValue', 'doseUnitLabel', 'chosenParcels', 'kind'] as const) {
             const { [key]: _gone, ...rest } = complete;
             expect({ key, missing: missingTreatmentItems(rest).length }).toEqual({ key, missing: 1 });
         }
+    });
+
+    it('a spray without its pest opens the form, and says so (owner, 2026-12-26)', () => {
+        const { targetNote: _t, ...rest } = complete;
+        expect(missingTreatmentItems(rest)).toEqual([]);
+        expect(emptyTreatmentItems(rest)).toEqual(['target (the pest, disease or weed)']);
+        expect(emptyTreatmentItems(complete)).toEqual([]);
+        expect(emptyTreatmentItems({ ...rest, kind: 'FERTILIZE' })).toEqual([]);
     });
 
     it('a fertiliser needs its fertiliser name and no target', () => {
