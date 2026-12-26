@@ -6,6 +6,10 @@
 writing: the processor agreement with Google covers Speech-to-Text, and the
 recordings are processed and stored only in the EU. Neither is confirmed today.**
 
+**2026-12-26: the owner confirmed both, and it is on for their own farm** (cohort
+`voice-owner-farm`). Other farms: add the person to the cohort, or empty the cohorts
+of the flag for everybody; the farm's own switch and each person's agreement stay.
+
 ## Design
 
 `POST /api/t/{slug}/assistant/transcribe` takes a recording of up to 60 seconds
