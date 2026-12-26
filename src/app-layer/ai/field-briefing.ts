@@ -116,6 +116,8 @@ export interface BriefingInput {
      * degrades to crop/season/activity reasoning exactly as before.
      */
     knowledgeContext?: BriefingKnowledgeSnippet[];
+    /** Where each crop is in its year (`cropSeasonLine`), one line a crop. */
+    cropSeasons?: string[];
 }
 
 /** True when a Claude key is configured — gate the card / call on this. */
@@ -137,6 +139,16 @@ const SYSTEM_PROMPT = [
     '- NDMI (−1..1) is canopy moisture. Lower means drier / possible water stress;',
     '  a clearly low NDMI on an otherwise green field suggests irrigation attention.',
     '- Judge a field relative to its crop and the season, not by an absolute rule.',
+    '- The reading is one MEAN over the whole field. When the field lists several',
+    '  crops, it mixes sown and bare land: do not diagnose one crop from it.',
+    '- From November to February, low NDVI and low or negative NDMI are NORMAL:',
+    '  autumn-sown crops are small and dormant, and land for spring crops is bare.',
+    '  Do not call that stress, drought or failure, and do not advise irrigation.',
+    '',
+    "'Where each crop is in its year' below comes from the Ministry's calendar.",
+    'It decides the stage, never the indices: no maturity, harvest or grain advice',
+    'for a crop whose harvest is weeks away, and no scouting of a crop that is not',
+    'in the ground.',
     '',
     'You may also be given short reference notes from the knowledge base — the',
     "farm's own SOPs plus a general agronomy catalogue — under 'Knowledge base",
@@ -158,6 +170,7 @@ const SYSTEM_PROMPT = [
     '- Be concise, concrete, and action-oriented. Prefer a few high-value actions',
     '  over an exhaustive list. If nothing is urgent, say so plainly.',
     '- Reference specific field names where an action is field-specific.',
+    '- Give each action once. Use priority `high` only for what cannot wait a week.',
     '- Return your answer ONLY by calling the `field_briefing` tool.',
 ].join('\n');
 
@@ -197,6 +210,11 @@ function buildUserContent(input: BriefingInput): string {
             lines.push(parts.join(' — '));
         }
     }
+    if (input.cropSeasons && input.cropSeasons.length > 0) {
+        lines.push('');
+        lines.push('Where each crop is in its year (dates are MM-DD):');
+        for (const line of input.cropSeasons) lines.push(`- ${line}`);
+    }
     if (input.knowledgeContext && input.knowledgeContext.length > 0) {
         lines.push('');
         lines.push('Knowledge base notes (reference only — see system rules):');
@@ -206,6 +224,11 @@ function buildUserContent(input: BriefingInput): string {
         });
     }
     return lines.join('\n');
+}
+
+/** The texts of a Bulgarian briefing that hold no Cyrillic letter at all. */
+function notInCyrillic(b: FieldBriefing): string[] {
+    return [b.headline, b.summary, ...b.actions.map((a) => a.action)].filter((t) => !/\p{Script=Cyrillic}/u.test(t));
 }
 
 /** JSON-Schema for the forced tool (mirrors `BriefingSchema`). */
@@ -352,7 +375,9 @@ export async function generateFieldBriefing(input: BriefingInput): Promise<Field
                     // field was a non-empty string, so zod was perfectly happy.
                     // Validity and correctness are different questions, and
                     // only the first one was being asked.
-                    const leaks = input.locale === 'bg' ? findRussianLeakage(parsed.data, '', ownNames) : [];
+                    const leaks = input.locale === 'bg'
+                        ? [...findRussianLeakage(parsed.data, '', ownNames), ...notInCyrillic(parsed.data)]
+                        : [];
                     if (leaks.length === 0) {
                         const safe = withoutDoses(parsed.data, ownNames);
                         const cut = !safe
@@ -368,7 +393,7 @@ export async function generateFieldBriefing(input: BriefingInput): Promise<Field
                         }
                         return safe;
                     }
-                    logger.warn('field-briefing produced Russian orthography in Bulgarian output', {
+                    logger.warn('field-briefing: the Bulgarian output is not in Bulgarian', {
                         component: 'ai',
                         attempt,
                         leaks: leaks.length,

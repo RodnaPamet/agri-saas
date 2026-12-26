@@ -48,17 +48,12 @@ let mockRedis: unknown = null;
 jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), info: jest.fn() },
 }));
-// The usecase resolves the operator's locale via next-intl's getLocale to pin
-// the briefing's output language. next-intl/server is ESM — mock it so the
-// node test transforms cleanly and the locale source is deterministic.
-jest.mock('next-intl/server', () => ({
-    getLocale: jest.fn(async () => 'en'),
-}));
 
 import RedisMock from 'ioredis-mock';
 
 import { getFieldBriefing } from '@/app-layer/usecases/satellite-briefing';
 import { makeRequestContext } from '../helpers/make-context';
+import { runWithRequestContext } from '@/lib/observability/context';
 import { listLocations, listLocationParcels } from '@/app-layer/usecases/location';
 import { listMyFarmTasks } from '@/app-layer/usecases/farm-task';
 import { listLogEntries } from '@/app-layer/usecases/journal';
@@ -268,5 +263,48 @@ describe('getFieldBriefing pays once', () => {
         await getFieldBriefing(ctx);
         await getFieldBriefing(ctx);
         expect(mocks.generateFieldBriefing).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('getFieldBriefing: the reader’s language (owner, 2026-12-26)', () => {
+    const asReader = (uiLanguage: string | undefined) =>
+        runWithRequestContext({ requestId: 'r1', startTime: 0, uiLanguage }, () => getFieldBriefing(ctx));
+    const asked = () => mocks.generateFieldBriefing.mock.calls.map(([input]) => input.locale);
+
+    beforeEach(() => mocks.isFieldBriefingConfigured.mockReturnValue(true));
+
+    it('is the person’s own setting, which a phone sends no cookie for', async () => {
+        await asReader('bg');
+        expect(asked()).toEqual(['bg']);
+    });
+
+    it('is Bulgarian when the setting is not known', async () => {
+        await asReader(undefined);
+        expect(asked()).toEqual(['bg']);
+    });
+
+    it('keeps one copy a language, so the first reader does not choose for the farm', async () => {
+        mockRedis = new RedisMock();
+        mocks.generateFieldBriefing.mockImplementation(async (input) => ({ headline: input.locale!, summary: 'S', actions: [] }));
+
+        expect((await asReader('en')).briefing?.headline).toBe('en');
+        expect((await asReader('bg')).briefing?.headline).toBe('bg');
+        expect((await asReader('en')).briefing?.headline).toBe('en');
+        expect(asked()).toEqual(['en', 'bg']);
+    });
+
+    it('says where each crop is in its year, once a crop', async () => {
+        mocks.listLocations.mockResolvedValue([fieldLocation(), fieldLocation({ id: 'loc2' })]);
+        mocks.listLocationParcels.mockResolvedValue({
+            locationId: 'loc1',
+            bounds: null,
+            parcels: [{ cropType: 'Пшеница' }, { cropType: 'Wheat' }, { cropType: 'Grass' }],
+        } as never);
+
+        await asReader('bg');
+
+        const lines = mocks.generateFieldBriefing.mock.calls[0]![0].cropSeasons!;
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(/^wheat: sown 09-25 to 11-10, harvested 06-15 to 07-31\. Now: /);
     });
 });

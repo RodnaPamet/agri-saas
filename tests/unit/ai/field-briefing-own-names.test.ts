@@ -60,3 +60,15 @@ it('a block name of the full permitted length is accepted', async () => {
     answers(long, 'Проверете блока.');
     expect((await generateFieldBriefing(input(long)))?.actions[0].field).toBe(long);
 });
+
+it('English in a Bulgarian briefing is asked again once, then not shown', async () => {
+    answers('Поле 1', 'Check the grain moisture.');
+    expect(await generateFieldBriefing(input('Поле 1'))).toBeNull();
+    expect(create).toHaveBeenCalledTimes(2);
+});
+
+it('tells the model where each crop is in its year', async () => {
+    answers('Поле 1', 'Проверете блока.');
+    await generateFieldBriefing({ ...input('Поле 1'), cropSeasons: ['wheat: sown 09-25 to 11-10'] });
+    expect(create.mock.calls[0][0].messages[0].content).toContain('- wheat: sown 09-25 to 11-10');
+});
