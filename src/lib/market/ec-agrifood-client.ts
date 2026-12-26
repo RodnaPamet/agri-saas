@@ -18,9 +18,9 @@
  *   • Oilseeds — GET /oilseeds/prices?memberStateCodes=..&years=..
  *       (NOTE the singular /oilseed/ 404s.) DIFFERENT keys: product (not
  *       productName), market (not marketName), marketStage (not stageName),
- *       price("€512.00" — DOT decimal), unit("national currency/ton"). The `€`
- *       glyph is misleading — the real currency is the member state's national
- *       currency (BG→BGN, RO→RON, EL/EU→EUR). Stored unit "<CUR>/t".
+ *       price("€512.00" — DOT decimal), unit("national currency/ton"). That
+ *       unit label is wrong for the regions we pull and the `€` is right: see
+ *       `oilseedCurrencyForRegion`. Stored unit "EUR/t".
  *
  * Responses are HUGE (~4.7MB per member-state-year), so callers MUST always
  * filter by productCodes + memberStateCodes.
@@ -150,7 +150,7 @@ export async function fetchCerealPrices(
 /**
  * Fetch weekly OILSEED prices (sunflower lives here). Records use the
  * DIFFERENT key names (product / market / marketStage) and a DOT decimal; the
- * currency is resolved from the member state, never the misleading `€` glyph.
+ * currency comes from `oilseedCurrencyForRegion`, never from the unit label.
  */
 export async function fetchOilseedPrices(
     args: { memberStateCodes: string[]; years: number[] },

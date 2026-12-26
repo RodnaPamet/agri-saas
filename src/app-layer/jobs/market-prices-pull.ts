@@ -4,8 +4,8 @@
  * Three independent sources, each selectable via `payload.source` (omit → all):
  *
  *   • 'ec'       — EC AGRI-food weekly cereal (wheat/maize/barley) + oilseed
- *                  (sunflower) prices. Cereals are EUR; oilseeds carry the
- *                  member state's national currency (BG→BGN, RO→RON). Records
+ *                  (sunflower) prices. Both are EUR (see
+ *                  `oilseedCurrencyForRegion` for the oilseeds). Records
  *                  for the same (region, stage, week) across markets are
  *                  averaged into one point.
  *   • 'av'       — Alpha Vantage global reference series (WHEAT→wheat,

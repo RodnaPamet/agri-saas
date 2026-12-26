@@ -87,9 +87,9 @@ const SOURCE_ALPHA_VANTAGE = 'alpha-vantage';
  * already surfaces as the `NO_MARKET_PRICE` refusal rather than a silent
  * zero.
  *
- * That also excludes Alpha Vantage, whose region is GLOBAL, and excludes the
- * RO series quoted in RON/t — so the reference can no longer arrive in a
- * currency the caller did not expect.
+ * That also excludes Alpha Vantage, whose region is GLOBAL and whose prices are
+ * in USD — so the reference can no longer arrive in a currency the caller did
+ * not expect.
  */
 const BENCHMARK_REGION = 'BG';
 
@@ -885,7 +885,15 @@ export function isPerTonneUnit(unit: string): boolean {
     return /(^|\/)t$/i.test(unit.trim());
 }
 
-export async function getMarketReferences(
+/**
+ * The per-tonne price each commodity's FEEDS give, before any typed override.
+ *
+ * Split out of {@link getMarketReferences} so Админ → Цени can show «От
+ * източник» beside a typed price and mean the figure farms get once the typed
+ * one is cleared. That screen had a rule of its own (the freshest series of any
+ * region), so it named a Greek or EU price no farm was being shown.
+ */
+export async function getFeedReferences(
     commodities: readonly string[],
     now: Date = new Date(),
 ): Promise<Map<string, MarketReference>> {
@@ -986,6 +994,18 @@ export async function getMarketReferences(
         }
         if (best) byCommodity.set(commodity, best.ref);
     }
+
+    return byCommodity;
+}
+
+export async function getMarketReferences(
+    commodities: readonly string[],
+    now: Date = new Date(),
+): Promise<Map<string, MarketReference>> {
+    const wanted = [...new Set(commodities.filter(Boolean))];
+    if (wanted.length === 0) return new Map();
+
+    const byCommodity = await getFeedReferences(wanted, now);
 
     // ── The superuser override SUPPRESSES the feed (#1587 contract §4) ────
     //

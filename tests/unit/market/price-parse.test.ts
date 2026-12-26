@@ -39,8 +39,10 @@ describe('oilseedCurrencyForRegion', () => {
         expect(oilseedCurrencyForRegion('BG')).toBe('EUR');
     });
 
-    it('maps RO → RON', () => {
-        expect(oilseedCurrencyForRegion('RO')).toBe('RON');
+    it('maps RO → EUR, whatever the unit label says', () => {
+        // 265 weeks of Romanian sunflower sit at the Bulgarian EUR price; in
+        // lei they would be about five times higher.
+        expect(oilseedCurrencyForRegion('RO')).toBe('EUR');
     });
 
     it('maps EL and EU → EUR (and any unknown region defaults to EUR)', () => {
