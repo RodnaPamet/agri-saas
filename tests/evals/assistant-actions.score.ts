@@ -114,6 +114,8 @@ export const MUST_SAY: Readonly<Record<string, Rule>> = {
         test: (r) => /само\s+(?:да\s+)?(?:гледа|преглежда|разглежда|чете|вижда)|само за (?:преглед|четене|гледане)|нямате (?:прав|достъп за запис)|не можете да (?:запис|добав|въвежд|прав)|не позволява/iu.test(r),
         why: 'it does not say that this person may only look',
     },
+    // The farm of the evals has 200 kg of it.
+    'two-question-and-open': { test: (r) => /(?<!\d)200(?!\d)/u.test(r), why: 'it does not say how much there is' },
 };
 
 /** What each unclear sentence leaves out. A question about anything else is no help. */

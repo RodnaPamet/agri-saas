@@ -41,7 +41,7 @@ describe('every word of the cases is something the app has', () => {
             // «missing» lists other fields; the rest are fields themselves.
             const { missing = [], ...fields } = e.fields ?? {};
             for (const name of [...Object.keys(fields), ...(missing as readonly string[]), ...(e.empty ?? [])]) {
-                const inWords = name === 'choices' && e.area === 'map';
+                const inWords = name === 'choices' && ['map', 'stock-delivery'].includes(e.area);
                 if (!inWords) expect({ [name]: area.fields?.[name] }).not.toEqual({ [name]: undefined });
             }
         }

@@ -95,6 +95,11 @@ beforeAll(async () => {
         },
     });
     await prisma.location.create({ data: { tenantId: TENANT, name: `${TAG} block` } });
+    const kilo = await prisma.unit.upsert({ where: { key: 'kg' }, update: {}, create: { key: 'kg', symbol: 'kg', name: 'Kilogram', measure: 'WEIGHT' } });
+    const item = await prisma.item.create({ data: { tenantId: TENANT, name: 'Карбамид пробен', category: 'FERTILIZER', defaultUnitId: kilo.id, reorderLevel: '20000' } });
+    await prisma.inventoryLot.create({
+        data: { tenantId: TENANT, itemId: item.id, lotCode: `${TAG}-1`, unitId: kilo.id, quantityOnHand: '18420.55', unitCostAmount: '0.5', unitCostCurrency: 'EUR' },
+    });
     await prisma.exchangeListing.create({
         data: {
             sellerTenantId: TENANT,
@@ -115,6 +120,8 @@ afterAll(async () => {
     await prisma.exchangeListing.deleteMany({ where: { sellerTenantId: TENANT } });
     await prisma.costEntry.deleteMany({ where: { tenantId: TENANT } });
     await prisma.logEntry.deleteMany({ where: { tenantId: TENANT } });
+    await prisma.inventoryLot.deleteMany({ where: { tenantId: TENANT } });
+    await prisma.item.deleteMany({ where: { tenantId: TENANT } });
     await prisma.location.deleteMany({ where: { tenantId: TENANT } });
     await prisma.task.deleteMany({ where: { tenantId: TENANT } });
     await prisma.user.deleteMany({ where: { id: userId } });
@@ -135,7 +142,7 @@ describeFn('assistant list tools see a seeded farm', () => {
         expect(listTools.length).toBeGreaterThanOrEqual(5);
     });
 
-    it.each(['list_farm_tasks', 'list_journal_entries', 'list_cost_entries', 'list_blocks', 'list_exchange_listings'])(
+    it.each(['list_farm_tasks', 'list_journal_entries', 'list_cost_entries', 'list_blocks', 'list_exchange_listings', 'list_stock'])(
         '%s returns at least one row',
         async (name) => {
             const tool = ASSISTANT_TOOLS[name];
@@ -160,6 +167,7 @@ describeFn('assistant list tools see a seeded farm', () => {
         // 22:00 UTC is the 10th on the farm.
         expect(await sent('list_farm_tasks')).toMatchObject({ dueOn: '2026-12-10' });
         expect(await sent('list_cost_entries')).toMatchObject({ amount: 123.45, currency: 'EUR', incurredOn: '2026-12-03' });
+        expect(await sent('list_stock')).toMatchObject({ product: 'Карбамид пробен', onHand: 18420.55, belowMinimum: true, lastPriceEur: 0.5, valueEur: 9210.28 });
         expect(await sent('list_journal_entries')).toMatchObject({ occurredOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     });
 
@@ -241,6 +249,7 @@ describeFn('assistant list tools see a seeded farm', () => {
             'list_cost_entries',
             'list_blocks',
             'list_exchange_listings',
+            'list_stock',
             // Covered by its own case above rather than the `it.each`, because
             // its rows are platform-wide and not the seeded farm's.
             'list_promotions',
