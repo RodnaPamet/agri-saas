@@ -2041,6 +2041,15 @@ describe('the farm block carries per-decare figures (#2249)', () => {
         expect(screen.getByText(COPY.farmTotalTitle)).toBeVisible();
     });
 
+    it('names the price source with the shared label, never the raw slug', () => {
+        // This printed «Източник: mzh». The label is `trends.sources`, the
+        // same one «Тенденции» uses, so the two screens name a source alike.
+        renderPage(data({ rows: [wheatRow({ priceSource: 'mzh' })] }));
+        const expected = COPY.priceSource.replace('{source}', enMessages.trends.sources.mzh);
+        expect(screen.getAllByText(expected).length).toBeGreaterThan(0);
+        expect(screen.queryByText(COPY.priceSource.replace('{source}', 'mzh'))).toBeNull();
+    });
+
     it('does not show the farm block at all on a single-crop farm', () => {
         // Unchanged rule: a farm answer that only repeats the one crop below
         // is noise. The per-decare figures inherit it rather than reopening it.

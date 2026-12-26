@@ -114,6 +114,7 @@ import {
     localiseRefusalParams,
 } from '@/lib/grain/uncertainty';
 import { GrainSectionNav } from '../GrainSectionNav';
+import { sourceLabelKey } from '@/components/trends/trends-helpers';
 import type { FarmNetWorthTotal } from '@/lib/grain/farm-total';
 import type { ExclusionEntry } from '@/lib/grain/exclusion-labels';
 import {
@@ -942,6 +943,7 @@ function CommodityDetailCard({
     const tc = useTranslations('grain.calculator');
     const { formatDecimal } = useNumberFormat();
     const tCommodity = useTranslations('trends.commodities');
+    const tSources = useTranslations('trends.sources');
     const tenantHref = useTenantHref();
     const money = useExactMoneyFormatter();
     const commodityLabel = useCallback(
@@ -1363,7 +1365,9 @@ function CommodityDetailCard({
                     <span>{tc('currencyRentUnrecorded')}</span>
                 )}
                 {row.priceSource != null && (
-                    <span>{tc('priceSource', { source: row.priceSource })}</span>
+                    // The shared source label, never the raw slug — this
+                    // printed «Източник: mzh».
+                    <span>{tc('priceSource', { source: tSources(sourceLabelKey(row.priceSource)) })}</span>
                 )}
             </div>
         </Card>

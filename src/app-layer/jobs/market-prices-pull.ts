@@ -563,8 +563,8 @@ async function pullOilBulletin(deps: MarketPricesPullDeps): Promise<UpsertItem[]
         // so without this discriminator they collide on the natural key and
         // silently overwrite each other per date.
         stage: o.stage,
-        // Stored exactly as reported. EUR/1000l deliberately does not match
-        // the /\/t$/i filter in getMarketReferences, so diesel can never be
+        // Stored exactly as reported. EUR/1000l deliberately fails
+        // `isPerTonneUnit` in getMarketReferences, so diesel can never be
         // used to benchmark a grain contract.
         unit: o.unit,
         currency: o.currency,

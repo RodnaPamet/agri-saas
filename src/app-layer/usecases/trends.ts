@@ -256,7 +256,10 @@ async function readFromDb(
     if (seriesIds.length > 0) {
         const grouped = await prisma.marketPricePoint.groupBy({
             by: ['seriesId'],
-            where: { seriesId: { in: seriesIds } },
+            // A cleared point is a WITHDRAWN typed price (#1587). The points
+            // relation above already drops it; without the same filter here a
+            // re-typed price showed the withdrawn one's date as its latest.
+            where: { seriesId: { in: seriesIds }, clearedAt: null },
             _max: { date: true },
         });
         for (const g of grouped) {
@@ -793,25 +796,93 @@ function isFresh(source: string, observedAt: Date, now: Date): boolean {
     return now.getTime() - observedAt.getTime() <= days * 86_400_000;
 }
 
-function isBetter(
-    candidate: { source: number; stage: number; observedAt: Date; fresh: boolean },
-    incumbent: { source: number; stage: number; observedAt: Date; fresh: boolean },
-): boolean {
-    // FRESHNESS first (#3550): a fresh price beats a stale one whatever its
-    // source, and between two stale prices from different sources the newer
-    // wins — a feed that stopped a month ago must not stay the benchmark
-    // behind contract figures and grain net worth. When nothing fresher
-    // exists the stale price is still the answer, dated, as the owner asked.
+/**
+ * Rank of a series' STAGE within its source — lower is better. EC: the
+ * national average first, then any delivery point (see
+ * NATIONAL_AVERAGE_STAGE). Every other source has one admitted stage per
+ * commodity, so they all rank 0.
+ */
+function stageRank(source: string, stage: string | null): number {
+    if (source === SOURCE_EC_AGRIFOOD) return stage === NATIONAL_AVERAGE_STAGE ? 0 : 1;
+    return 0;
+}
+
+/**
+ * ZarnoBorsa's FOB quote is never a benchmark. FOB is the Black Sea port —
+ * what a buyer pays at Varna, separated from the farm gate by haulage — and a
+ * fresh FOB used to beat a fresh МЗХ figure on source rank once EXW was a week
+ * old (205 instead of 192 for a farmer's grain). Only EXW is admitted, which
+ * is what iOS already leads with. FOB stays visible as its own line in
+ * «Тенденции»; this decides only what a farmer's grain is valued against.
+ */
+function isBenchmarkStage(source: string, stage: string | null): boolean {
+    return source !== SOURCE_ZARNOBORSA || stage === 'EXW';
+}
+
+interface Ranked {
+    /** `sourceRank`. */
+    source: number;
+    stage: number;
+    observedAt: Date;
+    fresh: boolean;
+    /** Series id — the last tie-break, so equal rows cannot resolve on input order. */
+    id: string;
+}
+
+/**
+ * The best series WITHIN one source: fresh, then stage, then the newer date,
+ * then the id. A total order, so the answer cannot depend on row order.
+ */
+function isBetterWithinSource(candidate: Ranked, incumbent: Ranked): boolean {
     if (candidate.fresh !== incumbent.fresh) return candidate.fresh;
-    if (!candidate.fresh && candidate.source !== incumbent.source && candidate.observedAt.getTime() !== incumbent.observedAt.getTime()) {
-        return candidate.observedAt.getTime() > incumbent.observedAt.getTime();
-    }
-    // Then SOURCE — see `sourceRank`. Stage and recency only break ties
-    // WITHIN a source, which is what makes the owner's ordering hold rather
-    // than being overridden by an EC national figure's stage.
-    if (candidate.source !== incumbent.source) return candidate.source < incumbent.source;
     if (candidate.stage !== incumbent.stage) return candidate.stage < incumbent.stage;
-    return candidate.observedAt.getTime() > incumbent.observedAt.getTime();
+    const dc = candidate.observedAt.getTime();
+    const di = incumbent.observedAt.getTime();
+    if (dc !== di) return dc > di;
+    return candidate.id < incumbent.id;
+}
+
+/**
+ * Between the WINNERS of different sources (#3550, owner ruling 2026-12-18):
+ * a fresh price beats a stale one whatever its source; between two fresh
+ * prices the ranked source wins (`sourceRank`); between two stale prices the
+ * newer wins, then the ranked source — a feed that stopped a month ago must
+ * not stay the benchmark, and when nothing fresher exists the stale price is
+ * still the answer, dated, as the owner asked.
+ *
+ * The two comparisons used to be ONE, applied pairwise across every row:
+ * stage and date decided within a source while date and rank decided across
+ * them, and that relation is not transitive. With every feed stale, three
+ * sources and two stages produced a cycle, and six row orders gave three
+ * answers. Choosing within each source first and then across the winners
+ * makes each step a total order.
+ */
+function isBetterAcrossSources(candidate: Ranked, incumbent: Ranked): boolean {
+    if (candidate.fresh !== incumbent.fresh) return candidate.fresh;
+    if (!candidate.fresh) {
+        const dc = candidate.observedAt.getTime();
+        const di = incumbent.observedAt.getTime();
+        if (dc !== di) return dc > di;
+    }
+    return candidate.source < incumbent.source;
+}
+
+/**
+ * Whether a series' `unit` is a price PER TONNE — the only base
+ * `getMarketReferences` compares on.
+ *
+ * Accepts both spellings in the store: `EUR/t` (ZarnoBorsa, EC, overrides)
+ * and a bare `t` (МЗХ, `MZH_UNIT`, whose currency lives in its own column).
+ * The bare form failed the old `/\/t$/i` test, so МЗХ was never SELECTED as a
+ * benchmark however its rank was set — the 2026-11-16 and 2026-12-18 rulings
+ * were inert. The unit is part of the series' unique key, so the fix is here
+ * rather than in the constant: changing it would start a second МЗХ series.
+ *
+ * Still refused: per-bushel (`USd/bu`), per-1000-litres (`EUR/1000l`), and
+ * `USD/mt` — anything whose last segment is not exactly `t`.
+ */
+export function isPerTonneUnit(unit: string): boolean {
+    return /(^|\/)t$/i.test(unit.trim());
 }
 
 export async function getMarketReferences(
@@ -869,43 +940,51 @@ export async function getMarketReferences(
         });
     }
 
-    const byCommodity = new Map<string, MarketReference>();
-    /**
-     * What each winner won ON — kept beside the result because
-     * `MarketReference` is the DTO and must not grow selection bookkeeping a
-     * client would then have to ignore.
-     */
-    const ranked = new Map<string, { source: number; stage: number; observedAt: Date; fresh: boolean }>();
+    // Two passes: the best series per (commodity, source), then the best of
+    // those per commodity. See `isBetterAcrossSources` for why one pass over
+    // every row is not the same thing.
+    const perSource = new Map<string, Map<number, { ref: MarketReference; rank: Ranked }>>();
     for (const s of series) {
         const latest = s.points[0];
         if (!latest) continue;
         // Per-tonne only. A per-bushel quote is a different base, and the
         // no-conversion invariant forbids making it look like the same one.
-        if (!/\/t$/i.test(s.unit)) continue;
+        if (!isPerTonneUnit(s.unit)) continue;
+        if (!isBenchmarkStage(s.source, s.stage)) continue;
 
-        // National figure first, then a named delivery point. See
-        // NATIONAL_AVERAGE_STAGE.
-        const rank = s.stage === NATIONAL_AVERAGE_STAGE ? 0 : 1;
-
-        const candidate: MarketReference = {
+        const ref: MarketReference = {
             commodity: s.commodity as MarketReference['commodity'],
             pricePerTonne: Number(latest.price),
             currency: s.currency,
             observedAt: latest.date.toISOString().slice(0, 10),
             source: s.source,
+            stage: s.stage,
         };
-        const mine = {
+        const rank: Ranked = {
             source: sourceRank(s.source),
-            stage: rank,
+            stage: stageRank(s.source, s.stage),
             observedAt: latest.date,
             fresh: isFresh(s.source, latest.date, now),
+            id: s.id,
         };
-        const existing = byCommodity.get(s.commodity);
-        const existingRank = ranked.get(s.commodity);
-        if (!existing || existingRank === undefined || isBetter(mine, existingRank)) {
-            byCommodity.set(s.commodity, candidate);
-            ranked.set(s.commodity, mine);
+        let bySource = perSource.get(s.commodity);
+        if (!bySource) {
+            bySource = new Map();
+            perSource.set(s.commodity, bySource);
         }
+        const incumbent = bySource.get(rank.source);
+        if (!incumbent || isBetterWithinSource(rank, incumbent.rank)) {
+            bySource.set(rank.source, { ref, rank });
+        }
+    }
+
+    const byCommodity = new Map<string, MarketReference>();
+    for (const [commodity, bySource] of perSource) {
+        let best: { ref: MarketReference; rank: Ranked } | undefined;
+        for (const entry of bySource.values()) {
+            if (!best || isBetterAcrossSources(entry.rank, best.rank)) best = entry;
+        }
+        if (best) byCommodity.set(commodity, best.ref);
     }
 
     // ── The superuser override SUPPRESSES the feed (#1587 contract §4) ────
@@ -943,6 +1022,7 @@ export async function getMarketReferences(
             source: true,
             currency: true,
             unit: true,
+            stage: true,
             points: {
                 where: { clearedAt: null },
                 // LATEST by observation DATE, not by write time: a superuser
@@ -962,7 +1042,7 @@ export async function getMarketReferences(
         // excluded here by design — `getMarketReferences` answers "what is a
         // tonne of this crop worth", and the pull job's comment says the same
         // filter is why diesel can never reach it.
-        if (!/\/t$/i.test(o.unit)) continue;
+        if (!isPerTonneUnit(o.unit)) continue;
 
         byCommodity.set(o.commodity, {
             commodity: o.commodity as MarketReference['commodity'],
@@ -973,6 +1053,7 @@ export async function getMarketReferences(
             // overridden price that looks like a market price is worse than no
             // override — a farmer is entitled to know which they are seeing.
             source: o.source,
+            stage: o.stage,
         });
     }
 

@@ -240,6 +240,35 @@ describe('getPriceTrends', () => {
         expect(res.series[0].lastObservedAt).toBe('2025-03-31');
     });
 
+    it('the latest-date aggregate IGNORES cleared points, like the points relation does', async () => {
+        // A cleared point is a withdrawn typed price (#1587). Without the
+        // filter, a price re-typed with an OLDER date read the withdrawn one's
+        // date as its latest. Asserted on the query argument because the
+        // aggregate is mocked: a mocked groupBy returns whatever it is given,
+        // so only the `where` can show the filter is asked for.
+        mockFindMany.mockResolvedValue([
+            {
+                id: 'series-p',
+                source: 'platform',
+                region: 'BG',
+                stage: null,
+                unit: 'EUR/t',
+                currency: 'EUR',
+                label: null,
+                points: [{ date: d('2025-03-01'), price: 219.8, meta: null }],
+            },
+        ]);
+        mockGroupBy.mockResolvedValue([{ seriesId: 'series-p', _max: { date: d('2025-03-01') } }]);
+
+        await getPriceTrends('wheat', 'all', 'bg');
+
+        expect(mockGroupBy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { seriesId: { in: ['series-p'] }, clearedAt: null },
+            }),
+        );
+    });
+
     it('reports lastObservedAt as null when the aggregate knows nothing', async () => {
         mockFindMany.mockResolvedValue([
             {

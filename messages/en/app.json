@@ -7127,7 +7127,10 @@
             "futures": "Futures (delayed)",
             "manual": "Entered by hand",
             "oilBulletin": "EU Oil Bulletin",
-            "worldBank": "World Bank"
+            "worldBank": "World Bank",
+            "zarnoborsa": "ZarnoBorsa",
+            "mzh": "Ministry of Agriculture (MZH)",
+            "platform": "Entered by the Agrent team"
         },
         "chartAria": "{commodity} price trend ({unit})",
         "empty": {

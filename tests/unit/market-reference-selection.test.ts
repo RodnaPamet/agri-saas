@@ -31,9 +31,25 @@ jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
 }));
 
-import { getMarketReferences } from '@/app-layer/usecases/trends';
+import { getMarketReferences, isPerTonneUnit } from '@/app-layer/usecases/trends';
+import { MZH_CURRENCY, MZH_UNIT } from '@/app-layer/jobs/mzh-prices-pull';
+import { ZARNOBORSA_UNIT } from '@/app-layer/jobs/zarnoborsa-ingest';
 
 const d = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+
+/**
+ * The unit each source REALLY stores. This used to default every series to
+ * `'EUR/t'`, which is ZarnoBorsa's and EC's spelling but not МЗХ's (`'t'`,
+ * with the currency in its own column) — so every МЗХ test here passed while
+ * the production filter refused every МЗХ row. A fixture that agrees with the
+ * filter instead of with the data cannot find a filter that disagrees with
+ * the data.
+ */
+const UNIT_BY_SOURCE: Record<string, string> = {
+    mzh: MZH_UNIT,
+    zarnoborsa: ZARNOBORSA_UNIT,
+    'ec-agrifood': 'EUR/t',
+};
 
 /** One series row as the query selects it. */
 function series(opts: {
@@ -50,8 +66,8 @@ function series(opts: {
         id: opts.id,
         commodity: opts.commodity ?? 'wheat',
         source: opts.source ?? 'ec-agrifood',
-        currency: opts.currency ?? 'EUR',
-        unit: opts.unit ?? 'EUR/t',
+        currency: opts.currency ?? (opts.source === 'mzh' ? MZH_CURRENCY : 'EUR'),
+        unit: opts.unit ?? UNIT_BY_SOURCE[opts.source ?? 'ec-agrifood'] ?? 'EUR/t',
         stage: opts.stage,
         points: [{ date: d(opts.date ?? '2026-07-20'), price: opts.price }],
     };
@@ -248,6 +264,151 @@ describe('МЗХ ranks above EC and below ZarnoBorsa (#3136)', () => {
     });
 });
 
+describe('МЗХ is SELECTED with its real unit (owner rulings 2026-11-16, 2026-12-18)', () => {
+    // МЗХ stores `unit: 't'`, and the old `/\/t$/i` filter refused it, so the
+    // rank above EC never applied to a real row.
+    const NOW = d('2026-12-18');
+    const zbFresh = () => series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-12-15' });
+    const zbStale = () => series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-11-19' });
+    const mzh = () => series({ id: 'mzh', stage: 'PURCHASE', price: 192, source: 'mzh', date: '2026-12-02' });
+    const ec = () => series({ id: 'ec', stage: NATIONAL, price: 183.29, source: 'ec-agrifood', date: '2026-12-14' });
+
+    it('the fixture carries the real МЗХ unit and currency, not EUR/t', () => {
+        expect(mzh().unit).toBe(MZH_UNIT);
+        expect(mzh().unit).toBe('t');
+        expect(mzh().currency).toBe('EUR');
+    });
+
+    it('1. a FRESH ZarnoBorsa price leads', async () => {
+        feedRows([ec(), mzh(), zbFresh()]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toMatchObject({ source: 'zarnoborsa', pricePerTonne: 188.65 });
+    });
+
+    it('2. with ZarnoBorsa stale, МЗХ wins — in EUR, at its own figure, unconverted', async () => {
+        feedRows([ec(), zbStale(), mzh()]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toEqual({
+            commodity: 'wheat',
+            pricePerTonne: 192,
+            currency: 'EUR',
+            observedAt: '2026-12-02',
+            source: 'mzh',
+            stage: 'PURCHASE',
+        });
+    });
+
+    it('3. with no ZarnoBorsa and no МЗХ, the EC average', async () => {
+        feedRows([ec()]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')?.source).toBe('ec-agrifood');
+    });
+
+    it('МЗХ beats EC with ZarnoBorsa absent, in either row order', async () => {
+        for (const rows of [[ec(), mzh()], [mzh(), ec()]]) {
+            feedRows(rows);
+            expect((await getMarketReferences(['wheat'], NOW)).get('wheat')?.source).toBe('mzh');
+        }
+    });
+});
+
+describe('ZarnoBorsa: EXW (farm gate) before FOB (port)', () => {
+    // A FOB price is what a buyer pays at the port, not what a farmer is paid.
+    // Ranked equal, the newer date used to win.
+    const NOW = d('2026-12-18');
+    const exw = (date: string, price = 188.65) =>
+        series({ id: `exw-${date}`, stage: 'EXW', price, source: 'zarnoborsa', date });
+    const fob = (date: string, price = 205) =>
+        series({ id: `fob-${date}`, stage: 'FOB', price, source: 'zarnoborsa', date });
+
+    it('a live EXW beats a NEWER live FOB, in either row order', async () => {
+        for (const rows of [[exw('2026-12-15'), fob('2026-12-17')], [fob('2026-12-17'), exw('2026-12-15')]]) {
+            feedRows(rows);
+            expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toMatchObject({
+                pricePerTonne: 188.65,
+                stage: 'EXW',
+                source: 'zarnoborsa',
+            });
+        }
+    });
+
+    it('FOB is NEVER the benchmark — not even fresh with EXW stale', async () => {
+        // A fresh FOB used to beat a fresh МЗХ on source rank once EXW was a
+        // week old: 205 instead of 192 for a farmer's grain.
+        feedRows([
+            exw('2026-11-19'),
+            fob('2026-12-17'),
+            series({ id: 'mzh', stage: 'PURCHASE', price: 192, source: 'mzh', date: '2026-12-10' }),
+        ]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toMatchObject({ source: 'mzh', pricePerTonne: 192 });
+    });
+
+    it('with ONLY a FOB quote there is no ZarnoBorsa reference at all', async () => {
+        feedRows([fob('2026-12-17')]);
+        expect((await getMarketReferences(['wheat'], NOW)).has('wheat')).toBe(false);
+        feedRows([fob('2026-12-17'), series({ id: 'ec', stage: NATIONAL, price: 183.29, source: 'ec-agrifood', date: '2026-12-14' })]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')?.source).toBe('ec-agrifood');
+    });
+
+    it('every reference carries its stage — EC national, МЗХ purchase', async () => {
+        feedRows([
+            series({ id: 'ec', stage: NATIONAL, price: 183.29, source: 'ec-agrifood', commodity: 'wheat', date: '2026-12-14' }),
+            series({ id: 'mzh', stage: 'PURCHASE', price: 190, source: 'mzh', commodity: 'maize', date: '2026-12-14' }),
+        ]);
+        const refs = await getMarketReferences(['wheat', 'maize'], NOW);
+        expect(refs.get('wheat')?.stage).toBe(NATIONAL);
+        expect(refs.get('maize')?.stage).toBe('PURCHASE');
+    });
+});
+
+describe('choose within each source, then across sources — one answer whatever the order', () => {
+    const NOW = d('2026-12-18');
+
+    function permutations<T>(xs: T[]): T[][] {
+        if (xs.length <= 1) return [xs];
+        return xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]));
+    }
+
+    it('every feed STALE: all row orders give the same reference', async () => {
+        // The shape that looped when within-source and across-source rules
+        // were one pairwise comparison: three stale sources, two EC stages,
+        // dates that disagree with the stage order.
+        const rows = [
+            series({ id: 'ec-nat', stage: NATIONAL, price: 183, source: 'ec-agrifood', date: '2026-11-01' }),
+            series({ id: 'ec-pt', stage: 'Varna - DEPPROD', price: 199, source: 'ec-agrifood', date: '2026-11-20' }),
+            series({ id: 'mzh', stage: 'PURCHASE', price: 192, source: 'mzh', date: '2026-11-10' }),
+            series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-11-05' }),
+        ];
+        const answers = new Set<string>();
+        for (const order of permutations(rows)) {
+            feedRows(order);
+            const r = (await getMarketReferences(['wheat'], NOW)).get('wheat')!;
+            answers.add(`${r.source}:${r.pricePerTonne}`);
+        }
+        // EC's own winner is its NATIONAL row (stage beats date within a
+        // source), dated 1 Nov; across sources the newest stale winner is
+        // МЗХ's, 10 Nov.
+        expect([...answers]).toEqual(['mzh:192']);
+    });
+
+    it('two identical rows of one source resolve on id, not on order', async () => {
+        const a = series({ id: 'ec-a', stage: NATIONAL, price: 180, source: 'ec-agrifood', date: '2026-12-14' });
+        const b = series({ id: 'ec-b', stage: NATIONAL, price: 181, source: 'ec-agrifood', date: '2026-12-14' });
+        const answers = new Set<number>();
+        for (const order of [[a, b], [b, a]]) {
+            feedRows(order);
+            answers.add((await getMarketReferences(['wheat'], NOW)).get('wheat')!.pricePerTonne);
+        }
+        expect([...answers]).toEqual([180]);
+    });
+});
+
+describe('isPerTonneUnit', () => {
+    it.each(['EUR/t', 't', 'T', 'eur/t', ' EUR/t '])('accepts %p', (u) => {
+        expect(isPerTonneUnit(u)).toBe(true);
+    });
+    it.each(['USD/bu', 'USd/bu', 'EUR/1000l', 'USD/mt', 'mt', 'EUR/kg', 'kg', '', 'EUR/ t', 'lt'])('refuses %p', (u) => {
+        expect(isPerTonneUnit(u)).toBe(false);
+    });
+});
+
 describe('what is NOT a reference', () => {
     it('a commodity with no series yields nothing, not a foreign quote', async () => {
         // Consumers already handle this: grain-net-worth raises the
@@ -429,15 +590,17 @@ describe('#3081 — ZarnoBorsa LEADS the benchmark set', () => {
         });
     });
 
-    it('prefers the NATIONAL stage WITHIN ZarnoBorsa, so the old rule still bites', () => {
+    it('ranks by stage WITHIN ZarnoBorsa — EXW before FOB, not the EC national rule', () => {
         // Stage did not stop mattering; it was demoted to a tie-break inside a
-        // source. Two ZarnoBorsa rows must still rank by stage.
+        // source. ZarnoBorsa has no national-average stage (it quotes EXW and
+        // FOB only), so its own order is the one that bites — see the EXW/FOB
+        // suite below.
         feedRows([
+            series({ id: 'zb-fob', stage: 'FOB', price: 205, source: 'zarnoborsa' }),
             series({ id: 'zb-exw', stage: 'EXW', price: 188.65, source: 'zarnoborsa' }),
-            series({ id: 'zb-nat', stage: NATIONAL, price: 191, source: 'zarnoborsa' }),
         ]);
         return getMarketReferences(['wheat']).then((refs) => {
-            expect(refs.get('wheat')?.pricePerTonne).toBe(191);
+            expect(refs.get('wheat')).toMatchObject({ pricePerTonne: 188.65, stage: 'EXW' });
         });
     });
 

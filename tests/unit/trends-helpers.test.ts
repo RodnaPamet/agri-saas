@@ -28,6 +28,8 @@ import {
     staleAfterDaysForSource,
     SOURCE_BARCHART,
     SOURCE_MANUAL,
+    SOURCE_PLATFORM,
+    isManualSeries,
     SOURCE_OIL_BULLETIN,
     SOURCE_WORLD_BANK,
     firstInterestedCommodity,
@@ -503,6 +505,71 @@ describe('firstInterestedCommodity', () => {
  * Bulgaria's euro adoption. So wheat drew four near-identical cards, three of
  * them about countries a Bulgarian operator is not paid in.
  */
+describe('a typed (platform) price wins in Trends (owner ruling #1587)', () => {
+    function typed(
+        source: string,
+        unit: string,
+        points: Array<[string, number]>,
+        stage: string | null = null,
+    ): TrendSeries {
+        return {
+            source,
+            sourceUrl: null,
+            region: 'BG',
+            stage,
+            unit,
+            currency: 'EUR',
+            label: source,
+            lastObservedAt: points.length > 0 ? points[points.length - 1][0] : null,
+            points: points.map(([date, price]) => ({ date, price })),
+        };
+    }
+
+    it('the helper constant is the backend override source', () => {
+        // Spelled twice because the helper is client code and must not import
+        // the usecase; this pins the two together.
+        expect(SOURCE_PLATFORM).toBe('platform');
+    });
+
+    it('typed diesel (EUR/l) beats the Oil Bulletin (EUR/1000l), in either order', () => {
+        const bulletin = typed(SOURCE_OIL_BULLETIN, 'EUR/1000l', [['2026-03-16', 1820]], 'with-tax');
+        const bulletinNoTax = typed(SOURCE_OIL_BULLETIN, 'EUR/1000l', [['2026-03-16', 1490]], 'without-tax');
+        const typedDiesel = typed(SOURCE_PLATFORM, 'EUR/l', [['2026-03-01', 1.79]]);
+        for (const order of [[bulletin, bulletinNoTax, typedDiesel], [typedDiesel, bulletinNoTax, bulletin]]) {
+            const chosen = selectPrimaryGroup(groupSeriesByRegionUnit(order));
+            expect(chosen?.unit).toBe('EUR/l');
+            expect(chosen?.series.map((x) => x.source)).toEqual([SOURCE_PLATFORM]);
+            // The tile quotes the typed price too — it reads the same group.
+            expect(leadSeriesOf({ ...chosen!, series: chartSeriesFor(chosen!) }).source).toBe(SOURCE_PLATFORM);
+        }
+    });
+
+    it('typed MAP REPLACES the hand-entered line in the same group, rather than sitting beside it', () => {
+        const manual = typed(SOURCE_MANUAL, 'EUR/t', [['2026-02-01', 690]]);
+        const override = typed(SOURCE_PLATFORM, 'EUR/t', [['2026-03-10', 720]]);
+        const groups = groupSeriesByRegionUnit([manual, override]);
+        expect(groups).toHaveLength(1); // the same (BG, EUR, EUR/t) group
+        const chosen = selectPrimaryGroup(groups);
+        expect(chosen?.series.map((x) => x.source)).toEqual([SOURCE_PLATFORM]);
+        expect(chartSeriesFor(chosen!).map((x) => x.source)).toEqual([SOURCE_PLATFORM]);
+    });
+
+    it('a platform series with NO points does not win — the feed is drawn as before', () => {
+        const bulletin = typed(SOURCE_OIL_BULLETIN, 'EUR/1000l', [['2026-03-16', 1820]]);
+        const empty = typed(SOURCE_PLATFORM, 'EUR/l', []);
+        expect(selectPrimaryGroup(groupSeriesByRegionUnit([bulletin, empty]))?.unit).toBe('EUR/1000l');
+    });
+
+    it('is labelled as the team\'s typing and aged like it, never as "Other source"', () => {
+        const t = typed(SOURCE_PLATFORM, 'EUR/t', [['2025-06-01', 700]]);
+        expect(sourceLabelKey(SOURCE_PLATFORM)).toBe('platform');
+        expect(sourceLabelKey('zarnoborsa')).toBe('zarnoborsa');
+        expect(sourceLabelKey('mzh')).toBe('mzh');
+        expect(isManualSeries(t)).toBe(true);
+        expect(staleAfterDaysForSource(SOURCE_PLATFORM)).toBe(staleAfterDaysForSource(SOURCE_MANUAL));
+    });
+});
+
 describe('selectPrimaryGroup', () => {
     /** A non-EC series in an arbitrary region, for the fallback cases. */
     function otherSeries(

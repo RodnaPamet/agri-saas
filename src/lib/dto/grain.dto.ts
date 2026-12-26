@@ -534,6 +534,13 @@ export const MarketReferenceSchema = z
         observedAt: z.string().date(),
         /** Backend source slug, so a UI can name the source rather than say "the market". */
         source: z.string(),
+        /**
+         * The series' stage, so a UI can name it. ZarnoBorsa is always `EXW`
+         * (ex-farm): its FOB port quote is never a benchmark. МЗХ is
+         * `PURCHASE`; EC carries its own stage text. Null when the series has
+         * none.
+         */
+        stage: z.string().nullable(),
     })
     .passthrough()
     .openapi('MarketReference', {
