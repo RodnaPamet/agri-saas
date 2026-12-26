@@ -4,7 +4,7 @@
  * «От таблица» (#3899): choose a file, see what was understood of it, put
  * right what was not, and save the rows that are switched on.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -16,6 +16,7 @@ import { InlineNotice } from '@/components/ui/inline-notice';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { createColumns, DataTable } from '@/components/ui/table';
 import type { TableRow } from '@/app-layer/usecases/table-read';
+import { takeFile, WAITING_FILE_EVENT } from '@/lib/assistant/waiting-file';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { TABLE_FIELDS, type TableKind } from '@/lib/tables/columns';
@@ -33,7 +34,20 @@ export function TableImportClient({ tenantSlug, kinds }: { tenantSlug: string; k
     const { formatDecimal } = useNumberFormat();
     const text = useMemo(() => ({ unsaved: t('saveFailed'), unread: t('readFailed') }), [t]);
     const table = useTableImport(tenantSlug, text);
-    const { table: read, results, off, busy, waiting } = table;
+    const { table: read, results, off, busy, waiting, choose } = table;
+
+    // A file from the assistant's paperclip. Never over a table being saved.
+    const saving = busy === 'saving';
+    useEffect(() => {
+        if (saving) return;
+        const take = () => {
+            const given = takeFile('table');
+            if (given) choose(given);
+        };
+        take();
+        window.addEventListener(WAITING_FILE_EVENT, take);
+        return () => window.removeEventListener(WAITING_FILE_EVENT, take);
+    }, [choose, saving]);
     const saved = [...results.values()].filter(isDone).length;
     const withProblems = read?.rows.filter((row) => row.problems.length > 0).length ?? 0;
     // Once a row is in the books, reading the table another way would record it again.

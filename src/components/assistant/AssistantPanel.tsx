@@ -28,7 +28,7 @@ import { Heading } from '@/components/ui/typography';
 import type { ScreenTarget } from '@/app-layer/ai/assistant/open-screen';
 import { isDailyForm } from '@/lib/assistant/daily-forms';
 import { writeDailyStart, writeFormStart } from '@/lib/assistant/form-start';
-import { leaveFile } from '@/lib/assistant/waiting-file';
+import { leaveFile, type FileUse } from '@/lib/assistant/waiting-file';
 import { useTenantContext } from '@/lib/tenant-context-provider';
 
 /** The longest question the server takes. */
@@ -108,15 +108,16 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
         form === 'plant' || (form === 'document' ? appPermissions.documents.upload : permissions.canWrite);
     const file = useAttachment(farmSlug, ensure, mayUse);
     const { attachment } = file;
-    /** «Документи» and a block's import are on their own pages: the file goes there. */
-    const handOver = (use: 'document' | 'boundaries', page: string, given: File) => {
+    /** «Документи», «От таблица» and a block's import are on their own pages: the file goes there. */
+    const handOver = (use: FileUse, page: string, given: File) => {
         leaveFile(use, page, given);
         go(page);
     };
-    const documents = `/t/${farmSlug}/documents`;
+    const pageOf = { document: `/t/${farmSlug}/documents`, table: `/t/${farmSlug}/tables` };
     const attach = async (given: File) => {
-        if ((await file.take(given, draft)) !== 'document') return;
-        if (mayMoveNow.current()) handOver('document', documents, given);
+        const form = await file.take(given, draft);
+        if (form !== 'document' && form !== 'table') return;
+        if (mayMoveNow.current()) handOver(form, pageOf[form], given);
         else file.hold();
     };
 
@@ -151,8 +152,8 @@ export function AssistantPanel({ farmSlug, open, onClose }: AssistantPanelProps)
                     <AttachmentView
                         attachment={attachment}
                         onForm={(form) =>
-                            form === 'document'
-                                ? askFirst(() => handOver('document', documents, attachment.file))
+                            form === 'document' || form === 'table'
+                                ? askFirst(() => handOver(form, pageOf[form], attachment.file))
                                 : void file.choose(form)
                         }
                         onLine={(line, index) =>

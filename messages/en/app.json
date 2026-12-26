@@ -9676,6 +9676,7 @@
                 "each": "pcs"
             },
             "forms": {
+                "table": "From a table",
                 "invoice": "Invoice",
                 "delivery": "Delivery note",
                 "plant": "Sick plant",

@@ -51,7 +51,9 @@ const hook = () => renderHook(() => useAttachment('acme', ensure)).result;
 
 it('knows boundaries and office files by their type, and asks nobody', async () => {
     expect(possibleForms(new File([], 'poleta.KMZ'))[0]).toBe('boundaries');
-    expect(possibleForms(new File([], 'sklad.xlsx'))).toEqual(['document']);
+    expect(possibleForms(new File([], 'sklad.xlsx'))).toEqual(['table', 'document']);
+    expect(possibleForms(new File([], 'RAZHODI.CSV', { type: 'text/csv' }))).toEqual(['table', 'document']);
+    expect(possibleForms(new File([], 'sklad.xls'))).toEqual(['document']);
     const at = hook();
     await act(async () => {
         expect(await at.current.take(new File(['x'], 'poleta.kml'), '')).toBe('boundaries');
