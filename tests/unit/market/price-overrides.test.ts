@@ -55,6 +55,13 @@ jest.mock('@/lib/auth/platform-support', () => ({
     isPlatformTenant: () => true,
 }));
 
+/** The feeds' own price per crop; its rule is tested in market-reference-selection. */
+const getFeedReferences = jest.fn();
+jest.mock('@/app-layer/usecases/trends', () => ({
+    getFeedReferences: (...a: unknown[]) => getFeedReferences(...a),
+    invalidatePriceTrendsCache: jest.fn(),
+}));
+
 import {
     upsertOverrideDay,
     clearOverride,
@@ -71,6 +78,8 @@ beforeEach(() => {
     // `clearAllMocks` clears CALLS but not IMPLEMENTATIONS, so a gate test that
     // makes this throw would otherwise poison every test after it.
     assertPlatformSupport.mockReset();
+    getFeedReferences.mockReset();
+    getFeedReferences.mockResolvedValue(new Map());
     series.findFirst.mockResolvedValue(null);
     series.findMany.mockResolvedValue([]);
     series.create.mockResolvedValue({ id: 'ser1' });
@@ -416,6 +425,92 @@ describe('v1.2 §5(c) — the form read', () => {
         expect(wheat.api).toEqual(
             expect.objectContaining({ value: 210, date: '2026-10-08', source: 'ec-agrifood' }),
         );
+    });
+
+    /** One feed series with a single price. */
+    const feed = (over: {
+        source?: string;
+        commodity: string;
+        region: string;
+        stage?: string | null;
+        unit?: string;
+        currency?: string;
+        date: string;
+        price: string;
+    }) => ({
+        source: over.source ?? 'ec-agrifood',
+        commodity: over.commodity,
+        region: over.region,
+        stage: over.stage ?? null,
+        unit: over.unit ?? 'EUR/t',
+        currency: over.currency ?? 'EUR',
+        clearedAt: null,
+        points: [
+            { date: new Date(`${over.date}T00:00:00Z`), price: new Prisma.Decimal(over.price) },
+        ],
+    });
+
+    it('names the price farms get, not the freshest one from any country', async () => {
+        // Production, 2026-12-26: the EU figure is newer than the МЗХ one that
+        // the calculator uses, and this screen showed the EU figure.
+        series.findMany.mockResolvedValue([
+            feed({ commodity: 'wheat', region: 'EU', date: '2026-12-07', price: '218.43' }),
+            feed({ commodity: 'wheat', region: 'BG', source: 'mzh', unit: 't', date: '2026-12-02', price: '188' }),
+        ]);
+        getFeedReferences.mockResolvedValue(
+            new Map([
+                [
+                    'wheat',
+                    {
+                        commodity: 'wheat',
+                        pricePerTonne: 188,
+                        currency: 'EUR',
+                        observedAt: '2026-12-02',
+                        source: 'mzh',
+                        stage: 'PURCHASE',
+                    },
+                ],
+            ]),
+        );
+
+        const wheat = (await readOverrideForm(ctx)).find((r) => r.commodity === 'wheat')!;
+
+        expect(getFeedReferences).toHaveBeenCalledWith([...OVERRIDE_COMMODITIES]);
+        expect(wheat.api).toEqual({
+            value: 188,
+            currency: 'EUR',
+            // Not МЗХ's bare `t`, which printed as «188,00 t».
+            unit: 'EUR/t',
+            date: '2026-12-02',
+            source: 'mzh',
+        });
+    });
+
+    it('prefers Bulgaria, then the EU, for what is not priced per tonne in euro', async () => {
+        series.findMany.mockResolvedValue([
+            feed({ source: 'oil-bulletin', commodity: 'diesel', region: 'EL', stage: 'with-tax', unit: 'EUR/1000l', date: '2026-12-21', price: '1700' }),
+            feed({ source: 'oil-bulletin', commodity: 'diesel', region: 'BG', stage: 'without-tax', unit: 'EUR/1000l', date: '2026-12-14', price: '980' }),
+            feed({ source: 'oil-bulletin', commodity: 'diesel', region: 'BG', stage: 'with-tax', unit: 'EUR/1000l', date: '2026-12-14', price: '1300' }),
+            feed({ commodity: 'sunflower', region: 'RO', date: '2026-12-21', price: '500' }),
+            feed({ commodity: 'sunflower', region: 'EU', date: '2026-12-07', price: '510' }),
+            feed({ source: 'world-bank', commodity: 'urea', region: 'GLOBAL', unit: 'USD/mt', currency: 'USD', date: '2026-11-01', price: '400' }),
+        ]);
+
+        const rows = await readOverrideForm(ctx);
+        const api = (c: string) => rows.find((r) => r.commodity === c)!.api;
+
+        expect(api('diesel')).toMatchObject({ value: 1300, unit: 'EUR/1000l' });
+        expect(api('sunflower')).toMatchObject({ value: 510 });
+        expect(api('urea')).toMatchObject({ value: 400, unit: 'USD/mt' });
+    });
+
+    it('does NOT present our own noticeboard as a feed', async () => {
+        series.findMany.mockResolvedValue([
+            feed({ source: 'listings', commodity: 'wheat', region: 'BG', date: '2026-12-21', price: '230' }),
+        ]);
+
+        const wheat = (await readOverrideForm(ctx)).find((r) => r.commodity === 'wheat')!;
+        expect(wheat.api).toBeNull();
     });
 
     it('`typed` is NULL after a clear, even though the history is kept', async () => {

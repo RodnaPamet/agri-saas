@@ -102,13 +102,13 @@ describe('fetchOilseedPrices', () => {
         expect(urls[0]).toContain('/oilseeds/prices?');
     });
 
-    it('resolves a Romanian oilseed price to RON', async () => {
+    it('reads a Romanian oilseed price as EUR', async () => {
         const { fetchImpl } = stubFetch([
-            { memberStateCode: 'RO', beginDate: '06/01/2025', price: '€2.400,50', product: 'Sunflower seed' },
+            { memberStateCode: 'RO', beginDate: '06/01/2025', price: '€2.400,50', product: 'Sunflower seed', unit: 'national currency/ton' },
         ]);
         const obs = await fetchOilseedPrices({ memberStateCodes: ['RO'], years: [2025] }, { fetchImpl });
-        expect(obs[0].currency).toBe('RON');
-        expect(obs[0].unit).toBe('RON/t');
+        expect(obs[0].currency).toBe('EUR');
+        expect(obs[0].unit).toBe('EUR/t');
         expect(obs[0].price).toBe(2400.5);
     });
 });

@@ -44,22 +44,18 @@ export function parseEuroPrice(raw: string | number | null | undefined): number 
 
 /**
  * Resolve the ISO currency of an EC OILSEEDS series from its member-state
- * region. The oilseeds endpoint reports prices in `"national currency/ton"`
- * and prefixes them with a MISLEADING generic `€` glyph — the real currency
- * is the member state's national currency, so we trust the region, NOT the
- * glyph. Cereals prices are always EUR and never go through here.
+ * region: EUR, for every region this product pulls.
  *
- * Bulgaria adopted the euro on 2026-01-01, so its national currency is now EUR
- * (the EC feed reports BG oilseed prices in EUR, and the values are already
- * EUR-magnitude). Romania still reports in RON.
+ * The endpoint labels its unit `"national currency/ton"`, and until 2026-12-26
+ * that label was believed for Romania. The numbers say otherwise. Over 265
+ * stored weeks (Aug 2021 to Dec 2026) Romanian sunflower averages between 85%
+ * and 100% of the Bulgarian EUR price in every single year; in lei it would be
+ * about five times higher. So the `€` in front of the price is the truth and
+ * the unit label is not. Cereals are always EUR and never go through here.
+ *
+ * It stays a function of the region so that a member state which does report in
+ * its own currency has one place to be named, on a measurement like that one.
  */
-export function oilseedCurrencyForRegion(region: string): string {
-    switch (region.toUpperCase()) {
-        case 'RO':
-            return 'RON';
-        // BG (euro since 2026) + EL (Greece) + EU aggregate + everything else
-        // report in EUR.
-        default:
-            return 'EUR';
-    }
+export function oilseedCurrencyForRegion(_region: string): string {
+    return 'EUR';
 }

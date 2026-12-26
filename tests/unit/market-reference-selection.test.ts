@@ -31,7 +31,7 @@ jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
 }));
 
-import { getMarketReferences, isPerTonneUnit } from '@/app-layer/usecases/trends';
+import { getFeedReferences, getMarketReferences, isPerTonneUnit } from '@/app-layer/usecases/trends';
 import { MZH_CURRENCY, MZH_UNIT } from '@/app-layer/jobs/mzh-prices-pull';
 import { ZARNOBORSA_UNIT } from '@/app-layer/jobs/zarnoborsa-ingest';
 
@@ -183,8 +183,6 @@ describe('the query asks the database the right question', () => {
         // Region is the whole point: without it a Bulgarian farm was
         // benchmarked against Greek and Romanian quotes.
         expect(arg.where.region).toBe('BG');
-        // And RON/t series (Romania) can no longer arrive in a currency the
-        // caller did not ask for.
         expect(arg.where.source.in).toContain('ec-agrifood');
         // An orderBy is what makes "first row wins" reproducible.
         expect(arg.orderBy).toBeDefined();
@@ -701,5 +699,28 @@ describe('a stale source yields (#3550)', () => {
             answers.push((await getMarketReferences(['wheat'], NOW)).get('wheat')!.source);
         }
         expect(answers).toEqual(['mzh', 'mzh', 'mzh']);
+    });
+});
+
+describe('getFeedReferences is the same answer without a typed price', () => {
+    it('gives the feed even while an override suppresses it', async () => {
+        const mzh = series({ id: 'mzh', stage: 'PURCHASE', price: 188, source: 'mzh', unit: 't' });
+        const typed = series({ id: 'typed', stage: null, price: 219.8, source: 'platform' });
+
+        mockFindMany.mockReset();
+        mockFindMany.mockResolvedValueOnce([mzh]).mockResolvedValueOnce([typed]);
+        expect((await getMarketReferences(['wheat'])).get('wheat')).toMatchObject({
+            pricePerTonne: 219.8,
+            source: 'platform',
+        });
+
+        mockFindMany.mockReset();
+        mockFindMany.mockResolvedValueOnce([mzh]);
+        expect((await getFeedReferences(['wheat'])).get('wheat')).toMatchObject({
+            pricePerTonne: 188,
+            source: 'mzh',
+        });
+        // It never asks for the typed prices at all.
+        expect(mockFindMany).toHaveBeenCalledTimes(1);
     });
 });

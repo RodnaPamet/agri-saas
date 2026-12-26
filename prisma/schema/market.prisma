@@ -22,9 +22,8 @@
 /// exactly like `SoilSample`). A series is the natural grouping the read
 /// API splits a chart by: (source, commodity, region, stage). Upserted
 /// idempotently on that natural key. `currency` + `unit` are per-series
-/// and load-bearing — the EC oilseeds endpoint reports national-currency
-/// prices (BG→BGN, RO→RON), so we NEVER normalise; the chart splits by
-/// unit/currency instead.
+/// and load-bearing — sources quote in EUR, USD and (our own listings) BGN,
+/// so we NEVER normalise; the chart splits by unit/currency instead.
 model MarketPriceSeries {
   id        String    @id @default(cuid())
   /// Data origin: 'ec-agrifood' | 'alpha-vantage' | 'listings'.
@@ -42,7 +41,7 @@ model MarketPriceSeries {
   /// Price unit as reported by the source, e.g. 'EUR/t', 'USD/bu',
   /// 'BGN/t'. NOT normalised across sources.
   unit      String
-  /// ISO currency of `price`, e.g. 'EUR' | 'BGN' | 'RON' | 'USD'.
+  /// ISO currency of `price`, e.g. 'EUR' | 'BGN' | 'USD'.
   currency  String
   /// When a superuser CLEARED a platform price override (#1587). Null means
   /// the override is live; non-null means the run ended and the feed is

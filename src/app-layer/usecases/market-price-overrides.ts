@@ -56,7 +56,7 @@ import type { RequestContext } from '../types';
 import { assertPlatformSupport } from '@/lib/auth/platform-support';
 import { runInTenantContext } from '@/lib/db-context';
 import { afterCommit } from '@/lib/db/after-commit';
-import { invalidatePriceTrendsCache } from '@/app-layer/usecases/trends';
+import { getFeedReferences, invalidatePriceTrendsCache } from '@/app-layer/usecases/trends';
 import { logEvent } from '../events/audit';
 import { codedBadRequest, internal } from '@/lib/errors/types';
 import { commodityMeta, type CommodityFeed } from '@/lib/market/commodity-vocabulary';
@@ -460,6 +460,40 @@ export async function clearOverride(
     });
 }
 
+/** Sources that are somebody's typing or our own noticeboard, never a feed. */
+const NOT_A_FEED: ReadonlySet<string> = new Set([PLATFORM_OVERRIDE_SOURCE, 'manual', 'listings']);
+
+/** Bulgaria first, then the EU figure, then anywhere else, as Trends chooses. */
+function regionRank(region: string): number {
+    if (region === OVERRIDE_REGION) return 0;
+    return region === 'EU' ? 1 : 2;
+}
+
+interface FeedSeries {
+    source: string;
+    region: string;
+    stage: string | null;
+    points: { date: Date }[];
+}
+
+/**
+ * The feed series to name for a commodity {@link getFeedReferences} does not
+ * answer: diesel, urea and DAP are not sold per tonne in euro, and a crop can
+ * lack a Bulgarian series. Nearest region, then the newest price, then the
+ * stage, which puts diesel's `with-tax` (what a farm pays) before
+ * `without-tax` instead of leaving it to row order.
+ */
+function pickFeedSeries<T extends FeedSeries>(mine: readonly T[]): T | undefined {
+    return mine
+        .filter((sx) => !NOT_A_FEED.has(sx.source) && sx.points.length > 0)
+        .sort(
+            (a, b) =>
+                regionRank(a.region) - regionRank(b.region) ||
+                b.points[0].date.getTime() - a.points[0].date.getTime() ||
+                (a.stage ?? '').localeCompare(b.stage ?? ''),
+        )[0];
+}
+
 /**
  * The admin form read — contract v1.2 §5(c).
  *
@@ -471,6 +505,11 @@ export async function clearOverride(
 export async function readOverrideForm(ctx: RequestContext): Promise<OverrideFormRow[]> {
     assertPlatformSupport(ctx);
 
+    // What farms get when nothing is typed, by the rule the calculator uses.
+    // Read BEFORE the transaction opens: it goes through the global client, and
+    // a second connection inside an open one is the pool deadlock of #1191.
+    const references = await getFeedReferences([...OVERRIDE_COMMODITIES]);
+
     return runInTenantContext(ctx, async (db) => {
         // One query for every series of every overridable commodity, then
         // partitioned in memory. A per-commodity read would be twenty queries
@@ -480,6 +519,8 @@ export async function readOverrideForm(ctx: RequestContext): Promise<OverrideFor
             select: {
                 source: true,
                 commodity: true,
+                region: true,
+                stage: true,
                 unit: true,
                 currency: true,
                 clearedAt: true,
@@ -504,21 +545,11 @@ export async function readOverrideForm(ctx: RequestContext): Promise<OverrideFor
             );
             const typedPoint = liveOverride?.points[0];
 
-            // Everything that is not an override and not a hand-entered
-            // gap-fill. `manual` is excluded deliberately: it is a typed price
-            // too, so presenting it as `api` would tell the owner their override
-            // is replacing a feed when it is replacing somebody's typing.
-            const apiSeries = mine
-                .filter(
-                    (sx) =>
-                        sx.source !== PLATFORM_OVERRIDE_SOURCE &&
-                        sx.source !== 'manual' &&
-                        sx.points.length > 0,
-                )
-                .sort(
-                    (a, b) =>
-                        (b.points[0]?.date.getTime() ?? 0) - (a.points[0]?.date.getTime() ?? 0),
-                )[0];
+            // `manual` never appears as `api`: it is a typed price too, so
+            // presenting it there would tell the owner their override is
+            // replacing a feed when it is replacing somebody's typing.
+            const reference = references.get(commodity);
+            const apiSeries = reference ? undefined : pickFeedSeries(mine);
             const apiPoint = apiSeries?.points[0];
 
             return {
@@ -533,8 +564,17 @@ export async function readOverrideForm(ctx: RequestContext): Promise<OverrideFor
                           date: typedPoint.date.toISOString().slice(0, 10),
                       }
                     : null,
-                api:
-                    apiSeries && apiPoint
+                api: reference
+                    ? {
+                          value: reference.pricePerTonne,
+                          currency: reference.currency,
+                          // Spelled out here because МЗХ's own unit is a bare
+                          // `t`, which printed as «475,00 t» with no currency.
+                          unit: `${reference.currency}/t`,
+                          date: reference.observedAt,
+                          source: reference.source,
+                      }
+                    : apiSeries && apiPoint
                         ? {
                               value: Number(apiPoint.price),
                               currency: apiSeries.currency,

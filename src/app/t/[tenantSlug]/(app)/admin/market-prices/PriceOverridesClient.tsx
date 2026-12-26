@@ -83,6 +83,7 @@ import { useToast } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { farmToday } from '@/lib/calendar-day-key';
 import { cn } from '@/lib/cn';
+import { sourceLabelKey } from '@/components/trends/trends-helpers';
 
 /** One row of the form read — `OverrideFormRow`, contract §5(c). */
 interface OverrideRow {
@@ -119,6 +120,7 @@ export function parseTypedPrice(raw: string): number | null {
 export function PriceOverridesClient() {
     const t = useTranslations('admin.marketPrices');
     const tCommodity = useTranslations('trends.commodities');
+    const tSources = useTranslations('trends.sources');
     const tc = useTranslations('common');
     const { formatDate } = useDateFormat();
     const buildUrl = useTenantApiUrl();
@@ -318,7 +320,7 @@ export function PriceOverridesClient() {
                                                     value: row.api.value,
                                                     unit: row.api.unit,
                                                     date: formatDate(row.api.date),
-                                                    source: row.api.source,
+                                                    source: tSources(sourceLabelKey(row.api.source)),
                                                 })
                                               : row.apiFeed === NO_FEED
                                                 ? t('feedAbsentHint')
