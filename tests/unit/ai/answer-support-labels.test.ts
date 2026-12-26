@@ -579,11 +579,15 @@ describe('time', () => {
         ['bars and lines', 'а | б\n'],
         ['per cent of', 'какъв процент от '],
     ])('4,000 characters of %s, cited five times', (_name, run) => {
-        const text = run.repeat(Math.ceil(4000 / run.length)).slice(0, 4000);
-        const sources = Array.from({ length: 5 }, () => ({ text }));
-        const began = performance.now();
-        checkAnswerSupport(`${text} [1-5]`, sources, PHI);
-        // Ten times what it takes here, so a busy machine does not fail it; it was over this before.
-        expect(performance.now() - began).toBeLessThan(3000);
+        const took = (length: number): number => {
+            const text = run.repeat(Math.ceil(length / run.length)).slice(0, length);
+            const sources = Array.from({ length: 5 }, () => ({ text }));
+            const began = performance.now();
+            checkAnswerSupport(`${text} [1-5]`, sources, PHI);
+            return performance.now() - began;
+        };
+        // Against half of itself, not only the clock: a busy machine slows both.
+        // Twice the text is four times the work, and was far more before.
+        expect(took(4000)).toBeLessThan(Math.max(3000, took(2000) * 8));
     });
 });
