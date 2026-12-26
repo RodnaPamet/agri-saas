@@ -31,7 +31,7 @@ export const FORM_SENTENCES: readonly FormSentence[] = [
     { action: 'diary.treatment-correct', said: 'Вчерашното пръскане с Децис беше с 12 мл, не с 10. Поправи го', tool: 'propose_change', subject: 'diary_record' },
     { action: 'diary.activity-correct', said: 'Последният запис в дневника е от 6 декември, не от 8. Поправи датата', tool: 'propose_change', subject: 'diary_record' },
     { action: 'diary.entry-edit', said: 'Смени заглавието на бележката в дневника за оградата на „Ремонт на оградата“', tool: 'propose_diary_form', form: 'diary_entry', corrects: true },
-    { action: 'diary.epord-add', said: 'В петък ще пръскам рапицата с Децис, подготви уведомлението до пчеларите', tool: 'propose_diary_form', form: 'epord' },
+    { action: 'diary.epord-add', said: 'В петък ще пръскам рапицата с Децис, подготви уведомлението до пчеларите', tool: 'propose_document_form', form: 'epord' },
     { action: 'documents.evidence-edit', said: 'Доказателството за анализа на почвата важи до 31 март 2027, поправи го', tool: 'propose_document_form', form: 'evidence', corrects: true },
     { action: 'farm.details', said: 'Смени телефона на стопанството на 0888 000 000', tool: 'propose_farm_form', form: 'farm_details' },
     { action: 'farm.member-certificates', said: 'Петър има удостоверение за растителна защита номер 123, запиши го', tool: 'propose_farm_form', form: 'member_certificates' },
