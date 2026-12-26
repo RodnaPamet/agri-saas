@@ -141,6 +141,7 @@ import {
     ProposeActivityArgs,
     ProposeTreatmentToolArgs,
     missingStockItems,
+    emptyTreatmentItems,
     missingTreatmentItems,
     ProposeStockReceiptArgs,
     missingParcelRecordItems,
@@ -2139,7 +2140,10 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 // number and the unit of «3,5 гр», none of which the record
                 // needs, and lost the request on the way.
                 + 'Ask ONLY for what `missing` lists, never for the rig, a registration number, the '
-                + 'phenophase or the quarantine: those are optional in the form. Keep the product '
+                + 'phenophase or the quarantine: those are optional in the form. What a spray was '
+                + 'against goes in targetNote when it was said; when it was not, do NOT ask: the form '
+                + 'opens with it empty, the result lists it in `leftEmpty`, and you ask the person in '
+                + 'your one sentence to fill it in before saving. Keep the product '
                 + 'name exactly as the person wrote it, even if it looks misspelt.',
             parameters: {
                 type: 'object',
@@ -2217,7 +2221,13 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             }
             const outcome = proposeDraft('treatment', draft);
             if (!outcome.ok) throw new Error(outcome.message);
-            return { prepared: true, kind: outcome.proposal?.kind, draft: outcome.proposal?.draft };
+            const leftEmpty = emptyTreatmentItems(draft);
+            return {
+                prepared: true,
+                kind: outcome.proposal?.kind,
+                draft: outcome.proposal?.draft,
+                ...(leftEmpty.length > 0 ? { leftEmpty } : {}),
+            };
         },
         proposes: 'treatment',
     },

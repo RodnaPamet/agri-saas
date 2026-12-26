@@ -573,7 +573,7 @@ export function missingCostItems(draft: { category?: unknown; amount?: unknown }
  *
  * The draft fields above plus the farmer's own WORDS for the field and the
  * dose unit (owner ruling 2026-11-17: the assistant asks until the record is
- * complete, field included). Words, never ids: the server resolves them
+ * complete, field included; since 2026-12-26 a spray's pest is not asked for). Words, never ids: the server resolves them
  * (`place.ts`), so `.strict()` still refuses a `parcelIds` or a `doseUnitId`
  * from the model.
  */
@@ -673,7 +673,7 @@ export const PROPOSAL_SCHEMAS: Readonly<Record<ProposalKind, z.ZodType<unknown>>
  * What a treatment draft still LACKS to be a complete ДНЕВНИК record —
  * agri-saas#3162. While anything is listed, the tool proposes nothing and the
  * model asks. The list is the register's: the field, the input, the dose with
- * its unit, the day, and for a spray what it was against.
+ * its unit and the day. Not what a spray was against: `emptyTreatmentItems`.
  */
 /**
  * The fields `missingTreatmentItems` reads, typed by hand: the draft schema's
@@ -701,8 +701,16 @@ export function missingTreatmentItems(draft: TreatmentDraftView): string[] {
     if (draft.doseValue === undefined) missing.push('dose');
     if (!draft.doseUnitLabel) missing.push('dose unit (e.g. л/дка, кг/дка)');
     if (!draft.occurredOn) missing.push('date');
-    if (draft.kind === 'SPRAY' && !draft.targetNote) missing.push('target (the pest, disease or weed)');
     return missing;
+}
+
+/**
+ * What the form opens without, for the answer to name. Owner, 2026-12-26: a
+ * spray whose pest was not said opens the form with that field empty; the
+ * person fills it in before saving. Until then the assistant asked for it.
+ */
+export function emptyTreatmentItems(draft: TreatmentDraftView): string[] {
+    return draft.kind === 'SPRAY' && !draft.targetNote ? ['target (the pest, disease or weed)'] : [];
 }
 
 /**
