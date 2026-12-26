@@ -435,7 +435,12 @@ export function proposeChangeDef(subjects: readonly ChangeSubject[]): AiToolDef 
         name: 'propose_change',
         description:
             'PREPARE a correction to ONE record that is already there, for the person to confirm in its '
-            + 'own edit form. Writes NOTHING. Use it for «сгреших», «сбърках», «поправи», «промени»: never '
+            + 'own edit form. Writes NOTHING. ONLY for the records in `subject`. Anything else is corrected '
+            + 'with `correct` in the tool of its own form: a contract, a silo or a yield in '
+            + '`propose_grain_form`, a season or a plan in `propose_planning_form`, a lease or a land owner '
+            + 'in `propose_rent_form`, a machine in `propose_machine_form`, a document in '
+            + '`propose_document_form`, a note in the diary in `propose_diary_form`. Use this one for '
+            + '«сгреших», «сбърках», «поправи», «промени»: never '
             + 'propose a new record to mend an old one. `name`, `day`, `work` and `amountNow` say which '
             + 'record it is, as it stands NOW; `set` holds only what the person said is to change, as the '
             + 'NEW value and never as a difference: with «още 20» ask for the total. Call it at once with '
@@ -453,9 +458,10 @@ export function proposeChangeDef(subjects: readonly ChangeSubject[]): AiToolDef 
                     type: 'string',
                     enum: [...subjects],
                     description:
-                        'diary_record: work done in the field; expense: a cost; product: an entry of the '
+                        'diary_record: a treatment or field work that was done, never a yield record; expense: a cost; product: an entry of the '
                         + 'catalogue; stock_count: how much of a batch is really in the store; listing: my own '
-                        + 'listing in «Борса», named by its crop, region or «продажба»/«покупка».',
+                        + 'listing in «Борса», named by its crop, region or «продажба»/«покупка»; '
+                        + 'it is found here, not with `list_exchange_listings`, which shows other farms.',
                 },
                 name: text('Words the record is known by now: its title, product, block, supplier or batch.'),
                 work: { type: 'string', enum: [...DIARY_WORK], description: 'diary_record only: which work.' },
@@ -510,6 +516,17 @@ export type ChangeResult =
         readonly note?: string;
     };
 
+/**
+ * Said when nothing of this kind fits. Asked about «цената в договора», the
+ * model looked among the listings, found none and gave up (#3891), while the
+ * contract has a form that finds it.
+ */
+const MEANT_ANOTHER_FORM =
+    'There is no such record of this kind. A grain contract, silo or yield record is corrected by '
+    + '`propose_grain_form`, a season or plan by `propose_planning_form`, a lease or land owner by '
+    + '`propose_rent_form`, a machine by `propose_machine_form`, a document by `propose_document_form`, '
+    + 'a note in the diary by `propose_diary_form`, each with `correct`. If the person means one of those, call that tool now with the same words. Otherwise ask.';
+
 const refused = (note: string): ChangeResult => ({ prepared: false, note });
 
 /**
@@ -554,6 +571,7 @@ export async function prepareChange(
             prepared: false,
             missing: ['which record'],
             unresolved: [{ said, candidates: found.slice(0, MAX_CHOICES).map((c) => c.label) }],
+            ...(only ? {} : { note: MEANT_ANOTHER_FORM }),
         };
     }
     const record = await subject.read(ctx, only.id);

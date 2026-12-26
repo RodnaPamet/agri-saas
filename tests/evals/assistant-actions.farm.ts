@@ -136,6 +136,12 @@ export const listingOfAnother = (description: string | null) => ({
     status: 'ACTIVE', createdAt: new Date('2026-12-07T08:00:00.000Z'), expiresAt: null,
 });
 
+/** A supplier's offer that runs now. */
+export const OFFER = {
+    id: 'offer-1', company: 'Пробни семена', title: 'Семена за пролетта', body: '10% отстъпка.', category: 'seeds',
+    kind: 'seeds', mediaUrl: null, ctaUrl: null, validFrom: new Date('2026-12-01T00:00:00.000Z'), validTo: new Date('2027-01-31T00:00:00.000Z'), hasRequested: false,
+};
+
 /** The search box: a title that contains the words. */
 export function searchHits(said: string) {
     const has = (title: string) => title.toLowerCase().includes(said.trim().toLowerCase());

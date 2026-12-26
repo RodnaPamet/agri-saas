@@ -2779,7 +2779,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             description:
                 'PREPARE a request to a company about its offer in «Оферти» for the person to read and send '
                 + 'themselves. Sends NOTHING, and the form asks for the person\'s consent: never say it was '
-                + 'given. Only when the person asks for that offer. While the result has `prepared: false`, '
+                + 'given. Only when the person asks for that offer. It finds the offer by itself: call it at once, '
+                + 'without `list_promotions` before it. While the result has `prepared: false`, '
                 + 'ask what its `missing`, `unresolved` or `note` says, then call again. Never send an id.',
             parameters: {
                 type: 'object',
